@@ -40,7 +40,7 @@
 #include "GameNetwork/FileTransfer.h"
 #include "GameNetwork/GameInfo.h"
 #include "GameNetwork/GameSpy/ThreadUtils.h"
-#include "Common/OpenCNCRules.h"	// OpenCNC (landing L): the rules version of a new game, by its rule set
+#include "Common/CustomSageRules.h"	// CustomSageEngine (landing L): the rules version of a new game, by its rule set
 #include "GameNetwork/GameSpy/StagingRoomGameInfo.h"
 #include "GameNetwork/LANAPI.h"						// for testing packet size
 #include "GameNetwork/LANAPICallbacks.h"	// for testing packet size
@@ -354,17 +354,17 @@ Int GameInfo::getRulesVersion() const
 {
 	if (m_rulesVersion >= 0)
 		return m_rulesVersion;
-	// a new game: the current OpenCNC rules of its rule set (the four-line plan, decision 1; landing L: 4 for Red Alert 3,
-	// 3 for the others), or GGC_NEW_GAME_RULES=<n> for tests (any version this build knows; a host's goes to its
+	// a new game: the current CustomSageEngine rules of its rule set (the four-line plan, decision 1; landing L: 4 for Red Alert 3,
+	// 3 for the others), or CSE_NEW_GAME_RULES=<n> for tests (any version this build knows; a host's goes to its
 	// players through "RV=" in the game's settings)
 	static const Int s_forced = []() {
-		const char *v = getenv("GGC_NEW_GAME_RULES");
+		const char *v = getenv("CSE_NEW_GAME_RULES");
 		const Int n = v ? atoi(v) : -1;
-		return (v && n >= RULES_RETAIL && n <= RULES_OPENCNC_CURRENT) ? n : -1;
+		return (v && n >= RULES_RETAIL && n <= RULES_CSE_CURRENT) ? n : -1;
 	}();
-	Int rules = s_forced >= 0 ? s_forced : OpenCNCRules::newGameRulesVersion();
-	if (rules < RULES_OPENCNC_1 && GetGameInfoSlotEntryCount(*this) > RETAIL_SLOT_COUNT)
-		rules = RULES_OPENCNC_1;		// the original rules have 8 slots
+	Int rules = s_forced >= 0 ? s_forced : CustomSageRules::newGameRulesVersion();
+	if (rules < RULES_CSE_1 && GetGameInfoSlotEntryCount(*this) > RETAIL_SLOT_COUNT)
+		rules = RULES_CSE_1;		// the original rules have 8 slots
 	return rules;
 }
 
@@ -802,7 +802,7 @@ void GameInfo::adjustSlotsForMap(Int maxSlots)
 	if (md != nullptr)
 	{
 		// get the number of players allowed from the map.
-		// OpenCNC: no more than the setup screen can show (SETUP_SLOT_COUNT for GameSpy,
+		// CustomSageEngine: no more than the setup screen can show (SETUP_SLOT_COUNT for GameSpy,
 		// LAN_SETUP_SLOT_COUNT for LAN).
 		Int numPlayers = min(md->m_numPlayers, min(maxSlots, (Int)MAX_SLOTS));
 		Int numPlayerSlots = 0;
@@ -1083,7 +1083,7 @@ static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiStr
 		game.getStartingCash().countMoney(), game.oldFactionsOnly() ? 'Y' : 'N' );
 #endif
 
-	// OpenCNC: the rules version, only for games that do not play by the original rules
+	// CustomSageEngine: the rules version, only for games that do not play by the original rules
 	if (game.getRulesVersion() != RULES_RETAIL)
 	{
 		AsciiString rules;
@@ -1108,7 +1108,7 @@ static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiStr
 	}
 
 	//add player info for each slot
-	// OpenCNC: the original 8 entries, more only when a later slot is in use, so the string of a
+	// CustomSageEngine: the original 8 entries, more only when a later slot is in use, so the string of a
 	// game with up to 8 slots is the original one.  LAN games also list the open slots after the
 	// 8th, for players to join.
 	optionsString.concat(slotListID);
@@ -1153,7 +1153,7 @@ static AsciiString buildGameInfoAsciiString(const GameInfo& game, const AsciiStr
 			str.format("C%c,%d,%d,%d,%d", c,
 				slot->getColor(), slot->getPlayerTemplate(),
 				slot->getStartPos(), slot->getTeamNumber());
-			// OpenCNC (R8.2): a computer player's difficulty and personality, only when it has them
+			// CustomSageEngine (R8.2): a computer player's difficulty and personality, only when it has them
 			if (slot->getAILevel() >= 0)
 			{
 				AsciiString profile;
@@ -1390,9 +1390,9 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 		}
 		else if (key.compare("RV") == 0)
 		{
-			// OpenCNC: rules version; a game by rules this build does not know cannot be played
+			// CustomSageEngine: rules version; a game by rules this build does not know cannot be played
 			rulesVersion = atoi(val.str());
-			if (rulesVersion < RULES_RETAIL || rulesVersion > RULES_OPENCNC_CURRENT)
+			if (rulesVersion < RULES_RETAIL || rulesVersion > RULES_CSE_CURRENT)
 			{
 				optionsOk = false;
 				DEBUG_LOG(("ParseAsciiStringToGameInfo - unknown rules version %d, quitting", rulesVersion));
@@ -1415,7 +1415,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 					if( rawSlotBuf )
 						freeMe = rawSlotBuf;
 					rawSlotBuf = nullptr;
-					// OpenCNC: a list may end after the original 8 entries (GetGameInfoSlotEntryCount);
+					// CustomSageEngine: a list may end after the original 8 entries (GetGameInfoSlotEntryCount);
 					// the slots after the end stay closed.
 					if (rawSlot.isEmpty() && i >= RETAIL_SLOT_COUNT)
 						break;
@@ -1707,7 +1707,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 							newSlot[i].setTeamNumber(team);
 							//DEBUG_LOG(("ParseAsciiStringToGameInfo - team number is %d", team));
 
-							// OpenCNC (R8.2): a computer player's "<level>/<personality>"
+							// CustomSageEngine (R8.2): a computer player's "<level>/<personality>"
 							const char *profile = strtok_r(nullptr,",",&slotPos);
 							if (profile && *profile)
 							{
@@ -1788,7 +1788,7 @@ Bool ParseAsciiStringToGameInfo(GameInfo *game, AsciiString options)
 		game->setSuperweaponRestriction(restriction);
 		game->setStartingCash(startingCash);
 		game->setOldFactionsOnly(oldFactionsOnly);
-		// OpenCNC: a slot list without "RV" is an original-rules game (a retail replay or host, or one recorded
+		// CustomSageEngine: a slot list without "RV" is an original-rules game (a retail replay or host, or one recorded
 		// before RV was written for every game)
 		game->setRulesVersion(rulesVersion >= 0 ? rulesVersion : (Int)RULES_RETAIL);
 		game->setRandomCrates(randomCrates);
@@ -1822,7 +1822,7 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 	const XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 #else
-	// OpenCNC: version 5 adds the rules version.  Games by the original rules still write version 4,
+	// CustomSageEngine: version 5 adds the rules version.  Games by the original rules still write version 4,
 	// so their saves keep the original bytes.  (R8.2) Version 6 adds the computer players' difficulties and
 	// personalities, only written when a slot has one. Version 7 adds the random crates, only written when they are on;
 	// version 8 the handicaps, only written when there are any.
@@ -1846,7 +1846,7 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
 	xfer->xferBool(&m_surrendered);
 	xfer->xferInt(&m_gameID);
 
-	// OpenCNC: the slot count is in the save.  It is the original 8 while the later slots are empty
+	// CustomSageEngine: the slot count is in the save.  It is the original 8 while the later slots are empty
 	// (so such saves keep their original bytes), MAX_SLOTS otherwise.  The slots after the saved
 	// ones are closed.
 	Int slotCount = GetGameInfoSlotEntryCount(*this) > RETAIL_SLOT_COUNT ? MAX_SLOTS : RETAIL_SLOT_COUNT;
@@ -1902,7 +1902,7 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
  		Int origPlayerTemplate=m_slot[slot]->getOriginalPlayerTemplate();
 		xfer->xferInt(&origPlayerTemplate);
 
-		// OpenCNC (R8.2)
+		// CustomSageEngine (R8.2)
 		Int aiLevel = m_slot[slot]->getAILevel();
 		AsciiString aiPersonality = m_slot[slot]->getAIPersonality();
 		if (version >= 6)
@@ -1955,12 +1955,12 @@ void SkirmishGameInfo::xfer( Xfer *xfer )
     m_startingCash = TheGlobalData->m_defaultStartingCash;
   }
 
-	// OpenCNC: rules version
+	// CustomSageEngine: rules version
 	if ( version >= 5 )
 	{
 		Int rulesVersion = getRulesVersion();
 		xfer->xferInt( &rulesVersion );
-		if ( rulesVersion < RULES_RETAIL || rulesVersion > RULES_OPENCNC_CURRENT )
+		if ( rulesVersion < RULES_RETAIL || rulesVersion > RULES_CSE_CURRENT )
 		{
 			DEBUG_CRASH(( "SkirmishGameInfo::xfer - unknown rules version %d", rulesVersion ));
 			throw XFER_INVALID_VERSION;

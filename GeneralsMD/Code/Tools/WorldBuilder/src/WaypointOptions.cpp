@@ -136,7 +136,7 @@ void WaypointOptions::updateTheUI()
 	if (pCombo && !theTrigger) {
 		pCombo->ResetContent();
 		pCombo->AddString((TheNameKeyGenerator->keyToName(TheKey_InitialCameraPosition)).str());
-		// OpenCNC: the start positions of up to MAX_SLOTS players (the original list stopped at 8;
+		// CustomSageEngine: the start positions of up to MAX_SLOTS players (the original list stopped at 8;
 		// the game reads Player_1_Start .. Player_16_Start, see INIMapCache.cpp)
 		for (Int player = 1; player <= MAX_SLOTS; ++player)
 		{

@@ -1,4 +1,4 @@
-// OpenCNC (M0, the four-line plan): unit tests for WWMath's header-only parts, and a measurement of which C runtime
+// CustomSageEngine (M0, the four-line plan): unit tests for WWMath's header-only parts, and a measurement of which C runtime
 // math functions give different results with the runtime's FMA3 code paths turned off.
 //
 //   wwmath_test            runs the tests; exit code 0 when all pass
@@ -95,10 +95,10 @@ static void testScalar()
 
 static void testNanInit()
 {
-#ifdef GGC_WWMATH_NAN_INIT
+#ifdef CSE_WWMATH_NAN_INIT
 	Vector3 v;
 	CHECK(v.X != v.X && v.Y != v.Y && v.Z != v.Z);
-	printf("wwmath_test: built with GGC_WWMATH_NAN_INIT\n");
+	printf("wwmath_test: built with CSE_WWMATH_NAN_INIT\n");
 #endif
 }
 

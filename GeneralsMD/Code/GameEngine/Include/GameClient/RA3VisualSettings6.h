@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3VisualSettings6.h -- OpenCNC (Red Alert 3, Phase 6 Visual & Draw Parity):
+// RA3VisualSettings6.h -- CustomSageEngine (Red Alert 3, Phase 6 Visual & Draw Parity):
 // Client-only loader and IDA-verified runtime query API for all 13 Phase 6
 // global visual, lighting, water, breeze, hardware LOD, auto-particle, and
 // dynamics contact-tag mapping assets (strictly 0-CRC).
@@ -35,8 +35,8 @@ namespace RA3VisualSettings6
 {
 
 // Master Phase 6 gates (rules 4 + RA3 only, 0-CRC).
-Bool visualSettingsOn(); // GGC_RA3_VISUAL_SETTINGS_P6_OLD
-Bool drawParityOn();     // GGC_RA3_DRAW_PARITY_P6_OLD
+Bool visualSettingsOn(); // CSE_RA3_VISUAL_SETTINGS_P6_OLD
+Bool drawParityOn();     // CSE_RA3_DRAW_PARITY_P6_OLD
 
 void ensureLoaded();
 void reset();
@@ -263,7 +263,7 @@ int lookupGraphicsDeviceLevel(int vendorId, int deviceId);
 // WaterSetting DiffuseColor lookup by RA3 TimeOfDayType (0=MORNING..3=NIGHT).
 bool waterDiffuseForTimeOfDay(int ra3TimeOfDay, uint8_t rgbaOut[4]);
 
-// Configured EffectsLODType (0=VERY_LOW..4=ULTRA_HIGH; default 4 ULTRA_HIGH, overridable via GGC_RA3_EFFECTS_LOD).
+// Configured EffectsLODType (0=VERY_LOW..4=ULTRA_HIGH; default 4 ULTRA_HIGH, overridable via CSE_RA3_EFFECTS_LOD).
 int configuredEffectsLOD();
 
 } // namespace RA3VisualSettings6

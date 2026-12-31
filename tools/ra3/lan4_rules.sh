@@ -1,11 +1,11 @@
 # lan4_rules.sh (run through tools/runwin.sh): a network game of 4 instances on this machine (-multiInstance, -lanTest), 4 players and 4 computers in two teams
 # on map_mp_12_feasel1, 6000 frames, by the default rules (4 for Red Alert 3 since landing L): the instances' CRCs.
-# LAN_RULES=<n>: the host's GGC_NEW_GAME_RULES (a network game plays by the host's version: RV= in its settings),
+# LAN_RULES=<n>: the host's CSE_NEW_GAME_RULES (a network game plays by the host's version: RV= in its settings),
 # e.g. LAN_RULES=3 bash tools/ra3/lan4_rules.sh; each instance's [rules] line says which version it played
-REPO="$(pwd)"; EXE="$REPO/build/xmake/GeneralsMD/generalszh.exe"
+REPO="$(pwd)"; EXE="$REPO/build/xmake/GeneralsMD/customsageengine.exe"
 OUT="$REPO/build/multirun"; rm -rf "$OUT"; mkdir -p "$OUT"
-export GGC_CRC_LOG=1 MILES_EMU_MUTE=1 GGC_RULES_LOG=1
-[ -n "$LAN_RULES" ] && export GGC_NEW_GAME_RULES="$LAN_RULES"
+export CSE_CRC_LOG=1 MILES_EMU_MUTE=1 CSE_RULES_LOG=1
+[ -n "$LAN_RULES" ] && export CSE_NEW_GAME_RULES="$LAN_RULES"
 start=$(date +%s)
 for i in 1 2 3 4; do
   if [ $i = 1 ]; then ROLE="-lanTest host 4 map_mp_12_feasel1 -lanTestAI 4"; else ROLE="-lanTest join"; fi

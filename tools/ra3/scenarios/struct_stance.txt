@@ -1,5 +1,5 @@
 # struct_stance (E47 11-24; the give-back / ability package, rules 4: T22A-1 / T22A-2 + the user's data 11-24 14:30 = R37C #9,
-# GGC_RA3_STRUCT_STANCE_OLD; claude_docs/gbab_1124.md, t22a_t38t_decode.md two). The original (t38t, E3): a multigunner
+# CSE_RA3_STRUCT_STANCE_OLD; claude_docs/gbab_1124.md, t22a_t38t_decode.md two). The original (t38t, E3): a multigunner
 # turret (982, f751) and a spectrum tower (990, f2654) put down: in that frame (the place command's, not after unpacking)
 # StancesBehavior's first update 77D260 sets HOLD_POSITION (7640F0(2)) and the root goes 0 -> 94 by its stance condition
 # (60168A), there all game; the airfield (978) and the naval yard (991) get GUARD (7640F0(0)) and stay in 0 (mode 6 has no
@@ -27,10 +27,10 @@ messages: on
 0: spawn af me AlliedAirfield near start 400 -600 facing 0
 0: spawn wf me SovietWarFactory near start -700 400 facing 270
 0: money 10000
-1: ifr4new GGC_RA3_STRUCT_STANCE_OLD expect ad fsm 5:94
-1: ifr4new GGC_RA3_STRUCT_STANCE_OLD expect sg fsm 5:94
-1: ifr4old GGC_RA3_STRUCT_STANCE_OLD expect ad fsm 5:0
-1: ifr4old GGC_RA3_STRUCT_STANCE_OLD expect sg fsm 5:0
+1: ifr4new CSE_RA3_STRUCT_STANCE_OLD expect ad fsm 5:94
+1: ifr4new CSE_RA3_STRUCT_STANCE_OLD expect sg fsm 5:94
+1: ifr4old CSE_RA3_STRUCT_STANCE_OLD expect ad fsm 5:0
+1: ifr4old CSE_RA3_STRUCT_STANCE_OLD expect sg fsm 5:0
 1: expect af fsm 6:0
 1: expect wf fsm 6:0
 1: expect ad stance HOLD_POSITION
@@ -42,19 +42,19 @@ messages: on
 6: cy place pg SovietBaseDefenseGround near start 0 50 facing 270
 7: expect pg status UNDER_CONSTRUCTION
 7: expect pg stance HOLD_POSITION
-7: ifr4new GGC_RA3_STRUCT_STANCE_OLD expect pg fsm 5:94
-7: ifr4old GGC_RA3_STRUCT_STANCE_OLD expect pg fsm 5:0
-8: ifr4old GGC_RA3_STRUCT_STANCE_OLD expect pg fsm 5:0
+7: ifr4new CSE_RA3_STRUCT_STANCE_OLD expect pg fsm 5:94
+7: ifr4old CSE_RA3_STRUCT_STANCE_OLD expect pg fsm 5:0
+8: ifr4old CSE_RA3_STRUCT_STANCE_OLD expect pg fsm 5:0
 20: ad stance HOLD_FIRE
 22: expect ad stance HOLD_FIRE
-22: ifr4new GGC_RA3_STRUCT_STANCE_OLD expect ad fsm 5:95
-22: ifr4old GGC_RA3_STRUCT_STANCE_OLD expect ad fsm 5:0
+22: ifr4new CSE_RA3_STRUCT_STANCE_OLD expect ad fsm 5:95
+22: ifr4old CSE_RA3_STRUCT_STANCE_OLD expect ad fsm 5:0
 2: measure sg
 20: spawn e1 enemy AlliedAntiVehicleVehicleTech1 near sg 150 0 facing 180
 20: e1 stance HOLD_FIRE
 90: expect sg shots > 0
 90: expect e1 healthpct < 100
 90: expect af fsm 6:0
-90: ifr4new GGC_RA3_STRUCT_STANCE_OLD expect pg fsm 5:94
+90: ifr4new CSE_RA3_STRUCT_STANCE_OLD expect pg fsm 5:94
 100: measure sg report
 101: quit

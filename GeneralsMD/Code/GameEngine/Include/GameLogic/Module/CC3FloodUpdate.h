@@ -50,7 +50,7 @@
 //          idx >= pathPoints.size(), calls unit->kill(DAMAGE_UNRESISTABLE, DEATH_NORMAL) (0x006863B8
 //          with damageType=8, deathType=1). Always returns UPDATE_SLEEP_NONE (1 at 0x00690107);
 //          NODVeinDetonation itself expires via DeletionUpdate (MinFrames=60, MaxFrames=60).
-//   - Logic switch: GGC_KW_FLOOD_UPDATE_OLD=1 disables all runtime behavior (HEAD parity).
+//   - Logic switch: CSE_KW_FLOOD_UPDATE_OLD=1 disables all runtime behavior (HEAD parity).
 // -------------------------------------------------------------------------------------------------
 
 #pragma once

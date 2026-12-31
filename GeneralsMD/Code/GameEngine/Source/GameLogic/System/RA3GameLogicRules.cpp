@@ -25,7 +25,7 @@
 
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3GlobalSettings1C.h"
 #include "Common/RA3Game.h"
@@ -138,7 +138,7 @@ GroundPlan::GroundPlan( const Object *building )
 	* plan, no higher than the ground at its middle; each point takes its eight neighbours along. (A height is only ever lowered: setRawMapHeight) */
 Bool RA3GameLogic::flattenGround( const Object *building )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_FLATTEN_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_FLATTEN_OLD");
 	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
 		return FALSE;
 	if (building->getGeometryInfo().getIsSmall())
@@ -195,7 +195,7 @@ Bool RA3GameLogic::runSequentialScripts()
 	return TRUE;
 }
 
-/// (6BAEC0, E2) the data's BreezeInfo, as the original takes it in; there nothing reads it (CB1330). OpenCNC: our own drawing of the trees sways by it
+/// (6BAEC0, E2) the data's BreezeInfo, as the original takes it in; there nothing reads it (CB1330). CustomSageEngine: our own drawing of the trees sways by it
 void RA3GameLogic::setBreeze( BreezeInfo &breeze ) const
 {
 	if (RA3VisualSettings6::visualSettingsOn() && RA3VisualSettings6::breezeInfo().valid)
@@ -213,7 +213,7 @@ void RA3GameLogic::setBreeze( BreezeInfo &breeze ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E259 12-14, AI_CHEAT_ALLINCOME: 841250 leaves out 20 SCRIPTED_MONEY_ACTION, 5848E0, E1 + E2). Generals' scripts
+/// CustomSageEngine (rules 4, E259 12-14, AI_CHEAT_ALLINCOME: 841250 leaves out 20 SCRIPTED_MONEY_ACTION, 5848E0, E1 + E2). Generals' scripts
 /// only: Red Alert 3's have their own (RA3ScriptOps.inl, ScriptMoney)
 void RA3GameLogic::beginScriptedMoney()
 {
@@ -235,7 +235,7 @@ Bool RA3GameLogic::placeMapArea( Region3D &extent, Bool all ) const
 //-------------------------------------------------------------------------------------------------
 /// The original has none of these four: its script condition 67 (588970), its action 171 (584D10) and its search for a store (846F90, 8471D0)
 /// know only SupplyWarehouseDockUpdate and SupplyCenterDockUpdate (E1), which its data does not use. Asked by Generals' scripts and by
-/// GGC_RA3_LOCATENODE_OLD=1 / GGC_RA3_LOCATE_REFINERY_OLD=1; hasSupplies by nobody
+/// CSE_RA3_LOCATENODE_OLD=1 / CSE_RA3_LOCATE_REFINERY_OLD=1; hasSupplies by nobody
 Int RA3GameLogic::getStoredSupplies( const Object *obj ) const
 {
 	const RA3OreNodeBehavior *oreNode = RA3OreNodeBehavior::of( obj );
@@ -263,29 +263,29 @@ Bool RA3GameLogic::takesSupplies( const Object *obj ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (push E rewrite 3, e4_grid20; IDA round 27 B 8.1, rules 4): a unit the 20-unit search serves
+/// CustomSageEngine (push E rewrite 3, e4_grid20; IDA round 27 B 8.1, rules 4): a unit the 20-unit search serves
 /// (RA3Pathfinder::ra3Grid20On) gets the asked point as it is; its move snaps it once (adjustGoalNearestRA3, 690F20).
-/// GGC_RA3_GROUP_PREADJUST_OLD=1: Generals' adjustDestination here first, as before
+/// CSE_RA3_GROUP_PREADJUST_OLD=1: Generals' adjustDestination here first, as before
 /// (e8_deck, rules 4) asked as a search asks (ra3Grid20On's forSearch): a unit on a bridge's layer is served by the 20-unit
 /// search too once the layers are built, so it skips the pre-adjust as a unit on the ground does (t30_bridge in message
 /// mode: the move on bridge 1's deck kept at 981,3601, not moved to 980.5,3610.5 and then 981,3621).
-/// GGC_RA3_GROUP_DECK_OLD=1: asked as before (a unit off the ground got Generals' adjustDestination)
+/// CSE_RA3_GROUP_DECK_OLD=1: asked as before (a unit off the ground got Generals' adjustDestination)
 Bool RA3GameLogic::adjustsOwnDestination( Object *obj, AIUpdateInterface *ai ) const
 {
-	if (GGC_LOGIC_ENV("GGC_RA3_GROUP_PREADJUST_OLD") && GGC_LOGIC_ENV("GGC_RA3_GROUP_PREADJUST_OLD")[0] == '1')
+	if (CSE_LOGIC_ENV("CSE_RA3_GROUP_PREADJUST_OLD") && CSE_LOGIC_ENV("CSE_RA3_GROUP_PREADJUST_OLD")[0] == '1')
 		return FALSE;
-	const Bool deckOld = GGC_LOGIC_ENV("GGC_RA3_GROUP_DECK_OLD") && GGC_LOGIC_ENV("GGC_RA3_GROUP_DECK_OLD")[0] == '1';
+	const Bool deckOld = CSE_LOGIC_ENV("CSE_RA3_GROUP_DECK_OLD") && CSE_LOGIC_ENV("CSE_RA3_GROUP_DECK_OLD")[0] == '1';
 	return ai != nullptr && RA3Pathfinder::get() != nullptr && RA3Pathfinder::get()->ra3Grid20On(obj, ai->getLocomotorSetValidSurfaces(), !deckOld);
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (82C320, E1) UnitAISettings' ScatterDistance (+136), whatever it is. GGC_RA3_SCATTER_ANY_OLD=1: Generals' when it is 0 or less, as before
+/// (82C320, E1) UnitAISettings' ScatterDistance (+136), whatever it is. CSE_RA3_SCATTER_ANY_OLD=1: Generals' when it is 0 or less, as before
 Real RA3GameLogic::getScatterDistance( Real distance ) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RAU_AI_FSM_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || (old && old[0] == '1'))
 		return distance;
-	const char *anyOld = GGC_LOGIC_ENV("GGC_RA3_SCATTER_ANY_OLD");
+	const char *anyOld = CSE_LOGIC_ENV("CSE_RA3_SCATTER_ANY_OLD");
 	if (anyOld != nullptr && anyOld[0] == '1' && SageUnitAISettings::get().m_scatterDistance <= 0.0f)
 		return distance;
 	return SageUnitAISettings::get().m_scatterDistance;
@@ -294,7 +294,7 @@ Real RA3GameLogic::getScatterDistance( Real distance ) const
 /// (4F3C7E, 805290, 7454D0, E1 + E2: three seconds) it only looks so: SPECIAL_CHEERING, by the caller
 Bool RA3GameLogic::cheers( Object *obj )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHEER_EMOTION_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CHEER_EMOTION_OLD");
 	if (!(old != nullptr && old[0] == '1') || !RA3GlobalSettings1C::emotionTrackerOn())
 		return FALSE;
 	RA3EmotionTrackerUpdate::ra3TriggerEmotion( obj, RA3GlobalSettings1C::EMOTION_TYPE_CHEER );
@@ -302,13 +302,13 @@ Bool RA3GameLogic::cheers( Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, IDA round 15, 15.6.2): the guard turns back at once: the way back queued now, not held back
+/// CustomSageEngine (Red Alert 3, IDA round 15, 15.6.2): the guard turns back at once: the way back queued now, not held back
 /// because the chase's last path came within 3 frames (the Guardian of test9.1 drove on up to 2 frames more).
-/// GGC_RA3_GUARD_RETURN_OLD=1: held back, as before. (786940, E1: the original holds no request back, nor do we unless
-/// GGC_RA3_REQPATH_WAIT_OLD=1; and this guard is GGC_RA3_GUARD_OLD=1's alone)
+/// CSE_RA3_GUARD_RETURN_OLD=1: held back, as before. (786940, E1: the original holds no request back, nor do we unless
+/// CSE_RA3_REQPATH_WAIT_OLD=1; and this guard is CSE_RA3_GUARD_OLD=1's alone)
 static RA3AIUpdateInterface *returnsAtOnce( AIUpdateInterface *ai )
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_GUARD_RETURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_GUARD_RETURN_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_GUARD_RETURN_OLD") && CSE_LOGIC_ENV("CSE_RA3_GUARD_RETURN_OLD")[0] == '1';
 	return old ? nullptr : RA3AIUpdateInterface::fromAI( ai );
 }
 
@@ -325,34 +325,34 @@ void RA3GameLogic::endGuardReturn( AIUpdateInterface *ai )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, e14_s56: S5; IDA round 31 A 31.1.3 (2), E2: 8214C0 / 821570 / 821700, the enters of the three moves
+/** CustomSageEngine (rules 4, e14_s56: S5; IDA round 31 A 31.1.3 (2), E2: 8214C0 / 821570 / 821700, the enters of the three moves
 	* inside a dock, C58450 / C584A8 / C58500) Red Alert 3's moves to the entry, the dock and the exit ignore the dock in
 	* their path; its approach (C58390) sets none (ours clears it, as Generals: a stand-in, the original's C583F8 whose enter
-	* clears it is not placed). The exits of the last two clear it: dockBlocksAgain. GGC_RA3_DOCK_IGNORE_OLD=1: as before */
+	* clears it is not placed). The exits of the last two clear it: dockBlocksAgain. CSE_RA3_DOCK_IGNORE_OLD=1: as before */
 static Bool docksAsRA3()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD") && GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_OLD")[0] == '1';
-	return !old && ( OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) || OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ) );
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_DOCK_IGNORE_OLD") && CSE_LOGIC_ENV("CSE_RA3_DOCK_IGNORE_OLD")[0] == '1';
+	return !old && ( CustomSageRules::has( CustomSageRules::FEATURE_NEW_PHYSICS ) || CustomSageRules::has( CustomSageRules::FEATURE_RA3_STATE_MACHINE ) );
 }
 
 /** (821543, 8215E6, 821774, E2) only a dock with AllowsPassthrough (its +72: 6D8B80), as Generals'. Red Alert 3's data has no DockUpdate, and its
-	* QueueDockBehavior is none (C32300 and the four after it are all there are). GGC_RA3_DOCK_IGNORE_ALL_OLD=1, the older queue docks and the
+	* QueueDockBehavior is none (C32300 and the four after it are all there are). CSE_RA3_DOCK_IGNORE_ALL_OLD=1, the older queue docks and the
 	* other games: any dock, as before */
 Bool RA3GameLogic::ignoresDockItself() const
 {
 	const Bool passthroughOnly = Sage::isRedAlert3Family() && !RA3QueueDockBehavior::isOld()
-		&& RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_ALL_OLD"));
+		&& RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DOCK_IGNORE_ALL_OLD"));
 	return docksAsRA3() && !passthroughOnly;
 }
 
-/// (814D80, 814E90, E1: the exits of the moves to the dock and out of it) GGC_RA3_DOCK_IGNORE_END_OLD=1: it goes on ignoring it
+/// (814D80, 814E90, E1: the exits of the moves to the dock and out of it) CSE_RA3_DOCK_IGNORE_END_OLD=1: it goes on ignoring it
 Bool RA3GameLogic::dockBlocksAgain() const
 {
-	return docksAsRA3() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DOCK_IGNORE_END_OLD"));
+	return docksAsRA3() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DOCK_IGNORE_END_OLD"));
 }
 
-/// OpenCNC (Red Alert 3, the miner module): a turntable dock's miner drives on from its entry at once (its path to the
-/// entry was just made, which would hold the next one back a second). GGC_RA3_QUEUE_DOCK_OLD=1 only: else it is no DockUpdate
+/// CustomSageEngine (Red Alert 3, the miner module): a turntable dock's miner drives on from its entry at once (its path to the
+/// entry was just made, which would hold the next one back a second). CSE_RA3_QUEUE_DOCK_OLD=1 only: else it is no DockUpdate
 Bool RA3GameLogic::drivesOnInDock( const Object *dock ) const
 {
 	AsciiString table;
@@ -367,14 +367,14 @@ void RA3GameLogic::onAIReset()
 	RA3Orders::clearAIPlayerOrders();	// (AI timing package)
 }
 
-/// OpenCNC (rules 4, the AI timing package; IDA round 33 R33-12 (1), r33_results_B_p2.md 3-1, E2 4F81F0 + E3 t19m3: segment 5
+/// CustomSageEngine (rules 4, the AI timing package; IDA round 33 R33-12 (1), r33_results_B_p2.md 3-1, E2 4F81F0 + E3 t19m3: segment 5
 /// runs TheAI's update (7EF530 -> ThePlayerList::update 859E10, return 4F8914) before the second batch (6B4F90, return
 /// 4F8921), every frame of the game) the players' updates before the pathfinding queue's second batch, so that an AI player
-/// decides without the paths that batch hands out. With RA3Orders' list (GGC_RA3_AI_ORDERLIST_OLD unset) its orders still
-/// wait for the next frame's command segment. Rules 4 only (a rules-4 game); GGC_RA3_AI_PHASE_OLD=1: after it, as before
+/// decides without the paths that batch hands out. With RA3Orders' list (CSE_RA3_AI_ORDERLIST_OLD unset) its orders still
+/// wait for the next frame's command segment. Rules 4 only (a rules-4 game); CSE_RA3_AI_PHASE_OLD=1: after it, as before
 Bool RA3GameLogic::updatesPlayersBeforePaths() const
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_PHASE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_PHASE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -382,7 +382,7 @@ Bool RA3GameLogic::updatesPlayersBeforePaths() const
 /// by the unit's own compare list (its target chooser's: COMBAT_CHAIN, IN_TURRET_ARC, DISTANCE)
 Bool RA3GameLogic::chooseEnemy( const Object *me, Real range, PartitionFilter **filters, Object *&enemy ) const
 {
-	const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
+	const char *aiFsmOld = CSE_LOGIC_ENV("CSE_RAU_AI_FSM_OLD");
 	const RA3AIUpdateInterface *meAi = RA3AIUpdateInterface::of(me);
 	const char *cmpSpec = (meAi != nullptr && RA3Pathfinder::ra3Rules4Game() && !(aiFsmOld != nullptr && aiFsmOld[0] == '1'))
 		? meAi->ra3ActiveCompareList() : nullptr;
@@ -484,10 +484,10 @@ Bool RA3GameLogic::chooseEnemy( const Object *me, Real range, PartitionFilter **
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E131 2026-12-01, SD-4 / R44A-3): the original's draw for each object
+/// CustomSageEngine (rules 4, E131 2026-12-01, SD-4 / R44A-3): the original's draw for each object
 Bool RA3GameLogic::objectRollOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_OBJ_ROLL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_OBJ_ROLL_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -507,29 +507,29 @@ Bool RA3GameLogic::beforeObjectMade()
 
 void RA3GameLogic::onObjectMade( Object *obj, Bool rollSkipped )
 {
-	// OpenCNC (rules 4, E131 12-01, SD-4 / R44A-3): the original's draw for the object (4DB930 at the start of 79DCC0: after the
+	// CustomSageEngine (rules 4, E131 12-01, SD-4 / R44A-3): the original's draw for the object (4DB930 at the start of 79DCC0: after the
 	// first module loop, our create modules', before the second one, setUpPieces below; E2, t44s E3); its value goes to
 	// the object's looks: not used
 	if (!rollSkipped && objectRollOn())
 		GameLogicRandomValue(1, 999);
 
-	// OpenCNC (rules 4 data, E48 11-27, M-31; R39-02 (a), E1 + t39b E3: 703200 in Object_create 4D8420's second module loop,
+	// CustomSageEngine (rules 4 data, E48 11-27, M-31; R39-02 (a), E1 + t39b E3: 703200 in Object_create 4D8420's second module loop,
 	// after the create modules, once for each object as it is made) a building's pieces (nothing for others)
 	RA3BuildingDestruction::setUpPieces( obj );
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (R5.12): its sound once a clip, its sound while it fires (sounds only)
+/// CustomSageEngine (R5.12): its sound once a clip, its sound while it fires (sounds only)
 void RA3GameLogic::onShotFired( Object *shooter, const Weapon *weapon )
 {
 	RA3WeaponSounds::shotFired( shooter, weapon );
 }
 
 /// (Generals' HeightDieUpdate only: RA3HeightDieUpdate asks itself)
-/// (OpenCNC Phase 1B-3, 7AAAE0, E1 + E2: over water the water's surface unless GGC_RA3_HEIGHTDIE_WATER_OLD=1)
+/// (CustomSageEngine Phase 1B-3, 7AAAE0, E1 + E2: over water the water's surface unless CSE_RA3_HEIGHTDIE_WATER_OLD=1)
 Real RA3GameLogic::getSurfaceToDieAt( const Coord3D &pos, Real ground ) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHTDIE_WATER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HEIGHTDIE_WATER_OLD");
 	Real waterZ = 0.0f;
 	if (RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') && TheTerrainLogic->isUnderwater( pos.x, pos.y, &waterZ ))
 		return waterZ;
@@ -546,14 +546,14 @@ Bool RA3GameLogic::sinksExperience( Object *projectile, const Object *launcher )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E131 2026-12-01, RI-1 of claude_docs/randint_audit_1130.md 6.2; the user's 11-30 decision): Red Alert 3's
+/// CustomSageEngine (rules 4, E131 2026-12-01, RI-1 of claude_docs/randint_audit_1130.md 6.2; the user's 11-30 decision): Red Alert 3's
 /// Rand_rangeInt (600A80, E2: cmp lo, hi; jl draw; else return lo) draws nothing when lo >= hi and gives lo (t44s E3: 7F042F,
 /// 6AD561, 774284 with lo = hi, no draw). Only asked when lo >= hi (the common case pays one compare). The real version is
-/// the original's already (600B10: hi - lo <= 0 draws nothing, gives hi). GGC_RA3_RANDINT_EQ_OLD=1: as before (a draw even
+/// the original's already (600B10: hi - lo <= 0 draws nothing, gives hi). CSE_RA3_RANDINT_EQ_OLD=1: as before (a draw even
 /// for (n, n))
 Bool RA3GameLogic::drawsForOneValue() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RANDINT_EQ_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RANDINT_EQ_OLD");
 	return !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1');
 }
 

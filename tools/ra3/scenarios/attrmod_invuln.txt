@@ -1,4 +1,4 @@
-# attrmod_invuln (rules 4, the attribute modifier package, E92 11-30; GGC_RA3_ATTRMOD_ARMORSTEP_OLD; claude_docs/attrmodpkg_1130.md):
+# attrmod_invuln (rules 4, the attribute modifier package, E92 11-30; CSE_RA3_ATTRMOD_ARMORSTEP_OLD; claude_docs/attrmodpkg_1130.md):
 # AM-19 / AR-7 (b). As the original (75BF70, E1 + E2): under the Iron Curtain (AttributeModifier_IronCurtain: INVULNERABLE and
 # Red Alert 3's status UNDER_IRON_CURTAIN) a hit is not stopped but made 0.0001 before the type's coefficient, with all a hit
 # brings; ARMOR multiplies after the coefficient, and never a heal.
@@ -25,9 +25,9 @@ timebase: 15
 12: t damage 60 CANNON by x1
 12: t2 damage 60 CANNON by x1
 13: report t t2
-13: ifr4new GGC_RA3_ATTRMOD_ARMORSTEP_OLD expect t health < 550
-13: ifr4new GGC_RA3_ATTRMOD_ARMORSTEP_OLD expect t health > 549.99
-13: ifr4old GGC_RA3_ATTRMOD_ARMORSTEP_OLD expect t health >= 550
+13: ifr4new CSE_RA3_ATTRMOD_ARMORSTEP_OLD expect t health < 550
+13: ifr4new CSE_RA3_ATTRMOD_ARMORSTEP_OLD expect t health > 549.99
+13: ifr4old CSE_RA3_ATTRMOD_ARMORSTEP_OLD expect t health >= 550
 13: expect t2 health = 490
 20: x1 fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon t
 40: report t
@@ -35,6 +35,6 @@ timebase: 15
 21: v addmodifier AttributeMod_TargetPainted
 22: v damage 100 HEALING
 23: report v
-23: ifr4new GGC_RA3_ATTRMOD_ARMORSTEP_OLD expect v health = 375
-23: ifr4old GGC_RA3_ATTRMOD_ARMORSTEP_OLD expect v health = 425
+23: ifr4new CSE_RA3_ATTRMOD_ARMORSTEP_OLD expect v health = 375
+23: ifr4old CSE_RA3_ATTRMOD_ARMORSTEP_OLD expect v health = 425
 41: quit

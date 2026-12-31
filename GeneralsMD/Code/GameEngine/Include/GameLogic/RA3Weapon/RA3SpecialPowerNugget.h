@@ -42,7 +42,7 @@ public:
 
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
-	/// 79C690 (E1): and the shooter's power, charged, may be used on that object (7D9C50). GGC_RA3_POWER_NUGGET_ASKS_OLD=1: not asked
+	/// 79C690 (E1): and the shooter's power, charged, may be used on that object (7D9C50). CSE_RA3_POWER_NUGGET_ASKS_OLD=1: not asked
 	virtual Bool legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const override;
 	void look() const;
 	Bool powerAllows(const Object *shooter, const Object *victim, const Coord3D *place) const;

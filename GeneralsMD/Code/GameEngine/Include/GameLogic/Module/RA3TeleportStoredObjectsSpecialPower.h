@@ -38,7 +38,7 @@ public:
 	const RA3ObjectCreationList *m_ocl = nullptr;
 	AsciiString m_teleportOCL;        ///< Deferred beacon OCL name for Chronal Rift
 	const SageFXList *m_initiateFX = nullptr;
-	Bool m_riftTeleport = FALSE;      ///< Chronal Rift stage-2 power (inert when GGC_RA3_PP_RIFT_TELEPORT_OLD=1)
+	Bool m_riftTeleport = FALSE;      ///< Chronal Rift stage-2 power (inert when CSE_RA3_PP_RIFT_TELEPORT_OLD=1)
 	UnsignedInt m_swapDelay = 0;      ///< Legacy rules-3 fallback delay frames
 
 	RA3TeleportStoredObjectsSpecialPowerModuleData() {}

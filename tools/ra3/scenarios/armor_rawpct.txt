@@ -1,4 +1,4 @@
-# armor_rawpct (rules 4, the armor package, E95 11-30; GGC_RA3_ARMOR_RAWPCT_OLD; claude_docs/armorpkg_1130.md): AR-2. As the
+# armor_rawpct (rules 4, the armor package, E95 11-30; CSE_RA3_ARMOR_RAWPCT_OLD; claude_docs/armorpkg_1130.md): AR-2. As the
 # original (its compiled percentages are the number times 0.01f: 20 % = 0.199999988, 10 % = 0.099999994; decarm / ulpscan,
 # E2): the armor's coefficient as the data holds it, one float below the nearest to 0.2 / 0.1.
 #   u: an Imperial Warrior (160; its armor's CANNON 20 %) brought to 50 (110 UNRESISTABLE) takes 250 CANNON (the test verb
@@ -24,15 +24,15 @@ timebase: 15
 12: u3 damage 245 CANNON
 13: report u u2 u3
 # (172, 12-26: 765190, E1) less than 0.0001 left is none
-13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD ifr4new GGC_RA3_HEALTH_DUST_OLD expect u dead
-13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD ifr4old GGC_RA3_HEALTH_DUST_OLD expect u alive
-13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD ifr4old GGC_RA3_HEALTH_DUST_OLD expect u health > 0
-13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD expect u health < 0.0001
-13: ifr4old GGC_RA3_ARMOR_RAWPCT_OLD expect u dead
-13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD ifr4new GGC_RA3_HEALTH_DUST_OLD expect u2 dead
-13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD ifr4old GGC_RA3_HEALTH_DUST_OLD expect u2 alive
-13: ifr4new GGC_RA3_ARMOR_RAWPCT_OLD expect u2 health < 0.0001
-13: ifr4old GGC_RA3_ARMOR_RAWPCT_OLD expect u2 dead
+13: ifr4new CSE_RA3_ARMOR_RAWPCT_OLD ifr4new CSE_RA3_HEALTH_DUST_OLD expect u dead
+13: ifr4new CSE_RA3_ARMOR_RAWPCT_OLD ifr4old CSE_RA3_HEALTH_DUST_OLD expect u alive
+13: ifr4new CSE_RA3_ARMOR_RAWPCT_OLD ifr4old CSE_RA3_HEALTH_DUST_OLD expect u health > 0
+13: ifr4new CSE_RA3_ARMOR_RAWPCT_OLD expect u health < 0.0001
+13: ifr4old CSE_RA3_ARMOR_RAWPCT_OLD expect u dead
+13: ifr4new CSE_RA3_ARMOR_RAWPCT_OLD ifr4new CSE_RA3_HEALTH_DUST_OLD expect u2 dead
+13: ifr4new CSE_RA3_ARMOR_RAWPCT_OLD ifr4old CSE_RA3_HEALTH_DUST_OLD expect u2 alive
+13: ifr4new CSE_RA3_ARMOR_RAWPCT_OLD expect u2 health < 0.0001
+13: ifr4old CSE_RA3_ARMOR_RAWPCT_OLD expect u2 dead
 13: expect u3 alive
 13: expect u3 health = 1
 14: quit

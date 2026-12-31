@@ -1,4 +1,4 @@
--- shell/scenariocomplete.lua -- OpenCNC: Uprising Commander's Challenge Completion Congratulations Screen
+-- shell/scenariocomplete.lua -- CustomSageEngine: Uprising Commander's Challenge Completion Congratulations Screen
 -- (fes_m_scenarioComplete), controller of "fes_m_scenariocomplete".
 --
 -- Screen structure & behaviour (matching fes_m_scenarioComplete):

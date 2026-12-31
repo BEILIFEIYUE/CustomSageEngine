@@ -162,8 +162,8 @@ Object *RA3StrafeAreaOCNugget::create(const Object *primaryObj, const Coord3D *p
 			Object *obj = TheThingFactory->newObject(tt, team);
 			if (!obj)
 				continue;
-			// (7AF3C0, E1: 6FB9B0 is not called here as it is for CreateObject's, 7C0650; it does not know who made it) GGC_RA3_STRAFE_MAKER_OLD=1: it does
-			if (Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STRAFE_MAKER_OLD")))
+			// (7AF3C0, E1: 6FB9B0 is not called here as it is for CreateObject's, 7C0650; it does not know who made it) CSE_RA3_STRAFE_MAKER_OLD=1: it does
+			if (Sage::isUprisingData() || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_STRAFE_MAKER_OLD")))
 				obj->setProducer(primaryObj);
 			obj->setPosition(&from);
 

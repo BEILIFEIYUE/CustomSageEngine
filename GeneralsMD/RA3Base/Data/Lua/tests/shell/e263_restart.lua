@@ -1,11 +1,11 @@
--- tests/shell/e263_restart.lua -- OpenCNC (E263 12-14): a tutorial lesson's restart (the pause menu's RESTART) goes from the
+-- tests/shell/e263_restart.lua -- CustomSageEngine (E263 12-14): a tutorial lesson's restart (the pause menu's RESTART) goes from the
 -- game to its load screen and to the game again; the front end (the main menu, the statistics, the tutorial's menu) is not
 -- shown in between. In a window:
 --
---   generalszh.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/e263_restart
+--   customsageengine.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/e263_restart
 --
 -- The restart is done ROUNDS times (the gap the 100 ms poll could fall in was a frame or two). With
--- GGC_RA3_START_PENDING_OLD=1 what was shown is printed, not judged. The log has "[ra3lua] e263r: ..." lines,
+-- CSE_RA3_START_PENDING_OLD=1 what was shown is printed, not judged. The log has "[ra3lua] e263r: ..." lines,
 -- "e263r: N passed, M failed" at the end.
 
 local ui = require("ui")
@@ -77,7 +77,7 @@ for r = 1, ROUNDS do
     end }
   steps[#steps + 1] = { "restart " .. r .. ": no main menu, statistics or tutorial menu in between", 1000, function()
       if not launch.startPending then
-        print("e263r: (GGC_RA3_START_PENDING_OLD=1: not judged)")
+        print("e263r: (CSE_RA3_START_PENDING_OLD=1: not judged)")
         return true
       end
       return not seen.main and not seen.postgame and not seen.tutorial

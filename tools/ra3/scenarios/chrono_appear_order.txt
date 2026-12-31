@@ -3,9 +3,9 @@
 # 7CABF0 1063 (the store's, the first pick) first (caller 7D4C52), 1064 after (7D4CF7), E3 + E2; diag/e219/dl/s_e219.py). Rules 4.
 # The Chrono Swap of a Guardian tank s1 (picked first: the store's) and a Peacekeeper s2 (picked second), as pp_chronoswap (pick at t
 # 30, T = 41): both gone at T (s2 first, both ways), back swapped at T + 15 (t 56), PARALYZED 22 frames. New: s1 back first, then s2;
-# GGC_RA3_CHRONO_APPEAR_ORDER_OLD=1 (the HEAD's): as they vanished, s2 first. Nothing else differs (the swap's Telefrag SWAP: no damage
+# CSE_RA3_CHRONO_APPEAR_ORDER_OLD=1 (the HEAD's): as they vanished, s2 first. Nothing else differs (the swap's Telefrag SWAP: no damage
 # on arrival); the order is seen in the log only.
-# The process: GGC_RA3_ABILITY=1, the [ra3chrono] "appears" lines at t 56: new "AlliedAntiVehicleVehicleTech1 <s1's id>" then
+# The process: CSE_RA3_ABILITY=1, the [ra3chrono] "appears" lines at t 56: new "AlliedAntiVehicleVehicleTech1 <s1's id>" then
 # "AlliedAntiInfantryInfantry <s2's id>"; =1 the other way round (the ids: the report lines). The lines below: pp_chronoswap's frames
 # (both ways). Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15

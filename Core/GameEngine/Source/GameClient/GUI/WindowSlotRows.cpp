@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// WindowSlotRows.cpp -- OpenCNC: rows for slots 9-16 on screens laid out for 8 slots (see the header).
+// WindowSlotRows.cpp -- CustomSageEngine: rows for slots 9-16 on screens laid out for 8 slots (see the header).
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 

@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// UnitTrace.h -- OpenCNC (T1, the four-line plan, a project doc): the units' "black box". For chosen objects it writes,
+// UnitTrace.h -- CustomSageEngine (T1, the four-line plan, a project doc): the units' "black box". For chosen objects it writes,
 // every logic frame, what passes between the four layers that decide how a unit moves, so that two runs can be lined up
 // and the first difference found (tools/trace/tracediff.py):
 //   ai    after AIUpdateInterface::update: the state, the goal, where the command came from, the path state
@@ -26,9 +26,9 @@
 //   fsm   after AIUpdateInterface::update, for a SageFsm machine (rules 4): its state path ("7:1>86")
 // Read only: it never changes the game (nothing it calls changes state; it uses no random numbers).
 //
-//   GGC_TRACE_OBJ=all | <id>,<id>,...   which objects (none: off)
-//   GGC_TRACE_FILE=<path>                 where (default: stderr)
-//   GGC_TRACE_FRAMES=<from>-<to>          only these logic frames
+//   CSE_TRACE_OBJ=all | <id>,<id>,...   which objects (none: off)
+//   CSE_TRACE_FILE=<path>                 where (default: stderr)
+//   CSE_TRACE_FRAMES=<from>-<to>          only these logic frames
 // A line: "T <frame> <object id> <layer> <field>=<value> ...", reals as the 8 hex digits of their bits (exact).
 
 #pragma once
@@ -42,7 +42,7 @@ class PhysicsBehavior;
 namespace UnitTrace
 {
 
-extern Bool g_enabled;	///< GGC_TRACE_OBJ was given
+extern Bool g_enabled;	///< CSE_TRACE_OBJ was given
 
 Bool wants(const Object *obj);
 

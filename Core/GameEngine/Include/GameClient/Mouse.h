@@ -307,7 +307,7 @@ public:
 	void setMouseText( UnicodeString text, const RGBAColorInt *color, const RGBAColorInt *dropColor );					///< set the cursor text, *NOT* the tooltip text
 	virtual void setMouseLimits();					///< update the limit extents the mouse can move in
 	MouseCursor getMouseCursor() { return m_currentCursor; }	///< get the current mouse cursor image type
-	/// OpenCNC (R10.2): a cursor shown instead of the one the game picks (the interface's command modes: selling,
+	/// CustomSageEngine (R10.2): a cursor shown instead of the one the game picks (the interface's command modes: selling,
 	/// repairing); INVALID_MOUSE_CURSOR: the game's again
 	void setCursorOverride(MouseCursor cursor) { m_cursorOverride = cursor; }
 	MouseCursor getCursorOverride() const { return m_cursorOverride; }
@@ -319,7 +319,7 @@ public:
 	void drawTooltip();					///< draw the tooltip text
 	void drawCursorText();			///< draw the mouse cursor text
 	Int getCursorIndex( const AsciiString& name );
-	static const char *getCursorName( Int index );	///< OpenCNC (R11.4): a cursor's INI name ("AttackObj"); null for none
+	static const char *getCursorName( Int index );	///< CustomSageEngine (R11.4): a cursor's INI name ("AttackObj"); null for none
 	void resetTooltipDelay();
 
 	virtual void loseFocus(); ///< called when window has lost focus
@@ -426,7 +426,7 @@ protected:
 	Bool m_isCursorCaptured;
 
 	MouseCursor m_currentCursor;		///< current mouse cursor
-	MouseCursor m_cursorOverride;		///< OpenCNC (R10.2): setCursorOverride
+	MouseCursor m_cursorOverride;		///< CustomSageEngine (R10.2): setCursorOverride
 
 	DisplayString *m_cursorTextDisplayString;		///< text to display on the cursor (if specified)
 	RGBAColorInt m_cursorTextColor;							///< color of the cursor text

@@ -1,4 +1,4 @@
--- shell/chapterselect.lua -- OpenCNC: Campaign Chapter Select (fes_m_chapterSelect + mouse_chapterSelectComponent),
+-- shell/chapterselect.lua -- CustomSageEngine: Campaign Chapter Select (fes_m_chapterSelect + mouse_chapterSelectComponent),
 -- controller of "fes_m_chapterselect".
 --
 -- Screen structure & behaviour (matching fes_m_chapterSelect):

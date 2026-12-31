@@ -1,4 +1,4 @@
-# Rules 4, T38-11 / AIR3-3 / AIR3-4 (air package 3, GGC_RA3_VSTEP_6FAF10_OLD; IDA round 32 C R32-22 and round 36 R36-09,
+# Rules 4, T38-11 / AIR3-3 / AIR3-4 (air package 3, CSE_RA3_VSTEP_6FAF10_OLD; IDA round 32 C R32-22 and round 36 R36-09,
 # E1: 6FAF10, the locomotor's vertical step, and 7F3980's two points within 1.0; the original's t38k (the Vindicators
 # 1398 / 1401) and test21 R2 / S3 (the Apollo), E3). A Vindicator (TakeOffAndLandingSpeed 20, SlowDownDelta 25,
 # SlowDownTime 0.1 s) and an Apollo (10, 25, 0.2 s) go up from their pads and come back down. New: 20 (10) a frame
@@ -33,28 +33,28 @@ timebase: 15
 330: ap move near af 0 -400
 290: expect vi height > 150
 # the Vindicator up: new 172.6 over the ground at t 260 (=1: up, 175.1), still over its pad at t 262 (0.6; =1: gone on, 4.5)
-260: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect vi height < 174
-260: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect vi height > 174.5
-262: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect vi height > 174
-262: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect vi distance near a2 51 -24 < 2
-262: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect vi distance near a2 51 -24 > 3
+260: ifr4new CSE_RA3_VSTEP_6FAF10_OLD expect vi height < 174
+260: ifr4old CSE_RA3_VSTEP_6FAF10_OLD expect vi height > 174.5
+262: ifr4new CSE_RA3_VSTEP_6FAF10_OLD expect vi height > 174
+262: ifr4new CSE_RA3_VSTEP_6FAF10_OLD expect vi distance near a2 51 -24 < 2
+262: ifr4old CSE_RA3_VSTEP_6FAF10_OLD expect vi distance near a2 51 -24 > 3
 # the Apollo up: new 173.3 at t 350 (=1: 175.1), still over its pad at t 352 (1.4; =1: gone on, 4.7)
-350: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect ap height < 174
-350: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect ap height > 174.5
-352: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect ap distance near af 51 -24 < 2.5
-352: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect ap distance near af 51 -24 > 3.5
+350: ifr4new CSE_RA3_VSTEP_6FAF10_OLD expect ap height < 174
+350: ifr4old CSE_RA3_VSTEP_6FAF10_OLD expect ap height > 174.5
+352: ifr4new CSE_RA3_VSTEP_6FAF10_OLD expect ap distance near af 51 -24 < 2.5
+352: ifr4old CSE_RA3_VSTEP_6FAF10_OLD expect ap distance near af 51 -24 > 3.5
 # down: the Vindicator new 10.2 over the ground at t 503 (the halving; =1: down, 5.4), the Apollo new 6.6 at t 543 (=1: 5.4)
 # (12-27) 20 frames sooner: it does not brake on its way to the pad (800260; 68_*.md 7, E3), so 1013 and 1010 come sooner; the steps are the same
 # (20 a frame, then halved: 231.5 223.4 219.4 217.4 216.4 215.9)
-483: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect vi height > 8
-483: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect vi height < 8
+483: ifr4new CSE_RA3_VSTEP_6FAF10_OLD expect vi height > 8
+483: ifr4old CSE_RA3_VSTEP_6FAF10_OLD expect vi height < 8
 490: expect vi height < 8
-543: ifr4new GGC_RA3_VSTEP_6FAF10_OLD expect ap height > 6
-543: ifr4old GGC_RA3_VSTEP_6FAF10_OLD expect ap height < 5.6
+543: ifr4new CSE_RA3_VSTEP_6FAF10_OLD expect ap height > 6
+543: ifr4old CSE_RA3_VSTEP_6FAF10_OLD expect ap height < 5.6
 # (E190 12-07, air package e191ca3: the Apollo reaches the pad on the arc, not turning 45 on the spot; the descent the same, 14 frames
-# later; toward the original, E3: t47q-a 990 f1632-1640 to 0.01; GGC_RA3_HOVER_FLY_MOVER_OLD=1: as before)
-545: ifr4old GGC_RA3_HOVER_FLY_MOVER_OLD expect ap height < 8
-559: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap height < 8
+# later; toward the original, E3: t47q-a 990 f1632-1640 to 0.01; CSE_RA3_HOVER_FLY_MOVER_OLD=1: as before)
+545: ifr4old CSE_RA3_HOVER_FLY_MOVER_OLD expect ap height < 8
+559: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap height < 8
 420: vi enter a2
 480: ap enter af
 # down on the pads (both ways)

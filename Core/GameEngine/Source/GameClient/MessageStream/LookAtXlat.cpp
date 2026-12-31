@@ -232,7 +232,7 @@ void LookAtTranslator::setScreenEdgeScrollMode(ScreenEdgeScrollMode mode)
 {
 	m_screenEdgeScrollMode = mode;
 
-	// OpenCNC: a scroll at the screen's edge that may no longer be would otherwise go on (only a mouse move that
+	// CustomSageEngine: a scroll at the screen's edge that may no longer be would otherwise go on (only a mouse move that
 	// may scroll at the edge stops it)
 	if (m_isScrolling && m_scrollType == SCROLL_SCREENEDGE && !canScrollAtScreenEdge())
 		stopScrolling();
@@ -331,7 +331,7 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 
 			if (userWantsRMBScroll && !TheInGameUI->isSelecting() && !m_isScrolling)
 			{
-				// OpenCNC (R10.1): where the game says so the view is dragged once the mouse moves further than a click may
+				// CustomSageEngine (R10.1): where the game says so the view is dragged once the mouse moves further than a click may
 				// (the mouse's DragTolerance): a right click (an order) does not move the view first.
 				// (Its view moves much further for a pixel than Zero Hour's: the click went to some other place.)
 				if (CommandXlatExtension::get().dragsViewFarther())
@@ -418,7 +418,7 @@ GameMessageDisposition LookAtTranslator::translateGameMessage(const GameMessage 
 				break;
 			}
 
-			// OpenCNC (R10.1): the right button held and the mouse moved further than a click may: the view is dragged from
+			// CustomSageEngine (R10.1): the right button held and the mouse moved further than a click may: the view is dragged from
 			// here on (from here: it starts slowly)
 			if (m_rmbPending)
 			{

@@ -3,8 +3,8 @@
 # FireOnObjectsNugget, CIRCLE, 100) takes the units whose centre is within 100 + their bounding circle in 2D (new); ours by their bounding
 # spheres in 3D (old). e1 at the point, e2 at 110 (in both), the Cryocopter y1 (on the ground) 100 off: reached new only (e204ca1:
 # three victims new, two old).
-# The helpers attached (SovietProductionKickbackHelper): 3 new, 2 old (e204ca2). GGC_RA3_NUGGET_TESTTYPE_OLD. Rules 4. Places as powers2.txt.
-# The process: GGC_RA3_EFFECTS=2 lists who each effect reaches. Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# The helpers attached (SovietProductionKickbackHelper): 3 new, 2 old (e204ca2). CSE_RA3_NUGGET_TESTTYPE_OLD. Rules 4. Places as powers2.txt.
+# The process: CSE_RA3_EFFECTS=2 lists who each effect reaches. Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 # (164, 12-26) y1 made a frame before the power: an aircraft goes up at once, 10 a frame, and the power's weapon takes nothing in the air (RequiredAntiMask
 # ANTI_GROUND ANTI_STRUCTURE: 7138F0).
 timebase: 15
@@ -20,6 +20,6 @@ faction: Soviet Allies
 10: everyone stance HOLD_FIRE
 19: everyone stance HOLD_FIRE
 20: spellbook ability RA3_SpecialPower_ProductionKickbacks near start 620 300
-40: ifr4new GGC_RA3_NUGGET_TESTTYPE_OLD expect objects SovietProductionKickbackHelper = 3
-40: ifr4old GGC_RA3_NUGGET_TESTTYPE_OLD expect objects SovietProductionKickbackHelper = 2
+40: ifr4new CSE_RA3_NUGGET_TESTTYPE_OLD expect objects SovietProductionKickbackHelper = 3
+40: ifr4old CSE_RA3_NUGGET_TESTTYPE_OLD expect objects SovietProductionKickbackHelper = 2
 60: quit

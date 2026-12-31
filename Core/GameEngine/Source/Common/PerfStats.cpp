@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// PerfStats.cpp -- OpenCNC: performance statistics of a game (see PerfStats.h).
+// PerfStats.cpp -- CustomSageEngine: performance statistics of a game (see PerfStats.h).
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
@@ -147,7 +147,7 @@ Int64 s_frameRequestSteps = 0;
 Int64 s_frameRequestParts[PP_COUNT];
 
 Bool s_measuring = FALSE;
-Bool s_shell = FALSE;			///< (R11 perf) GGC_PERF_SHELL=1: the drawn frames outside a game too
+Bool s_shell = FALSE;			///< (R11 perf) CSE_PERF_SHELL=1: the drawn frames outside a game too
 Bool s_inShell = FALSE;			///< measuring the shell's drawn frames now (s_measuring is set as well)
 UnsignedInt s_firstFrame = 0;
 UnsignedInt s_lastFrame = 0;
@@ -420,7 +420,7 @@ Bool inGameNow()
 		&& !TheGameLogic->isLoadingMap() && !TheGameLogic->isLoadingSave();
 }
 
-/// (R11 perf) GGC_PERF_SHELL: begins measuring the drawn frames of the shell (front end)
+/// (R11 perf) CSE_PERF_SHELL: begins measuring the drawn frames of the shell (front end)
 void startShell()
 {
 	s_measuring = TRUE;
@@ -609,7 +609,7 @@ void reportSummary()
 		(long long)s_counts[CNT_ZONE_NONLOGIC]);
 	// (E161 12-06, PT6-1) the level-1 table parts made for the interface's reach query (outside the logic's update)
 	say("summary zoneui uibuild=%lld", (long long)s_counts[CNT_ZONE_UIBUILD]);
-	// (dock package) the frames Generals' zones were made in (with GGC_RA3_ZONE_SAMEFRAME_ON=1 rules 4 serves the
+	// (dock package) the frames Generals' zones were made in (with CSE_RA3_ZONE_SAMEFRAME_ON=1 rules 4 serves the
 	// requests in them too); the dock's counts
 	say("summary zoneframes n=%d pathfind_ms=%.1f pathfind_avg=%.2f pathfind_max=%.2f@%u logic_max=%.2f@%u", s_zfCount, ms(s_zfPath),
 		s_zfCount > 0 ? ms(s_zfPath) / s_zfCount : 0.0, ms(s_zfPathMax), s_zfPathMaxFrame, ms(s_zfLogicMax), s_zfLogicMaxFrame);
@@ -696,8 +696,8 @@ void PerfStats::init()
 		s_freq = freq.QuadPart;
 	s_every = TheGlobalData ? TheGlobalData->m_perfReport : 0;
 	g_enabled = s_every > 0;
-	g_modules = g_enabled && getenv("GGC_PERF_MODULES") != nullptr;
-	s_shell = g_enabled && getenv("GGC_PERF_SHELL") != nullptr;
+	g_modules = g_enabled && getenv("CSE_PERF_MODULES") != nullptr;
+	s_shell = g_enabled && getenv("CSE_PERF_SHELL") != nullptr;
 	clearFrame();
 }
 

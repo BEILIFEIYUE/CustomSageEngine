@@ -1,4 +1,4 @@
-"""aptxml.py -- OpenCNC (R7.2): compares apt.py's reading of an .apt file with an XML of the same file written by
+"""aptxml.py -- CustomSageEngine (R7.2): compares apt.py's reading of an .apt file with an XML of the same file written by
 apt2xml or AptEditor (the community's converters), field by field. Used to check the format notes, not by the game.
 
 The two converters write some fields differently (apt2xml writes the placements' flags, AptEditor does not):

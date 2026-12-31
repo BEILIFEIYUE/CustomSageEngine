@@ -95,8 +95,8 @@ Bool RA3Pathfinder::ra3DetourSearch( Object *obj, const Coord3D &tgt, ObjectID i
 	if (cellAt( sL, sX, sY ) == nullptr)
 		return FALSE;
 	// (69F990 would refuse the cell it is on, but 69B5E0 asks that before the unit's own cell is known, +10h before +0Ch, E2: found at once.)
-	// GGC_RA3_DETOUR_STEPS_OLD=1: the playable cells' far end, and where the straightening begins, as before
-	const Bool steps = ra3Search23( GGC_LOGIC_ENV("GGC_RA3_DETOUR_STEPS_OLD") );
+	// CSE_RA3_DETOUR_STEPS_OLD=1: the playable cells' far end, and where the straightening begins, as before
+	const Bool steps = ra3Search23( CSE_LOGIC_ENV("CSE_RA3_DETOUR_STEPS_OLD") );
 
 	std::unordered_map<Int, Met> met;
 	std::vector<Waiting> waiting;
@@ -119,7 +119,7 @@ Bool RA3Pathfinder::ra3DetourSearch( Object *obj, const Coord3D &tgt, ObjectID i
 	const UnsignedInt ra3Surfaces = ra3SurfMask( obj );
 	const Bool hasPath = ai->getPath() != nullptr;
 	// 693D20 gives 690680 nobody to leave out, so the unit obj ignores costs it 500 a cell too (693D52, E2). =1: it is left out
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DETOUR_COST_IGNORE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_DETOUR_COST_IGNORE_OLD");
 	const ObjectID costIgnore = old != nullptr && old[0] == '1' ? ignore : INVALID_ID;
 
 	// 68A870: a human player's unit keeps to the playable cells
@@ -324,7 +324,7 @@ Path *RA3Pathfinder::ra3DetourPath( Object *obj, const Coord3D &tgt, ObjectID ig
 	Bool changed = FALSE;
 	// (689D50) or, when that is still ahead, from where the path's last straightening stopped (6B1F50)
 	Int begin = 1;
-	if (RA3Path::of( old )->ra3Ring2From() != nullptr && ra3Search23( GGC_LOGIC_ENV("GGC_RA3_DETOUR_STEPS_OLD") ))
+	if (RA3Path::of( old )->ra3Ring2From() != nullptr && ra3Search23( CSE_LOGIC_ENV("CSE_RA3_DETOUR_STEPS_OLD") ))
 		for (size_t i = 0; i < left.size(); ++i)
 			if (left[i].first == RA3Path::of( old )->ra3Ring2From())
 				for (size_t k = 2; k < chain.size(); ++k)

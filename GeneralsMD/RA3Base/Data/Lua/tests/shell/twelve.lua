@@ -1,7 +1,7 @@
--- tests/shell/twelve.lua -- OpenCNC (R7.7 (7), the front end's acceptance): a skirmish of twelve from the main menu,
+-- tests/shell/twelve.lua -- CustomSageEngine (R7.7 (7), the front end's acceptance): a skirmish of twelve from the main menu,
 -- played and won, back to its statistics, in a window:
 --
---   generalszh.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/twelve
+--   customsageengine.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/twelve
 --
 -- needs a twelve-player map of Red Alert 3, MAP below: tools/maps/add_start_positions.py makes one from an original
 -- map (map_mp_6_feasel1 with six start positions more), copied into the user data's Maps folder (it is the game's data:

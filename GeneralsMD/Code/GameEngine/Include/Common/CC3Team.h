@@ -19,7 +19,7 @@
 // FILE: CC3Team.h
 // Desc: Command & Conquer 3 1.9 and Kane's Wrath teams (Team: 0x4A9DAD, vtable 0xA3CC68; TeamPrototype: vtable 0xA3CC44;
 // updateState: 0x49CA9B, ready check: 0x498D08, TeamTemplateInfo: 0x49FE10), inheriting from RA3Team / RA3TeamPrototype.
-// GGC_CC3_TEAM_OLD=1: falls back to SageTeam / SageTeamPrototype.
+// CSE_CC3_TEAM_OLD=1: falls back to SageTeam / SageTeamPrototype.
 
 #pragma once
 
@@ -32,7 +32,7 @@ class CC3Team : public RA3Team
 public:
 	CC3Team( TeamPrototype *proto, TeamID id );
 
-	/// TRUE when Command & Conquer 3 / Kane's Wrath uses CC3Team / CC3TeamPrototype (GGC_CC3_TEAM_OLD != 1)
+	/// TRUE when Command & Conquer 3 / Kane's Wrath uses CC3Team / CC3TeamPrototype (CSE_CC3_TEAM_OLD != 1)
 	static Bool active();
 	/// (0x49FE10, E1) strips optional "GameObject:" prefix, maps unprefixed unit names to CC3_/KW_, and converts teamInitialIdleSeconds * 15 (0xB7E748)
 	static void readMapKeys( Dict &team );

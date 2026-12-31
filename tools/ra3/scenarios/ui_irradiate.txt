@@ -4,7 +4,7 @@
 # carried out) is gone: the interface's commands (uiability: RA3Commands::postPower, as the power bar sends them) are asked as
 # the AI's and the scenario tool's. Irradiate Target (SpecialPower_IrradiateTarget: TargetType OBJECT, NEEDS_OBJECT_FILTER: its
 # own side's vehicles) at the player's tank as an object: carried out (a damage dealer on it), nothing "would refuse"; charged
-# again, at the other tank's place (the old bar's shape): refused (still ready). GGC_RA3_SP_OBJFILTER_OLD=1: both carried out.
+# again, at the other tank's place (the old bar's shape): refused (still ready). CSE_RA3_SP_OBJFILTER_OLD=1: both carried out.
 # Expectations: ours, by the rule.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -24,6 +24,6 @@ faction: Soviet Japan
 20: expect objects IrradiatedTargetDamageDealer = 1
 25: spellbook charge RA3_SpecialPower_IrradiateTarget
 30: spellbook uiability RA3_SpecialPower_IrradiateTarget near v2 0 0
-40: ifr4new GGC_RA3_SP_OBJFILTER_OLD expect spellbook ready RA3_SpecialPower_IrradiateTarget
-40: ifr4old GGC_RA3_SP_OBJFILTER_OLD expect spellbook notready RA3_SpecialPower_IrradiateTarget
+40: ifr4new CSE_RA3_SP_OBJFILTER_OLD expect spellbook ready RA3_SpecialPower_IrradiateTarget
+40: ifr4old CSE_RA3_SP_OBJFILTER_OLD expect spellbook notready RA3_SpecialPower_IrradiateTarget
 50: quit

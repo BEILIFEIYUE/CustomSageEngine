@@ -1,5 +1,5 @@
 //////////////////////////////////////////////////////////////////////////////
-// OpenCNC: Red Alert 3's wave particles (OceanDisplacement.fx, RenderWaveParticles)
+// CustomSageEngine: Red Alert 3's wave particles (OceanDisplacement.fx, RenderWaveParticles)
 // drawn into the ocean's displacement texture.
 //
 // Red Alert 3 draws each wave particle as a point (a vertex: its start position,
@@ -12,7 +12,7 @@
 // to 1 as RenderWaveParticles does (min(amplitude, 1)) and may give a quad the
 // amplitude of several particles.
 //
-// Written for OpenCNC (GPL). Converted with tools/ra3shaders/fx2spirv.py
+// Written for CustomSageEngine (GPL). Converted with tools/ra3shaders/fx2spirv.py
 // together with Red Alert 3's shader headers (--include <the game's Shaders>).
 //////////////////////////////////////////////////////////////////////////////
 

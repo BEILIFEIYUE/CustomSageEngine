@@ -39,19 +39,19 @@
 
 namespace
 {
-/// (6F31B0, 7AAFB0 E1) the warning sounds counted back from the closing one. GGC_RA3_LIFETIME_COUNTDOWN_OLD=1: the closing one is
+/// (6F31B0, 7AAFB0 E1) the warning sounds counted back from the closing one. CSE_RA3_LIFETIME_COUNTDOWN_OLD=1: the closing one is
 /// among the data's number, as before
 Bool ra3CountdownBackOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_COUNTDOWN_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_LIFETIME_COUNTDOWN_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
-/// (6F3370, 6F33A0, 7AAFB0, 723840, E1 + E2) what is disabled does not grow older. GGC_RA3_LIFETIME_PAUSE_OLD=1: its time runs on, and it
+/// (6F3370, 6F33A0, 7AAFB0, 723840, E1 + E2) what is disabled does not grow older. CSE_RA3_LIFETIME_PAUSE_OLD=1: its time runs on, and it
 /// dies as soon as it is well again
 Bool pausesDisabled()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_PAUSE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_LIFETIME_PAUSE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 } // namespace
@@ -105,7 +105,7 @@ RA3LifetimeUpdate::RA3LifetimeUpdate(Thing *thing, const ModuleData *moduleData)
 	}
 	else
 	{
-		const char *lifetimeTruncOld = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_TRUNC_OLD");
+		const char *lifetimeTruncOld = CSE_LOGIC_ENV("CSE_RA3_LIFETIME_TRUNC_OLD");
 		if (d->m_minFramesR4 != UINT_MAX && d->m_maxFramesR4 != UINT_MAX && RA3Pathfinder::ra3Rules4Game() &&
 			!(lifetimeTruncOld != nullptr && lifetimeTruncOld[0] == '1'))
 			delay = calcSleepDelay(d->m_minFramesR4, d->m_maxFramesR4);
@@ -143,7 +143,7 @@ void RA3LifetimeUpdate::setLifetimeRange(UnsignedInt minFrames, UnsignedInt maxF
 	const RA3LifetimeUpdateModuleData *d = getRA3LifetimeUpdateModuleData();
 	UnsignedInt delay = calcSleepDelay(minFrames, maxFrames);
 	const Bool countdownOn = RA3Pathfinder::ra3Rules4Game() &&
-		!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1');
+		!(CSE_LOGIC_ENV("CSE_RAU_BEHAVIORS_XSD_OLD") && CSE_LOGIC_ENV("CSE_RAU_BEHAVIORS_XSD_OLD")[0] == '1');
 	m_countdownRemaining = countdownOn ? d->m_countdownPlays : 0;
 	m_nextCountdownFrame = 0;
 	if (ra3CountdownBackOn())
@@ -325,10 +325,10 @@ UpdateSleepTime RA3LifetimeUpdate::update()
 	}
 
 	if (!ld->m_ignoreProjectileState && RA3Pathfinder::ra3Rules4Game() &&
-		!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
+		!(CSE_LOGIC_ENV("CSE_RAU_BEHAVIORS_XSD_OLD") && CSE_LOGIC_ENV("CSE_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
 	{
-		// (7AAFB0, E1: the model condition THROWN_PROJECTILE, nothing else in the air.) GGC_RA3_LIFETIME_THROWN_OLD=1: whatever flies
-		const char *thrownOld = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_THROWN_OLD");
+		// (7AAFB0, E1: the model condition THROWN_PROJECTILE, nothing else in the air.) CSE_RA3_LIFETIME_THROWN_OLD=1: whatever flies
+		const char *thrownOld = CSE_LOGIC_ENV("CSE_RA3_LIFETIME_THROWN_OLD");
 		const Bool byLook = !Sage::tiberiumGame() && !(thrownOld != nullptr && thrownOld[0] == '1');
 		const Drawable *look = getObject()->getDrawable();
 		const RA3PhysicsBehavior *phys = RA3PhysicsBehavior::of(getObject());
@@ -339,7 +339,7 @@ UpdateSleepTime RA3LifetimeUpdate::update()
 	DeathType ra3Death = ld->m_deathType;
 	if (ld->m_deathNone && RA3Pathfinder::ra3Rules4Game())
 	{
-		const char *noneOld = GGC_LOGIC_ENV("GGC_RA3_LIFETIME_NONE_OLD");
+		const char *noneOld = CSE_LOGIC_ENV("CSE_RA3_LIFETIME_NONE_OLD");
 		if (!(noneOld != nullptr && noneOld[0] == '1'))
 			ra3Death = DEATH_NONE;
 	}

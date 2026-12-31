@@ -24,15 +24,15 @@ faction: Allies Soviet
 3: all stop
 4: et stop
 10: expect wf hoveroutline yes
-10: ifr4new GGC_RA3_HOVER_ENEMY_OLD expect et hoveroutline yes
-10: ifr4old GGC_RA3_HOVER_ENEMY_OLD expect et hoveroutline no
-10: ifr4new GGC_RA3_HEALTHBOX_OFFSET_OLD expect wf healthboxz > 70
-10: ifr4old GGC_RA3_HEALTHBOX_OFFSET_OLD expect wf healthboxz < 70
-10: ifr4new GGC_RA3_BUILD_RANGE_FRAME_OLD expect cy rangecircles 0 = 3
-10: ifr4old GGC_RA3_BUILD_RANGE_FRAME_OLD expect cy rangecircles 0 = 0
-10: ifr4new GGC_RA3_BUILD_RANGE_FRAME_OLD expect bd1 rangecircles 1 = 2
-10: ifr4old GGC_RA3_BUILD_RANGE_FRAME_OLD expect bd1 rangecircles 1 = 0
-10: ifr4new GGC_RA3_BUILD_RANGE_FRAME_OLD expect sp1 rangecircles 1 = 1
+10: ifr4new CSE_RA3_HOVER_ENEMY_OLD expect et hoveroutline yes
+10: ifr4old CSE_RA3_HOVER_ENEMY_OLD expect et hoveroutline no
+10: ifr4new CSE_RA3_HEALTHBOX_OFFSET_OLD expect wf healthboxz > 70
+10: ifr4old CSE_RA3_HEALTHBOX_OFFSET_OLD expect wf healthboxz < 70
+10: ifr4new CSE_RA3_BUILD_RANGE_FRAME_OLD expect cy rangecircles 0 = 3
+10: ifr4old CSE_RA3_BUILD_RANGE_FRAME_OLD expect cy rangecircles 0 = 0
+10: ifr4new CSE_RA3_BUILD_RANGE_FRAME_OLD expect bd1 rangecircles 1 = 2
+10: ifr4old CSE_RA3_BUILD_RANGE_FRAME_OLD expect bd1 rangecircles 1 = 0
+10: ifr4new CSE_RA3_BUILD_RANGE_FRAME_OLD expect sp1 rangecircles 1 = 1
 10: expect ad bhscale = 0
 15: ad ability RA3_SpecialPower_ToggleMagneticArmor
 25: expect ad bhscale = 200

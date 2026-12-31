@@ -1,5 +1,5 @@
 # squeeze_vehicle (E224 12-11, the third cycle's L1 = the 12-07 order's 9-7, SQUEEZE_KILL; diag/e224/dl/s_e224.py,
-# GGC_RA3_SQUEEZE_KILL_OLD; R49-08: claude_docs/r49_result_A (cont.) 7-2 (c) / (d) / (e) / (f), 7-5 9 (2); E2 + E1). Rules 4: a magnetic
+# CSE_RA3_SQUEEZE_KILL_OLD; R49-08: claude_docs/r49_result_A (cont.) 7-2 (c) / (d) / (e) / (f), 7-5 9 (2); E2 + E1). Rules 4: a magnetic
 # singularity effect spawned at t 10 with the Guardian v1 120 east of it (v2 400 south: out of its 200, untouched):
 # new: v1's record at R (predicted t 11), squeezed 15 frames where it stands (not moved, not disabled); at R + 14 (t 25) not killed
 #   (KillFilter takes infantry only): the AI's command 45 (frame 0: 6F0310, the machine reset, the source AI, state 42 UnitAIBusyState
@@ -27,42 +27,42 @@ timebase: 15
 every 1: within 9 90 report v1 fx
 every 10: report v1 v2 fx
 # new: squeezed 15 frames where it stands, neither EMPed nor busy
-every 1: within 12 24 ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 enabled EMP
-every 1: within 12 25 ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 distance near start -330 0 < 1
-20: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 1
+every 1: within 12 24 ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 enabled EMP
+every 1: within 12 25 ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 distance near start -330 0 < 1
+20: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 1
 # R + 14: EMP for good and busy, not killed; the pull from the next frame
-25: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 disabled EMP
-25: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 fsm 7:42
-25: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 alive
+25: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 disabled EMP
+25: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 fsm 7:42
+25: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 alive
 # drawn in: slow at first, faster and faster (5 frames 2.2 in, the next 5 frames 5.9, ...), on the ground, from the east (never past)
-30: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 distance fx > 116.5
-30: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 distance fx < 119
-35: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 distance fx > 110.5
-35: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 distance fx < 113.5
-45: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 distance fx > 87.5
-45: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 distance fx < 92
-55: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 distance fx > 52
-55: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 distance fx < 60
-65: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 distance fx > 17
-65: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 distance fx < 27
-85: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 distance fx < 3
-every 5: within 30 150 ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 distance near start -650 0 > 197   # (from the east: never past the centre)
-every 5: within 30 150 ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 height < 5
+30: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 distance fx > 116.5
+30: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 distance fx < 119
+35: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 distance fx > 110.5
+35: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 distance fx < 113.5
+45: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 distance fx > 87.5
+45: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 distance fx < 92
+55: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 distance fx > 52
+55: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 distance fx < 60
+65: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 distance fx > 17
+65: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 distance fx < 27
+85: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 distance fx < 3
+every 5: within 30 150 ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 distance near start -650 0 > 197   # (from the east: never past the centre)
+every 5: within 30 150 ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 height < 5
 # a player's command while EMPed: kept, not run (its machine still busy), EMP the effect's whole life
 40: v1 move near v1 0 300
-every 5: within 26 155 ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 disabled EMP
-45: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 fsm 7:42
-every 30: within 30 150 ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 alive
+every 5: within 26 155 ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 disabled EMP
+45: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 fsm 7:42
+every 30: within 30 150 ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 alive
 # let go at the effect's death (10 s): EMP cleared; it moves again
 170: expect fx gone
-170: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 enabled EMP
-170: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 0
-175: ifr4new GGC_RA3_SQUEEZE_KILL_OLD v1 move near start -450 -200
-240: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect v1 distance near start -450 -200 < 40
+170: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 enabled EMP
+170: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 0
+175: ifr4new CSE_RA3_SQUEEZE_KILL_OLD v1 move near start -450 -200
+240: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect v1 distance near start -450 -200 < 40
 # =1: HELD at once, drawn in, crushed at the centre
-14: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect v1 disabled HELD
-90: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect v1 dead
-20: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 0
+14: ifr4old CSE_RA3_SQUEEZE_KILL_OLD expect v1 disabled HELD
+90: ifr4old CSE_RA3_SQUEEZE_KILL_OLD expect v1 dead
+20: ifr4old CSE_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 0
 # both ways: v2 out of range
 every 30: expect v2 enabled EMP
 240: expect v2 distance near start -450 -400 < 1

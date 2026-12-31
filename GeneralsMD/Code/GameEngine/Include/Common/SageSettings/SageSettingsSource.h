@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// SageSettingsSource.h -- reads one global settings asset of a SAGE game (OpenCNC).
+// SageSettingsSource.h -- reads one global settings asset of a SAGE game (CustomSageEngine).
 //
 // The games of the SAGE 2 line (Red Alert 3, Uprising, Command & Conquer 3, Kane's Wrath, Tiberian Twilight) keep their
 // global constants in assets of their own (UnitAISettings, AIData, CameraSettings...), Zero Hour in GameData.ini. The
@@ -40,7 +40,7 @@ public:
 	static void readFilter(Sage::AssetDatabase &db, const Sage::TokenObject &f, RA3ObjectFilter &out);
 
 private:
-	/// GGC_RA3_SETTING_TEST=<type>.<field>=<number>[,...]: another value for a field (whether what reads it follows the data)
+	/// CSE_RA3_SETTING_TEST=<type>.<field>=<number>[,...]: another value for a field (whether what reads it follows the data)
 	Bool testValue(const char *field, Real &out) const;
 
 	SageAssetManager *m_mgr;
@@ -55,7 +55,7 @@ namespace SageSettings
 /// (SageAIDataSettings::applyToEngine is called once it is)
 void loadAll(SageAssetManager *mgr);
 
-/// GGC_RA3_SETTINGS_LOG=1: what the engine runs with
+/// CSE_RA3_SETTINGS_LOG=1: what the engine runs with
 void logEngineValues();
 
 } // namespace SageSettings

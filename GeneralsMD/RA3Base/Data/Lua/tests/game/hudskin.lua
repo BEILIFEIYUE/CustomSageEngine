@@ -1,11 +1,11 @@
--- tests/game/hudskin.lua -- OpenCNC (E262 12-14: the tester's report 4, the user's 12-13 "the radar's frame"): the upper sidebar's
+-- tests/game/hudskin.lua -- CustomSageEngine (E262 12-14: the tester's report 4, the user's 12-13 "the radar's frame"): the upper sidebar's
 -- frame and the radar cover's pictures at the player's faction's frame, as tools/ra3/scenarios/hudskin_soviet.txt /
 -- hudskin_japan.txt set it up (the player Soviet / Japanese):
 --   1. TacticalHUD's own upperSidebarLayer.upperSidebar.sidebarFrame at the faction's label (the movie: Allies 0, Soviet 10,
 --      Japan 20; the frame read here counts from 1: 11, 21);
 --   2. the radar's cover shut by hand (coverMC "_closing": new instances bottomImageMC / topImageMC): they go to the faction's label
 --      (the radar's movie: Allies 0, Japan 10, Soviet 20), then opened again.
--- With HUDSKIN_OLD (tests/game/hudskinold.lua, GGC_RA3_HUD_FRAME_SKIN_OLD=1, the o runs): all in the Allies' frames (1..10).
+-- With HUDSKIN_OLD (tests/game/hudskinold.lua, CSE_RA3_HUD_FRAME_SKIN_OLD=1, the o runs): all in the Allies' frames (1..10).
 -- No mouse wanted: it runs without graphics too. What it checks goes to scenario.expect.
 
 local ui = require("ui")

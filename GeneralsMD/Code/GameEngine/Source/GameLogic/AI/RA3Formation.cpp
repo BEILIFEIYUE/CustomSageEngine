@@ -51,7 +51,7 @@ struct UnitDef
 {
 	std::vector<RA3AI::ObjectFilter> include, exclude;
 	/// (546990, E1) none of those left out, and one of those it names: a definition that names nobody takes nobody (the data has none).
-	/// GGC_RA3_FORMATION_STEPS_OLD=1: everybody, as before
+	/// CSE_RA3_FORMATION_STEPS_OLD=1: everybody, as before
 	Bool takes(const Object *obj) const
 	{
 		for (const RA3AI::ObjectFilter &f : exclude)
@@ -60,7 +60,7 @@ struct UnitDef
 		for (const RA3AI::ObjectFilter &f : include)
 			if (f.matches(obj, nullptr))
 				return TRUE;
-		return include.empty() && !RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_FORMATION_STEPS_OLD") );
+		return include.empty() && !RA3Pathfinder::ra3Search23( CSE_LOGIC_ENV("CSE_RA3_FORMATION_STEPS_OLD") );
 	}
 };
 
@@ -100,7 +100,7 @@ Data s_data;
 
 Bool logOn()
 {
-	static const Bool on = getenv("GGC_RA3_FORMATION_LOG") != nullptr;
+	static const Bool on = getenv("CSE_RA3_FORMATION_LOG") != nullptr;
 	return on;
 }
 
@@ -213,10 +213,10 @@ Int templateFor(size_t n)
 }
 
 /// (550C00, 554D40; E1 + E2) the last bits of a turned place, a LARGE_RECTANGLE_PATHFIND's room, and who changes places with whom when there are more than
-/// 28. GGC_RA3_FORMATION_STEPS_OLD=1: as before
+/// 28. CSE_RA3_FORMATION_STEPS_OLD=1: as before
 Bool stepsAsTheirs()
 {
-	return RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_FORMATION_STEPS_OLD") );
+	return RA3Pathfinder::ra3Search23( CSE_LOGIC_ENV("CSE_RA3_FORMATION_STEPS_OLD") );
 }
 
 /// 546890 (E1): the room a unit has in its row, across and behind
@@ -353,7 +353,7 @@ void changePlaces(std::vector<RA3Formation::Slot> &out)
 //-------------------------------------------------------------------------------------------------
 Bool RA3Formation::on()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_FORMATION_OLD") && GGC_LOGIC_ENV("GGC_RA3_FORMATION_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_FORMATION_OLD") && CSE_LOGIC_ENV("CSE_RA3_FORMATION_OLD")[0] == '1';
 	const Sage::Game game = Sage::currentGame();
 	// (11-02 audit) only with SAGE data: Sage::currentGame() is Red Alert 3 by default, also in a Generals game (with
 	// -ra3game in a Generals folder its groups would take Red Alert 3's formations)
@@ -518,9 +518,9 @@ Bool RA3Formation::layout(const std::vector<Object *> &objs, const Coord3D &at, 
 		Coord3D p = world[i];
 		if (TheTerrainLogic)
 			p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
-		// OpenCNC (rules 4, SG2 11-22, E30; IDA r37 form37.c 145-185, 832C20, E1: R37-04 (d)) a slot's z is the click's, not the
+		// CustomSageEngine (rules 4, SG2 11-22, E30; IDA r37 form37.c 145-185, 832C20, E1: R37-04 (d)) a slot's z is the click's, not the
 		// ground's: pick's height (693A00) is the asked point's own. (The drag's is alike: 832836 to 832847, E2.)
-		// GGC_RA3_PICK_ASKEDZ_OLD=1: the ground's height, as before
+		// CSE_RA3_PICK_ASKEDZ_OLD=1: the ground's height, as before
 		if (RA3Pathfinder::ra3Rules4Game() && !RA3Pathfinder::ra3PickAskedZOld())
 			p.z = at.z;
 		out[slots[i].unit] = p;
@@ -540,7 +540,7 @@ Bool RA3Formation::layout(const std::vector<Object *> &objs, const Coord3D &at, 
 Bool RA3Formation::layoutMove(const std::vector<Object *> &objs, const Coord3D &at, Bool reverse, std::vector<Coord3D> &out,
 	std::vector<Int> *slotPriority, Real *facing)
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_AUTOFORM_OLD") && GGC_LOGIC_ENV("GGC_RA3_AUTOFORM_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_AUTOFORM_OLD") && CSE_LOGIC_ENV("CSE_RA3_AUTOFORM_OLD")[0] == '1';
 	if (old || !on() || objs.size() < 2)
 		return FALSE;
 	load();
@@ -712,9 +712,9 @@ Bool RA3Formation::layoutMove(const std::vector<Object *> &objs, const Coord3D &
 		Coord3D p = world[i];
 		if (TheTerrainLogic)
 			p.z = TheTerrainLogic->getGroundHeight(p.x, p.y);
-		// OpenCNC (rules 4, SG2 11-22, E30; IDA r37 form37.c 145-185, 832C20, E1: R37-04 (d)) a slot's z is the click's, not the
+		// CustomSageEngine (rules 4, SG2 11-22, E30; IDA r37 form37.c 145-185, 832C20, E1: R37-04 (d)) a slot's z is the click's, not the
 		// ground's: pick's height (693A00) is the asked point's own. (The drag's is alike: 832836 to 832847, E2.)
-		// GGC_RA3_PICK_ASKEDZ_OLD=1: the ground's height, as before
+		// CSE_RA3_PICK_ASKEDZ_OLD=1: the ground's height, as before
 		if (RA3Pathfinder::ra3Rules4Game() && !RA3Pathfinder::ra3PickAskedZOld())
 			p.z = at.z;
 		out[slots[i].unit] = p;

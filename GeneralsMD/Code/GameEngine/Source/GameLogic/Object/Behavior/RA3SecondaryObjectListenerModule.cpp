@@ -132,10 +132,10 @@ Bool RA3SecondaryObjectListenerModule::aimsAt( const Object *victim ) const
 
 //-------------------------------------------------------------------------------------------------
 /** (7B1A00, 792EF0, E1) one it still aims at has died of what it did: with its SelfValidation met the upgrade of the first entry that takes the dead one, and that
-	* is for good: no later kill changes it. GGC_RA3_LISTENER_ONCE_OLD=1: every kill does, in place of what it had */
+	* is for good: no later kill changes it. CSE_RA3_LISTENER_ONCE_OLD=1: every kill does, in place of what it had */
 void RA3SecondaryObjectListenerModule::onKill( const Object *victim )
 {
-	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LISTENER_ONCE_OLD")))
+	if (!RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_LISTENER_ONCE_OLD")))
 	{
 		onKillOld(victim);
 		return;
@@ -183,11 +183,11 @@ void RA3SecondaryObjectListenerModule::onKillOld( const Object *victim )
 
 //-------------------------------------------------------------------------------------------------
 /** (7B19C0, 792DE0, E1) in: with its SelfValidation met the upgrade of the first entry that takes the rider. Out, whatever its statuses: that
-	* upgrade goes, but not while another one inside is one of that entry's. GGC_RA3_LISTENER_FIRST_OLD=1: every entry that takes him, without the
+	* upgrade goes, but not while another one inside is one of that entry's. CSE_RA3_LISTENER_FIRST_OLD=1: every entry that takes him, without the
 	* SelfValidation */
 void RA3SecondaryObjectListenerModule::onPassengerChanged( Object *rider, Bool entered, const ContainedItemsList &containList )
 {
-	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LISTENER_FIRST_OLD")))
+	if (!RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_LISTENER_FIRST_OLD")))
 	{
 		onPassengerChangedOld(rider, entered, containList);
 		return;

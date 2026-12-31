@@ -1178,7 +1178,7 @@ Bool Radar::tryEvent( RadarEventType event, const Coord3D *pos )
 
 	// see if there was an event of this type within the given range within the given time
 	UnsignedInt currentFrame = TheGameLogic->getFrame();
-	const Real ownRange = event == RADAR_EVENT_UNDER_ATTACK ? InGameUIExtension::get().underAttackEventRange() : 0.0f;	// OpenCNC
+	const Real ownRange = event == RADAR_EVENT_UNDER_ATTACK ? InGameUIExtension::get().underAttackEventRange() : 0.0f;	// CustomSageEngine
 	const Real closeEnoughDistanceSq = ownRange > 0.0f ? sqr(ownRange) : 250.0f * 250.0f;
 	const UnsignedInt framesBetweenEvents = LOGICFRAMES_PER_SECOND * 10;
 	//
@@ -1394,7 +1394,7 @@ void Radar::xfer( Xfer *xfer )
 	}
 	else
 	{
-		// OpenCNC: one entry per player in the game's player layout (16 entries, as
+		// CustomSageEngine: one entry per player in the game's player layout (16 entries, as
 		// in version 2 saves, for games of up to 16 players).
 		static_assert(sizeof(m_radarHidden) == MAX_PLAYER_COUNT, "Increase version if size changes");
 		xfer->xferPlayerArray(m_radarHidden, sizeof(m_radarHidden[0]));

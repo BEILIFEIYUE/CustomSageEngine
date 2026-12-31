@@ -82,7 +82,7 @@ void RA3StatusBitsUpgrade::upgradeImplementation()
 //-------------------------------------------------------------------------------------------------
 void RA3StatusBitsUpgrade::undoUpgrade()
 {
-	// OpenCNC (rules 4, E104 11-30, UG-4; R42C-14: 79B140, E1: Mask_apply128 with 0 on StatusToSet (data +0x24), then with 1
+	// CustomSageEngine (rules 4, E104 11-30, UG-4; R42C-14: 79B140, E1: Mask_apply128 with 0 on StatusToSet (data +0x24), then with 1
 	// on StatusToClear (+0x40); then data +8's model condition, not imported (UG-11)): the IFV's REPAIR_ALLIES_WHEN_IDLE /
 	// WEAPON_UPGRADED_02 / ENABLE_TRACER_DRAW go with its passenger, the Hammer's WEAPON_UPGRADED_01 / _02 with the weapon it
 	// leeched. Whoever else set them (another module, the veterancy's): cleared too, as the original

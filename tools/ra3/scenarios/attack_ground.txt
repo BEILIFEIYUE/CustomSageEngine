@@ -4,7 +4,7 @@
 # as it ends (801B30). a1 attacks the ground 200 east, in range: 92 aims (F3 stand-in 2: 91's callbacks on the point)
 # and fires; a2 the ground 500 east of it: 92 sees it out of range (81C5E0, not exported: as 81C520) -> 1 drives it
 # closer (85 the attack path, 37, 86) -> 92. a1 is stopped at 300.
-# The switches as attack_obj.txt, and GGC_RA3_ATTACK_AIMPOS_OFF=1 (92 only waits: no shots; a2 still drives closer).
+# The switches as attack_obj.txt, and CSE_RA3_ATTACK_AIMPOS_OFF=1 (92 only waits: no shots; a2 still drives closer).
 # Expectations: ours (test11b's recording has four ground attacks, f6807-f7006, no numbers of them apply here; F3-1's
 # first native run, f3q1 2026-11-05, set them: a1 stands 40 from its start (it is put there at the spawn: both
 # machines), a2 stops 160 short of its point and fires).

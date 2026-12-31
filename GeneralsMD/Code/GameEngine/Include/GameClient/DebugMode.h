@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// DebugMode.h -- OpenCNC (R10.13): the debug mode. Started with -debugMode, or switched on and off with Ctrl+Shift+D
+// DebugMode.h -- CustomSageEngine (R10.13): the debug mode. Started with -debugMode, or switched on and off with Ctrl+Shift+D
 // in the game (or game.debugMode from the interface's Lua).
 //
 // Over the view (drawOverlay, under the interface), for the units on the screen (or the selected ones only):
@@ -50,7 +50,7 @@ void enableAtStart();
 void update();
 /// over the view, under the interface (W3DInGameUI::draw)
 void drawOverlay();
-/// GGC_WATCH=<part>[,<part>...]: each change of the objects whose template's name has one of those in it (owner,
+/// CSE_WATCH=<part>[,<part>...]: each change of the objects whose template's name has one of those in it (owner,
 /// alive, health, status, model condition, drawable hidden, shroud), and when one is gone, with the logic frame; from
 /// the logic's update too (GameLogic::update: a replay played back headless has no client updates); reads only
 void watch();

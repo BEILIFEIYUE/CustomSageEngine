@@ -8,7 +8,7 @@
 # (f12669, f12933), the Vacuum Imploder (f17424). His commands from the replay (tools/ra3/ra3orig.py:
 # tools/ra3/ref/test8_orders.txt) at their original frames; the ids: tools/ra3/ref/test8_ids.txt, the map's:
 # tools/ra3/ref/feasel1_mapids_1p.txt. Start money 40000. The video (1160.8 s, live) starts about f257.
-# Map: -ra3skirmish map_mp_2_feasel1; GGC_RA3_ORIG_SHOTS=<n>: a picture every n logic frames (windowed).
+# Map: -ra3skirmish map_mp_2_feasel1; CSE_RA3_ORIG_SHOTS=<n>: a picture every n logic frames (windowed).
 timebase: 15
 messages: on
 faction: Soviet

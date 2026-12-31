@@ -38,20 +38,20 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include <cmath>
-#include <cstdio>	// OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW) its [drawenter] log
+#include <cstdio>	// CustomSageEngine (rules 4, E203 12-07, 8c BOMBARD_DRAW) its [drawenter] log
 #include <set>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
-#include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the curve's switch
+#include "Common/GlobalData.h"	// CustomSageEngine (rules 4, E146 12-04) the curve's switch
 #include "GameLogic/RA3Pathfinder.h"
-#include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
-#include "Common/StateMachine.h"	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
+#include "GameLogic/RA3ShapeTest.h"	// CustomSageEngine (rules 4, E212 12-08, 9-5) the chooser's SPHERE
+#include "Common/StateMachine.h"	// CustomSageEngine (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
 #include "Common/ThingFactory.h"	// (E224) the arm objects
 #include "GameLogic/Locomotor.h"	// (E224) the pull's speed factor
 #include <algorithm>	// (E224) the waiting list's sort
-#include "Common/Player.h"	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
+#include "Common/Player.h"	// CustomSageEngine (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
 #include "Common/RA3Player.h"
-#include "Common/GameState.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
+#include "Common/GameState.h"	// CustomSageEngine (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
 #include "GameLogic/Module/RA3AttachUpdate.h"
 
 namespace
@@ -84,9 +84,9 @@ void RA3BombardAreaUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "DelayMax", INI::parseDurationUnsignedInt, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_delayMax) },
 		{ "SpreadMin", INI::parseReal, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_spreadMin) },
 		{ "SpreadMax", INI::parseReal, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_spreadMax) },
-		{ "RA3DelayFramesMin", INI::parseInt, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_ra3DelayLo) },	// OpenCNC (E203 12-07, 8c BOMBARD_DRAW)
+		{ "RA3DelayFramesMin", INI::parseInt, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_ra3DelayLo) },	// CustomSageEngine (E203 12-07, 8c BOMBARD_DRAW)
 		{ "RA3DelayFramesMax", INI::parseInt, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_ra3DelayHi) },
-		{ "RA3UsePlayerStore", INI::parseBool, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_ra3UsePlayerStore) },	// OpenCNC (E241 12-13)
+		{ "RA3UsePlayerStore", INI::parseBool, nullptr, offsetof(RA3BombardAreaUpdateModuleData, m_ra3UsePlayerStore) },	// CustomSageEngine (E241 12-13)
 		{ nullptr, nullptr, nullptr, 0 }
 	};
 	p.add(dataFieldParse);
@@ -96,21 +96,21 @@ void RA3BombardAreaUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3BombardAreaUpdate::RA3BombardAreaUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
 	m_shots(0), m_nextFrame(0)
 {
-	// OpenCNC (rules 4, E228 12-11, the third cycle's L3 BOMBARD_OFFSETS: R49-25 (5), r49_result_C 2 (5); 76FAF0 76FB73 / 76FBA4, E1 + E2)
+	// CustomSageEngine (rules 4, E228 12-11, the third cycle's L3 BOMBARD_OFFSETS: R49-25 (5), r49_result_C 2 (5); 76FAF0 76FB73 / 76FBA4, E1 + E2)
 	// before its first wait, MaxShots offsets: x then y, each one logic draw in [-trunc(SpreadMax), trunc(SpreadMax)] (600A80: lo >= hi
 	// gives lo, no draw: the Orbital Refuse's 0..0 draws none). The original's quirks kept: SpreadMin (RadiusSpreadRange Low) not used;
-	// a square, its corners sqrt(2) x SpreadMax away. GGC_RA3_BOMBARD_OFFSETS_OLD=1: none (each shot draws its own, as before)
+	// a square, its corners sqrt(2) x SpreadMax away. CSE_RA3_BOMBARD_OFFSETS_OLD=1: none (each shot draws its own, as before)
 	if (ra3BombardOffsetsOn())
 	{
 		for (Int k = 0; k < getRA3BombardAreaUpdateModuleData()->m_maxShots; ++k)
 			m_ra3Offsets.push_back(ra3DrawOffset());
-		if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+		if (getenv("CSE_RA3_DRAW_ENTER_LOG") != nullptr && getenv("CSE_RA3_DRAW_ENTER_LOG")[0] == '1')
 			for (size_t k = 0; k < m_ra3Offsets.size(); ++k)
 				fprintf(stderr, "[drawenter] f%u %u %s: bombard offset %u: %d %d\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
 					getObject()->getTemplate()->getName().str(), (unsigned)k, (int)m_ra3Offsets[k].x, (int)m_ra3Offsets[k].y);
 	}
 	// (76FAF0: 76FBF7, 76FC0D, E1 + E2) then the first wait, one draw, in the original's frames; it wakes when that is over.
-	// GGC_RA3_BOMBARD_DRAW_OLD=1 (or no RA3DelayFramesMin): as before
+	// CSE_RA3_BOMBARD_DRAW_OLD=1 (or no RA3DelayFramesMin): as before
 	if (ra3BombardDrawOn() && getRA3BombardAreaUpdateModuleData()->m_ra3DelayLo >= 0)
 		m_nextFrame = TheGameLogic->getFrame() + ra3NextDelay();
 	else
@@ -133,28 +133,28 @@ UnsignedInt RA3BombardAreaUpdate::nextDelay() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW: R48C-23 / MCB1-4; 722A60 -> 6F0C80 -> 600A80, E1 + E2) see RA3PlayerPowers.h */
+/** CustomSageEngine (rules 4, E203 12-07, 8c BOMBARD_DRAW: R48C-23 / MCB1-4; 722A60 -> 6F0C80 -> 600A80, E1 + E2) see RA3PlayerPowers.h */
 //-------------------------------------------------------------------------------------------------
 Bool RA3BombardAreaUpdate::ra3BombardDrawOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_BOMBARD_DRAW_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_BOMBARD_DRAW_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
-/** OpenCNC (rules 4, E228 12-11, the third cycle's L3 BOMBARD_OFFSETS: R49-25 (5); 76FAF0 / 7AA030, E1 + E2) see RA3PlayerPowers.h */
+/** CustomSageEngine (rules 4, E228 12-11, the third cycle's L3 BOMBARD_OFFSETS: R49-25 (5); 76FAF0 / 7AA030, E1 + E2) see RA3PlayerPowers.h */
 Bool RA3BombardAreaUpdate::ra3BombardOffsetsOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_BOMBARD_OFFSETS_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_BOMBARD_OFFSETS_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
-/** OpenCNC (rules 4, E241 12-13, the third cycle's group 2 no. 15 BOMBARD_PLAYER_STORE: R50-39 = R50B-28 .. R50B-30; 759260 the writer,
-	722A60 the reader, E2) GGC_RA3_BOMBARD_PLAYER_STORE_OLD: the players' stores (Player::ra3StorePush): what the magnetic satellite lifts
+/** CustomSageEngine (rules 4, E241 12-13, the third cycle's group 2 no. 15 BOMBARD_PLAYER_STORE: R50-39 = R50B-28 .. R50B-30; 759260 the writer,
+	722A60 the reader, E2) CSE_RA3_BOMBARD_PLAYER_STORE_OLD: the players' stores (Player::ra3StorePush): what the magnetic satellite lifts
 	to DeathHeight is pushed, a BombardArea with RA3UsePlayerStore fires only while its player's store has any. =1: the HEAD's (no store
 	written, UsePlayerStore not read) */
 static Bool ra3PlayerStoreOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_BOMBARD_PLAYER_STORE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_BOMBARD_PLAYER_STORE_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -176,17 +176,17 @@ static void ra3StoreSucked(const Object *satellite, const Object *victim)
 	if (p == nullptr)
 		return;
 	RA3Player::of(p)->ra3StorePush(victim->getTemplate()->getName());
-	if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+	if (getenv("CSE_RA3_DRAW_ENTER_LOG") != nullptr && getenv("CSE_RA3_DRAW_ENTER_LOG")[0] == '1')
 		fprintf(stderr, "[drawenter] f%u %u %s: store of player %d takes %s (%u now)\n", TheGameLogic->getFrame(), (unsigned)satellite->getID(),
 			satellite->getTemplate()->getName().str(), (int)p->getPlayerIndex(), victim->getTemplate()->getName().str(), RA3Player::of(p)->ra3StoreCount());
 }
 
-/// OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 SUCK_DESTROY: R51-83 = R51E-70, 759260 75931F..75934A call 4EE150, E2 + E1;
-/// DEFERRED E241-D5) a Red Alert 3 game of rules 4 with GGC_RA3_SUCK_DESTROY_OLD not 1: what the magnetic satellite lifts to DeathHeight is
+/// CustomSageEngine (rules 4, E257 12-14, the fourth cycle's no. 7 SUCK_DESTROY: R51-83 = R51E-70, 759260 75931F..75934A call 4EE150, E2 + E1;
+/// DEFERRED E241-D5) a Red Alert 3 game of rules 4 with CSE_RA3_SUCK_DESTROY_OLD not 1: what the magnetic satellite lifts to DeathHeight is
 /// destroyed (ra3SuckDone), not killed. =1: kill(), as before
 static Bool ra3SuckDestroyOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SUCK_DESTROY_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SUCK_DESTROY_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -207,7 +207,7 @@ static void ra3SuckDone(Object *o)
 		if (const RA3AttachUpdate *at = RA3AttachUpdate::of(a))
 			if (a != o && at->getParentID() == o->getID())
 				attached.push_back(a);
-	if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+	if (getenv("CSE_RA3_DRAW_ENTER_LOG") != nullptr && getenv("CSE_RA3_DRAW_ENTER_LOG")[0] == '1')
 		fprintf(stderr, "[drawenter] f%u %u %s: lifted to its death height: destroyed (759260), %u attached with it\n", TheGameLogic->getFrame(),
 			(unsigned)o->getID(), o->getTemplate()->getName().str(), (unsigned)attached.size());
 	for (Object *a : attached)
@@ -230,7 +230,7 @@ UnsignedInt RA3BombardAreaUpdate::ra3NextDelay() const
 	const RA3BombardAreaUpdateModuleData *d = getRA3BombardAreaUpdateModuleData();
 	const Int r = d->m_ra3DelayHi <= d->m_ra3DelayLo ? d->m_ra3DelayLo : GameLogicRandomValue(d->m_ra3DelayLo, d->m_ra3DelayHi);
 	const Int step = LOGICFRAMES_PER_SECOND >= 30 ? LOGICFRAMES_PER_SECOND / 15 : 1;
-	if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+	if (getenv("CSE_RA3_DRAW_ENTER_LOG") != nullptr && getenv("CSE_RA3_DRAW_ENTER_LOG")[0] == '1')
 		fprintf(stderr, "[drawenter] f%u %u %s: bombard wait %d (of %d..%d)\n", TheGameLogic->getFrame(), (unsigned)getObject()->getID(),
 			getObject()->getTemplate()->getName().str(), (int)r, (int)d->m_ra3DelayLo, (int)d->m_ra3DelayHi);
 	return r > 0 ? (UnsignedInt)(r * step) : 0;
@@ -241,29 +241,29 @@ UpdateSleepTime RA3BombardAreaUpdate::update()
 {
 	const RA3BombardAreaUpdateModuleData *d = getRA3BombardAreaUpdateModuleData();
 	Object *obj = getObject();
-	// (722A60, E1) only its shots are counted: while a dead one is still there it goes on. GGC_RA3_BOMBARD_DEAD_OLD=1: a dead one stops, as before
-	const char *deadOld = GGC_LOGIC_ENV("GGC_RA3_BOMBARD_DEAD_OLD");
+	// (722A60, E1) only its shots are counted: while a dead one is still there it goes on. CSE_RA3_BOMBARD_DEAD_OLD=1: a dead one stops, as before
+	const char *deadOld = CSE_LOGIC_ENV("CSE_RA3_BOMBARD_DEAD_OLD");
 	const Bool deadStops = !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (deadOld != nullptr && deadOld[0] == '1');
 	if ((deadStops && obj->isEffectivelyDead()) || m_shots >= d->m_maxShots)
 		return UPDATE_SLEEP_FOREVER;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (now < m_nextFrame)
 		return UPDATE_SLEEP(m_nextFrame - now);
-	// OpenCNC (rules 4, E241 12-13, group 2 no. 15 BOMBARD_PLAYER_STORE: R50-39; 722A7B-722AB1, E2) UsePlayerStore: before each shot its
+	// CustomSageEngine (rules 4, E241 12-13, group 2 no. 15 BOMBARD_PLAYER_STORE: R50-39; 722A7B-722AB1, E2) UsePlayerStore: before each shot its
 	// player's store is looked at (peeked, nothing taken); empty: asleep for good (0x3FFFFFFF), no shot, no draw; a player without a store
-	// (no spell book with a StoreTemplateIDBehavior: 722A81's 0) fires as before. GGC_RA3_BOMBARD_PLAYER_STORE_OLD=1: not read
+	// (no spell book with a StoreTemplateIDBehavior: 722A81's 0) fires as before. CSE_RA3_BOMBARD_PLAYER_STORE_OLD=1: not read
 	if (d->m_ra3UsePlayerStore && ra3PlayerStoreOn())
 		if (const Player *p = ra3StoreOwner(obj))
 			if (RA3Player::of(p)->ra3StoreCount() == 0)
 			{
-				if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+				if (getenv("CSE_RA3_DRAW_ENTER_LOG") != nullptr && getenv("CSE_RA3_DRAW_ENTER_LOG")[0] == '1')
 					fprintf(stderr, "[drawenter] f%u %u %s: bombard shot %d: player %d's store empty, asleep\n", now, (unsigned)obj->getID(),
 						obj->getTemplate()->getName().str(), (int)m_shots, (int)p->getPlayerIndex());
 				return UPDATE_SLEEP_FOREVER;
 			}
 	const WeaponTemplate *w = TheWeaponStore ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr;
-	// OpenCNC (rules 4, E228 12-11, L3 BOMBARD_OFFSETS: 7AA030, E2) the shot at its position plus the offset of this shot drawn as it was
-	// made (the table used up -- a save of version 1 -- two draws now, as 7AA030), its own z, nothing drawn. GGC_RA3_BOMBARD_OFFSETS_OLD=1:
+	// CustomSageEngine (rules 4, E228 12-11, L3 BOMBARD_OFFSETS: 7AA030, E2) the shot at its position plus the offset of this shot drawn as it was
+	// made (the table used up -- a save of version 1 -- two draws now, as 7AA030), its own z, nothing drawn. CSE_RA3_BOMBARD_OFFSETS_OLD=1:
 	// below, as before
 	if (w && ra3BombardOffsetsOn())
 	{
@@ -271,7 +271,7 @@ UpdateSleepTime RA3BombardAreaUpdate::update()
 		Coord3D at = *obj->getPosition();
 		at.x += (Real)off.x;
 		at.y += (Real)off.y;
-		if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+		if (getenv("CSE_RA3_DRAW_ENTER_LOG") != nullptr && getenv("CSE_RA3_DRAW_ENTER_LOG")[0] == '1')
 			fprintf(stderr, "[drawenter] f%u %u %s: bombard shot %d at %.2f %.2f %.2f (offset %d %d)\n", now, (unsigned)obj->getID(),
 				obj->getTemplate()->getName().str(), (int)m_shots, at.x, at.y, at.z, (int)off.x, (int)off.y);
 		TheWeaponStore->createAndFireTempWeapon(w, obj, &at);
@@ -288,8 +288,8 @@ UpdateSleepTime RA3BombardAreaUpdate::update()
 		TheWeaponStore->createAndFireTempWeapon(w, obj, &at);
 	}
 	++m_shots;
-	// OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW: R48C-23 / MCB1-4, 722A60 -> 6F0C80 -> 600A80, E1 + E2) the next shot: one logic draw
-	// in [trunc(15 x Low), trunc(15 x High)] (lo >= hi: lo, no draw); 0: the next frame. GGC_RA3_BOMBARD_DRAW_OLD=1 (or no
+	// CustomSageEngine (rules 4, E203 12-07, 8c BOMBARD_DRAW: R48C-23 / MCB1-4, 722A60 -> 6F0C80 -> 600A80, E1 + E2) the next shot: one logic draw
+	// in [trunc(15 x Low), trunc(15 x High)] (lo >= hi: lo, no draw); 0: the next frame. CSE_RA3_BOMBARD_DRAW_OLD=1 (or no
 	// RA3DelayFramesMin): two draws, the second's, in ceil'd milliseconds, as before. (UsePlayerStore implemented above under E241.)
 	if (ra3BombardDrawOn() && d->m_ra3DelayLo >= 0)
 	{
@@ -314,14 +314,14 @@ void RA3BombardAreaUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3BombardAreaUpdate::xfer( Xfer *xfer )
 {
-	// OpenCNC (rules 4, E228 12-11, L3 BOMBARD_OFFSETS) 2: the offsets drawn as it was made (below)
+	// CustomSageEngine (rules 4, E228 12-11, L3 BOMBARD_OFFSETS) 2: the offsets drawn as it was made (below)
 	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );
 	xfer->xferInt( &m_shots );
 	xfer->xferUnsignedInt( &m_nextFrame );
-	// OpenCNC (rules 4, E228 12-11, L3 BOMBARD_OFFSETS) version 2: the offsets drawn as it was made (empty under =1 and rules 3)
+	// CustomSageEngine (rules 4, E228 12-11, L3 BOMBARD_OFFSETS) version 2: the offsets drawn as it was made (empty under =1 and rules 3)
 	if (version >= 2)
 	{
 		UnsignedShort n = (UnsignedShort)m_ra3Offsets.size();

@@ -16,10 +16,10 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3StateMachine.h -- OpenCNC: the AI state machine of Red Alert 3 / Uprising units (the four-line plan, S).
+// RA3StateMachine.h -- CustomSageEngine: the AI state machine of Red Alert 3 / Uprising units (the four-line plan, S).
 //
 // Generals' AIStateMachine and all its states stay as they are. Red Alert 3's units get their own machine, built from
-// AIUpdateInterface::makeStateMachine for objects of the Red Alert 3 rule set (OpenCNCRules::ruleSetOf). It derives from
+// AIUpdateInterface::makeStateMachine for objects of the Red Alert 3 rule set (CustomSageRules::ruleSetOf). It derives from
 // AIStateMachine because AIUpdateInterface and the states use its goal object / position / path; the RA3 states,
 // transitions and command layer (S3: a command state machine per kind of order, a weapon state machine per weapon slot,
 // abilities' fixed state sequences, passive states, stances; IDA round 11, batch 1) are defined here and only here.
@@ -40,8 +40,8 @@
 //   - Red Alert 3's states that Generals does not have (96 DoSpecialPower, 95 HoldFire, 93 Aggressive, 77 Garrisoned,
 //     107 ParachuteToGround ...) answer RA3_ONLY_BASE + their number to a reader of AIStateType: no Generals value, so no
 //     comparison holds (the user's caution, 10-31: never a "nearly the same" Generals state). Each such answer is
-//     written to the gap log once ("[ra3gap]", GGC_RA3_GAP=1). None of them is defined yet (S3-1 on).
-// GGC_RA3_FSM_LOG=1 prints, for every AI object created, which machine it got.
+//     written to the gap log once ("[ra3gap]", CSE_RA3_GAP=1). None of them is defined yet (S3-1 on).
+// CSE_RA3_FSM_LOG=1 prints, for every AI object created, which machine it got.
 
 #pragma once
 
@@ -94,13 +94,13 @@ public:
 	virtual StateID aiStateTypeOf( StateID machineState ) const override { return RA3States::toGenerals( machineState ); }
 };
 
-/// OpenCNC (S3-2): Red Alert 3's "allowed to fire a frame ahead" (firesOnEntry) for this object (its rule set);
-/// GGC_RA3_FSM_PERMIT_OLD=1: as Generals (the aim and the fire states take turns while the weapon reloads, so a shot
+/// CustomSageEngine (S3-2): Red Alert 3's "allowed to fire a frame ahead" (firesOnEntry) for this object (its rule set);
+/// CSE_RA3_FSM_PERMIT_OLD=1: as Generals (the aim and the fire states take turns while the weapon reloads, so a shot
 /// waits for every other frame)
 Bool ra3WeaponPermit(const Object *obj);
 /// (S3-2) an aim's check passed this frame: FALSE while the weapon is between shots or reloading (it keeps aiming);
 /// fireOnEntry: whether it passed the frame before too (permitFrame: the last frame it passed)
 Bool ra3AimPermits(const Weapon *weapon, UnsignedInt &permitFrame, Bool &fireOnEntry);
 /// (S3-2, IDA round 13 sec. 13.6.1) Red Alert 3's attack turns the body towards the target while the turret aims;
-/// GGC_RA3_FSM_BODYAIM_OLD=1: not (Generals)
+/// CSE_RA3_FSM_BODYAIM_OLD=1: not (Generals)
 Bool ra3BodyAims(const Object *obj);

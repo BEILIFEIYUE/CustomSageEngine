@@ -78,7 +78,7 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/SpawnBehavior.h"
 #include "GameLogic/TerrainLogic.h"
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
 #define RATIONALIZE_ATTACK_RANGE
 #define ATTACK_RANGE_IS_2D
@@ -3270,7 +3270,7 @@ void ZHWeapon::processRequestAssistance( const Object *requestingObject, Object 
 	projectile->getDrawable()->setDrawableHidden(false);
 	projectile->setTransformMatrix(&worldTransform);
 	projectile->setPosition(&worldPos);
-	if( !GameLogicExtension::current().sinksExperience( projectile, launcher ) )	// OpenCNC
+	if( !GameLogicExtension::current().sinksExperience( projectile, launcher ) )	// CustomSageEngine
 		projectile->getExperienceTracker()->setExperienceSink( launcher->getID() );
 
 	const PhysicsBehavior* launcherPhys = launcher->getPhysics();

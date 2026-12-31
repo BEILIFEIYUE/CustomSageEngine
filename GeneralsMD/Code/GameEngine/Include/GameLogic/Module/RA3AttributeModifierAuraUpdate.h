@@ -33,16 +33,16 @@ public:
 	Real m_range = 0.0f;
 	WeaponObjectFilter m_filter;
 	Bool m_allowSelf = FALSE;
-	Bool m_allowPowerWhenAttacking = TRUE;	///< OpenCNC (RAU 0x00756520, +104 AllowPowerWhenAttacking)
-	// OpenCNC (rules 4, E101 11-30, the garrison aura package) the original's other fields (read only under rules 4)
-	Bool m_ra3ContainedOnly = FALSE;      ///< AffectContainedOnly (GGC_RA3_AURA_CONTAINED_OLD)
-	Bool m_ra3AttacheeOnly = FALSE;       ///< AffectAttacheeOnly (GGC_RA3_AURA_CONTAINED_OLD)
-	Bool m_ra3HordeMembersOnly = FALSE;   ///< AffectHordeMembersOnly (GGC_RA3_AURA_CONTAINED_OLD)
-	std::vector<AsciiString> m_ra3RequiredStatus;   ///< RequiredObjectStatusFlags, Red Alert 3's names (GGC_RA3_AURA_COND_OLD)
-	Bool m_ra3RunWhileDead = FALSE;       ///< RunWhileDead (GGC_RA3_AURA_COND_OLD)
-	Int m_ra3MaxActiveRank = 0;           ///< MaxActiveRank, 0: none (GGC_RA3_AURA_COND_OLD)
-	UnsignedInt m_ra3AntiCategory = 0;    ///< AntiCategory, bit c: category c (GGC_RA3_AURA_COND_OLD)
-	Real m_ra3RefreshSeconds = -1.0f;     ///< RefreshDelay in seconds as the data holds it, -1: not given (GGC_RA3_AURA_STAGGER_OLD)
+	Bool m_allowPowerWhenAttacking = TRUE;	///< CustomSageEngine (RAU 0x00756520, +104 AllowPowerWhenAttacking)
+	// CustomSageEngine (rules 4, E101 11-30, the garrison aura package) the original's other fields (read only under rules 4)
+	Bool m_ra3ContainedOnly = FALSE;      ///< AffectContainedOnly (CSE_RA3_AURA_CONTAINED_OLD)
+	Bool m_ra3AttacheeOnly = FALSE;       ///< AffectAttacheeOnly (CSE_RA3_AURA_CONTAINED_OLD)
+	Bool m_ra3HordeMembersOnly = FALSE;   ///< AffectHordeMembersOnly (CSE_RA3_AURA_CONTAINED_OLD)
+	std::vector<AsciiString> m_ra3RequiredStatus;   ///< RequiredObjectStatusFlags, Red Alert 3's names (CSE_RA3_AURA_COND_OLD)
+	Bool m_ra3RunWhileDead = FALSE;       ///< RunWhileDead (CSE_RA3_AURA_COND_OLD)
+	Int m_ra3MaxActiveRank = 0;           ///< MaxActiveRank, 0: none (CSE_RA3_AURA_COND_OLD)
+	UnsignedInt m_ra3AntiCategory = 0;    ///< AntiCategory, bit c: category c (CSE_RA3_AURA_COND_OLD)
+	Real m_ra3RefreshSeconds = -1.0f;     ///< RefreshDelay in seconds as the data holds it, -1: not given (CSE_RA3_AURA_STAGGER_OLD)
 	Bool m_ra3ShowDebugCircle = FALSE;    ///< ShowDebugCircle
 	Bool m_startsActive = TRUE;           ///< (+97) InitiallyActive
 	RA3UpgradeMuxData m_upgradeMuxData;   ///< what starts it otherwise
@@ -66,9 +66,9 @@ public:
 
 	/// (rules 4, E101 11-30, the garrison aura package) its parts: the new way in a Red Alert 3 game of rules 4 unless their
 	/// _OLD switch is 1
-	static Bool containedOn();   ///< GGC_RA3_AURA_CONTAINED_OLD
-	static Bool condOn();        ///< GGC_RA3_AURA_COND_OLD
-	static Bool staggerOn();     ///< GGC_RA3_AURA_STAGGER_OLD
+	static Bool containedOn();   ///< CSE_RA3_AURA_CONTAINED_OLD
+	static Bool condOn();        ///< CSE_RA3_AURA_COND_OLD
+	static Bool staggerOn();     ///< CSE_RA3_AURA_STAGGER_OLD
 
 private:
 	/// (rules 4, E101 11-30: 722860) its modifier on one target, when its filter takes it (and, the conditions on, 722860's)

@@ -178,7 +178,7 @@ public:
 	void friend_setPrevObject(Object* obj) { m_prev = obj; }
 
 	void updateObjValuesFromMapProperties(Dict* properties);			///< Brings in properties set in the editor.
-	/// OpenCNC (2026-11-04): the drawable's part of that (time of day, weather, the ambient sound), also for a drawable
+	/// CustomSageEngine (2026-11-04): the drawable's part of that (time of day, weather, the ambient sound), also for a drawable
 	/// without an object (a map's ambient sounds, GameLogic::startNewGame)
 	static void updateDrawableValuesFromMapProperties(Drawable *drawable, Dict *properties);
 
@@ -256,7 +256,7 @@ public:
 
 	Player* getControllingPlayer() const;
 	Relationship getRelationship(const Object *that) const;
-	/// (OpenCNC, R11.4) while the interface weighs an order on an object the local player sees only in the fog (a later
+	/// (CustomSageEngine, R11.4) while the interface weighs an order on an object the local player sees only in the fog (a later
 	/// game's pictures of what he last saw: its cursor, the order it makes), that object counts as being of the team it was
 	/// then: its player and its relationships (getControllingPlayer, getRelationship). Set and cleared by the interface
 	/// around that (CommandTranslator::evaluateContextCommand); never set while the logic runs. Null: none
@@ -450,7 +450,7 @@ public:
 	Real getShroudClearingRange() const;				///< How far do you clear shroud?
 	void setShroudClearingRange( Real newShroudClearingRange );	///< Access to setting someone's clear shroud distance
 	void setVisionSpied(Bool setting, Int byWhom);///< Change who is looking through our eyes
-	PlayerMaskType getVisionSpiedMask() const { return m_visionSpiedMask; }	///< OpenCNC: who is looking through our eyes
+	PlayerMaskType getVisionSpiedMask() const { return m_visionSpiedMask; }	///< CustomSageEngine: who is looking through our eyes
 
 	// Both of these calls are intended to only be used by TerrainLogic, specifically setActiveBoundary()
 	void friend_prepareForMapBoundaryAdjust();
@@ -505,7 +505,7 @@ public:
 	Real getLargestWeaponRange() const;
 	UnsignedInt getMostPercentReadyToFireAnyWeapon() const;
 
-	Int getWeaponSlotCount() const { return m_weaponSet->getSlotCount(); }		///< OpenCNC: how many slots its weapon set has
+	Int getWeaponSlotCount() const { return m_weaponSet->getSlotCount(); }		///< CustomSageEngine: how many slots its weapon set has
 	Weapon* getWeaponInWeaponSlot(WeaponSlotType wslot) const { return m_weaponSet->getWeaponInWeaponSlot(wslot); }
 	WeaponSet *getWeaponSet() const { return m_weaponSet; }
 	UnsignedInt getWeaponInWeaponSlotCommandSourceMask( WeaponSlotType wSlot ) const { return m_weaponSet->getNthCommandSourceMask( wSlot ); }

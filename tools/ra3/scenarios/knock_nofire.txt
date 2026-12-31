@@ -1,5 +1,5 @@
-# knock_nofire (E252 12-14 phase A, the fourth cycle's no. 2 "knock-down and the throw": GGC_RA3_KNOCK_NOFIRE_OLD, a sub-switch of
-# GGC_RA3_KNOCKDOWN_NODISABLE_OLD; R51-05 = R51A-17, r51_result_A-cont 4-2 (a): 759DF0's third gate 759E21-759E36, the shooter's MC 228
+# knock_nofire (E252 12-14 phase A, the fourth cycle's no. 2 "knock-down and the throw": CSE_RA3_KNOCK_NOFIRE_OLD, a sub-switch of
+# CSE_RA3_KNOCKDOWN_NODISABLE_OLD; R51-05 = R51A-17, r51_result_A-cont 4-2 (a): 759DF0's third gate 759E21-759E36, the shooter's MC 228
 # STUNNED_FLAILING / 229 STUNNED -> no fire request, E2, checked again by the analysis session). Rules 4, as the original: a unit thrown by
 # a Peacekeeper's shotgun asks no shot while it is in the air or lies; getting up (230) is no gate.
 #  v: a Hammer (turret weapon: TurretAI's AIM request) attacking the Guardian tg, thrown by p1 at about 15 (shock_kinds' geometry: its
@@ -9,7 +9,7 @@
 #     e252tk1): d no shot to 36 (and with only KNOCK_AI_FREEZE_OLD=1: the gate; it fires once getting up, by 49); =1 (NOFIRE_OLD) it may
 #     fire lying, its machine run (o) or held with the attack roots' request asked on (KNOCK_AI_FREEZE's RA3FireRound::heldRequest, n:
 #     e252tk1 none, its body turned away by the throw).
-# The process: GGC_RA3_KNOCK_LOG=1 "[ra3knock] .. fire request held" lines for v and e in d (none in o; e252tk1: 37 in d). The values:
+# The process: CSE_RA3_KNOCK_LOG=1 "[ra3knock] .. fire request held" lines for v and e in d (none in o; e252tk1: 37 in d). The values:
 # the calibrations e252tk1 / e252tk2 (d o n a s g).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
 # without graphics: -headless -noFPSLimit.
@@ -38,12 +38,12 @@ every 5: report v e
 16: measure v
 16: measure e
 # (12-27, 200) v is not thrown: its ShockwaveResistance 90 is more than the shotgun's ShockWaveAmount 50 (79C240, E1; the user, 12-20), so it fires on. It was 0
-33: ifr4new GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD expect v shots = 1
-33: ifr4old GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD ifr4new GGC_RA3_KNOCK_NOFIRE_OLD expect v shots = 0
-33: ifr4old GGC_RA3_SHOCK_RESIST_THRESHOLD_OLD ifr4old GGC_RA3_KNOCK_NOFIRE_OLD expect v shots = 1
-36: ifr4new GGC_RA3_KNOCK_NOFIRE_OLD expect e shots = 0
-36: ifr4old GGC_RA3_KNOCK_NOFIRE_OLD ifr4old GGC_RA3_KNOCK_AI_FREEZE_OLD expect e shots = 1
-36: ifr4old GGC_RA3_KNOCK_NOFIRE_OLD ifr4new GGC_RA3_KNOCK_AI_FREEZE_OLD expect e shots = 0
+33: ifr4new CSE_RA3_SHOCK_RESIST_THRESHOLD_OLD expect v shots = 1
+33: ifr4old CSE_RA3_SHOCK_RESIST_THRESHOLD_OLD ifr4new CSE_RA3_KNOCK_NOFIRE_OLD expect v shots = 0
+33: ifr4old CSE_RA3_SHOCK_RESIST_THRESHOLD_OLD ifr4old CSE_RA3_KNOCK_NOFIRE_OLD expect v shots = 1
+36: ifr4new CSE_RA3_KNOCK_NOFIRE_OLD expect e shots = 0
+36: ifr4old CSE_RA3_KNOCK_NOFIRE_OLD ifr4old CSE_RA3_KNOCK_AI_FREEZE_OLD expect e shots = 1
+36: ifr4old CSE_RA3_KNOCK_NOFIRE_OLD ifr4new CSE_RA3_KNOCK_AI_FREEZE_OLD expect e shots = 0
 # getting up: no gate (the turret fires once)
 34: measure v
 55: expect v shots = 1

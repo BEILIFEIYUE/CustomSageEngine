@@ -1,4 +1,4 @@
-// RA3PrematureDischargeSpecialPowerOld.inl: the discharge first, then the power (GGC_RA3_DISCHARGE_POWER_OLD=1). Part of RA3PrematureDischargeSpecialPower.cpp
+// RA3PrematureDischargeSpecialPowerOld.inl: the discharge first, then the power (CSE_RA3_DISCHARGE_POWER_OLD=1). Part of RA3PrematureDischargeSpecialPower.cpp
 
 //-------------------------------------------------------------------------------------------------
 void RA3PrematureDischargeSpecialPower::doSpecialPowerOld( UnsignedInt commandOptions )

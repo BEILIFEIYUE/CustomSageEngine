@@ -783,7 +783,7 @@ void ResolutionDialogUpdate()
 /** Main menu update method */
 //-------------------------------------------------------------------------------------------------
 void DownloadMenuUpdate( WindowLayout *layout, void *userData );
-// OpenCNC test hook: OPENCNC_TEST_OPTIONS=1 (or =graphics, for its graphics panel) opens the
+// CustomSageEngine test hook: CSE_TEST_OPTIONS=1 (or =graphics, for its graphics panel) opens the
 // options menu a few seconds after the main menu is up -- to look at the menu without a mouse.
 static void testOpenOptionsMenu()
 {
@@ -793,7 +793,7 @@ static void testOpenOptionsMenu()
 		return;
 	done = TRUE;
 	char value[32];
-	if (GetEnvironmentVariableA("OPENCNC_TEST_OPTIONS", value, sizeof(value)) == 0)
+	if (GetEnvironmentVariableA("CSE_TEST_OPTIONS", value, sizeof(value)) == 0)
 		return;
 	WindowLayout *optLayout = TheShell->getOptionsLayout(TRUE);
 	if (optLayout)

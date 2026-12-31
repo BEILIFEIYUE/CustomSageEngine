@@ -47,7 +47,7 @@ namespace
 {
 static Bool ra3TechRotatedRangeLinesOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_TECH_ROTATED_RANGE_LINES_OLD");
 	return (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	        !(v != nullptr && v[0] == '1')) ? TRUE : FALSE;
 }
@@ -67,17 +67,17 @@ Bool isOneOf(const Object *obj, const std::vector<AsciiString> &things)
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
-/// Red Alert 3's own steps (79B240, 79B360, 79B450, 7ACF20, 7ACF50, 7ACFD0, 7AD0D0). GGC_RA3_TECH_STEPS_OLD=1, one of the older switches,
+/// Red Alert 3's own steps (79B240, 79B360, 79B450, 7ACF20, 7ACF50, 7ACFD0, 7AD0D0). CSE_RA3_TECH_STEPS_OLD=1, one of the older switches,
 /// Command & Conquer 3 and Kane's Wrath: RA3TechUpgradeOld.inl, RA3TechUpgradeReceiverOld.inl
 Bool RA3TechUpgrade::ownSteps()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TECH_STEPS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TECH_STEPS_OLD");
 	return Sage::isRedAlert3Family() && RA3TechUpgradeReceiver::ra3TechSourceOn() && ra3TechRotatedRangeLinesOn() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 /// (78B1D1, 79B52F -> 4D5400, 6DE540, E1; Uprising 4DBCE0, 7A0520, 7A0631, E1 + E2) between players only his own. In a mission nobody asks whose it is
-/// but the ObjectFilter, and the data's eight all say ALLIES (4D93C0: himself too): an ally's as well. GGC_RA3_TECH_ALLY_OLD=1 / GGC_RA3_TECH_ALLIES_OLD=1: only his own
+/// but the ObjectFilter, and the data's eight all say ALLIES (4D93C0: himself too): an ally's as well. CSE_RA3_TECH_ALLY_OLD=1 / CSE_RA3_TECH_ALLIES_OLD=1: only his own
 static Bool techServes(const Object *obj, const Player *of)
 {
 	const Player *its = obj->getControllingPlayer();
@@ -85,8 +85,8 @@ static Bool techServes(const Object *obj, const Player *of)
 		return TRUE;
 	if (its == nullptr || of == nullptr || !Sage::isRedAlert3Family() ||
 	    !(TheGameLogic->isInSinglePlayerGame() || RA3Game::isTestMission()) ||
-	    !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TECH_ALLY_OLD")) ||
-	    !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TECH_ALLIES_OLD")))
+	    !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_TECH_ALLY_OLD")) ||
+	    !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_TECH_ALLIES_OLD")))
 		return FALSE;
 	return of->getRelationship(obj->getTeam()) == ALLIES;
 }
@@ -100,7 +100,7 @@ std::vector<Object *> RA3TechUpgrade::reach(const Object *from, const Player *of
 	const Real ball = rectangular ? sqrtf(radius * radius + radius * radius) : radius;
 	// TECH_REACH (78B0C0, 79B450; 9946B0, E1): the living whose circle comes that near on the ground, however high they are, with their middle no
 	// farther than the radius along either axis: the map's, or its own when it is RECTANGULAR. Before (=1): by their middle, in a ball
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TECH_REACH_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TECH_REACH_OLD");
 	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 	{
 		SimpleObjectIterator *about = ThePartitionManager->iterateObjectsInRange(from->getPosition(), ball, FROM_BOUNDINGSPHERE_2D, nullptr, order);
@@ -307,19 +307,19 @@ void RA3TechUpgrade::ra3SourceWell()
 
 //-------------------------------------------------------------------------------------------------
 /// (78B520, 776430, E1) a receiver takes a source or leaves it, whoever saw to that: it goes on that one's list (7763B0) or off it (759C90).
-/// GGC_RA3_TECH_LIST_OLD=1: only those it handed it to are on it, and they stay on it
+/// CSE_RA3_TECH_LIST_OLD=1: only those it handed it to are on it, and they stay on it
 Bool RA3TechUpgrade::listsAllItServes()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TECH_LIST_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TECH_LIST_OLD");
 	return ownSteps() && !(old != nullptr && old[0] == '1');
 }
 
 /// (7AE860: 7AEB2F before 7AEBA4; 745A50: 745CDE before 745D59, E1: the original's own fault) a disabling and its end are told before the status 141
 /// POWERED_DOWN_EMP is put on or taken off, and 79B450 asks the status only: one that is just being stopped may still be chosen, one that has just
-/// come back is not, and what was built meanwhile goes without. GGC_RA3_TECH_EMP_ORDER_OLD=1: the other way round
+/// come back is not, and what was built meanwhile goes without. CSE_RA3_TECH_EMP_ORDER_OLD=1: the other way round
 Bool RA3TechUpgrade::statusAfterNotice()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TECH_EMP_ORDER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TECH_EMP_ORDER_OLD");
 	return ownSteps() && !(old != nullptr && old[0] == '1');
 }
 
@@ -345,11 +345,11 @@ void RA3TechUpgrade::noteServed(ObjectID source, const RA3UpgradeTemplate *upgra
 
 //-------------------------------------------------------------------------------------------------
 /// (7ACFD0, E1) one that does not work now: those it is the source of look for another. (None: they keep it, of a broken source.) Only those on
-/// its list, and none after a loaded game: the original's own. GGC_RA3_TECH_HANDED_OLD=1: all in its reach
+/// its list, and none after a loaded game: the original's own. CSE_RA3_TECH_HANDED_OLD=1: all in its reach
 void RA3TechUpgrade::sourceOut()
 {
 	const ObjectID self = getObject()->getID();
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TECH_HANDED_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TECH_HANDED_OLD");
 	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 	{
 		const RA3UpgradeTemplate *upgrade = isAlreadyUpgraded() ? handsOn() : nullptr;
@@ -422,5 +422,5 @@ void RA3TechUpgrade::ra3NoteDisabled( Object *obj, DisabledType type, Bool on )
 }
 
 //-------------------------------------------------------------------------------------------------
-// GGC_RA3_TECH_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+// CSE_RA3_TECH_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
 #include "RA3TechUpgradeOld.inl"

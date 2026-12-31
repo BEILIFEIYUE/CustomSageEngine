@@ -7,7 +7,7 @@
 # c2 40 north, c3 80 east.
 #  new: the Dying gone two frames after it is made (e258ck3: logic 14 = t 12 "the wreck goes off", c1 dead at 12; gone by 13), one Collapse,
 #  c1 and c2 dead, c3 alive; =1 (the HEAD's): it stays (its slow death takes it later), no Collapse, all three alive.
-# The process: GGC_RA3_ABILITY=1's [ra3ability] "the wreck goes off (WRECK_DETONATE), 0.00 above the ground" in d, none in o.
+# The process: CSE_RA3_ABILITY=1's [ra3ability] "the wreck goes off (WRECK_DETONATE), 0.00 above the ground" in d, none in o.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (kirov_wreck's flat grass: anchor); without graphics: -headless
 # -noFPSLimit.
 timebase: 15
@@ -20,15 +20,15 @@ timebase: 15
 10: spawn wk enemy SovietBomberAircraft_Dying near start -420 0 facing 0 nosolid
 every 1: within 9 16 report c1 c2 c3
 11: expect objects SovietBomberAircraft_Dying = 1
-13: ifr4new GGC_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Dying = 0
-13: ifr4new GGC_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Collapse = 1
-30: ifr4new GGC_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Dying = 0
-30: ifr4old GGC_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Dying = 1
-30: ifr4new GGC_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Collapse = 1
-30: ifr4old GGC_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Collapse = 0
-30: ifr4new GGC_RA3_WRECK_DETONATE_OLD expect c1 dead
-30: ifr4new GGC_RA3_WRECK_DETONATE_OLD expect c2 dead
-30: ifr4old GGC_RA3_WRECK_DETONATE_OLD expect c1 alive
-30: ifr4old GGC_RA3_WRECK_DETONATE_OLD expect c2 alive
+13: ifr4new CSE_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Dying = 0
+13: ifr4new CSE_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Collapse = 1
+30: ifr4new CSE_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Dying = 0
+30: ifr4old CSE_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Dying = 1
+30: ifr4new CSE_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Collapse = 1
+30: ifr4old CSE_RA3_WRECK_DETONATE_OLD expect objects SovietBomberAircraft_Collapse = 0
+30: ifr4new CSE_RA3_WRECK_DETONATE_OLD expect c1 dead
+30: ifr4new CSE_RA3_WRECK_DETONATE_OLD expect c2 dead
+30: ifr4old CSE_RA3_WRECK_DETONATE_OLD expect c1 alive
+30: ifr4old CSE_RA3_WRECK_DETONATE_OLD expect c2 alive
 30: expect c3 alive
 31: quit

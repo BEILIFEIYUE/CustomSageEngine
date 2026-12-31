@@ -1,4 +1,4 @@
--- shell/profiles.lua -- OpenCNC: Profile Manager (feg_m_profileManager), controller of "feg_m_profilemanager".
+-- shell/profiles.lua -- CustomSageEngine: Profile Manager (feg_m_profileManager), controller of "feg_m_profilemanager".
 --
 -- Screen structure & behaviour (matching feg_m_profileManager):
 --   - ScreenTitleBarSymbol ($PROFILE_MANAGER_SCREEN_TITLE -> "PROFILE MANAGER" / "用户档管理")

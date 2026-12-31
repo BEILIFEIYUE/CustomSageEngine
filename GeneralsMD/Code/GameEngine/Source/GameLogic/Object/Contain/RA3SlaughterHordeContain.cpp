@@ -55,13 +55,13 @@ void parseSlaughterHordeFilter(INI *ini, void *instance, void *, const void *)
 
 Bool slaughterHordeLog()
 {
-	static const Bool on = getenv("GGC_RA3_SLAUGHTER_LOG") != nullptr && getenv("GGC_RA3_SLAUGHTER_LOG")[0] == '1';
+	static const Bool on = getenv("CSE_RA3_SLAUGHTER_LOG") != nullptr && getenv("CSE_RA3_SLAUGHTER_LOG")[0] == '1';
 	return on;
 }
 
 Bool slaughterHordeFrozenOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SLAUGHTER_FROZEN_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SLAUGHTER_FROZEN_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 } // namespace
@@ -97,7 +97,7 @@ RA3SlaughterHordeContain::~RA3SlaughterHordeContain() {}
 
 Bool RA3SlaughterHordeContain::ra3On()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SLAUGHTER_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SLAUGHTER_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -108,8 +108,8 @@ Bool RA3SlaughterHordeContain::isVictim( const Object *obj ) const
 }
 
 /** (6E7F90, E1) not into one that is packing or disabled; what can drive on the ground, or into one over water what can swim; and the filter.
-	* (CanAlwaysEnterStatus: no data has it.) GGC_RA3_CONTAIN_WHO_OLD=1: any locomotor, and a dead one, one that is built or sold takes none.
-	* (7E37A0, 7E37D0 -> 7E3720, E1) any locomotor of any set of its template counts. GGC_RA3_SLAUGHTER_SETS_OLD=1: of the set it uses now */
+	* (CanAlwaysEnterStatus: no data has it.) CSE_RA3_CONTAIN_WHO_OLD=1: any locomotor, and a dead one, one that is built or sold takes none.
+	* (7E37A0, 7E37D0 -> 7E3720, E1) any locomotor of any set of its template counts. CSE_RA3_SLAUGHTER_SETS_OLD=1: of the set it uses now */
 Bool RA3SlaughterHordeContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
 {
 	if (CC3KWContainExtensions::kwContainUpgradeOn())
@@ -126,7 +126,7 @@ Bool RA3SlaughterHordeContain::isValidContainerFor( const Object *obj, Bool chec
 	if (!whoOn())
 		return !us->isEffectivelyDead() && !us->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) && !us->testStatus(OBJECT_STATUS_SOLD);
 	const Bool atSea = RA3WeaponStatuses::isOn(us, "OVER_WATER");
-	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SLAUGHTER_SETS_OLD")))
+	if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SLAUGHTER_SETS_OLD")))
 	{
 		const UnsignedInt GROUND = 1u << 0, SEA = (1u << 1) | (1u << 7);		// (the data's: WATER, DEEP_WATER)
 		return !RA3WeaponStatuses::isOn(us, "UNPACKING") && (RA3ConquerMetrics::locomotorSurfaces(obj->getTemplate()) & (atSea ? SEA : GROUND)) != 0;

@@ -3,7 +3,7 @@
 # tools/runwin.sh; build/claude-jobs/pf/fullpar.sh uses it for the whole verification cycle).
 # A set file holds one run per line: a complete shell command as the full-cycle jobs write them, which starts the game
 # once and writes its own .out / .err / .exit, e.g.
-#   GGC_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd ... -ra3scenario X.txt > D/x.out 2> D/x.err; echo "exit $?" > D/x.exit
+#   CSE_CRC_LOG=1 timeout -k 5 150 "$EXE" -setCwd ... -ra3scenario X.txt > D/x.out 2> D/x.err; echo "exit $?" > D/x.exit
 # Empty lines and lines starting with # are skipped; "-" (or no file) reads stdin. Each line runs with bash -c in the
 # caller's environment, so the variables it uses ($EXE, $ZH, $Q, ...) must be exported, and in the caller's folder.
 # All the sets given share one pool of N workers. The runs start longest first (their durations in earlier calls:

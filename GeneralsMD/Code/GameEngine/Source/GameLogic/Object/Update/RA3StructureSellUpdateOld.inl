@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3StructureSellUpdateOld.inl -- RA3StructureSellUpdate before its steps were Red Alert 3's own (GGC_RA3_SELL_STEPS_OLD=1), and Command & Conquer 3's and
+// RA3StructureSellUpdateOld.inl -- RA3StructureSellUpdate before its steps were Red Alert 3's own (CSE_RA3_SELL_STEPS_OLD=1), and Command & Conquer 3's and
 // Kane's Wrath's. Part of RA3StructureSellUpdate.cpp; to go with the switch
 
 //-------------------------------------------------------------------------------------------------
@@ -39,7 +39,7 @@ static Bool ra3RefundHealthPay( Object *obj )
 			share = body->getHealth() / body->getMaxHealth();
 	const UnsignedInt refund = REAL_TO_UNSIGNEDINT((Real)base * share);
 	player->getMoney()->deposit(refund, TRUE, FALSE);
-	// OpenCNC (Soviet Playtest-20 S20b: retail 0x0054E400 -> 0x007524C0 -> 0x0086A630 "+$%d" floating callout on structure sell)
+	// CustomSageEngine (Soviet Playtest-20 S20b: retail 0x0054E400 -> 0x007524C0 -> 0x0086A630 "+$%d" floating callout on structure sell)
 	if (refund > 0 && TheInGameUI)
 		RA3InGameUI::addCashFloatingText(obj, (Int)refund, player);
 	return TRUE;
@@ -64,7 +64,7 @@ Bool RA3StructureSellUpdate::beginOld()
 	// (what a yard was building: its money back now; a repair stops)
 	if (RA3ConstructionQueue *cq = RA3ConstructionQueue::of(obj))
 		cq->cancelAll();
-	// OpenCNC (rules 4, G2-6) the money now, by its health (ra3RefundHealthPay; GGC_RA3_REFUND_HEALTH_OLD=1: at the end, as before)
+	// CustomSageEngine (rules 4, G2-6) the money now, by its health (ra3RefundHealthPay; CSE_RA3_REFUND_HEALTH_OLD=1: at the end, as before)
 	ra3RefundHealthPay(obj);
 	setWakeFrame(obj, UPDATE_SLEEP(m_doneFrame - TheGameLogic->getFrame()));
 	return TRUE;
@@ -102,8 +102,8 @@ UpdateSleepTime RA3StructureSellUpdate::updateOld()
 	obj->kill(DAMAGE_UNRESISTABLE, DEATH_SUICIDED);
 	// (V3 of the comparison with the original) and then it is gone: nothing of a sold building stays. It stayed dead in
 	// the world, drawn as its RUBBLE state -- on the water the packed crate, floating there for good (the original's
-	// test2: the naval yard's crate gone 32 frames after the order, ours never). GGC_RA3_SOLDRUBBLE=1: as before
-	const Bool soldRubble = GGC_LOGIC_ENV("GGC_RA3_SOLDRUBBLE") && GGC_LOGIC_ENV("GGC_RA3_SOLDRUBBLE")[0] == '1';
+	// test2: the naval yard's crate gone 32 frames after the order, ours never). CSE_RA3_SOLDRUBBLE=1: as before
+	const Bool soldRubble = CSE_LOGIC_ENV("CSE_RA3_SOLDRUBBLE") && CSE_LOGIC_ENV("CSE_RA3_SOLDRUBBLE")[0] == '1';
 	if (!soldRubble)
 		TheGameLogic->destroyObject(obj);
 	return UPDATE_SLEEP_FOREVER;

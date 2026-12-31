@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// DebugMode.cpp -- OpenCNC (R10.13): the debug mode (see DebugMode.h): the overlay of the units' pathfinding cells,
+// DebugMode.cpp -- CustomSageEngine (R10.13): the debug mode (see DebugMode.h): the overlay of the units' pathfinding cells,
 // geometry and paths, and a window of its own with the selected objects and the pause and frame steps.
 // Its window's words are Chinese, written as \u escapes (the sources are compiled in the system's code page).
 
@@ -411,7 +411,7 @@ void openWindow()
 		wc.hInstance = GetModuleHandleW(nullptr);
 		wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
 		wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
-		wc.lpszClassName = L"OpenCNCDebugMode";
+		wc.lpszClassName = L"CustomSageEngineDebugMode";
 		registered = RegisterClassExW(&wc) != 0;
 	}
 	if (!s_font)
@@ -432,7 +432,7 @@ void openWindow()
 			x = game.right;
 		y = std::max<LONG>(game.top, work.top);
 	}
-	s_window = CreateWindowExW(WS_EX_TOOLWINDOW, L"OpenCNCDebugMode", L"OpenCNC \u8C03\u8BD5\u6A21\u5F0F", style, x, y, w, h,
+	s_window = CreateWindowExW(WS_EX_TOOLWINDOW, L"CustomSageEngineDebugMode", L"CustomSageEngine \u8C03\u8BD5\u6A21\u5F0F", style, x, y, w, h,
 	                           ApplicationHWnd, nullptr, GetModuleHandleW(nullptr), nullptr);
 	if (!s_window)
 		return;
@@ -651,9 +651,9 @@ void buildingCells(const Object *o, Real width)
 		}
 }
 
-// --- GGC_WATCH ------------------------------------------------------------------------------------
+// --- CSE_WATCH ------------------------------------------------------------------------------------
 
-/// GGC_WATCH=<part>[,<part>...]: each change of the objects whose template's name has one of those in it (owner, alive,
+/// CSE_WATCH=<part>[,<part>...]: each change of the objects whose template's name has one of those in it (owner, alive,
 /// health, object status, model condition, its drawable hidden, the shroud for the local player), and when one is gone,
 /// written with the logic frame (what happened to an object in a replay played back)
 void watchObjects()
@@ -663,7 +663,7 @@ void watchObjects()
 	if (!read)
 	{
 		read = true;
-		if (const char *w = getenv("GGC_WATCH"))
+		if (const char *w = getenv("CSE_WATCH"))
 		{
 			std::string list = w;
 			size_t at = 0;
@@ -884,8 +884,8 @@ void DebugMode::drawOverlay()
 		}
 		if (s_options.paths)
 			path(o, ai, width + 1);
-		// GGC_DEBUGMODE_LOG=1: what the pathfinder has of the selected, every 60 frames drawn
-		static const bool log = getenv("GGC_DEBUGMODE_LOG") != nullptr;
+		// CSE_DEBUGMODE_LOG=1: what the pathfinder has of the selected, every 60 frames drawn
+		static const bool log = getenv("CSE_DEBUGMODE_LOG") != nullptr;
 		static unsigned drawnFrames = 0;
 		if (log && picked && ++drawnFrames % 60 == 0)
 		{

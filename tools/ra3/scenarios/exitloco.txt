@@ -2,7 +2,7 @@
 # begins (802610) a unit keeps the locomotor set it has and takes set 17 EXITING_PRODUCTION_STRUCTURE (7A9750; none: it
 # keeps its own); as it ends (802690) it takes the kept one back (not set 0). The deep-water ships' set 17 adds WATER to
 # their DEEP_WATER (AlliedAntiStructureShipWaterLocomotor_LeavingFactory ...): they may cross shallow water while leaving.
-# Ours: the import's SET_EXITING_PRODUCTION; under rules 4 RA3UnitFollowPathState takes it (GGC_RA3_EXITLOCO_OLD=1, or
+# Ours: the import's SET_EXITING_PRODUCTION; under rules 4 RA3UnitFollowPathState takes it (CSE_RA3_EXITLOCO_OLD=1, or
 # rules 3: SET_NORMAL throughout, as before).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit. The shallow water north of the first start
 # position's deep bay (the map's heights, the sea at 200; DeepWaterDepth 35): the three naval yards facing south (270), all
@@ -34,7 +34,7 @@ players: 1
 0: probe at 1550 1210
 # (rules 4, E91 11-29, GD-5: as the original's 741E70, a factory's clearance without a source is code 6 and the carrier is not
 # made; the cheat names an object it is noted as handed on from (p1; a test's cheat: any of the player's not EMP'd or paralysed);
-# GGC_RA3_DEP_TECH_SOURCE_OLD=1 and the HEAD: not read)
+# CSE_RA3_DEP_TECH_SOURCE_OLD=1 and the HEAD: not read)
 # (12-26) the player's own construction yard stands on the Dreadnought's way (it used to go through it): the ship would have to go round it, its rally point
 # not to be reached, and its way made longer again and again (698960, 6988B0, 6B4830, E1). So: gone
 0: find cy AlliedConstructionYard near start 0 0
@@ -51,18 +51,18 @@ players: 1
 700: find sh JapanAntiStructureShip near jy 0 0
 700: report sh
 720: report sh
-720: ifr4new GGC_RA3_EXITLOCO_OLD expect sh locomotorset SET_EXITING_PRODUCTION
-720: ifr4old GGC_RA3_EXITLOCO_OLD expect sh locomotorset SET_NORMAL
+720: ifr4new CSE_RA3_EXITLOCO_OLD expect sh locomotorset SET_EXITING_PRODUCTION
+720: ifr4old CSE_RA3_EXITLOCO_OLD expect sh locomotorset SET_NORMAL
 720: expect sh moving
 # the Carrier and the Dreadnought: leaving (t=470-475)
 940: find cv AlliedAntiStructureShip near ay 0 0
 940: find dr SovietAntiStructureShip near sy 0 0
 940: report cv dr
 950: report cv dr
-950: ifr4new GGC_RA3_EXITLOCO_OLD expect cv locomotorset SET_EXITING_PRODUCTION
-950: ifr4new GGC_RA3_EXITLOCO_OLD expect dr locomotorset SET_EXITING_PRODUCTION
-950: ifr4old GGC_RA3_EXITLOCO_OLD expect cv locomotorset SET_NORMAL
-950: ifr4old GGC_RA3_EXITLOCO_OLD expect dr locomotorset SET_NORMAL
+950: ifr4new CSE_RA3_EXITLOCO_OLD expect cv locomotorset SET_EXITING_PRODUCTION
+950: ifr4new CSE_RA3_EXITLOCO_OLD expect dr locomotorset SET_EXITING_PRODUCTION
+950: ifr4old CSE_RA3_EXITLOCO_OLD expect cv locomotorset SET_NORMAL
+950: ifr4old CSE_RA3_EXITLOCO_OLD expect dr locomotorset SET_NORMAL
 950: expect cv moving
 950: expect dr moving
 # out (802690): the set it had before, every way; each on its rally point in the deep water
@@ -76,13 +76,13 @@ players: 1
 # (the exit package 2, MR-1 a, E44 11-24; the user's ok 11-24 10:50 Toronto, change B of claude_docs/exit_1123.md section 9;
 # t22d / t22c / t22b, E3: the Imperial, Soviet and Allied yards' ends as 70C690 / 691500 give them) the natural rally point
 # pushed out 40 (130 ahead) and snapped as 691500 (the ships' footprints): the ends (1161, 1221) / (1361, 1221) / (1550, 1170);
-# GGC_RA3_RALLY_OFFSET40_OLD=1: the old points
-1100: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect cv distance at 1150 1260 < 30
-1100: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect cv distance at 1161 1221 < 30
-1100: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect dr distance at 1350 1260 < 30
-1100: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect dr distance at 1361 1221 < 30
-1100: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect sh distance at 1550 1210 < 30
-1100: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect sh distance at 1550 1170 < 30
+# CSE_RA3_RALLY_OFFSET40_OLD=1: the old points
+1100: ifr4old CSE_RA3_RALLY_OFFSET40_OLD expect cv distance at 1150 1260 < 30
+1100: ifr4new CSE_RA3_RALLY_OFFSET40_OLD expect cv distance at 1161 1221 < 30
+1100: ifr4old CSE_RA3_RALLY_OFFSET40_OLD expect dr distance at 1350 1260 < 30
+1100: ifr4new CSE_RA3_RALLY_OFFSET40_OLD expect dr distance at 1361 1221 < 30
+1100: ifr4old CSE_RA3_RALLY_OFFSET40_OLD expect sh distance at 1550 1210 < 30
+1100: ifr4new CSE_RA3_RALLY_OFFSET40_OLD expect sh distance at 1550 1170 < 30
 1100: expect cv water
 1100: expect dr water
 1100: expect sh water

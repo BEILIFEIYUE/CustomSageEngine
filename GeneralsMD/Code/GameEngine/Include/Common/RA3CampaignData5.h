@@ -17,11 +17,11 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3CampaignData5.h -- OpenCNC (rules 4, Phase 5): Red Alert 3 (1.12)
+// RA3CampaignData5.h -- CustomSageEngine (rules 4, Phase 5): Red Alert 3 (1.12)
 // campaign & mission hotspot global data assets loaded from the binary
 // asset database (completing 245/245 RA3 1.12 asset-type accounting):
-//   1. IntelDB (0x1F9865CE, CnC3IntelDB, 110 entries)   [GGC_RA3_CAMPAIGN_DATA_P5_OLD]
-//   2. MissionHotSpotSettings (0xBD468ACC, 0x4D9020)    [GGC_RA3_CAMPAIGN_DATA_P5_OLD]
+//   1. IntelDB (0x1F9865CE, CnC3IntelDB, 110 entries)   [CSE_RA3_CAMPAIGN_DATA_P5_OLD]
+//   2. MissionHotSpotSettings (0xBD468ACC, 0x4D9020)    [CSE_RA3_CAMPAIGN_DATA_P5_OLD]
 //      + 0x4E3620 / 0x4F5F50 / 0x4F5E30 MissionHotSpotWaypointMarker lifecycle
 // ---------------------------------------------------------------------------
 
@@ -147,7 +147,7 @@ void onGameReset();
 
 SummaryStats summaryStats();
 
-// 3. Single-Player 3D Campaign Mission Launcher & Completion Flow (Route 3, GGC_RA3_CAMPAIGN_MISSION_R3_OLD)
+// 3. Single-Player 3D Campaign Mission Launcher & Completion Flow (Route 3, CSE_RA3_CAMPAIGN_MISSION_R3_OLD)
 bool startMission(const char *faction, int mission1Based, const char *difficulty, AsciiString &why,
                   const char *commanderOverride = nullptr);
 bool restartMission(AsciiString &why);

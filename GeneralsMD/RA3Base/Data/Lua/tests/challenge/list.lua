@@ -1,5 +1,5 @@
 -- tests/challenge/list.lua -- the 50 Commander's Challenges of Uprising as its data has them, one line each (then quits):
---   generalszh.exe ... -raugame <Uprising dir> -headless -ra3ui tests/challenge/list
+--   customsageengine.exe ... -raugame <Uprising dir> -headless -ra3ui tests/challenge/list
 
 local ui = require("ui")
 require("main")

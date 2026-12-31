@@ -41,7 +41,7 @@
 //       applies them to every active crystal of that field and to the field object itself, applies them
 //       to any new crystal spawned while active, and bit-clears them on onDie (note: retail 0x00650FDD
 //       does NOT call DieMuxData::isDieApplicable).
-//   - Logic switch: GGC_KW_TIB_FIELD_MOD_OLD=1 disables all runtime behavior (HEAD parity).
+//   - Logic switch: CSE_KW_TIB_FIELD_MOD_OLD=1 disables all runtime behavior (HEAD parity).
 // -------------------------------------------------------------------------------------------------
 
 #pragma once

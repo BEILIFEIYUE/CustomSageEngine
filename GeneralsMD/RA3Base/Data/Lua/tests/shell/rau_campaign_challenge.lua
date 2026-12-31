@@ -1,7 +1,7 @@
--- tests/shell/rau_campaign_challenge.lua -- OpenCNC: End-to-end UI verification for Pure RAU Campaign
+-- tests/shell/rau_campaign_challenge.lua -- CustomSageEngine: End-to-end UI verification for Pure RAU Campaign
 -- (Recap Video + 4 Factions: Soviet / Allies / Japan / Yuriko) and 50-Mission Commander's Challenge:
 --
---   generalszh.exe ... -raugame <RAU dir> -win -xres 1280 -yres 720 -ra3ui tests/shell/rau_campaign_challenge
+--   customsageengine.exe ... -raugame <RAU dir> -win -xres 1280 -yres 720 -ra3ui tests/shell/rau_campaign_challenge
 
 local ui = require("ui")
 require("main")

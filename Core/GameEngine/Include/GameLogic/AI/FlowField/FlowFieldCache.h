@@ -1,5 +1,5 @@
 /*
-**	Command & Conquer Generals Zero Hour(tm) / OpenCNC
+**	Command & Conquer Generals Zero Hour(tm) / CustomSageEngine
 **	Navigation redesign, Phase 3 (P3-1): flow fields for large groups.
 **
 **	See NAVIGATION-REDESIGN.md section 3.2. When many units share one goal, one

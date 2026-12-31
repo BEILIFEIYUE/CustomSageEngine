@@ -1,7 +1,7 @@
 # kindof_filter (base package 2a M-09; R11.2 (4), E2: the filter 4E39C0 judges an object's every Red Alert 3 KindOf, those the
 # engine has not got too; claude_docs/base2_plan_1123.md section 2). The Magnetic Satellite at rank 1 (as powers3.txt) lifts
 # what SovietMagneticSatelliteSpecialPowerObjectFilter_LVL1 takes: ANY +VEHICLE ... with Exclude T2_UNIT T3_UNIT
-# (Includes/SpecialPowerObjectFilters.xml 123-129; neither is the engine's KindOf). Rules 4 (GGC_RA3_KINDOF_OLD not 1: the
+# (Includes/SpecialPowerObjectFilters.xml 123-129; neither is the engine's KindOf). Rules 4 (CSE_RA3_KINDOF_OLD not 1: the
 # importer's RA3KindOf, WeaponObjectFilter::ra3KindsPass): a Guardian tank (AlliedAntiVehicleVehicleTech1, T2_UNIT) is not
 # lifted; before (=1, rules 3: T2_UNIT left out of the filter) it is. A Multigunner IFV (AlliedAntiAirVehicleTech1, neither tier)
 # is lifted either way.
@@ -26,19 +26,19 @@ faction: Soviet Allies
 every 20: report g1 v1
 # the Guardian (T2_UNIT)
 30: spellbook ability RA3_SpecialPowerMagneticSatelliteLvl1 near start 900 300
-120: ifr4new GGC_RA3_KINDOF_OLD expect g1 nostatus LIFTED_INTO_AIR
-120: ifr4new GGC_RA3_KINDOF_OLD expect g1 height < 5
-120: ifr4old GGC_RA3_KINDOF_OLD expect g1 status LIFTED_INTO_AIR
-120: ifr4old GGC_RA3_KINDOF_OLD expect g1 height > 50
-170: ifr4new GGC_RA3_KINDOF_OLD expect g1 alive
-170: ifr4old GGC_RA3_KINDOF_OLD expect g1 gone
+120: ifr4new CSE_RA3_KINDOF_OLD expect g1 nostatus LIFTED_INTO_AIR
+120: ifr4new CSE_RA3_KINDOF_OLD expect g1 height < 5
+120: ifr4old CSE_RA3_KINDOF_OLD expect g1 status LIFTED_INTO_AIR
+120: ifr4old CSE_RA3_KINDOF_OLD expect g1 height > 50
+170: ifr4new CSE_RA3_KINDOF_OLD expect g1 alive
+170: ifr4old CSE_RA3_KINDOF_OLD expect g1 gone
 # the IFV (no tier): lifted either way
 200: spellbook charge RA3_SpecialPowerMagneticSatelliteLvl1
 205: spellbook ability RA3_SpecialPowerMagneticSatelliteLvl1 near start 900 900
 # (174) what the satellite takes up is FREEFALL, AIRBORNE_TARGET and SUCKED_UP_HIGH (7CF340, 759360; E1); LIFTED_INTO_AIR is Yuriko's (7CD840)
-295: ifr4new GGC_RA3_SUCK_STATUS_OLD expect v1 disabled FREEFALL
-295: ifr4new GGC_RA3_SUCK_STATUS_OLD expect v1 nostatus LIFTED_INTO_AIR
-295: ifr4old GGC_RA3_SUCK_STATUS_OLD expect v1 status LIFTED_INTO_AIR
+295: ifr4new CSE_RA3_SUCK_STATUS_OLD expect v1 disabled FREEFALL
+295: ifr4new CSE_RA3_SUCK_STATUS_OLD expect v1 nostatus LIFTED_INTO_AIR
+295: ifr4old CSE_RA3_SUCK_STATUS_OLD expect v1 status LIFTED_INTO_AIR
 295: expect v1 height > 50
 350: expect v1 gone
 360: quit

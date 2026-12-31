@@ -78,10 +78,10 @@ RA3MonitorSpecialPowerTimerUpdate::~RA3MonitorSpecialPowerTimerUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_READY_CONDITION_OLD=1, and Command & Conquer 3's games: every third frame, when it is ready to be used and its object is built
+/// CSE_RA3_READY_CONDITION_OLD=1, and Command & Conquer 3's games: every third frame, when it is ready to be used and its object is built
 static Bool ownSteps()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_READY_CONDITION_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_READY_CONDITION_OLD" );
 	return TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 

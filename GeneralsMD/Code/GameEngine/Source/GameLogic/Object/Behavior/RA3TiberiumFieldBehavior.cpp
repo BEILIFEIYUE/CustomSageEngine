@@ -132,17 +132,17 @@ Bool RA3TiberiumFieldBehavior::fieldFilterExtOn()
 {
 	if (Sage::tiberiumGame())
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_CC3_TIBERIUM_FIELD_EXT_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_CC3_TIBERIUM_FIELD_EXT_OLD");
 		return !(old != nullptr && old[0] == '1');
 	}
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIBERIUM_ECONOMY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TIBERIUM_ECONOMY_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 void RA3TiberiumFieldBehavior::takeMoneyFrom(Object *field, const Object *source)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_DEATH_FIELD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_DEATH_FIELD_OLD");
 	RA3TiberiumFieldBehavior *f = of(field);
 	if (f == nullptr || source == nullptr || (old != nullptr && old[0] == '1'))
 		return;
@@ -325,7 +325,7 @@ void RA3TiberiumFieldBehavior::spawn(Bool fullGrown)
 	crystal->setOrientation(angle);
 	crystal->setProducer(getObject());
 	CC3TiberiumFieldModBehavior::onCrystalSpawned(getObject(), crystal);
-	const char *rmcOld = GGC_LOGIC_ENV("GGC_CC3_RANDOM_MODEL_COND_OLD");
+	const char *rmcOld = CSE_LOGIC_ENV("CSE_CC3_RANDOM_MODEL_COND_OLD");
 	if (rmcOld != nullptr && rmcOld[0] == '1')
 		crystal->setModelConditionState((ModelConditionFlagType)(MODELCONDITION_TIBERIUM_CRYSTAL_TYPE1 + crystal->getID() % 5));
 	if (RA3TiberiumCrystalBehavior *c = RA3TiberiumCrystalBehavior::of(crystal))

@@ -3,7 +3,7 @@
 # nothing of the data or the commands sets it: the test verb "setstatus" here) is left alone, neither disabled by an
 # outage nor enabled after it; the other POWERED ones are disabled UNDERPOWERED and enabled again (the object scripts'
 # OnPowerOutage / OnPowerRestore are sent there now, not on the type's edges; not seen here). Before
-# (GGC_RA3_POWERED_KIND_OLD=1, the HEAD): every POWERED one. Power (E79 cal 1): the start 100, a Soviet power plant 100, a
+# (CSE_RA3_POWERED_KIND_OLD=1, the HEAD): every POWERED one. Power (E79 cal 1): the start 100, a Soviet power plant 100, a
 # coil uses 75.
 # Map: -ra3skirmish map_mp_2_feasel1 (as power.txt); without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -21,8 +21,8 @@ every 5: report c1 c2
 6: expect power low
 6: expect c1 disabled UNDERPOWERED
 6: expect c3 disabled UNDERPOWERED
-6: ifr4new GGC_RA3_POWERED_KIND_OLD expect c2 enabled UNDERPOWERED
-6: ifr4old GGC_RA3_POWERED_KIND_OLD expect c2 disabled UNDERPOWERED
+6: ifr4new CSE_RA3_POWERED_KIND_OLD expect c2 enabled UNDERPOWERED
+6: ifr4old CSE_RA3_POWERED_KIND_OLD expect c2 disabled UNDERPOWERED
 # enough again: all on
 10: c3 kill
 10: c4 kill

@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3DrawScripts.cpp -- OpenCNC (Red Alert 3): the Lua of the draw modules' animation states (0x00582930). See
+// RA3DrawScripts.cpp -- CustomSageEngine (Red Alert 3): the Lua of the draw modules' animation states (0x00582930). See
 // RA3DrawScripts.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
@@ -356,7 +356,7 @@ bool open(ScriptVMState &s)
 //-------------------------------------------------------------------------------------------------
 bool RA3DrawScripts::logging()
 {
-	static const bool log = getenv("GGC_RA3_DRAW_SCRIPTS") && getenv("GGC_RA3_DRAW_SCRIPTS")[0] == '1';
+	static const bool log = getenv("CSE_RA3_DRAW_SCRIPTS") && getenv("CSE_RA3_DRAW_SCRIPTS")[0] == '1';
 	return log;
 }
 

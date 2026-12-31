@@ -1,4 +1,4 @@
-# straight_line_mintarget (E211 12-08, the 12-07 order's 9-1 STRAIGHT_PROJ; diag/e211/dl/s_line.py; GGC_RA3_STRAIGHT_PROJ_OLD): the two
+# straight_line_mintarget (E211 12-08, the 12-07 order's 9-1 STRAIGHT_PROJ; diag/e211/dl/s_line.py; CSE_RA3_STRAIGHT_PROJ_OLD): the two
 # ways a straight shot's flight ends, with MinTargetDistance > 0 (the Guardian's and the Hammer's shells: 5), as the original's
 # (claude_docs/r48_result_C.md 2, R48C-4 / R48C-28: 7096D0's first test, MinTargetDistance^2 >= what is left^2 -> passed with no step;
 # 7FDD60 after the update, past its point's plane -> passed; either way DetonateState, off at the NEXT update: THE ORIGINAL'S BUG B48C-2,
@@ -7,10 +7,10 @@
 # for each of these distances, the calibration's [ra3line] (chkline.py checks the rule either way; tools/simline.py shows both).
 # Four standing Hammers at 150 / 170 / 170 / 168 from two Guardians and a Hammer of ours, shot at once each (fire: no aim; the weapon's
 # range kept). A shot with no victim (off on its point, 7ABC50's first part only): the library's attack_ground (chkline in the cal).
-# GGC_RA3_STRAIGHT_PROJ_OLD=1 (the HEAD's): our curve.
+# CSE_RA3_STRAIGHT_PROJ_OLD=1 (the HEAD's): our curve.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
-# (E236 12-12, L5 9-1 LINE_BONE_AXIS: R50-01 / R50-17, E1 + E2) with GGC_RA3_LINE_BONE_AXIS_OLD unset the shells fly their launch bones' X
+# (E236 12-12, L5 9-1 LINE_BONE_AXIS: R50-01 / R50-17, E1 + E2) with CSE_RA3_LINE_BONE_AXIS_OLD unset the shells fly their launch bones' X
 # axes: a level barrel past a lower point after its last step (a: off a frame sooner, as fire_round_turret 38), b's 45 degrees off its
 # barrel; the calibration's frames. =1: the HEAD's lines.
 faction: Allies Soviet
@@ -36,18 +36,18 @@ every 10: report a b c e
 20: g2 fire RA3_AlliedAntiVehicleVehicleTech1Cannon c
 20: h1 fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon e
 50: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon b
-23: ifr4old GGC_RA3_LINE_BONE_AXIS_OLD ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect a healthpct = 100
-22: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4new GGC_RA3_LINE_BONE_AXIS_OLD expect a healthpct = 100   # (E236, e236lk2: past its point after step 2, off at logic 25 = t 23)
-23: ifr4old GGC_RA3_STRAIGHT_PROJ_OLD expect a healthpct < 100   # (e211ca3: the curve off f25 = t 23)
-24: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect a healthpct < 100   # (e211ca3: launch f22, 2 steps on its point, MinTargetDistance f25, off f26 = t 24)
-24: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect c healthpct < 100
-24: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect e healthpct < 100
-53: ifr4old GGC_RA3_LINE_BONE_AXIS_OLD ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b healthpct = 100
-52: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4new GGC_RA3_LINE_BONE_AXIS_OLD ifr4old GGC_RA3_TEMP_AIM_BASE_OLD expect b healthpct = 100   # (E236, e236lk2: off at logic 55 = t 53)
+23: ifr4old CSE_RA3_LINE_BONE_AXIS_OLD ifr4new CSE_RA3_STRAIGHT_PROJ_OLD expect a healthpct = 100
+22: ifr4new CSE_RA3_STRAIGHT_PROJ_OLD ifr4new CSE_RA3_LINE_BONE_AXIS_OLD expect a healthpct = 100   # (E236, e236lk2: past its point after step 2, off at logic 25 = t 23)
+23: ifr4old CSE_RA3_STRAIGHT_PROJ_OLD expect a healthpct < 100   # (e211ca3: the curve off f25 = t 23)
+24: ifr4new CSE_RA3_STRAIGHT_PROJ_OLD expect a healthpct < 100   # (e211ca3: launch f22, 2 steps on its point, MinTargetDistance f25, off f26 = t 24)
+24: ifr4new CSE_RA3_STRAIGHT_PROJ_OLD expect c healthpct < 100
+24: ifr4new CSE_RA3_STRAIGHT_PROJ_OLD expect e healthpct < 100
+53: ifr4old CSE_RA3_LINE_BONE_AXIS_OLD ifr4new CSE_RA3_STRAIGHT_PROJ_OLD expect b healthpct = 100
+52: ifr4new CSE_RA3_STRAIGHT_PROJ_OLD ifr4new CSE_RA3_LINE_BONE_AXIS_OLD ifr4old CSE_RA3_TEMP_AIM_BASE_OLD expect b healthpct = 100   # (E236, e236lk2: off at logic 55 = t 53)
 # (E251 12-14, TEMP_AIM_BASE: R51-12) the fire command's shell aims at b's place, not a contact point: off at logic 54 = t 52 (e251fk2)
-51: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4new GGC_RA3_LINE_BONE_AXIS_OLD ifr4new GGC_RA3_TEMP_AIM_BASE_OLD expect b healthpct = 100
-52: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD ifr4new GGC_RA3_LINE_BONE_AXIS_OLD ifr4new GGC_RA3_TEMP_AIM_BASE_OLD expect b healthpct < 100
-54: ifr4new GGC_RA3_STRAIGHT_PROJ_OLD expect b healthpct < 100   # (e211ca3: launch f52, off f56 = t 54)
+51: ifr4new CSE_RA3_STRAIGHT_PROJ_OLD ifr4new CSE_RA3_LINE_BONE_AXIS_OLD ifr4new CSE_RA3_TEMP_AIM_BASE_OLD expect b healthpct = 100
+52: ifr4new CSE_RA3_STRAIGHT_PROJ_OLD ifr4new CSE_RA3_LINE_BONE_AXIS_OLD ifr4new CSE_RA3_TEMP_AIM_BASE_OLD expect b healthpct < 100
+54: ifr4new CSE_RA3_STRAIGHT_PROJ_OLD expect b healthpct < 100   # (e211ca3: launch f52, off f56 = t 54)
 80: expect a healthpct < 100
 80: expect b healthpct < 100
 80: expect c healthpct < 100

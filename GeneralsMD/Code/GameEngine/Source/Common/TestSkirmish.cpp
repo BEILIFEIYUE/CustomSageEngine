@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// TestSkirmish.cpp -- OpenCNC: start a skirmish from the command line (see TestSkirmish.h).
+// TestSkirmish.cpp -- CustomSageEngine: start a skirmish from the command line (see TestSkirmish.h).
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
@@ -157,7 +157,7 @@ void ra3LanTestOptions(Int slot, Int &faction, Int &team)
 }
 
 Bool g_lanMineSet = FALSE;	///< (R9.1) a player joining has asked for its faction and team
-Bool g_quitOutOfGame = FALSE;	///< (R9.6) GGC_LAN_TEST_QUIT_TEAM: left the game, quit once out of it
+Bool g_quitOutOfGame = FALSE;	///< (R9.6) CSE_LAN_TEST_QUIT_TEAM: left the game, quit once out of it
 
 /// (R9.1) -lanTest in Red Alert 3 mode: no WND screens there; RA3Lan does what their buttons did. (R9.4) The waits are
 /// in milliseconds, not client frames: with -noFPSLimit the front end's frames are a fraction of a millisecond, and the
@@ -610,8 +610,8 @@ void TestSkirmish::update()
 		reportPlayers(TheGameLogic->getFrame());
 	}
 
-	// GGC_SKIRMISH_REPORT=1: also report games played back from replays
-	static const Bool s_reportReplays = getenv("GGC_SKIRMISH_REPORT") != nullptr;
+	// CSE_SKIRMISH_REPORT=1: also report games played back from replays
+	static const Bool s_reportReplays = getenv("CSE_SKIRMISH_REPORT") != nullptr;
 	const Bool replay = s_reportReplays && TheRecorder && TheRecorder->isPlaybackMode();
 	if ((!g_started && !replay) || g_reported || !TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame())
 		return;
@@ -655,9 +655,9 @@ void TestSkirmish::reset()
 
 namespace
 {
-std::atomic<UnsignedInt> g_hangBeat{0};	///< (R9.6) client frames, for GGC_HANG_DUMP
+std::atomic<UnsignedInt> g_hangBeat{0};	///< (R9.6) client frames, for CSE_HANG_DUMP
 
-/// (R9.6) GGC_HANG_DUMP=<seconds>: when the client's frames stop that long, a minimal dump (every thread's stack) in the
+/// (R9.6) CSE_HANG_DUMP=<seconds>: when the client's frames stop that long, a minimal dump (every thread's stack) in the
 /// crash dumps' folder, once: where a hung instance is
 void hangWatch()
 {
@@ -666,7 +666,7 @@ void hangWatch()
 	if (started)
 		return;
 	started = TRUE;
-	const char *v = getenv("GGC_HANG_DUMP");
+	const char *v = getenv("CSE_HANG_DUMP");
 	const Int secs = v ? atoi(v) : 0;
 	if (secs <= 0)
 		return;
@@ -735,7 +735,7 @@ void TestSkirmish::clientUpdate()
 	if (!TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame()
 		|| TheGameLogic->isLoadingMap() || TheGameLogic->isLoadingSave())
 	{
-		// (R9.6) out of the game GGC_LAN_TEST_QUIT_TEAM left
+		// (R9.6) out of the game CSE_LAN_TEST_QUIT_TEAM left
 		if (g_quitOutOfGame && TheGameLogic && !TheGameLogic->isInGame())
 		{
 			say("quitting after leaving the game");
@@ -750,7 +750,7 @@ void TestSkirmish::clientUpdate()
 	{
 		AsciiString name = g_resaveName;
 		g_resaveName.clear();
-		SaveResult result = TheGameState->saveGame(name, UnicodeString(L"OpenCNC resave test"), SAVE_FILE_TYPE_NORMAL);
+		SaveResult result = TheGameState->saveGame(name, UnicodeString(L"CustomSageEngine resave test"), SAVE_FILE_TYPE_NORMAL);
 		say("resaved the loaded game as %s at frame %u: %s", name.str(), frame, result.saveCode == SC_OK ? "ok" : "FAILED");
 	}
 
@@ -759,7 +759,7 @@ void TestSkirmish::clientUpdate()
 		g_saved = TRUE;
 		AsciiString name;
 		name.format("test_frame%d.sav", TheGlobalData->m_testSaveAtFrame);
-		SaveResult result = TheGameState->saveGame(name, UnicodeString(L"OpenCNC save test"), SAVE_FILE_TYPE_NORMAL);
+		SaveResult result = TheGameState->saveGame(name, UnicodeString(L"CustomSageEngine save test"), SAVE_FILE_TYPE_NORMAL);
 		say("saved %s at frame %u: %s", name.str(), frame, result.saveCode == SC_OK ? "ok" : "FAILED");
 	}
 
@@ -808,7 +808,7 @@ void TestSkirmish::clientUpdate()
 		TheGameEngine->setQuitting(TRUE);
 	}
 
-	// (R9.6) GGC_LAN_TEST_QUIT_TEAM=<team>:<frame>: in a network game, the players of that team (from 0, as the slots
+	// (R9.6) CSE_LAN_TEST_QUIT_TEAM=<team>:<frame>: in a network game, the players of that team (from 0, as the slots
 	// have it) give up at that frame (MSG_SELF_DESTRUCT, as the pause menu's quit: their things destroyed, the other team
 	// wins), leave the game three seconds later (the others told: no disconnect screen) and then quit
 	static Int quitTeam = -2, quitFrame = 0;
@@ -816,7 +816,7 @@ void TestSkirmish::clientUpdate()
 	if (quitTeam == -2)
 	{
 		quitTeam = -1;
-		if (const char *q = getenv("GGC_LAN_TEST_QUIT_TEAM"))
+		if (const char *q = getenv("CSE_LAN_TEST_QUIT_TEAM"))
 			sscanf(q, "%d:%d", &quitTeam, &quitFrame);
 	}
 	if (quitTeam >= 0 && TheNetwork && TheGameInfo && frame >= (UnsignedInt)quitFrame)

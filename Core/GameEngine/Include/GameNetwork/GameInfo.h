@@ -127,13 +127,13 @@ public:
 	void mute( Bool isMuted ) { m_isMuted = isMuted; }
 	Bool isMuted() const { return m_isMuted; }
 
-	/// OpenCNC (R8.2): a Red Alert 3 skirmish AI's difficulty (0 easy, 1 medium, 2 hard, 3 brutal; -1: none, the AI is
+	/// CustomSageEngine (R8.2): a Red Alert 3 skirmish AI's difficulty (0 easy, 1 medium, 2 hard, 3 brutal; -1: none, the AI is
 	/// passive: a test scenario's, a game from before) and personality (an AIPersonalityDefinition; "": one of its side's
 	/// at random). In the slot list (",<level>/<personality>" after the team) and in skirmish saves.
 	void setAIProfile( Int level, const AsciiString &personality ) { m_aiLevel = level; m_aiPersonality = personality; }
 	Int getAILevel() const { return m_aiLevel; }
 	const AsciiString &getAIPersonality() const { return m_aiPersonality; }
-	/// OpenCNC: Red Alert 3's handicap, 0 or -5 .. -100 by fives (anything else is none)
+	/// CustomSageEngine: Red Alert 3's handicap, 0 or -5 .. -100 by fives (anything else is none)
 	Int getHandicap() const { return m_handicap; }
 	void setHandicap( Int percent ) { m_handicap = percent < 0 && percent >= -100 && percent % 5 == 0 ? percent : 0; }
 protected:
@@ -155,30 +155,30 @@ protected:
 	FirewallHelperClass::FirewallBehaviorType m_NATBehavior;	///< The NAT behavior for this slot's player.
 	UnsignedInt m_lastFrameInGame;	// only valid for human players
 	Bool m_disconnected;						// only valid for human players
-	Int m_aiLevel;								///< OpenCNC (R8.2): getAILevel
-	AsciiString m_aiPersonality;	///< OpenCNC (R8.2): getAIPersonality
-	Int m_handicap;								///< OpenCNC: getHandicap
+	Int m_aiLevel;								///< CustomSageEngine (R8.2): getAILevel
+	AsciiString m_aiPersonality;	///< CustomSageEngine (R8.2): getAIPersonality
+	Int m_handicap;								///< CustomSageEngine: getHandicap
 };
 
 /**
-	OpenCNC: the rules a game is played by.  RULES_RETAIL is the original game's, exactly.  OpenCNC's
-	versions may change game logic behind a new number (Common/OpenCNCRules.h says which feature comes
-	with which).  New games play by OpenCNCRules::newGameRulesVersion(): RULES_OPENCNC_CURRENT for Red
-	Alert 3, RULES_OPENCNC_CURRENT_OTHERS for the other rule sets (landing L; the four-line plan, decision 1; the
-	environment variable GGC_NEW_GAME_RULES=<n> picks another for tests; more than 8 slots need at least
-	RULES_OPENCNC_1).  The version is recorded in the slot list string ("RV", only when it is not
+	CustomSageEngine: the rules a game is played by.  RULES_RETAIL is the original game's, exactly.  CustomSageEngine's
+	versions may change game logic behind a new number (Common/CustomSageRules.h says which feature comes
+	with which).  New games play by CustomSageRules::newGameRulesVersion(): RULES_CSE_CURRENT for Red
+	Alert 3, RULES_CSE_CURRENT_OTHERS for the other rule sets (landing L; the four-line plan, decision 1; the
+	environment variable CSE_NEW_GAME_RULES=<n> picks another for tests; more than 8 slots need at least
+	RULES_CSE_1).  The version is recorded in the slot list string ("RV", only when it is not
 	RULES_RETAIL: a slot list without it is an original-rules game) and in skirmish saves, so that
 	replays and saves keep the rules they were played with.
 */
 enum RulesVersion CPP_11(: Int)
 {
 	RULES_RETAIL = 0,
-	RULES_OPENCNC_1 = 1,		///< 16 slots, 32 players (stage 3.2)
-	RULES_OPENCNC_2 = 2,		///< deterministic math: CORE-MATH, the same results on every CPU (M2)
-	RULES_OPENCNC_3 = 3,		///< the new pathfinding for Red Alert 3: navmesh, navmesh path queries, ORCA steering (batch D)
-	RULES_OPENCNC_4 = 4,		///< Red Alert 3's own state machines (fsm) and the new physics, Red Alert 3's rule set alone (landing L)
-	RULES_OPENCNC_CURRENT = RULES_OPENCNC_4,			///< the newest version this build knows (an RV= above it cannot be played); new Red Alert 3 games
-	RULES_OPENCNC_CURRENT_OTHERS = RULES_OPENCNC_3	///< new Generals, C&C 3 and C&C 4 games (landing L: rules 4 is Red Alert 3's alone)
+	RULES_CSE_1 = 1,		///< 16 slots, 32 players (stage 3.2)
+	RULES_CSE_2 = 2,		///< deterministic math: CORE-MATH, the same results on every CPU (M2)
+	RULES_CSE_3 = 3,		///< the new pathfinding for Red Alert 3: navmesh, navmesh path queries, ORCA steering (batch D)
+	RULES_CSE_4 = 4,		///< Red Alert 3's own state machines (fsm) and the new physics, Red Alert 3's rule set alone (landing L)
+	RULES_CSE_CURRENT = RULES_CSE_4,			///< the newest version this build knows (an RV= above it cannot be played); new Red Alert 3 games
+	RULES_CSE_CURRENT_OTHERS = RULES_CSE_3	///< new Generals, C&C 3 and C&C 4 games (landing L: rules 4 is Red Alert 3's alone)
 };
 
 /**
@@ -246,11 +246,11 @@ public:
 
 	virtual void resetAccepted();															///< Reset the accepted flag on all players
 	virtual void resetStartSpots();						///< reset the start spots for the new map.
-	virtual void adjustSlotsForMap(Int maxSlots = SETUP_SLOT_COUNT);	///< adjusts the slots to open and closed depending on the players in the game and the number of players the map can hold (OpenCNC: and the setup screen's maxSlots rows).
+	virtual void adjustSlotsForMap(Int maxSlots = SETUP_SLOT_COUNT);	///< adjusts the slots to open and closed depending on the players in the game and the number of players the map can hold (CustomSageEngine: and the setup screen's maxSlots rows).
 
 	virtual void closeOpenSlots();						///< close all slots that are currently unoccupied.
 
-	/// OpenCNC: does the slot list (GameInfoToAsciiString) name the open slots after the original 8
+	/// CustomSageEngine: does the slot list (GameInfoToAsciiString) name the open slots after the original 8
 	/// too?  Yes for LAN games: players can join them.  Other games list the slots up to the last one
 	/// in use (GetGameInfoSlotEntryCount).
 	virtual Bool listsOpenSlots() const { return FALSE; }
@@ -272,10 +272,10 @@ public:
   inline Bool oldFactionsOnly() const;
   inline void setOldFactionsOnly( Bool oldFactionsOnly );
 
-	/// OpenCNC: the RulesVersion of this game: the recorded one (replays, saves, a host's slot list),
-	/// otherwise the one for new games (OpenCNCRules::newGameRulesVersion(), see RulesVersion)
+	/// CustomSageEngine: the RulesVersion of this game: the recorded one (replays, saves, a host's slot list),
+	/// otherwise the one for new games (CustomSageRules::newGameRulesVersion(), see RulesVersion)
 	Int getRulesVersion() const;
-	/// OpenCNC: Red Alert 3's random crates
+	/// CustomSageEngine: Red Alert 3's random crates
 	Bool hasRandomCrates() const { return m_randomCrates; }
 	Bool hasHandicaps() const;
 	void setRandomCrates( Bool on ) { m_randomCrates = on; }
@@ -303,7 +303,7 @@ protected:
   UnsignedShort m_superweaponRestriction;
   Bool m_oldFactionsOnly; // Only USA, China, GLA -- not USA Air Force General, GLA Toxic General, et al
 	Bool m_randomCrates = FALSE;
-	Int m_rulesVersion;	///< OpenCNC: see getRulesVersion; -1 when not recorded
+	Int m_rulesVersion;	///< CustomSageEngine: see getRulesVersion; -1 when not recorded
 };
 
 extern GameInfo *TheGameInfo;
@@ -329,12 +329,12 @@ void        GameInfo::setOldFactionsOnly( Bool oldFactionsOnly ) { m_oldFactions
 AsciiString GameInfoToAsciiString( const GameInfo *game );
 Bool ParseAsciiStringToGameInfo( GameInfo *game, AsciiString options );
 
-/// OpenCNC: how many slot entries the slot list string of this game holds: the original 8, more
+/// CustomSageEngine: how many slot entries the slot list string of this game holds: the original 8, more
 /// only when a later slot has a player or an AI in it (an open slot there is not written: it would
 /// make an 8-player game look like a bigger one).
 Int GetGameInfoSlotEntryCount( const GameInfo& game );
 
-/// OpenCNC: the name of team teamNumber (0 based) for display ("Team:1".."Team:6" in the string
+/// CustomSageEngine: the name of team teamNumber (0 based) for display ("Team:1".."Team:6" in the string
 /// table; teams the table has no entry for are named after "Team:1" with the number changed).
 UnicodeString GetTeamDisplayName( Int teamNumber );
 

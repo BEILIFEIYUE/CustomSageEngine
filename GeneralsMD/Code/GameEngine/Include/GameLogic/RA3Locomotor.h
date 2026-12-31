@@ -138,7 +138,7 @@ public:
 	static Bool ra3SubmergeOld();
 	static Bool ra3ResubmergeHoldOn();
 	/// AKULA_BREACH (744630, 7B6A00, E1; its model bit is set by one command alone, 805290, E2): neither a yard's exit nor the way down gives or takes
-	/// USER_4. GGC_RA3_AKULA_BREACH_OLD=1: an Akula shows it from its yard until it is under water
+	/// USER_4. CSE_RA3_AKULA_BREACH_OLD=1: an Akula shows it from its yard until it is under water
 	static Bool ra3BreachShownOld();
 	Bool ra3SeaStepOn() const;
 	Bool hasRA3RawVerticalStep() const { return m_template->m_ra3HasRawVerticalStep; }

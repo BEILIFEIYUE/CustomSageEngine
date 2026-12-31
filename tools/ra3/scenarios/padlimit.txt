@@ -1,9 +1,9 @@
-# The limit of aircraft (rules 4, R38-11 (3), GGC_RA3_AIRCRAFT_SPOTS_OLD, with R38-11 (2), GGC_RA3_PAD_KEPT_OLD; IDA round 38
+# The limit of aircraft (rules 4, R38-11 (3), CSE_RA3_AIRCRAFT_SPOTS_OLD, with R38-11 (2), CSE_RA3_PAD_KEPT_OLD; IDA round 38
 # B, E2: 6F48F0 / 723F50 refuse one more of KindOf LIMITED_PRODUCTION_AIRCRAFT while the player's count of them, alive and
 # queued, is at least its airfields' LimitedProductionAircraftSpots together, 4 an Allied airfield): four Vindicators of
 # af go out from where they were made and come back to their pads through 54, then go out again from 54 (new: their pads
 # let go as they leave). With af alone: no fifth (new: the player's 4 of 4; =1: the pads held while they fly; the pads
-# alone new (GGC_RA3_AIRCRAFT_SPOTS_OLD=1): a fifth goes in, the reason the two go together). Then a second airfield, a2:
+# alone new (CSE_RA3_AIRCRAFT_SPOTS_OLD=1): a fifth goes in, the reason the two go together). Then a second airfield, a2:
 # af makes a fifth (new: 4 of 8, its pads free; =1: held), a2 three more, not a fourth (new: 8 of 8; =1 or the limit
 # old: a2's own four pads, four). The queues are checked right after the orders (airfield.txt's way), while the four are
 # out. Draft (E34 11-23): the rule the original's (E2), no recording of it yet; the timings airfield.txt's.
@@ -42,21 +42,21 @@
 3020: expect vv#4 height > 20
 # af alone: a fifth?
 3030: af produce AlliedAntiGroundAircraft
-3034: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_AIRCRAFT_SPOTS_OLD expect af queue = 0
-3034: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_AIRCRAFT_SPOTS_OLD expect af queue = 1
-3034: ifr4old GGC_RA3_PAD_KEPT_OLD expect af queue = 0
+3034: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_AIRCRAFT_SPOTS_OLD expect af queue = 0
+3034: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4old CSE_RA3_AIRCRAFT_SPOTS_OLD expect af queue = 1
+3034: ifr4old CSE_RA3_PAD_KEPT_OLD expect af queue = 0
 # a second airfield: the player's limit 8
 3040: spawn a2 me AlliedAirfield near start -300 650 facing 270
 3050: af produce AlliedAntiGroundAircraft
-3054: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_AIRCRAFT_SPOTS_OLD expect af queue = 1
-3054: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_AIRCRAFT_SPOTS_OLD expect af queue = 2
-3054: ifr4old GGC_RA3_PAD_KEPT_OLD expect af queue = 0
+3054: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_AIRCRAFT_SPOTS_OLD expect af queue = 1
+3054: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4old CSE_RA3_AIRCRAFT_SPOTS_OLD expect af queue = 2
+3054: ifr4old CSE_RA3_PAD_KEPT_OLD expect af queue = 0
 3060: a2 produce AlliedAntiGroundAircraft 4
-3064: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_AIRCRAFT_SPOTS_OLD expect a2 queue = 3
-3064: ifr4old GGC_RA3_AIRCRAFT_SPOTS_OLD expect a2 queue = 4
-3064: ifr4old GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_AIRCRAFT_SPOTS_OLD expect a2 queue = 4
+3064: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_AIRCRAFT_SPOTS_OLD expect a2 queue = 3
+3064: ifr4old CSE_RA3_AIRCRAFT_SPOTS_OLD expect a2 queue = 4
+3064: ifr4old CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_AIRCRAFT_SPOTS_OLD expect a2 queue = 4
 3065: quit
-# (rules 4, air package 3, E37 11-24; GGC_RA3_EXIT_CMD61_OLD, T38-14: the original's t38k, E3) new: an aircraft made at
+# (rules 4, air package 3, E37 11-24; CSE_RA3_EXIT_CMD61_OLD, T38-14: the original's t38k, E3) new: an aircraft made at
 # an airfield with no rally point is in 54 as it is made, so the first sortie is from 54 too and lets the pads go; back,
 # each takes the first free pad (lines 4 and 27: "the pads kept in flight both ways" hold with it =1). The checks are
 # unchanged: all four are back on pads before the second sortie, which these lines are about.

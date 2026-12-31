@@ -56,7 +56,7 @@ public:
 	/// the way down of the old descent (RA3PhysicsBehavior::ra3StartLocomotorDescent) asks it itself
 	void setDrivenByDescent(Bool driven);
 	/// BALLOON_MOVER (7CFE10, E1): what is made to fall gets a plain order to move to the ground under it, no more: its mover takes it to the place that
-	/// order finds free (so it may drift aside) and its locomotor brings it down (744BA0). GGC_RA3_BALLOON_MOVER_OLD=1: straight down where it was made
+	/// order finds free (so it may drift aside) and its locomotor brings it down (744BA0). CSE_RA3_BALLOON_MOVER_OLD=1: straight down where it was made
 	static Bool fallsByMover();
 
 	virtual void onObjectCreated() override;

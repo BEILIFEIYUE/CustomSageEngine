@@ -8,8 +8,8 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 
-# (E222 12-12, 10'-b: E203-TW1: a temporary weapon has no state machine, no draws, E1 + E2) under rules 4 the temporary shots draw nothing: the barracks dead by 195 (e222dk3 d: the small rockets' scatter draws moved). GGC_RA3_TEMP_WEAPON_DRAWS_OLD=1: as before.
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
+# (E222 12-12, 10'-b: E203-TW1: a temporary weapon has no state machine, no draws, E1 + E2) under rules 4 the temporary shots draw nothing: the barracks dead by 195 (e222dk3 d: the small rockets' scatter draws moved). CSE_RA3_TEMP_WEAPON_DRAWS_OLD=1: as before.
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 0: spawn v4 me SovietAntiStructureVehicle near start -480 -380 facing 90
 0: spawn bk enemy AlliedBarracks near v4 0 330 facing 270
@@ -34,37 +34,37 @@ every 60: report v4 bk h1 h2 h3
 # projectiles), so all ten come down and the barracks (1000) is destroyed
 # (2026-11-02: since 10-29 the rocket starts slowly (the Bezier projectiles' Acceleration, as the original's test4 V4): it
 # goes off at about logic frame 92, the small ones are down by 134)
-# (E145 12-04, BHR-1: a toggle's switch reloads every weapon of its unit, ReloadAllWeaponsOnToggle (the original's 7A8420, E1 + E2; test26 E3): the MIRV reloaded at its toggle (10): the rocket goes off at about logic frame 146 (before: 92), the ten small ones down and the barracks dead by 188 (before: 134 / 140); checked at 300 and 390, the run to 400 (the ifr4new quit); the ifr4old lines: the values before, GGC_RA3_TOGGLE_RELOAD_OLD=1)
-190: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect objects SovietAntiStructureVehicleMIRVProjectile = 0
-300: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect objects SovietAntiStructureVehicleMIRVProjectile = 0
-190: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 10
-300: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 10
+# (E145 12-04, BHR-1: a toggle's switch reloads every weapon of its unit, ReloadAllWeaponsOnToggle (the original's 7A8420, E1 + E2; test26 E3): the MIRV reloaded at its toggle (10): the rocket goes off at about logic frame 146 (before: 92), the ten small ones down and the barracks dead by 188 (before: 134 / 140); checked at 300 and 390, the run to 400 (the ifr4new quit); the ifr4old lines: the values before, CSE_RA3_TOGGLE_RELOAD_OLD=1)
+190: ifr4old CSE_RA3_TOGGLE_RELOAD_OLD expect objects SovietAntiStructureVehicleMIRVProjectile = 0
+300: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD expect objects SovietAntiStructureVehicleMIRVProjectile = 0
+190: ifr4old CSE_RA3_TOGGLE_RELOAD_OLD expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 10
+300: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 10
 280: expect objects SovietAntiStructureVehicleMIRVMiniRocketProjectile = 0
 # (2026-11-02: since 10-29 the rocket goes off nearer the V4 (its apex on the accelerating curve, logic frame 92 at
 # y 1661) and the ten come down spread over about 100 round the barracks, all of them: 865 of its 1000)
 # (2026-11-03, test11b T3 / T4: the V4's toggle gives its command, the stop at 5, back once switched: its idle state
 # again, one more of the logic's random numbers drawn, so the ten scatter otherwise: they take the barracks' last 135
 # too, destroyed, as R11.2 (6) has the original's)
-280: ifenv GGC_RULES_ON!=physics,fsm expect bk dead
+280: ifenv CSE_RULES_ON!=physics,fsm expect bk dead
 # (e11_dmg, the coordinator's decisions of 11-13 / 11-14, as the user's for br_crossold) rules 4 (the line above is now
 # rules 3's alone). (e17_dmgdef, 11-14) By default the damage is the original's DamageNugget (the damage switches new;
-# with GGC_RA3_RADIUS_TEST_OLD=1 as before: destroyed): a blast reaches whom 9881D0 has it reach (EXTENTS_3D: XY
+# with CSE_RA3_RADIUS_TEST_OLD=1 as before: destroyed): a blast reaches whom 9881D0 has it reach (EXTENTS_3D: XY
 # exact against each shape, IDA round 29 C 29.3.1, round 30 C 30.4.2). The barracks' pad is a box 90 x 90, 5 high; two of
 # the ten small rockets come down 27.2 and 31.8 off its edge, the warhead's Radius 25: out of reach (the old stand-in, the
 # spheres about the shapes' middles, had the nearer 8.7: too wide, as round 29 C says). So 8 hits on it (7 x 125 and
 # 82.2: 957.2) and it lives on 42.8 of 1000. A scenario of our own, no recording of the original
-280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD=1 expect bk dead
+280: ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_RADIUS_TEST_OLD=1 expect bk dead
 # (E145 12-04, RP21: the user 12-04, recalibrated for the new random sequence (the random package df6c8dfb7, its draws as the original's); the ifr4old lines: the values before, the switches set back): the ten small rockets fall otherwise and the barracks is destroyed (between logic 135 and 140; calibration e145rc1)
-280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk alive
-280: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk dead
-390: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk dead
-390: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk alive
+280: ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_RADIUS_TEST_OLD!=1 ifr4old CSE_RA3_IDLE_ENTER_DRAW_OLD expect bk alive
+280: ifr4old CSE_RA3_TOGGLE_RELOAD_OLD ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_RADIUS_TEST_OLD!=1 ifr4new CSE_RA3_IDLE_ENTER_DRAW_OLD expect bk dead
+390: ifr4old CSE_RA3_WEAPON_DRAW_ENTER_OLD ifr4new CSE_RA3_TOGGLE_RELOAD_OLD ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_RADIUS_TEST_OLD!=1 ifr4new CSE_RA3_IDLE_ENTER_DRAW_OLD expect bk dead
+390: ifr4old CSE_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new CSE_RA3_WEAPON_DRAW_ENTER_OLD ifr4new CSE_RA3_TOGGLE_RELOAD_OLD ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_RADIUS_TEST_OLD!=1 ifr4new CSE_RA3_IDLE_ENTER_DRAW_OLD expect bk alive
 # (12-25: 75A5D0, E1; test16-8, E3: of 20 rockets 10 came down more than 100 off the aim, none more than 100 off the one before) each strays from
 # where the one before it went: whether the barracks dies is the draws' only; build's e3_mirv_walk asks the walk itself. The line: before (=1)
-390: ifr4old GGC_RA3_SCATTER_WALK_OLD ifr4old GGC_RA3_SCATTER_PLACE_OLD ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk dead
-280: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifenv GGC_RA3_TAPER_OLD!=1 ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect bk health > 42.7
+390: ifr4old CSE_RA3_SCATTER_WALK_OLD ifr4old CSE_RA3_SCATTER_PLACE_OLD ifr4new CSE_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new CSE_RA3_WEAPON_DRAW_ENTER_OLD ifr4new CSE_RA3_TOGGLE_RELOAD_OLD ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_RADIUS_TEST_OLD!=1 ifr4new CSE_RA3_IDLE_ENTER_DRAW_OLD expect bk dead
+280: ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_RADIUS_TEST_OLD!=1 ifenv CSE_RA3_TAPER_OLD!=1 ifr4old CSE_RA3_IDLE_ENTER_DRAW_OLD expect bk health > 42.7
 # (12-27, 200) of the days before TOGGLE_RELOAD too, as the line above: at 280 nothing has come down yet. (Seen on w24: the ten go step by step, none over 100, from
 # the barracks towards the V4, one of them hurts it: the draws')
-280: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_RADIUS_TEST_OLD!=1 ifenv GGC_RA3_TAPER_OLD!=1 expect bk health < 42.9
-290: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD quit
-400: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD quit
+280: ifr4old CSE_RA3_TOGGLE_RELOAD_OLD ifr4old CSE_RA3_IDLE_ENTER_DRAW_OLD ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_RADIUS_TEST_OLD!=1 ifenv CSE_RA3_TAPER_OLD!=1 expect bk health < 42.9
+290: ifr4old CSE_RA3_TOGGLE_RELOAD_OLD quit
+400: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD quit

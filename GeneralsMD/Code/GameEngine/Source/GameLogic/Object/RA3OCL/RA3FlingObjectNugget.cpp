@@ -48,14 +48,14 @@ namespace
 {
 Bool ra3FlingPrimaryOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_FLING_PRIMARY_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_FLING_PRIMARY_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
-/// GGC_RA3_FLING_THROWER_OLD=1: round the second place when there is one, for the thrower's player's own team, with the thrower as its producer, and thrown as
+/// CSE_RA3_FLING_THROWER_OLD=1: round the second place when there is one, for the thrower's player's own team, with the thrower as its producer, and thrown as
 /// late as InitialDelay says whatever it is
 Bool ra3FlingThrowerOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_FLING_THROWER_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_FLING_THROWER_OLD");
 	return ra3FlingPrimaryOn() && !(v != nullptr && v[0] == '1');
 }
 } // namespace

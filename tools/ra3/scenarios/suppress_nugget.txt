@@ -1,4 +1,4 @@
-# suppress_nugget (rules 4, E138 12-01, the damage package one; GGC_RA3_SUPPRESSION_OLD; claude_docs/dmgpkg1_1201.md): NBM-3 / NUG-1.
+# suppress_nugget (rules 4, E138 12-01, the damage package one; CSE_RA3_SUPPRESSION_OLD; claude_docs/dmgpkg1_1201.md): NBM-3 / NUG-1.
 # The SuppressionNugget of a weapon (the Hammer's shell's warhead: 35 CANNON, Suppression 10 for 3 s within 20 of where it goes off)
 # as the original runs it (6F9D90, E2): an entry for the firer's player where it hits, nobody reached then; the SuppressionUpdates
 # add up their enemies' entries. My Hammer x fires its cannon five times at an enemy conscript e (the test's "fire": at once):
@@ -22,12 +22,12 @@ timebase: 15
 10: x fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon e
 every 15: report e c m
 10: expect e notsuppressed
-50: ifr4new GGC_RA3_SUPPRESSION_OLD expect e suppressed
-50: ifr4new GGC_RA3_SUPPRESSION_OLD expect c suppressed
-50: ifr4new GGC_RA3_SUPPRESSION_OLD expect c modified Modifier_Test_Suppression
-50: ifr4old GGC_RA3_SUPPRESSION_OLD expect e notsuppressed
-50: ifr4old GGC_RA3_SUPPRESSION_OLD expect c notsuppressed
-50: ifr4old GGC_RA3_SUPPRESSION_OLD expect c unmodified Modifier_Test_Suppression
+50: ifr4new CSE_RA3_SUPPRESSION_OLD expect e suppressed
+50: ifr4new CSE_RA3_SUPPRESSION_OLD expect c suppressed
+50: ifr4new CSE_RA3_SUPPRESSION_OLD expect c modified Modifier_Test_Suppression
+50: ifr4old CSE_RA3_SUPPRESSION_OLD expect e notsuppressed
+50: ifr4old CSE_RA3_SUPPRESSION_OLD expect c notsuppressed
+50: ifr4old CSE_RA3_SUPPRESSION_OLD expect c unmodified Modifier_Test_Suppression
 50: expect m notsuppressed
 50: expect m unmodified Modifier_Test_Suppression
 140: expect e notsuppressed

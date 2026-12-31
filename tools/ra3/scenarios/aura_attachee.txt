@@ -1,4 +1,4 @@
-# aura_attachee (rules 4, the garrison aura package, E101 11-30; GGC_RA3_AURA_CONTAINED_OLD; claude_docs/aurapkg_1130.md): AM-8
+# aura_attachee (rules 4, the garrison aura package, E101 11-30; CSE_RA3_AURA_CONTAINED_OLD; claude_docs/aurapkg_1130.md): AM-8
 # (AffectAttacheeOnly). As the original (756520, E1): an aura with AffectAttacheeOnly puts its modifier on the object its emitter
 # is attached to, and nothing else (the Burst drone's AttributeMod_JapanScoutInfantrySlowAttached: SPEED 50%, 0.9 s, every
 # 0.25 s: trunc(3.75) + (979 mod 7) = 9 frames). STAND-IN: the parent is RA3AttachUpdate's (the original's first of its attach
@@ -19,14 +19,14 @@ timebase: 15
 10: b2 attack tk
 every 15: report b2 tk tk2
 40: expect b2 status ATTACHED
-50: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect tk modified AttributeMod_JapanScoutInfantrySlowAttached
-50: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect tk modifier SPEED = 0.5
-50: ifr4old GGC_RA3_AURA_CONTAINED_OLD expect tk unmodified AttributeMod_JapanScoutInfantrySlowAttached
-50: ifr4old GGC_RA3_AURA_CONTAINED_OLD expect tk modifier SPEED = 1
-80: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect tk modified AttributeMod_JapanScoutInfantrySlowAttached
-80: ifr4old GGC_RA3_AURA_CONTAINED_OLD expect tk unmodified AttributeMod_JapanScoutInfantrySlowAttached
-110: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect tk modified AttributeMod_JapanScoutInfantrySlowAttached
-110: ifr4old GGC_RA3_AURA_CONTAINED_OLD expect tk unmodified AttributeMod_JapanScoutInfantrySlowAttached
+50: ifr4new CSE_RA3_AURA_CONTAINED_OLD expect tk modified AttributeMod_JapanScoutInfantrySlowAttached
+50: ifr4new CSE_RA3_AURA_CONTAINED_OLD expect tk modifier SPEED = 0.5
+50: ifr4old CSE_RA3_AURA_CONTAINED_OLD expect tk unmodified AttributeMod_JapanScoutInfantrySlowAttached
+50: ifr4old CSE_RA3_AURA_CONTAINED_OLD expect tk modifier SPEED = 1
+80: ifr4new CSE_RA3_AURA_CONTAINED_OLD expect tk modified AttributeMod_JapanScoutInfantrySlowAttached
+80: ifr4old CSE_RA3_AURA_CONTAINED_OLD expect tk unmodified AttributeMod_JapanScoutInfantrySlowAttached
+110: ifr4new CSE_RA3_AURA_CONTAINED_OLD expect tk modified AttributeMod_JapanScoutInfantrySlowAttached
+110: ifr4old CSE_RA3_AURA_CONTAINED_OLD expect tk unmodified AttributeMod_JapanScoutInfantrySlowAttached
 110: expect tk2 unmodified AttributeMod_JapanScoutInfantrySlowAttached
 110: expect b2 status ATTACHED
 111: quit

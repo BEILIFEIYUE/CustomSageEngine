@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3ScriptsOldActions.inl -- part of RA3Scripts.cpp: what only the older switches still reach (GGC_RA3_SCRIPT_OPS_OLD=1, GGC_RA3_SCRIPT_SEQ_OLD=1 ..): actions as they
+// RA3ScriptsOldActions.inl -- part of RA3Scripts.cpp: what only the older switches still reach (CSE_RA3_SCRIPT_OPS_OLD=1, CSE_RA3_SCRIPT_SEQ_OLD=1 ..): actions as they
 // were before they were checked against 1.12, sequences by distances and times, the partner's units without a computer of his own.
 
 void advanceSequentialRun(ActiveSeqRun &run)
@@ -610,7 +610,7 @@ void updateCoOpAI()
 	dispatchCoOpAIUnitsNow(FALSE);
 }
 
-/// GGC_RA3_SCRIPT_TRANSFER_OLD=1
+/// CSE_RA3_SCRIPT_TRANSFER_OLD=1
 void playerTransferAsBefore(Player *from, Player *to)
 {
 	if (TheRA3UpgradeCenter)
@@ -2564,7 +2564,7 @@ ActiveSeqRun::WaitKind executeOldAction(const RA3ScriptAction *a, Coord3D *outWa
 		st.cameraScrollLocked = actBool(a, 0);
 		if (st.cameraScrollLocked && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 		{
-			const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+			const char *uiOld = CSE_LOGIC_ENV("CSE_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 			if (!(uiOld != nullptr && uiOld[0] == '1'))
 				TheLookAtTranslator->stopScrolling();
 		}
@@ -2735,7 +2735,7 @@ ActiveSeqRun::WaitKind executeOldAction(const RA3ScriptAction *a, Coord3D *outWa
 			}
 
 			theTeam->setActive();
-			// (0x58D8E0 -> 0x833E80) GGC_RA3_TEAMMOVE_OLD=1: each to the very place
+			// (0x58D8E0 -> 0x833E80) CSE_RA3_TEAMMOVE_OLD=1: each to the very place
 			if (moveAfterSpawn && RA3GroupOrders::teamsOwn())
 			{
 				const std::vector<Object *> members = commandableMembers(theTeam);

@@ -5,7 +5,7 @@
 # click on it going: paused (that frame's step paid: 76 steps, 406, 894 left: t24-y f1505 / t44y); the money stays. 46 frames
 # later the right click on it paused: cancelled: all that is paid back (+406: 1300, t24-y f1552; 7ABA60: trunc(406 x 1)),
 # the building killed (PRODUCTION_CANCELLED), the queue free.
-# GGC_RA3_YARD_UNPACK_OLD=1 (ifr4old; with GGC_RA3_YARD_PAY_OLD=1: the HEAD): 800 when it starts, the entry gone when it is
+# CSE_RA3_YARD_UNPACK_OLD=1 (ifr4old; with CSE_RA3_YARD_PAY_OLD=1: the HEAD): 800 when it starts, the entry gone when it is
 # put down (the right clicks then reach nothing), the building finished 150 frames after.
 # Logic frames (timebase 15); "messages: on": carried out the frame after the line. Map: -ra3skirmish map_mp_2_feasel1;
 # without graphics: -headless -noFPSLimit.
@@ -17,41 +17,41 @@ faction: Soviet Allies
 0: money 1300
 2: cy build SovietPowerPlant
 4: expect cy construct SovietPowerPlant ready
-4: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 1300
-4: ifr4old GGC_RA3_YARD_UNPACK_OLD expect money = 500
+4: ifr4new CSE_RA3_YARD_UNPACK_OLD expect money = 1300
+4: ifr4old CSE_RA3_YARD_UNPACK_OLD expect money = 500
 6: cy place pp SovietPowerPlant near start -250 300 facing 270
 6: cy place pp SovietPowerPlant near start 250 650 facing 270
 6: cy place pp SovietPowerPlant near start -250 650 facing 270
 7: expect pp status UNDER_CONSTRUCTION
-7: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant building
-7: ifr4old GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant none
-7: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 1300
-8: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 1294
-9: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 1289
-10: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 1284
-11: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 1278
+7: ifr4new CSE_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant building
+7: ifr4old CSE_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant none
+7: ifr4new CSE_RA3_YARD_UNPACK_OLD expect money = 1300
+8: ifr4new CSE_RA3_YARD_UNPACK_OLD expect money = 1294
+9: ifr4new CSE_RA3_YARD_UNPACK_OLD expect money = 1289
+10: ifr4new CSE_RA3_YARD_UNPACK_OLD expect money = 1284
+11: ifr4new CSE_RA3_YARD_UNPACK_OLD expect money = 1278
 # (step 76 in the frame the right click is carried out)
-82: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 900
+82: ifr4new CSE_RA3_YARD_UNPACK_OLD expect money = 900
 82: cy hold SovietPowerPlant
-83: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 894
-84: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant held
-84: ifr4new GGC_RA3_YARD_UNPACK_OLD expect pp constructed >= 50
-84: ifr4new GGC_RA3_YARD_UNPACK_OLD expect pp constructed <= 51
-110: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 894
-110: ifr4new GGC_RA3_YARD_UNPACK_OLD expect pp constructed <= 51
-128: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 894
+83: ifr4new CSE_RA3_YARD_UNPACK_OLD expect money = 894
+84: ifr4new CSE_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant held
+84: ifr4new CSE_RA3_YARD_UNPACK_OLD expect pp constructed >= 50
+84: ifr4new CSE_RA3_YARD_UNPACK_OLD expect pp constructed <= 51
+110: ifr4new CSE_RA3_YARD_UNPACK_OLD expect money = 894
+110: ifr4new CSE_RA3_YARD_UNPACK_OLD expect pp constructed <= 51
+128: ifr4new CSE_RA3_YARD_UNPACK_OLD expect money = 894
 128: cy hold SovietPowerPlant
-129: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 1300
-130: ifr4new GGC_RA3_YARD_UNPACK_OLD expect pp dead
+129: ifr4new CSE_RA3_YARD_UNPACK_OLD expect money = 1300
+130: ifr4new CSE_RA3_YARD_UNPACK_OLD expect pp dead
 130: expect cy construct SovietPowerPlant none
 # the old way: going on, finished at 7 + 150
-129: ifr4old GGC_RA3_YARD_UNPACK_OLD expect money = 500
-160: ifr4old GGC_RA3_YARD_UNPACK_OLD expect pp nostatus UNDER_CONSTRUCTION
-160: ifr4old GGC_RA3_YARD_UNPACK_OLD expect pp alive
+129: ifr4old CSE_RA3_YARD_UNPACK_OLD expect money = 500
+160: ifr4old CSE_RA3_YARD_UNPACK_OLD expect pp nostatus UNDER_CONSTRUCTION
+160: ifr4old CSE_RA3_YARD_UNPACK_OLD expect pp alive
 # the queue takes another, not paid till it is put down
 170: cy build SovietPowerPlant
-172: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant ready
-172: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 1300
-172: ifr4old GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant none
-172: ifr4old GGC_RA3_YARD_UNPACK_OLD expect money = 500
+172: ifr4new CSE_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant ready
+172: ifr4new CSE_RA3_YARD_UNPACK_OLD expect money = 1300
+172: ifr4old CSE_RA3_YARD_UNPACK_OLD expect cy construct SovietPowerPlant none
+172: ifr4old CSE_RA3_YARD_UNPACK_OLD expect money = 500
 180: quit

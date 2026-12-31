@@ -1,4 +1,4 @@
-# Rules 4, AIR-6 (air package 2, under F-18's GGC_RA3_RETURN_NOBRAKE_OLD; IDA round 37 B R37-18, round 38 A R38-04, E1;
+# Rules 4, AIR-6 (air package 2, under F-18's CSE_RA3_RETURN_NOBRAKE_OLD; IDA round 37 B R37-18, round 38 A R38-04, E1;
 # claude_docs/air2_1123.md): the carrier's drones going back take the carrier's parking place in 1010 (its
 # ParkingPlaceBehavior, 2 x 2; the carrier is KindOf AIRFIELD, not FS_AIR_FIELD, so before they had none and went in
 # where 1 ended, at its centre). Now as the original's test21 R1 (claude_docs/test21_decode.md, E3): over the pad (its
@@ -7,12 +7,12 @@
 # Our numbers (the first run e36a2c, 11-23): d1 at the carrier's centre at 133 (+130); the new way: over the pad (the bone
 # Runway0Park0Han: 28.7 ahead of the carrier, as R1's 28) at 135, still at 136, down 137-141 (280 -> 218.4: our step,
 # STAND-IN, AIR-2 (a)), gone at 142 (+139); the five gone at 142 / 149 / 155 / 166 / 172 (+139 / 146 / 152 / 163 / 169).
-# The old way (GGC_RA3_RETURN_NOBRAKE_OLD=1, the HEAD's): gone where 1 ends, 134 / 142 / 147 / 157 / 164. Our flight
+# The old way (CSE_RA3_RETURN_NOBRAKE_OLD=1, the HEAD's): gone where 1 ends, 134 / 142 / 147 / 157 / 164. Our flight
 # out and back is about 20 frames slower than R1's (its first in at +119): not this package's.
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position); without graphics: -headless -noFPSLimit.
-# (E222 12-12, 10'-b: R47B-17 / R50-28: 75A070 chooses the contact points again when the target changes, E1 + E2) under rules 4 the target change's contact points drawn at once: d1 lands a little later in the stream (e222dk3 d: over its pad by 126, gone at 128, the last drone gone at 161). GGC_RA3_REACQUIRE_ORDER_OLD=1: as before.
+# (E222 12-12, 10'-b: R47B-17 / R50-28: 75A070 chooses the contact points again when the target changes, E1 + E2) under rules 4 the target change's contact points drawn at once: d1 lands a little later in the stream (e222dk3 d: over its pad by 126, gone at 128, the last drone gone at 161). CSE_RA3_REACQUIRE_ORDER_OLD=1: as before.
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 0
 0: spawn wf enemy SovietWarFactory at 1100 2280 facing 180
 3: cv attack wf
@@ -125,24 +125,24 @@ timebase: 15
 159: report d1
 160: report d1
 # the old way: gone at the centre, at once
-134: ifr4old GGC_RA3_RELOAD_7251_OLD ifr4old GGC_RA3_VSTEP_6FAF10_OLD ifr4old GGC_RA3_RETURN_NOBRAKE_OLD expect d1 gone
-134: ifr4old GGC_RA3_RELOAD_7251_OLD ifr4old GGC_RA3_VSTEP_6FAF10_OLD ifr4old GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 4
-164: ifr4old GGC_RA3_RELOAD_7251_OLD ifr4old GGC_RA3_VSTEP_6FAF10_OLD ifr4old GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
+134: ifr4old CSE_RA3_RELOAD_7251_OLD ifr4old CSE_RA3_VSTEP_6FAF10_OLD ifr4old CSE_RA3_RETURN_NOBRAKE_OLD expect d1 gone
+134: ifr4old CSE_RA3_RELOAD_7251_OLD ifr4old CSE_RA3_VSTEP_6FAF10_OLD ifr4old CSE_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 4
+164: ifr4old CSE_RA3_RELOAD_7251_OLD ifr4old CSE_RA3_VSTEP_6FAF10_OLD ifr4old CSE_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
 # the new way: over the pad, a frame still, down, in
-135: ifr4old GGC_RA3_RELOAD_7251_OLD ifr4old GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
-136: ifr4old GGC_RA3_RELOAD_7251_OLD ifr4old GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
-136: ifr4old GGC_RA3_RELOAD_7251_OLD ifr4old GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 z > 279
-138: ifr4old GGC_RA3_RELOAD_7251_OLD ifr4old GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 z < 250
-141: ifr4old GGC_RA3_RELOAD_7251_OLD ifr4old GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 here
-141: ifr4old GGC_RA3_RELOAD_7251_OLD ifr4old GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 5
-142: ifr4old GGC_RA3_RELOAD_7251_OLD ifr4old GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 gone
-171: ifr4old GGC_RA3_RELOAD_7251_OLD ifr4old GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 1
-172: ifr4old GGC_RA3_RELOAD_7251_OLD ifr4old GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
+135: ifr4old CSE_RA3_RELOAD_7251_OLD ifr4old CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
+136: ifr4old CSE_RA3_RELOAD_7251_OLD ifr4old CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
+136: ifr4old CSE_RA3_RELOAD_7251_OLD ifr4old CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 z > 279
+138: ifr4old CSE_RA3_RELOAD_7251_OLD ifr4old CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 z < 250
+141: ifr4old CSE_RA3_RELOAD_7251_OLD ifr4old CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 here
+141: ifr4old CSE_RA3_RELOAD_7251_OLD ifr4old CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 5
+142: ifr4old CSE_RA3_RELOAD_7251_OLD ifr4old CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 gone
+171: ifr4old CSE_RA3_RELOAD_7251_OLD ifr4old CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 1
+172: ifr4old CSE_RA3_RELOAD_7251_OLD ifr4old CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
 178: expect objects AlliedAttackDrone = 0
 200: expect cv health = 1500
 201: quit
-# (rules 4, air package 3, E37 11-24; claude_docs/air3_1123.md) GGC_RA3_RELOAD_7251_OLD (T38-12: 7F2540 is 7251E0 alone)
-# and GGC_RA3_VSTEP_6FAF10_OLD (T38-11: 6FAF10's step, 7F3980's two points within 1.0): the lines above with both =1
+# (rules 4, air package 3, E37 11-24; claude_docs/air3_1123.md) CSE_RA3_RELOAD_7251_OLD (T38-12: 7F2540 is 7251E0 alone)
+# and CSE_RA3_VSTEP_6FAF10_OLD (T38-11: 6FAF10's step, 7F3980's two points within 1.0): the lines above with both =1
 # are the HEAD's numbers. Both new, as the original's t38w / R1 (E3): the drone turns back the frame after its missile
 # (not over the target), is up in 9 frames (20 a frame, then halving within 25), and comes down 20 a frame, halving
 # within 25, in from within 1.0 of the pad (one or two frames more than before at each end; about 20 fewer out and
@@ -150,40 +150,40 @@ timebase: 15
 # (260) 122 (240) 123 (220) 124 (215.8) 125 (213.7) 126 (212.65) 127 (212.13), in at 128; the five in at t 126 / 128 /
 # 142 / 155 / 156 (from the order +123 / 125 / 139 / 152 / 153; R1 +119 / 131 / 135 / 147 / 161); phases birth -> up 9,
 # up -> 10/54 38, 54 -> 1010 43-53, 1010 -> in 9-11 (R1 / t38w: 9, 37, 43-51, 10-13):
-# (E145 12-04, the weapon package two: WPN-2, the contact point chosen at ReAcquireDetailType's times (747810's callers, E1): more logic random numbers drawn, at other times: d1 over its pad a frame later (118), down below 250 at 121, gone at 127; the ifr4old lines: the values before, GGC_RA3_REACQUIRE_OLD=1)
-117: ifr4old GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
-118: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
-126: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1  # (E222: by 126)
-118: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
-126: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
+# (E145 12-04, the weapon package two: WPN-2, the contact point chosen at ReAcquireDetailType's times (747810's callers, E1): more logic random numbers drawn, at other times: d1 over its pad a frame later (118), down below 250 at 121, gone at 127; the ifr4old lines: the values before, CSE_RA3_REACQUIRE_OLD=1)
+117: ifr4old CSE_RA3_REACQUIRE_OLD ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
+118: ifr4old CSE_RA3_REACQUIRE_ORDER_OLD ifr4new CSE_RA3_REACQUIRE_OLD ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
+126: ifr4new CSE_RA3_REACQUIRE_ORDER_OLD ifr4new CSE_RA3_REACQUIRE_OLD ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1  # (E222: by 126)
+118: ifr4old CSE_RA3_REACQUIRE_ORDER_OLD ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
+126: ifr4new CSE_RA3_REACQUIRE_ORDER_OLD ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 distance at 408.7 2200 < 1
 # (E145 12-04, RP21: the user 12-04, recalibrated for the new random sequence (the random package df6c8dfb7, its draws as the original's); the ifr4old lines: the values before, the switches set back): d1 four frames earlier, over the pad 110-114 (280), down 115-121, in at 122; the others in at 135 / 138 / 153 / 153 (calibration e145rc1)
-118: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect d1 z > 279
-114: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect d1 z > 279
-120: ifr4old GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 z < 250
-121: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 z < 250
-126: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 z < 250
-125: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect d1 here
-121: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect d1 here
-125: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 5
-121: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 5
-126: ifr4old GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 gone
-127: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_REACQUIRE_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect d1 gone
-155: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 1
-155: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 1
-160: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 1
-156: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
-# (the old way, GGC_RA3_RETURN_NOBRAKE_OLD=1, with the two new: gone where 1 ends, not checked here)
+118: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD ifr4old CSE_RA3_IDLE_ENTER_DRAW_OLD expect d1 z > 279
+114: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD ifr4new CSE_RA3_IDLE_ENTER_DRAW_OLD expect d1 z > 279
+120: ifr4old CSE_RA3_REACQUIRE_OLD ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 z < 250
+121: ifr4old CSE_RA3_REACQUIRE_ORDER_OLD ifr4new CSE_RA3_REACQUIRE_OLD ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 z < 250
+126: ifr4new CSE_RA3_REACQUIRE_ORDER_OLD ifr4new CSE_RA3_REACQUIRE_OLD ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 z < 250
+125: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD ifr4old CSE_RA3_IDLE_ENTER_DRAW_OLD expect d1 here
+121: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD ifr4new CSE_RA3_IDLE_ENTER_DRAW_OLD expect d1 here
+125: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD ifr4old CSE_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 5
+121: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD ifr4new CSE_RA3_IDLE_ENTER_DRAW_OLD expect objects AlliedAttackDrone = 5
+126: ifr4old CSE_RA3_REACQUIRE_OLD ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 gone
+127: ifr4old CSE_RA3_REACQUIRE_ORDER_OLD ifr4new CSE_RA3_REACQUIRE_OLD ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect d1 gone
+155: ifr4old CSE_RA3_REACQUIRE_ORDER_OLD ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 1
+155: ifr4new CSE_RA3_REACQUIRE_ORDER_OLD ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 1
+160: ifr4new CSE_RA3_REACQUIRE_ORDER_OLD ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 1
+156: ifr4old CSE_RA3_REACQUIRE_ORDER_OLD ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
+# (the old way, CSE_RA3_RETURN_NOBRAKE_OLD=1, with the two new: gone where 1 ends, not checked here)
 # (12-26) each drone by itself: from its making (21 / 29 / 37 / 45 / 53) to the frame it is in, 95 to 117 frames; test21 R1, E3: 100 / 104 / 100 / 104 / 110. The curve it turns on is drawn once a
 # path (6AD3A0, E1: MinRandomTurnRadiusScale 0.6 to 1.7 of 40), so not to the frame. Ours: 108 / 100 / 110 / 107 / 109. All in by 161 after the order, R1's last
 60: group dr AlliedAttackDrone
-115: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect dr#5 here
-138: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect dr#5 gone
-123: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect dr#4 here
-146: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect dr#4 gone
-131: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect dr#3 here
-154: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect dr#3 gone
-139: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect dr#2 here
-162: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect dr#2 gone
-147: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect dr#1 here
-170: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect dr#1 gone
-164: ifr4new GGC_RA3_RELOAD_7251_OLD ifr4new GGC_RA3_VSTEP_6FAF10_OLD ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
+115: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect dr#5 here
+138: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect dr#5 gone
+123: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect dr#4 here
+146: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect dr#4 gone
+131: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect dr#3 here
+154: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect dr#3 gone
+139: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect dr#2 here
+162: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect dr#2 gone
+147: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect dr#1 here
+170: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect dr#1 gone
+164: ifr4new CSE_RA3_RELOAD_7251_OLD ifr4new CSE_RA3_VSTEP_6FAF10_OLD ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0

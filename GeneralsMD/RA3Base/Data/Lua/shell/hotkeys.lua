@@ -1,4 +1,4 @@
--- shell/hotkeys.lua -- OpenCNC (R11.3): the options' hotkeys tab (feg_m_optionsSettings' "hotkeysPanel"), the keys
+-- shell/hotkeys.lua -- CustomSageEngine (R11.3): the options' hotkeys tab (feg_m_optionsSettings' "hotkeysPanel"), the keys
 -- of Red Alert 3's slots (its DefaultHotKeys, as the player changes them: GameClient/RA3HotKeys.h, game.hotKeySlots).
 --
 -- The panel, and what the screen's class did (done here; the original asked the game for HOTKEY_LABELS?Group=<n> and

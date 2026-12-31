@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3MoverPath.h -- OpenCNC (rules 4, M1): the path Red Alert 3's ground mover follows, kept as the original keeps it
+// RA3MoverPath.h -- CustomSageEngine (rules 4, M1): the path Red Alert 3's ground mover follows, kept as the original keeps it
 // (IDA round 15, 15.4.1): a polyline whose corners a curve build rounds with arcs (6AD3A0, 6A7B70, 6A85C0, 69DC60), a
 // cursor (a node and a fraction of its segment) that only a projection moves (69D770), and samples ahead of the cursor
 // that do not move it (691A70, 691D70). The rules 4 design (the project doc of that name, 5.1).
@@ -111,7 +111,7 @@ public:
 	/// 69D770's tail after a projection with a speed above 0: 698960 (the owner's path request when the path's request
 	/// record is unfinished and its rest is within 600) or else 695BE0 (queue the path worker)
 	virtual void requestPathWork(RA3MoverPath &path, const RA3MoverVec &p, float speed) {}
-	/// OpenCNC (the four-switch package B; r32 B R32-06 2) 777DC0's step on the path this frame, after its projection (69D770):
+	/// CustomSageEngine (the four-switch package B; r32 B R32-06 2) 777DC0's step on the path this frame, after its projection (69D770):
 	/// speed the step's (after this frame's acceleration, 0 when the turn gate held it): the pathfinder's path's cursor moved as
 	/// the original's (AIUpdateInterface::ra3PathStepped)
 	virtual void pathStepped(float speed) {}
@@ -141,7 +141,7 @@ struct RA3CurveParams
 	bool skipFinalLineCheck = false;	///< 6AD3A0 v53 / 6A85C0 v54: the AI's virtual +628 answered false
 	int surfaceMask = 0;				///< 6AD3A0 a4 (the passability mask)
 	bool lineFlag = false;				///< 6AD3A0 a5 (passed to the line query)
-	bool quarterOld = false;			///< GGC_RA3_ARC_QUARTER_OLD=1 (planArc)
+	bool quarterOld = false;			///< CSE_RA3_ARC_QUARTER_OLD=1 (planArc)
 };
 
 class RA3MoverPath
@@ -172,7 +172,7 @@ public:
 		for (int i = 0; i < count; ++i)
 			appendPoint(pts[i], layers ? layers[i] : 1);
 	}
-	/// OpenCNC (P-D PF-04) setPolyline, each point with its +28 (the pathfinder's canOptimize; the curve's copies keep it,
+	/// CustomSageEngine (P-D PF-04) setPolyline, each point with its +28 (the pathfinder's canOptimize; the curve's copies keep it,
 	/// 698A40; only the curve written back into the path reads it)
 	void setPolylineFlags(const RA3MoverVec *pts, const int *layers, const unsigned char *flags, int count)
 	{
@@ -975,9 +975,9 @@ struct RA3StepParams
 	bool halfTurn = false;			///< the AI's virtual +632 (half the turn)
 	bool fastTurnFlags = false;		///< +384 EnableHighSpeedTurnFlags (showTurn)
 	bool noTurnFlags = false;		///< the AI's virtual +632 again: no TURN_* condition (showTurn)
-	bool shownTurns = false;		///< a path's short first leg counts for them (+161; GGC_RA3_TURN_SHOWN_OLD not 1)
+	bool shownTurns = false;		///< a path's short first leg counts for them (+161; CSE_RA3_TURN_SHOWN_OLD not 1)
 	bool shortLegs = false;			///< ask whether the leg it is on is short (+161)
-	bool legAtCursor = false;		///< (6DFF40, E1) one leg counts for both, the one it is on (GGC_RA3_SHORT_LEG_OLD not 1)
+	bool legAtCursor = false;		///< (6DFF40, E1) one leg counts for both, the one it is on (CSE_RA3_SHORT_LEG_OLD not 1)
 	float stepsPerSecond = 15.0f;	///< GameLogic_this[111] x flt_CDBC58
 	bool segmentTangent = false;	///< a test: the round-15 harness's tangent (the segment's direction) instead of 7159F0
 	float turnSizeScale = 1.0f;		///< 0x0070C700: COLLISION_GEOMETRY_SIZE_MULT (33) divides turnPerStep
@@ -996,7 +996,7 @@ struct RA3StepObject
 	bool blocked = false;			///< 7DCFD0: blocked this step (+400 > 0)
 	bool noDisturbances = true;		///< AI+340 == AI+344 (M3): the queue is empty
 	bool turning = false;			///< Object+188 0x4000 / 0x8000 (TURN_LEFT / TURN_RIGHT: 6FAD50)
-	bool hasSpeed = false;			///< speed is set (GGC_RA3_POSE_NEXT_OLD=1: not)
+	bool hasSpeed = false;			///< speed is set (CSE_RA3_POSE_NEXT_OLD=1: not)
 	RA3MoverVec speed = { 0, 0, 0 };	///< 6FD340 as the step begins
 	RA3DisturbanceQueue *disturbances = nullptr;	///< (M3) AI+340, 777DC0 consumes it (7559A0); none: no queue
 	float radius = 0.0f;			///< its radius (715630's)
@@ -1226,7 +1226,7 @@ public:
 		loco.hasCandidate = true;
 	}
 
-	/// (6FD340 as the step begins; GGC_RA3_POSE_NEXT_OLD=1: the last step's candidate less its place) up or down and hardly on, or not
+	/// (6FD340 as the step begins; CSE_RA3_POSE_NEXT_OLD=1: the last step's candidate less its place) up or down and hardly on, or not
 	/// going anywhere on the map
 	static bool hoversInPlace(const RA3MoverLoco &loco, const RA3StepObject &obj)
 	{
@@ -1281,7 +1281,7 @@ public:
 		showTurn(loco, p);
 	}
 
-	/// (GGC_RA3_SHORT_LEG_OLD=1) from the path's first node to its second
+	/// (CSE_RA3_SHORT_LEG_OLD=1) from the path's first node to its second
 	static bool firstLegUnder10(const RA3MoverPath &path)
 	{
 		const int first = path.head();

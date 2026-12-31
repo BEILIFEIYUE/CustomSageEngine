@@ -84,6 +84,6 @@ private:
 
 	std::vector<Track> m_tracks;
 	Bool m_tooHigh = FALSE;
-	std::vector<Node> m_nodes;			///< GGC_RA3_TRAIL_DAMAGE_OLD=1
+	std::vector<Node> m_nodes;			///< CSE_RA3_TRAIL_DAMAGE_OLD=1
 	UnsignedInt m_nextDamage;
 };

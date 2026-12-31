@@ -82,10 +82,10 @@ Bool RA3ShieldBody::retailShieldOn()
 {
 	if (Sage::tiberiumGame())
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_CC3_SHIELD_BODY_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_CC3_SHIELD_BODY_OLD");
 		return !(old != nullptr && old[0] == '1');
 	}
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHIELD_BODY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SHIELD_BODY_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 

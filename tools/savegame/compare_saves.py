@@ -5,7 +5,7 @@ A save is a list of blocks: <length byte><block name><Int32 size><data>, ending 
 block name "SG_EOF".  This prints, for every block, whether the two files hold the same
 data, and for blocks that differ the first differing offset.
 
-Used by the OpenCNC save test (-testSaveAtFrame / -loadsave x.sav -testResaveAfterLoad):
+Used by the CustomSageEngine save test (-testSaveAtFrame / -loadsave x.sav -testResaveAfterLoad):
 a game that is loaded and saved again at once must give the same data, except for the
 blocks that hold the save description and time (CHUNK_GameState) and client-only state.
 

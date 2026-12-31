@@ -1,5 +1,5 @@
 # t96_coil_friends (59, 12-25; 71C650, 6FE340, 7C4400, E1): a coil that attacks calls only friends that are no buildings. c2 stands nearer to c1
-# than the trooper: new: the trooper is called and charges c1, c2 is left alone; GGC_RA3_NOTIFY_LINKS_OLD=1: c2 takes the one place
+# than the trooper: new: the trooper is called and charges c1, c2 is left alone; CSE_RA3_NOTIFY_LINKS_OLD=1: c2 takes the one place
 # (MaxFriendsToNotify 1) and the trooper stays idle. Positions as tesla_assist's.
 # (162, 12-26) c2 holds its fire: else both see the tank, the one that looks first (its number sets the frame: 80E310) calls the trooper, and he stays with that
 # one (7C34D0, E1: one who assists already answers yes and nothing else is done): it was c2, frame 32 against 34.
@@ -18,8 +18,8 @@ timebase: 15
 16: spawn ev enemy AlliedAntiVehicleVehicleTech1 near c1 250 -150 facing 180
 16: ev stance HOLD_FIRE
 every 5: report c1 c2 tr ev
-70: ifr4new GGC_RA3_NOTIFY_LINKS_OLD expect tr attacking c1
-70: ifr4new GGC_RA3_NOTIFY_LINKS_OLD expect tr status CHARGING_BASE_DEFENSES
-70: ifr4new GGC_RA3_NOTIFY_LINKS_OLD expect c2 nostatus GENERIC_TOGGLE_STATE
-70: ifr4old GGC_RA3_NOTIFY_LINKS_OLD expect tr nostatus CHARGING_BASE_DEFENSES
+70: ifr4new CSE_RA3_NOTIFY_LINKS_OLD expect tr attacking c1
+70: ifr4new CSE_RA3_NOTIFY_LINKS_OLD expect tr status CHARGING_BASE_DEFENSES
+70: ifr4new CSE_RA3_NOTIFY_LINKS_OLD expect c2 nostatus GENERIC_TOGGLE_STATE
+70: ifr4old CSE_RA3_NOTIFY_LINKS_OLD expect tr nostatus CHARGING_BASE_DEFENSES
 72: quit

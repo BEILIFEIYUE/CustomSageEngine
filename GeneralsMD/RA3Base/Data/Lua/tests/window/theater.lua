@@ -1,4 +1,4 @@
--- tests/window/theater.lua -- OpenCNC (R7.8 (3)): the replays' screen to look at (-ra3ui tests/window/theater): the
+-- tests/window/theater.lua -- CustomSageEngine (R7.8 (3)): the replays' screen to look at (-ra3ui tests/window/theater): the
 -- main menu, then the replays on file (shell/saveload.lua's load mode) for 10 seconds, then its save mode for 8 seconds
 -- (a name typed: the field), the question of DELETE (shell/messagebox.lua) for 6 seconds, then the game ends. The log
 -- has "[ra3lua] theater: ..." lines with the times.

@@ -1,4 +1,4 @@
--- tests/game/mirageclick.lua -- OpenCNC (R10.14): a Mirage tank disguised as a tree, selected by its own player with
+-- tests/game/mirageclick.lua -- CustomSageEngine (R10.14): a Mirage tank disguised as a tree, selected by its own player with
 -- the real mouse (ui.input.win32, as tests/game/mouse.lua clicks), as the scenario tools/ra3/scenarios/mirageclick.txt
 -- sets it up (windowed, the frame rate limited). The user's issue 25: once it was a tree a click did not select it.
 --   1. before: nothing selected;

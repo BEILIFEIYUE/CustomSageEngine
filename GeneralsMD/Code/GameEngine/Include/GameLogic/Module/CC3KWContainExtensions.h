@@ -21,7 +21,7 @@
 // helpers for OpenContain, SlaughterHordeContain, TransportContain,
 // HordeTransportContain, StatusBitsUpgrade, and HordeContain:
 //
-// 1. OpenContain & SlaughterHordeContain (GGC_KW_CONTAIN_UPGRADE_OLD):
+// 1. OpenContain & SlaughterHordeContain (CSE_KW_CONTAIN_UPGRADE_OLD):
 //    - <UpgradeContainerOnContain> (ID, <UnitFilter>, <UpgradeList>):
 //      KW 1.02 OpenContain::grantUpgradeContainerOnContain 0x0063F4D9,
 //      OpenContain::getContainCount 0x006115BB, OpenContain::xfer 0x0067596E,
@@ -33,16 +33,16 @@
 //      KW 1.02 OpenContain::addToContain 0x00666FC6 (+0x0066702B),
 //      OpenContain::removeFromContainInternal 0x006671D0 (+0x00667202).
 //
-// 2. TransportContain & HordeTransportContain (GGC_KW_CONTAIN_UPGRADE_OLD):
+// 2. TransportContain & HordeTransportContain (CSE_KW_CONTAIN_UPGRADE_OLD):
 //    - <TransportContainUpgradeOverride> (UpgradeTriggeredBy, AdditionalSlots):
 //      KW 1.02 TransportContain::getContainMax 0x0063372E.
 //
-// 3. StatusBitsUpgrade (GGC_KW_STATUS_CONTAINED_OLD):
+// 3. StatusBitsUpgrade (CSE_KW_STATUS_CONTAINED_OLD):
 //    - @ApplyToContained (SageBool, default false):
 //      KW 1.02 StatusBitsUpgrade::upgradeImplementation 0x0065DF27,
 //      StatusBitsUpgrade::undoUpgrade 0x0065DFB8.
 //
-// 4. HordeContain (GGC_KW_HORDE_EXT_OLD):
+// 4. HordeContain (CSE_KW_HORDE_EXT_OLD):
 //    - <OnDeathBehavior> (RequiredStatus, <OCL>):
 //      KW 1.02 HordeContain::triggerOnDeathBehaviors 0x00673B88,
 //      called from HordeContain::onLastMemberRemovedOrDied 0x0068C2AB
@@ -132,9 +132,9 @@ public:
 	// -------------------------------------------------------------------------
 	// Pre-registered logic switch gates (active in Tiberium SAGE 2.0 games)
 	// -------------------------------------------------------------------------
-	static Bool kwContainUpgradeOn();   ///< GGC_KW_CONTAIN_UPGRADE_OLD
-	static Bool kwStatusContainedOn();  ///< GGC_KW_STATUS_CONTAINED_OLD
-	static Bool kwHordeExtOn();         ///< GGC_KW_HORDE_EXT_OLD
+	static Bool kwContainUpgradeOn();   ///< CSE_KW_CONTAIN_UPGRADE_OLD
+	static Bool kwStatusContainedOn();  ///< CSE_KW_STATUS_CONTAINED_OLD
+	static Bool kwHordeExtOn();         ///< CSE_KW_HORDE_EXT_OLD
 
 	// -------------------------------------------------------------------------
 	// INI FieldParse callbacks for ModuleData::buildFieldParse
@@ -257,7 +257,7 @@ public:
 	// -------------------------------------------------------------------------
 	/// KW 1.02 0x00673B88 (called at 0x0068C4C6 in 0x0068C2AB when the entire squad dies):
 	/// checks RequiredStatus on squad (with fallback check on lastDeadMember for per-soldier
-	/// area weapon nuggets in OpenCNC) and spawns each OCL owned by squad's Team at death position.
+	/// area weapon nuggets in CustomSageEngine) and spawns each OCL owned by squad's Team at death position.
 	static void triggerHordeOnDeathBehaviors(
 		Object *squad,
 		const Object *lastDeadMember,

@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3LoseHealthUpdate.h -- OpenCNC (Red Alert 3, R5.10): Red Alert 3's LoseHealthUpdate (the Kirov's afterburners, the
+// RA3LoseHealthUpdate.h -- CustomSageEngine (Red Alert 3, R5.10): Red Alert 3's LoseHealthUpdate (the Kirov's afterburners, the
 // Dreadnought's rapid launch). While the object has all of RequiredStatus and none of ForbiddenStatus (Red Alert 3's
 // statuses), it loses DamagePerSecond (in steps of a few frames), as damage that no armor takes (DeathType when it dies
 // of it).
@@ -34,7 +34,7 @@
 #include "Common/AsciiString.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/Module/UpdateModule.h"
-#include "GameLogic/Module/DamageModule.h"	// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-5) HealthTrigger's wakes
+#include "GameLogic/Module/DamageModule.h"	// CustomSageEngine (rules 4, E153 12-05, package 9 Kirov: BHR-5) HealthTrigger's wakes
 
 #include <vector>
 
@@ -46,7 +46,7 @@ public:
 	DeathType m_deathType = DEATH_NORMAL;
 	std::vector<AsciiString> m_requiredStatus;
 	std::vector<AsciiString> m_forbiddenStatus;
-	Real m_ra3HealthTrigger = 0.1f;	///< OpenCNC (rules 4, E153 12-05, BHR-5) RA3HealthTrigger (the data's, as it holds it; the schema's 10 %)
+	Real m_ra3HealthTrigger = 0.1f;	///< CustomSageEngine (rules 4, E153 12-05, BHR-5) RA3HealthTrigger (the data's, as it holds it; the schema's 10 %)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -64,8 +64,8 @@ public:
 	virtual UpdateSleepTime update() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
-	// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-5 / R45C-6; 6F35F0 / 6F36D0 / 6F3820 / 6F3890 E1 + E2;
-	// claude_docs/pkg9_1205.md) GGC_RA3_LOSEHEALTH_TICK_OLD unset: asleep from birth; its toggle state's Module list wakes it the
+	// CustomSageEngine (rules 4, E153 12-05, package 9 Kirov: BHR-5 / R45C-6; 6F35F0 / 6F36D0 / 6F3820 / 6F3890 E1 + E2;
+	// claude_docs/pkg9_1205.md) CSE_RA3_LOSEHEALTH_TICK_OLD unset: asleep from birth; its toggle state's Module list wakes it the
 	// next frame (asleep for good on leaving); DPS / 15 every frame while validated, else a look again in 15 frames; damage wakes
 	// it the next frame (asleep, validated, HealthTrigger > health / max), healing (awake, health / max > HealthTrigger) keeps it
 	// up or puts it to sleep for good (not validated). =1: every 5 frames from birth, as before

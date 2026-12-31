@@ -1,4 +1,4 @@
-# The waves' displacement test (V3): with GGC_RA3_WAVE_TEST=<x>,<y> a wavefront goes out there every second; the camera
+# The waves' displacement test (V3): with CSE_RA3_WAVE_TEST=<x>,<y> a wavefront goes out there every second; the camera
 # stays at the start (map_mp_2_feasel1, windowed). Pictures wt_* in VK8_DUMP_DIR.
 faction: Allies Soviet
 0: anchor at 1520 1980

@@ -67,7 +67,7 @@ enum
 	BaseFps = 30, // The historic base frame rate for this game. This value must never change.
 	MSEC_PER_SECOND = 1000
 };
-// OpenCNC (R11.5 (6)): the logic's frames a second are a run-time value: Generals' WWSyncPerSecond (30), Red Alert 3's
+// CustomSageEngine (R11.5 (6)): the logic's frames a second are a run-time value: Generals' WWSyncPerSecond (30), Red Alert 3's
 // 15 (its logic runs at 15 frames a second), set by SetLogicFramesPerSecond before any INI file is read (the INI
 // files' durations and speeds become per-frame values as they are read). The variables' constant initializers are the
 // old constants' expressions, so Generals computes with the very same values as before. A constant at file scope
@@ -117,7 +117,7 @@ inline Real ConvertAngularVelocityInDegreesPerSecToRadsPerFrame(Real degPerSec)
 // ----------------------------------------------------------------------------------------------
 enum
 {
-	MAX_PLAYER_COUNT = 32,										///< max number of Players (OpenCNC: 32, the original game had 16).
+	MAX_PLAYER_COUNT = 32,										///< max number of Players (CustomSageEngine: 32, the original game had 16).
 	LEGACY_PLAYER_COUNT = 16									///< the original MAX_PLAYER_COUNT, see below
 };
 
@@ -125,7 +125,7 @@ enum
 /**
 	a bitmask that can uniquely represent each player.
 
-	OpenCNC: 32 bits wide, one bit per player (MAX_PLAYER_COUNT is 32).  A game with at most
+	CustomSageEngine: 32 bits wide, one bit per player (MAX_PLAYER_COUNT is 32).  A game with at most
 	LEGACY_PLAYER_COUNT players keeps the original 16-bit masks and 16-entry per-player arrays in
 	its saves and CRCs (Xfer::getPlayerLayoutCount), so old replays stay in sync and its saves keep
 	their original bytes; only larger games store 32.  (The old "#if MAX_PLAYER_COUNT <= 16" never

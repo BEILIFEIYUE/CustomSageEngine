@@ -63,7 +63,7 @@ W3DScorchInterface *W3DScorch::create(bool deduplicateScorches)
 	return NEW W3DScorch(deduplicateScorches);
 }
 
-/** OpenCNC (1.1): the scorches of a SAGE game: the same marks (its Texture:EXScorch01 has the engine's layout, 3 by 3
+/** CustomSageEngine (1.1): the scorches of a SAGE game: the same marks (its Texture:EXScorch01 has the engine's layout, 3 by 3
 	spaced by 1.5) laid on the terrain cells as the engine lays them, drawn with Red Alert 3's terrain effect, technique
 	Scorch (blended, lit with the terrain lights; its vertices: normal, tangent and binormal packed as (n + 1) * 100, the
 	texture coordinates times 30000). None when the game has no such texture. */

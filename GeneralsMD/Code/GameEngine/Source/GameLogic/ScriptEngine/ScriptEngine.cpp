@@ -5783,7 +5783,7 @@ Player *ScriptEngine::getCurrentPlayer()
 void ScriptEngine::clearFlag(const AsciiString &name)
 {
 	Int j;
-	// OpenCNC: the per-player flags of the original 16 players, or of all 32 in larger games
+	// CustomSageEngine: the per-player flags of the original 16 players, or of all 32 in larger games
 	// (clearing "Flag1" also clears "Flag10".."Flag115"; going to 31 in a small game could hit a real flag).
 	const Int flagPlayerCount = Xfer::getPlayerLayoutCount();
 	for (j=0; j<flagPlayerCount; j++) {

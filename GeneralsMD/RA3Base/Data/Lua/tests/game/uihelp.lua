@@ -1,4 +1,4 @@
--- tests/game/uihelp.lua -- OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md; PT6-C1 / R47D-12, PT6-C2 /
+-- tests/game/uihelp.lua -- CustomSageEngine (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md; PT6-C1 / R47D-12, PT6-C2 /
 -- R47D-10, PT6-C4 / R47D-11): the tooltip (hud/helpbox.lua) and the selection panel's ore and ammo, as the scenario
 -- tools/ra3/scenarios/ui_help.txt sets them up (without graphics; the window 1280 x 720; the mouse moved by ui.input.move as the
 -- player's would, the box after the options' tooltip delay):

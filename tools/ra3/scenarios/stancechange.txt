@@ -8,7 +8,7 @@
 #   g1 GUARD       fights t4 (which drives away) and comes back; at frame 440 it is put 160 further north at once, no
 #                  command (as if pushed); then t5 comes, fights and drives away: g1 comes back to its guard point
 #                  (where it stood at first), not to where it was put. Before: it stayed where it was put
-# GGC_RA3_STANCE_OLD=1: as before. Map: -ra3skirmish map_mp_2_feasel1 (anchor: the flat grass north of the first start
+# CSE_RA3_STANCE_OLD=1: as before. Map: -ra3skirmish map_mp_2_feasel1 (anchor: the flat grass north of the first start
 # position's bay, as stances.txt); without graphics: -headless -noFPSLimit.
 
 0: anchor at 1520 1980

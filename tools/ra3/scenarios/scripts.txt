@@ -2,7 +2,7 @@
 # scriptevents.xml. Two Javelin soldiers: their laser hidden (their toggle's first state sends laser_off), then j2's
 # radar lock on (laser_on: the beam shown); an IFV and a Hammer tank with their upgrades' parts hidden (OnCreated), a
 # barracks without its tech levels' parts (Upgrade_02, Upgrade_03).
-# Map: -ra3skirmish map_mp_2_feasel1; GGC_RA3_SCRIPTS=1 logs each call; screenshots: VK8_DUMP_FRAMES.
+# Map: -ra3skirmish map_mp_2_feasel1; CSE_RA3_SCRIPTS=1 logs each call; screenshots: VK8_DUMP_FRAMES.
 
 faction: Allies Soviet
 0: anchor at 1520 1980

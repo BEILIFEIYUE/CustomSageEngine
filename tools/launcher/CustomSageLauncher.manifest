@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="OpenCNC.Launcher" version="1.0.0.0" processorArchitecture="amd64"/>
-  <description>OpenCNC test launcher</description>
+  <assemblyIdentity type="win32" name="CustomSageEngine.Launcher" version="1.0.0.0" processorArchitecture="amd64"/>
+  <description>CustomSageEngine test launcher</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>

@@ -86,31 +86,31 @@
 
 namespace
 {
-Bool ra3OclMoveOn()     { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_MOVE_OLD");     return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
-Bool ra3OclBusyOn()     { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_BUSY_OLD");     return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
-Bool ra3OclInheritOn()  { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_INHERIT_OLD");  return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
-Bool ra3OclAngleOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_ANGLE_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
-Bool ra3OclDrawsOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_DRAWS_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
-Bool ra3OclLayerOn()    { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_LAYER_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
-Bool ra3OclProducerOn() { const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_PRODUCER_OLD"); return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+Bool ra3OclMoveOn()     { const char *v = CSE_LOGIC_ENV("CSE_RA3_OCL_MOVE_OLD");     return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+Bool ra3OclBusyOn()     { const char *v = CSE_LOGIC_ENV("CSE_RA3_OCL_BUSY_OLD");     return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+Bool ra3OclInheritOn()  { const char *v = CSE_LOGIC_ENV("CSE_RA3_OCL_INHERIT_OLD");  return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+Bool ra3OclAngleOn()    { const char *v = CSE_LOGIC_ENV("CSE_RA3_OCL_ANGLE_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+Bool ra3OclDrawsOn()    { const char *v = CSE_LOGIC_ENV("CSE_RA3_OCL_DRAWS_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+Bool ra3OclLayerOn()    { const char *v = CSE_LOGIC_ENV("CSE_RA3_OCL_LAYER_OLD");    return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
+Bool ra3OclProducerOn() { const char *v = CSE_LOGIC_ENV("CSE_RA3_OCL_PRODUCER_OLD"); return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1'); }
 
 /// not Uprising's (not read)
 Bool ra3OclAsksOwner( const char *old ) { return Sage::isRedAlert3Family() && !RA3Scripts::uprisingRules() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1'); }
 
 /// REQUIRES_LIVE_PLAYER (7C0650, E1): outside a mission one with nothing left that keeps him in the game gets nothing either, so his last
-/// building leaves no survivors. GGC_RA3_OCL_OWNER_OUT_OLD=1: he does till he is declared out
+/// building leaves no survivors. CSE_RA3_OCL_OWNER_OUT_OLD=1: he does till he is declared out
 Bool ownerIsOut( const Object *source )
 {
-	if (!ra3OclAsksOwner( GGC_LOGIC_ENV("GGC_RA3_OCL_OWNER_OUT_OLD") ) || !(TheGameLogic->isInMultiplayerGame() || TheGameLogic->isInSkirmishGame()))
+	if (!ra3OclAsksOwner( CSE_LOGIC_ENV("CSE_RA3_OCL_OWNER_OUT_OLD") ) || !(TheGameLogic->isInMultiplayerGame() || TheGameLogic->isInSkirmishGame()))
 		return FALSE;
 	const RA3Player *owner = RA3Player::of( static_cast<const Player *>( source->getControllingPlayer() ) );
 	return owner != nullptr && owner->hasNothingLeft();
 }
 
-/// (7C0650, 844DF0, E1) the owner has all of these he may have (MaxSimultaneousOfType). GGC_RA3_OCL_LIMIT_OLD=1: not asked
+/// (7C0650, 844DF0, E1) the owner has all of these he may have (MaxSimultaneousOfType). CSE_RA3_OCL_LIMIT_OLD=1: not asked
 Bool ownerHasAll( const Object *source, const ThingTemplate *what )
 {
-	if (source == nullptr || !ra3OclAsksOwner( GGC_LOGIC_ENV("GGC_RA3_OCL_LIMIT_OLD") ))
+	if (source == nullptr || !ra3OclAsksOwner( CSE_LOGIC_ENV("CSE_RA3_OCL_LIMIT_OLD") ))
 		return FALSE;
 	const RA3Player *owner = RA3Player::of( static_cast<const Player *>( source->getControllingPlayer() ) );
 	return owner != nullptr && owner->hasAllOfType( what );
@@ -166,12 +166,12 @@ Coord3D randomThrow(Real leastMag, Real mostMag, Real leastYaw, Real mostYaw, Re
 }
 
 /** (7BF320, E1) the draws of SEND_IT_OUT, SEND_IT_FLYING, SEND_IT_UP and RANDOM_FORCE are made for whatever is created, also for what
-	* nothing can throw (a building's collapse: DynamicsDraw, no physics). GGC_RA3_OCL_THROW_DRAWS_OLD=1, Command & Conquer 3: not for it */
+	* nothing can throw (a building's collapse: DynamicsDraw, no physics). CSE_RA3_OCL_THROW_DRAWS_OLD=1, Command & Conquer 3: not for it */
 Bool ra3DrawsThrowFor(Object *obj)
 {
 	if (obj->getPhysics() != nullptr)
 		return TRUE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_OCL_THROW_DRAWS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_OCL_THROW_DRAWS_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 } // namespace
@@ -185,12 +185,12 @@ RA3CreateObjectNugget::RA3CreateObjectNugget()
 
 //-------------------------------------------------------------------------------------------------
 /// 75C320, 7CFE10 (E1): none that is forbidden, and one of those required; each one is had by the object or by its player, whatever kind of upgrade it is; nobody
-/// is asked when nobody makes it. (No list of the data names an upgrade.) GGC_RA3_OCL_UPGRADE_OLD=1, Uprising's and Command & Conquer 3's: by its kind
+/// is asked when nobody makes it. (No list of the data names an upgrade.) CSE_RA3_OCL_UPGRADE_OLD=1, Uprising's and Command & Conquer 3's: by its kind
 Bool RA3CreateObjectNugget::upgradesAllow(const Object *sourceObj) const
 {
 	if (m_requiredUpgrades.empty() && m_forbiddenUpgrades.empty())
 		return TRUE;
-	const Bool either = Sage::isRedAlert3Family() && !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_OCL_UPGRADE_OLD"));
+	const Bool either = Sage::isRedAlert3Family() && !Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_OCL_UPGRADE_OLD"));
 	if (!sourceObj)
 		return either || m_requiredUpgrades.empty();
 
@@ -229,11 +229,11 @@ Bool RA3CreateObjectNugget::upgradesAllow(const Object *sourceObj) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_OCL_BRIDGE_AIM_OLD=1: none is
+/// CSE_RA3_OCL_BRIDGE_AIM_OLD=1: none is
 Bool RA3CreateObjectNugget::isShotAt( const Object *target )
 {
 	return (target->isKindOf(KINDOF_BRIDGE) || target->isKindOf(KINDOF_BRIDGE_SEGMENT) || target->isKindOf(KINDOF_BRIDGE_GATEHOUSE) ||
-		target->isKindOf(KINDOF_BRIDGE_ENDCAP)) && !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_OCL_BRIDGE_AIM_OLD"));
+		target->isKindOf(KINDOF_BRIDGE_ENDCAP)) && !Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_OCL_BRIDGE_AIM_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -259,8 +259,8 @@ Object *RA3CreateObjectNugget::create(const Object *primary, const Object *secon
 		return create(primary, primary->getPosition(), secondary ? secondary->getPosition() : nullptr, INVALID_ANGLE, lifetimeFrames);
 	if (atSecondary)
 	{
-		// (7CFBB0, E1) in the middle of its height. GGC_RA3_OCL_TARGET_MIDDLE_OLD=1: where it stands
-		const char *old = GGC_LOGIC_ENV("GGC_RA3_OCL_TARGET_MIDDLE_OLD");
+		// (7CFBB0, E1) in the middle of its height. CSE_RA3_OCL_TARGET_MIDDLE_OLD=1: where it stands
+		const char *old = CSE_LOGIC_ENV("CSE_RA3_OCL_TARGET_MIDDLE_OLD");
 		Coord3D there = *secondary->getPosition();
 		if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 			there.z += secondary->getGeometryInfo().getMaxHeightAbovePosition() * 0.5f;
@@ -404,9 +404,9 @@ void RA3CreateObjectNugget::giveOrders(const std::vector<Object *> &made, const 
 		{
 			if (RA3SpecialPowerModule *mod = RA3ObjectExtension::specialPowerModule(obj, fireSpTmpl))
 			{
-				// (7CFE10 -> 7B5F30 with option 8, E1) neither its clock nor what disables it is asked. GGC_RA3_OCL_POWER_SURE_OLD=1: they are
+				// (7CFE10 -> 7B5F30 with option 8, E1) neither its clock nor what disables it is asked. CSE_RA3_OCL_POWER_SURE_OLD=1: they are
 				mod->doSpecialPowerAtLocation(&goal, INVALID_ANGLE,
-					RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_OCL_POWER_SURE_OLD")) ? COMMAND_FIRED_BY_SCRIPT : 0);
+					RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_OCL_POWER_SURE_OLD")) ? COMMAND_FIRED_BY_SCRIPT : 0);
 				if (m_orientToMoveDest)
 					obj->setOrientation(DETMATH_atan2(goal.y - obj->getPosition()->y, goal.x - obj->getPosition()->x));
 				continue;
@@ -581,8 +581,8 @@ void RA3CreateObjectNugget::configureCreatedObject(
 	}
 
 	// (7BF320, E1) BUILDING_CHUNKS: out the way its Offset points, on the level, VelocityScale times DispositionIntensity.
-	// GGC_RA3_OCL_CHUNKS_OLD=1: not
-	const char *chunksOld = GGC_LOGIC_ENV("GGC_RA3_OCL_CHUNKS_OLD");
+	// CSE_RA3_OCL_CHUNKS_OLD=1: not
+	const char *chunksOld = CSE_LOGIC_ENV("CSE_RA3_OCL_CHUNKS_OLD");
 	const Real out = sqrtf(offset.x * offset.x + offset.y * offset.y);
 	if (BitIsSet(m_disposition, RA3_DISP_BUILDING_CHUNKS) && out > 0.0f && !(chunksOld != nullptr && chunksOld[0] == '1'))
 	{

@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3ShieldSphereUpdate.h -- OpenCNC (Red Alert 3, R5.10): Red Alert 3's ShieldSphereUpdate (the Athena cannon's shield),
+// RA3ShieldSphereUpdate.h -- CustomSageEngine (Red Alert 3, R5.10): Red Alert 3's ShieldSphereUpdate (the Athena cannon's shield),
 // switched on by its ActivateModuleSpecialPower (SpecialPowerTemplate). For Duration a sphere around the object (its
 // radius RadiusMax at first, shrinking to RadiusMin over Duration: V4) keeps off what comes from outside it: the damage to an
 // object inside it that Filter takes, from a source outside it (or one InsideFilter takes, wherever it is: the Athena's
@@ -48,7 +48,7 @@
 #include "GameLogic/RA3ObjectFilter.h"
 
 #include <vector>
-#include <map>	// OpenCNC (rules 4, E178 12-06) the protected ones
+#include <map>	// CustomSageEngine (rules 4, E178 12-06) the protected ones
 
 class DamageInfo;
 class RA3SpecialPowerTemplate;
@@ -72,7 +72,7 @@ public:
 	Bool m_alliesPass = FALSE;
 	RA3ObjectFilter m_filter;
 	RA3ObjectFilter m_insideFilter;
-	// OpenCNC (rules 4, E178 12-06, R44C-7 / NBM-12: 7245D0 / 78A160 / 7731D0 / 772C40, E1 + E2; the importer's ra3ShieldSphereLines)
+	// CustomSageEngine (rules 4, E178 12-06, R44C-7 / NBM-12: 7245D0 / 78A160 / 7731D0 / 772C40, E1 + E2; the importer's ra3ShieldSphereLines)
 	Real m_ra3DurationSeconds = -1.0f;	///< RA3DurationSeconds: Duration as the data holds it, seconds (below 0: not given)
 	Real m_ra3ScanFrequency = -1.0f;	///< RA3ScanFrequency: ScanFrequency, seconds (below 0: not given)
 	Coord3D m_ra3Offset = { 0.0f, 0.0f, 0.0f };	///< RA3PositionOffset: the sphere's middle from its owner's position (6F5C50)
@@ -95,14 +95,14 @@ public:
 
 	/// whether a shield that is up takes this damage to the victim (Object::attemptDamage): then it is not done
 	static Bool absorbs(const Object *victim, const DamageInfo *damage);
-	/// GGC_RA3_SHIELD_SWEEP_OLD=1 only (the falling bombs' then; every shot's by itself is ra3SweepShots): a projectile's step from -> to through a
+	/// CSE_RA3_SHIELD_SWEEP_OLD=1 only (the falling bombs' then; every shot's by itself is ra3SweepShots): a projectile's step from -> to through a
 	/// shield's sphere that is up, from outside, the shield not letting it through: where it went in (hit); the last such shield of the list
 	static Bool ra3SweepHit(const Object *projectile, const Coord3D &from, const Coord3D &to, Coord3D &hit);
-	/// OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) the shields and black hole armors package
-	static Bool ra3SweepOn();	///< rules 4 and GGC_RA3_SHIELD_SWEEP_OLD not 1 (BOMB-9 / SYS-2 / CONST-3)
-	static Bool ra3AbsorbOn();	///< rules 4 and GGC_RA3_SHIELD_ABSORB_OLD not 1 (R44C-7 / NBM-12)
+	/// CustomSageEngine (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) the shields and black hole armors package
+	static Bool ra3SweepOn();	///< rules 4 and CSE_RA3_SHIELD_SWEEP_OLD not 1 (BOMB-9 / SYS-2 / CONST-3)
+	static Bool ra3AbsorbOn();	///< rules 4 and CSE_RA3_SHIELD_ABSORB_OLD not 1 (R44C-7 / NBM-12)
 	/// each frame after the commands, before the modules' updates (GameLogic::update): every object's pose (78E560's 6E0030; also with
-	/// GGC_RA3_MAGNET_PULL_OLD not 1), then TheShieldSphereManager's sweep (773080: 772840 / 772EB0 / 772A30)
+	/// CSE_RA3_MAGNET_PULL_OLD not 1), then TheShieldSphereManager's sweep (773080: 772840 / 772EB0 / 772A30)
 	static void ra3SavePoses(UnsignedInt now);	///< (segment 1's end)
 	static void ra3SavePose(Object *obj, UnsignedInt now);	///< one's, unless it has this frame's
 	static void ra3SweepShots();								///< (segment 2, after the contacts)
@@ -134,7 +134,7 @@ public:
 	virtual UpdateSleepTime update() override;
 	static void applyOnBirth(Object *obj);
 	virtual void onDelete() override;
-	/// OpenCNC (rules 4, E178 12-06, R44C-7: 78A160 runs for a disabled owner and drops its shield, E2)
+	/// CustomSageEngine (rules 4, E178 12-06, R44C-7: 78A160 runs for a disabled owner and drops its shield, E2)
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
 	static const RA3ShieldSphereUpdate *of(const Object *obj);
@@ -147,7 +147,7 @@ public:
 	/// (R10.18) how big its dome is drawn now: ShieldSize at RadiusMax, as the radius grows (0: down); for the eye
 	Real getDrawnSize() const;
 	const AsciiString &getShieldBone() const { return getRA3ShieldSphereUpdateModuleData()->m_shieldBone; }
-	/// OpenCNC (rules 4, E178 12-06) the sphere's middle: its owner's position + PositionOffset (772C40 / 6F5C50)
+	/// CustomSageEngine (rules 4, E178 12-06) the sphere's middle: its owner's position + PositionOffset (772C40 / 6F5C50)
 	Coord3D ra3Middle() const;
 	/// (test aids, read only, not saved) the shots it caught; the largest |distance of the catch from its middle - its radius|
 	UnsignedInt ra3Catches() const { return m_ra3Catches; }
@@ -166,7 +166,7 @@ private:
 	void setStatus(Bool on);
 	void up();
 	void down();
-	// OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md)
+	// CustomSageEngine (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md)
 	Real ra3Max() const;		///< 7245D0: MaxDamage, at least 1
 	Real ra3Rate() const;		///< 7245D0: what it takes a frame, MaxDamage / (Duration x 15)
 	UnsignedInt ra3ScanFrames() const;	///< 7245D0: trunc(ScanFrequency x 15)

@@ -58,7 +58,7 @@ public:
 	// virtual destructor prototype provided by memory pool declaration
 
 	static RA3TrackDamage *of( const Object *obj );
-	static Bool knowsShots();		///< by the weapon that was fired and the one that did it. GGC_RA3_TRACK_INSTANT_OLD=1: not
+	static Bool knowsShots();		///< by the weapon that was fired and the one that did it. CSE_RA3_TRACK_INSTANT_OLD=1: not
 
 	virtual void onDamage( DamageInfo *damageInfo ) override;
 	virtual void onHealing( DamageInfo *damageInfo ) override { (void)damageInfo; }

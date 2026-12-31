@@ -109,7 +109,7 @@ local steps = {
         #linesNone, #linesSender, #linesRecv1, #linesRecv2, cx, cy)
       scenario.log("bugs6 #1/#4a: " .. memo.log)
 
-      if swNew("GGC_RA3_TECH_LINE_SELECT_ONLY_OLD") then
+      if swNew("CSE_RA3_TECH_LINE_SELECT_ONLY_OLD") then
         return #linesNone == 0
           and #linesSender == 2
           and #linesRecv1 == 1 and linesRecv1[1].source == cy1.id and linesRecv1[1].receiver == bar1.id
@@ -137,7 +137,7 @@ local steps = {
       selection.update(0)
       bar.update(500)
       local btns, ids, counts = bar.chosen()
-      if swNew("GGC_RA3_REFINEMENT_SINGLE_TYPE_EXPAND_OLD") then
+      if swNew("CSE_RA3_REFINEMENT_SINGLE_TYPE_EXPAND_OLD") then
         local byId = {}
         for i, id in ipairs(ids) do
           byId[id] = btns[i]
@@ -235,7 +235,7 @@ local steps = {
         bar.update(0)
         local pkCnt = queueInfo(bar1.id, "AlliedAntiInfantryInfantry")
         local tanyaCnt, tanyaHeld = queueInfo(bar1.id, "AlliedCommandoTech1")
-        local wantPk = swNew("GGC_RA3_SHIFT_PRODUCE_FIVE_OLD") and 5 or 1
+        local wantPk = swNew("CSE_RA3_SHIFT_PRODUCE_FIVE_OLD") and 5 or 1
         if not (pkCnt == wantPk and tanyaCnt == 1 and tanyaHeld == false) then
           memo.log = string.format("Bug 3 stage1 pk=%d(want %d) tanya=%d", pkCnt, wantPk, tanyaCnt)
           return false
@@ -252,7 +252,7 @@ local steps = {
         bar.update(0)
         local pkCnt = queueInfo(bar1.id, "AlliedAntiInfantryInfantry")
         local tanyaCnt, tanyaHeld = queueInfo(bar1.id, "AlliedCommandoTech1")
-        local wantPk = swNew("GGC_RA3_SHIFT_PRODUCE_FIVE_OLD") and 7 or 3
+        local wantPk = swNew("CSE_RA3_SHIFT_PRODUCE_FIVE_OLD") and 7 or 3
         if not (pkCnt == wantPk and tanyaCnt == 1 and tanyaHeld == true) then
           memo.log = string.format("Bug 3 stage2 pk=%d(want %d) tanya=%d(held=%s)", pkCnt, wantPk, tanyaCnt, tostring(tanyaHeld))
           return false
@@ -271,8 +271,8 @@ local steps = {
         local pkCnt = queueInfo(bar1.id, "AlliedAntiInfantryInfantry")
         local tanyaCnt, tanyaHeld = queueInfo(bar1.id, "AlliedCommandoTech1")
         -- (12-26) 4F23E0's 518 (E1) goes to 6DA800, not to 6DA780: SHIFT and the right button first hold all seven, and nothing is taken off; the second
-        -- time, none left to hold, all of them go (6DA780, as many as MaxQueueEntries). GGC_RA3_SHIFT_CANCEL_ALL_OLD=1: five go at once, as below
-        if swNew("GGC_RA3_SHIFT_PRODUCE_FIVE_OLD") and swNew("GGC_RA3_SHIFT_CANCEL_ALL_OLD") then
+        -- time, none left to hold, all of them go (6DA780, as many as MaxQueueEntries). CSE_RA3_SHIFT_CANCEL_ALL_OLD=1: five go at once, as below
+        if swNew("CSE_RA3_SHIFT_PRODUCE_FIVE_OLD") and swNew("CSE_RA3_SHIFT_CANCEL_ALL_OLD") then
           local _, pkHeld = queueInfo(bar1.id, "AlliedAntiInfantryInfantry")
           if not memo.b3Held then
             if not (pkCnt == 7 and pkHeld == true and tanyaCnt == 1 and tanyaHeld == false) then
@@ -295,7 +295,7 @@ local steps = {
           return true
         end
         -- Shift+RMB batch-cancels 5 from tail (7 - 5 = 2); OLD=1: single RMB puts front entry on hold (stays 3)
-        local wantPk = swNew("GGC_RA3_SHIFT_PRODUCE_FIVE_OLD") and 2 or 3
+        local wantPk = swNew("CSE_RA3_SHIFT_PRODUCE_FIVE_OLD") and 2 or 3
         if not (pkCnt == wantPk and tanyaCnt == 1 and tanyaHeld == false) then
           memo.log = string.format("Bug 3 stage3 pk=%d(want %d) tanya=%d(held=%s)", pkCnt, wantPk, tanyaCnt, tostring(tanyaHeld))
           return false
@@ -324,7 +324,7 @@ local steps = {
           return false
         end
         local cx, cy, isGnd = game.pathfindCellOf(tengu1.id)
-        if swNew("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD") then
+        if swNew("CSE_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD") then
           if not (cx == -1 and cy == -1 and isGnd == false) then
             memo.log = string.format("Bug 4b expected unclaimed cell (-1,-1,false) in air, got (%s,%s,%s)", tostring(cx), tostring(cy), tostring(isGnd))
             return false
@@ -355,7 +355,7 @@ local steps = {
       end
 
       -- In retail parity mode, Jet Tengu flies cleanly past tk1/tk2/tk3 (x >= 1540); in OLD=1 it gets entangled at x ~ 1464!
-      if swNew("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD") and tengu1.x < 1540 then
+      if swNew("CSE_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD") and tengu1.x < 1540 then
         memo.log = string.format("waiting for Jet Tengu flyover x=%.1f", tengu1.x)
         return false
       end
@@ -368,12 +368,12 @@ local steps = {
         tengu1.x, d1, d2, d3, stImpact.fxListsPlayed, stImpact.systemsCreated, stImpact.particlesEmitted)
       scenario.log("bugs6 #4b/#5: " .. memo.log)
 
-      if swNew("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD") then
+      if swNew("CSE_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD") then
         if not (d1 < 0.05 and d2 < 0.05 and d3 < 0.05) then
           return false
         end
       end
-      if swNew("GGC_RA3_HIT_PARTICLE_LIFE_OLD") then
+      if swNew("CSE_RA3_HIT_PARTICLE_LIFE_OLD") then
         if not (stImpact.fxListsPlayed >= 2 and stImpact.systemsCreated >= 2 and (HEADLESS or stImpact.particlesEmitted > 0)) then
           return false
         end

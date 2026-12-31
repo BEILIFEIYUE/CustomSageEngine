@@ -8,7 +8,7 @@
 
 faction: Allies Soviet
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips
 0: anchor at 700 950
 
 # 1. Primary twin Neutron Scrambler splash + Heroic veteran weapon upgrade
@@ -40,28 +40,28 @@ timebase: 15
 # At frame 18 (0.67s into Riot Beam): MinimumUnpackTime=1s keeps ft2 unpacking while suppressing primary weapon
 18: report ft2 ev1 ev2 ev3 pp2
 18: expect ft2 still
-18: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ft2 status SPECIALABILITY_ACTIVE
-18: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ft2 noweapon RA3_AlliedFutureTankNeutronScrambler
-18: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ev1 health = 550
-18: ifr4old GGC_RAU_BEAM_ABILITY_OLD expect ev1 health < 550
+18: ifr4new CSE_RAU_BEAM_ABILITY_OLD expect ft2 status SPECIALABILITY_ACTIVE
+18: ifr4new CSE_RAU_BEAM_ABILITY_OLD expect ft2 noweapon RA3_AlliedFutureTankNeutronScrambler
+18: ifr4new CSE_RAU_BEAM_ABILITY_OLD expect ev1 health = 550
+18: ifr4old CSE_RAU_BEAM_ABILITY_OLD expect ev1 health < 550
 
 # At frame 30 (active Riot Beam sweep): USER_1 active condition + crisscrossing sweep damaging targets
 30: report ft2 ev1 ev2 ev3 pp2
-30: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ft2 condition USER_1
+30: ifr4new CSE_RAU_BEAM_ABILITY_OLD expect ft2 condition USER_1
 
 # At frame 62: Riot Beam completed (1s unpack + 1s sweep + 1s pack); Neutron Scrambler spheres expanded (25 -> 180)
 62: measure ft1 report
 62: report ft1 pp1 hts ft2 ev1 ev2 ev3 pp2
 # (12-26, 186) the lines ask each one they hit about their scalars: Uprising mended what Red Alert 3 1.12 gets wrong (770D76, 7F1D7D, E2)
 62: expect ev1 dead
-62: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ev2 dead
-62: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ev3 dead
-62: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect pp2 dead
-62: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect ft2 weapon RA3_AlliedFutureTankNeutronScrambler
-62: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect pp1 health < 850
-62: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect hts health < 500
-62: ifr4old GGC_RAU_BEAM_ABILITY_OLD expect pp1 health > 900
-62: ifr4old GGC_RAU_BEAM_ABILITY_OLD expect hts health > 530
+62: ifr4new CSE_RAU_BEAM_ABILITY_OLD expect ev2 dead
+62: ifr4new CSE_RAU_BEAM_ABILITY_OLD expect ev3 dead
+62: ifr4new CSE_RAU_BEAM_ABILITY_OLD expect pp2 dead
+62: ifr4new CSE_RAU_BEAM_ABILITY_OLD expect ft2 weapon RA3_AlliedFutureTankNeutronScrambler
+62: ifr4new CSE_RAU_BEAM_ABILITY_OLD expect pp1 health < 850
+62: ifr4new CSE_RAU_BEAM_ABILITY_OLD expect hts health < 500
+62: ifr4old CSE_RAU_BEAM_ABILITY_OLD expect pp1 health > 900
+62: ifr4old CSE_RAU_BEAM_ABILITY_OLD expect hts health > 530
 
 # Promote ft1 to Heroic (level 3 -> WEAPON_UPGRADED_02 -> AlliedFutureTankNeutronScrambler_Veteran) and finish pp1
 65: ft1 stop
@@ -73,6 +73,6 @@ timebase: 15
 70: ft1 attack pp1
 
 275: report ft1 pp1 hts
-275: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect pp1 dead
-275: ifr4new GGC_RAU_BEAM_ABILITY_OLD expect hts dead
+275: ifr4new CSE_RAU_BEAM_ABILITY_OLD expect pp1 dead
+275: ifr4new CSE_RAU_BEAM_ABILITY_OLD expect hts dead
 280: quit

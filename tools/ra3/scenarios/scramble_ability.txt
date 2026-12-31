@@ -3,7 +3,7 @@
 # beam, scrambler.txt) or has NO_SPECIAL_ABILITY cannot use a power, unless the power's Flags have CAN_NOT_BE_SCRAMBLED
 # (bit 28, 0x10000000). Not usable: not started at all (no ram, no recharge). The player's and the AI player's alike (the
 # AI player's powers go RA3Orders::aiPlayerPower -> the module's doSpecialPower*, the same check as the direct use here).
-# GGC_RA3_SCRAMBLE_ABILITY_OLD=1: as before (ifr4old lines). Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the
+# CSE_RA3_SCRAMBLE_ABILITY_OLD=1: as before (ifr4old lines). Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the
 # first start position, abilitybusy's places). The first run is the calibration of the new lines (a new scenario).
 #
 # The powers with CAN_NOT_BE_SCRAMBLED in the original's data (E2, 11-20: the game's own streams decoded with
@@ -32,7 +32,7 @@
 # physics (not "moving") and the Yari's kamikaze has no recharge ("ready" all along): the ram is looked at as the
 # Yari gone (it rammed et at about 100 in sa5s d), at 110.)
 # (E210 12-08, 9-8 SEA_Z744; the coordinator 12-08) the Yaris are put on the water (onwater): with the original's sea-level step
-# (GGC_RA3_SEA_Z744_OLD) a Yari on the sea's floor comes up by what is left / 30 a frame and is still deep at 24.
+# (CSE_RA3_SEA_Z744_OLD) a Yari on the sea's floor comes up by what is left / 30 a frame and is still deep at 24.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn yr me JapanNavyScoutShip at 600 2150 facing 90 onwater
@@ -62,26 +62,26 @@ every 2: report yr hfm yre
 24: expect hfm status SCRAMBLED
 24: expect yre status SCRAMBLED
 # A, B, C: what the store's check (canUseSpecialPower -> ra3UserAllows) says while scrambled
-24: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yr cannotuse RA3_SpecialPower_KamikazeAttack
-24: ifr4old GGC_RA3_SCRAMBLE_ABILITY_OLD expect yr canuse RA3_SpecialPower_KamikazeAttack
+24: ifr4new CSE_RA3_SCRAMBLE_ABILITY_OLD expect yr cannotuse RA3_SpecialPower_KamikazeAttack
+24: ifr4old CSE_RA3_SCRAMBLE_ABILITY_OLD expect yr canuse RA3_SpecialPower_KamikazeAttack
 24: expect hfm canuse RA3_SpecialPower_ToggleWeaponScrambler
-24: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yre cannotuse RA3_SpecialPower_KamikazeAttack
-24: ifr4old GGC_RA3_SCRAMBLE_ABILITY_OLD expect yre canuse RA3_SpecialPower_KamikazeAttack
+24: ifr4new CSE_RA3_SCRAMBLE_ABILITY_OLD expect yre cannotuse RA3_SpecialPower_KamikazeAttack
+24: ifr4old CSE_RA3_SCRAMBLE_ABILITY_OLD expect yre canuse RA3_SpecialPower_KamikazeAttack
 # told to use them while scrambled
 25: yr ability RA3_SpecialPower_KamikazeAttack et
 25: hfm ability RA3_SpecialPower_ToggleWeaponScrambler
 25: yre ability RA3_SpecialPower_KamikazeAttack tm
 26: yr stop
-40: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yr ready RA3_SpecialPower_KamikazeAttack
-40: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect hfm status GENERIC_TOGGLE_STATE
-40: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yre ready RA3_SpecialPower_KamikazeAttack
+40: ifr4new CSE_RA3_SCRAMBLE_ABILITY_OLD expect yr ready RA3_SpecialPower_KamikazeAttack
+40: ifr4new CSE_RA3_SCRAMBLE_ABILITY_OLD expect hfm status GENERIC_TOGGLE_STATE
+40: ifr4new CSE_RA3_SCRAMBLE_ABILITY_OLD expect yre ready RA3_SpecialPower_KamikazeAttack
 # A: the beam off (the toggle again); SCRAMBLED lasts a second after the last beam; then the Yari can, and rams
 50: hfe ability RA3_SpecialPower_ToggleWeaponScrambler
 51: hfe stop
-80: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yr nostatus SCRAMBLED
-80: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yr canuse RA3_SpecialPower_KamikazeAttack
+80: ifr4new CSE_RA3_SCRAMBLE_ABILITY_OLD expect yr nostatus SCRAMBLED
+80: ifr4new CSE_RA3_SCRAMBLE_ABILITY_OLD expect yr canuse RA3_SpecialPower_KamikazeAttack
 82: yr ability RA3_SpecialPower_KamikazeAttack et
-110: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yr dead
+110: ifr4new CSE_RA3_SCRAMBLE_ABILITY_OLD expect yr dead
 # C still scrambled (my beam stays on): still cannot
-95: ifr4new GGC_RA3_SCRAMBLE_ABILITY_OLD expect yre cannotuse RA3_SpecialPower_KamikazeAttack
+95: ifr4new CSE_RA3_SCRAMBLE_ABILITY_OLD expect yre cannotuse RA3_SpecialPower_KamikazeAttack
 150: quit

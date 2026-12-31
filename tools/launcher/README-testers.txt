@@ -1,9 +1,9 @@
-﻿OpenCNC 测试包 使用说明
+﻿CustomSageEngine 测试包 使用说明
 ========================
 
 一、怎么用
-1. 把整个压缩包解压到一个文件夹里（路径最好只有英文，例如 D:\OpenCNC）。不要只拿出启动器。
-2. 双击 OpenCNC-Launcher.exe。
+1. 把整个压缩包解压到一个文件夹里（路径最好只有英文，例如 D:\CustomSageEngine）。不要只拿出启动器。
+2. 双击 CustomSageEngine-Launcher.exe。
 3. “游戏内容”选要测的游戏，默认是红色警戒 3。
 4. “游戏目录”填（或点“浏览…”选）你电脑上原版游戏的安装文件夹：
    - 红色警戒 3：有 RA3.exe 和 RA3_xxx_1.12.SkuDef 的那个文件夹，需要 1.12 版；
@@ -28,7 +28,7 @@
 4. 截图或录像，以及怎么操作能再次出现。
 
 四、常见问题
-- 提示找不到 bin\generalszh.exe 或 RA3Base：没有完整解压，请重新解压整个压缩包。
+- 提示找不到 bin\customsageengine.exe 或 RA3Base：没有完整解压，请重新解压整个压缩包。
 - 弹出“画面启动失败”：显卡或驱动不支持 Vulkan 1.3，请先更新显卡驱动。仍不行就把弹窗截图和 logs 里最新的日志发来。
 - 游戏刚启动就退出，没有弹窗：可能是原版游戏目录不完整、补丁不全。
 - 第一次运行时 Windows 弹出“Windows 已保护你的电脑”：启动器和游戏程序没有数字签名，
@@ -36,9 +36,9 @@
 - 目录提示“有当前系统语言显示不了的字符”：把游戏或测试包挪到只含英文的路径下。
 
 五、这个包里有什么
-- OpenCNC-Launcher.exe   启动器
-- bin\                   游戏程序 generalszh.exe 和它用到的 DLL
-- RA3Base\               OpenCNC 自己写的基础数据和界面脚本
+- CustomSageEngine-Launcher.exe   启动器
+- bin\                   游戏程序 customsageengine.exe 和它用到的 DLL
+- RA3Base\               CustomSageEngine 自己写的基础数据和界面脚本
 - VERSION.txt            版本信息
 - README.txt             本说明
 - launcher.ini、logs\    启动器记住的设置和运行日志（运行后生成）

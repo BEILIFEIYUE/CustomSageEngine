@@ -61,7 +61,7 @@ RA3CreateAndEnterObjectSpecialPower *RA3CreateAndEnterObjectSpecialPower::of( co
 //-------------------------------------------------------------------------------------------------
 Bool RA3CreateAndEnterObjectSpecialPower::entersLater()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_CALLTRANSPORT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_CALLTRANSPORT_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 

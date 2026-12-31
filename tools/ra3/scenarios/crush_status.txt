@@ -1,7 +1,7 @@
 # crush_status: whom a crusher does not crush for a status (RA3Crush::statusForbids: 7A34E0, 716770, 78E220, E1). Five Hammer tanks
 # (crusher 20) each drive through a Peacekeeper (crushable 10):
 #  h1 as it is: crushed; h2 CLONED: not; c3 ATTACHED: not; h4 GRAPPLE_UPDATE_ACTIVE with nothing of this one on its hook: crushed;
-#  c5 IS_BEING_DRAGGED, by another: crushed. GGC_RA3_CRUSH_STATUS_OLD=1 (as before): c2 and c3 crushed, c4 and c5 not.
+#  c5 IS_BEING_DRAGGED, by another: crushed. CSE_RA3_CRUSH_STATUS_OLD=1 (as before): c2 and c3 crushed, c4 and c5 not.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
@@ -28,12 +28,12 @@ timebase: 15
 10: h5 move near h5 200 0
 70: report h1 h2 h3 h4 h5
 70: expect c1 dead
-70: ifr4new GGC_RA3_CRUSH_STATUS_OLD expect c2 alive
-70: ifr4old GGC_RA3_CRUSH_STATUS_OLD expect c2 dead
-70: ifr4new GGC_RA3_CRUSH_STATUS_OLD expect c3 alive
-70: ifr4old GGC_RA3_CRUSH_STATUS_OLD expect c3 dead
-70: ifr4new GGC_RA3_CRUSH_STATUS_OLD expect c4 dead
-70: ifr4old GGC_RA3_CRUSH_STATUS_OLD expect c4 alive
-70: ifr4new GGC_RA3_CRUSH_STATUS_OLD expect c5 dead
-70: ifr4old GGC_RA3_CRUSH_STATUS_OLD expect c5 alive
+70: ifr4new CSE_RA3_CRUSH_STATUS_OLD expect c2 alive
+70: ifr4old CSE_RA3_CRUSH_STATUS_OLD expect c2 dead
+70: ifr4new CSE_RA3_CRUSH_STATUS_OLD expect c3 alive
+70: ifr4old CSE_RA3_CRUSH_STATUS_OLD expect c3 dead
+70: ifr4new CSE_RA3_CRUSH_STATUS_OLD expect c4 dead
+70: ifr4old CSE_RA3_CRUSH_STATUS_OLD expect c4 alive
+70: ifr4new CSE_RA3_CRUSH_STATUS_OLD expect c5 dead
+70: ifr4old CSE_RA3_CRUSH_STATUS_OLD expect c5 alive
 75: quit

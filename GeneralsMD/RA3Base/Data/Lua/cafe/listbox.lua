@@ -1,4 +1,4 @@
--- cafe/listbox.lua -- OpenCNC (R7.7): Red Alert 3's scrolling list box (std_mouseScrollingListbox, a Cafe2 component):
+-- cafe/listbox.lua -- CustomSageEngine (R7.7): Red Alert 3's scrolling list box (std_mouseScrollingListbox, a Cafe2 component):
 -- the map list of the skirmish screen, the lists of the drop-down menus.
 --
 -- The movies, and what their component classes did (done here):

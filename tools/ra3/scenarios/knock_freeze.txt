@@ -1,11 +1,11 @@
-# knock_freeze (E252 12-14 phase A, the fourth cycle's no. 2 "knock-down and the throw": GGC_RA3_KNOCK_AI_FREEZE_OLD, a sub-switch of
-# GGC_RA3_KNOCKDOWN_NODISABLE_OLD; R51-05 = R51A-18, r51_result_A-cont 4-2 (b): 7A9870-7A99A0, called at 7DA106, E2: the physics' +0xE0
+# knock_freeze (E252 12-14 phase A, the fourth cycle's no. 2 "knock-down and the throw": CSE_RA3_KNOCK_AI_FREEZE_OLD, a sub-switch of
+# CSE_RA3_KNOCKDOWN_NODISABLE_OLD; R51-05 = R51A-18, r51_result_A-cont 4-2 (b): 7A9870-7A99A0, called at 7DA106, E2: the physics' +0xE0
 # (lying and getting up) -> the AI's machine not updated, its path dropped (6EFA70), stopped (69D5F0), MOVING / BACKING_UP off). Rules 4, as
 # the original: m, a Conscript told to move 300 east, thrown on its way by p2's shotgun (tossed's m1 geometry; the calibration e252tk1:
 # thrown at t 15, down at t 20, getting up from t 35, up at t 57): d stands from its landing till it is up (moved < 1 from 30 to 56: lying
 # and getting up, not moving), then finds its path again (the move states' "no path" rows) and goes on; =1 (the HEAD's: its AI runs once it
 # is down) walks on while it lies. Both get there in the end.
-# The process: GGC_RA3_KNOCK_LOG=1 "[ra3knock] .. AI frozen (state .., its path dropped)" each frame from its landing to its being up in d,
+# The process: CSE_RA3_KNOCK_LOG=1 "[ra3knock] .. AI frozen (state .., its path dropped)" each frame from its landing to its being up in d,
 # none in o (e252tk1: 37 frames, logic 23 to 59).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 # (164, 12-26) The wave takes those whose middle is within its 40 of the shooter, in 3D (79C240, E1). Just made, p2 loads for a second first and m has walked
@@ -23,10 +23,10 @@ timebase: 15
 every 5: m heal
 every 5: report m
 30: measure m
-48: ifr4new GGC_RA3_KNOCK_AI_FREEZE_OLD expect m moved < 1
-48: ifr4new GGC_RA3_KNOCK_AI_FREEZE_OLD expect m still
-48: ifr4old GGC_RA3_KNOCK_AI_FREEZE_OLD expect m moving
-50: ifr4new GGC_RA3_KNOCK_AI_FREEZE_OLD expect m moved < 1
+48: ifr4new CSE_RA3_KNOCK_AI_FREEZE_OLD expect m moved < 1
+48: ifr4new CSE_RA3_KNOCK_AI_FREEZE_OLD expect m still
+48: ifr4old CSE_RA3_KNOCK_AI_FREEZE_OLD expect m moving
+50: ifr4new CSE_RA3_KNOCK_AI_FREEZE_OLD expect m moved < 1
 # up again: on to where it was told (later in d by the frozen frames)
 90: measure m
 120: expect m moved > 5

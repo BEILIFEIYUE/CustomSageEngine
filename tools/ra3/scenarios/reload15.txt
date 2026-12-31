@@ -3,14 +3,14 @@
 # 742590, its exit, reacq34.c, E1: 15 off whatever other weapon still reloads). Rules 4, as the original: each clip's reload
 # (from the shot's Fire's end to the reload's end) has 15 on, off at its end (RA3WeaponStatuses' timed statuses). A Guardian
 # tank at an Apocalypse tank (a 1-shot clip: 15 on t 30..56, off 57..59, on 60..86, ...) and the Shogun battleship at a ship
-# (its 6-shot clip's reload: on t 28..143). Before (GGC_RA3_RELOAD15_ALL_OLD=1, the package's o run; and the HEAD): only a
+# (its 6-shot clip's reload: on t 28..143). Before (CSE_RA3_RELOAD15_ALL_OLD=1, the package's o run; and the HEAD): only a
 # HoldDuringReload weapon's reload (dog_hold) has it: never here. The status has no reader in our engine (its one in the
 # data, JapanBaseDefenseAdvanced's ChargeWeaponUpdate, is not imported): no CRC change.
 # The frames: E103's calibration (cal_reload, ablc1, d / o); the Javelin and the tank buster as there (their reloads short).
 # Map: -ra3skirmish map_mp_2_feasel1 (land and the sea west of the first start position, as empty_clip); without graphics:
 # -headless -noFPSLimit.
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 0: spawn sg me JapanAntiStructureShip at 345 1880 facing 90
 0: spawn e1 enemy JapanAntiVehicleShip at 345 2450 facing 270
@@ -32,17 +32,17 @@ timebase: 15
 every 30: report sg gd
 25: expect gd nostatus IS_RELOADING_WEAPON
 25: expect sg nostatus IS_RELOADING_WEAPON
-40: ifr4new GGC_RA3_RELOAD15_ALL_OLD expect gd status IS_RELOADING_WEAPON
-40: ifr4old GGC_RA3_RELOAD15_ALL_OLD expect gd nostatus IS_RELOADING_WEAPON
+40: ifr4new CSE_RA3_RELOAD15_ALL_OLD expect gd status IS_RELOADING_WEAPON
+40: ifr4old CSE_RA3_RELOAD15_ALL_OLD expect gd nostatus IS_RELOADING_WEAPON
 58: expect gd nostatus IS_RELOADING_WEAPON
-70: ifr4new GGC_RA3_RELOAD15_ALL_OLD expect gd status IS_RELOADING_WEAPON
-70: ifr4old GGC_RA3_RELOAD15_ALL_OLD expect gd nostatus IS_RELOADING_WEAPON
+70: ifr4new CSE_RA3_RELOAD15_ALL_OLD expect gd status IS_RELOADING_WEAPON
+70: ifr4old CSE_RA3_RELOAD15_ALL_OLD expect gd nostatus IS_RELOADING_WEAPON
 88: expect gd nostatus IS_RELOADING_WEAPON
-100: ifr4new GGC_RA3_RELOAD15_ALL_OLD expect sg status IS_RELOADING_WEAPON
-100: ifr4old GGC_RA3_RELOAD15_ALL_OLD expect sg nostatus IS_RELOADING_WEAPON
-# (E145 12-04, the weapon package two: WPN-2, the contact point chosen at ReAcquireDetailType's times (747810's callers, E1): more logic random numbers drawn, at other times: the Shogun's next reload from 147 (status 15 off 135-146): checked at 140; the ifr4old lines: the values before, GGC_RA3_REACQUIRE_OLD=1)
-150: ifr4old GGC_RA3_REACQUIRE_OLD expect sg nostatus IS_RELOADING_WEAPON
+100: ifr4new CSE_RA3_RELOAD15_ALL_OLD expect sg status IS_RELOADING_WEAPON
+100: ifr4old CSE_RA3_RELOAD15_ALL_OLD expect sg nostatus IS_RELOADING_WEAPON
+# (E145 12-04, the weapon package two: WPN-2, the contact point chosen at ReAcquireDetailType's times (747810's callers, E1): more logic random numbers drawn, at other times: the Shogun's next reload from 147 (status 15 off 135-146): checked at 140; the ifr4old lines: the values before, CSE_RA3_REACQUIRE_OLD=1)
+150: ifr4old CSE_RA3_REACQUIRE_OLD expect sg nostatus IS_RELOADING_WEAPON
 # (172, 12-26) its reload is drawn (7 to 8 seconds: 105 to 120 frames): from 30 it ends at 135 to 150. No frame is free of a reload whatever is drawn: that it was over
 # shows in the fourth shot
-152: ifr4new GGC_RA3_REACQUIRE_OLD expect sg shots > 3
+152: ifr4new CSE_RA3_REACQUIRE_OLD expect sg shots > 3
 153: quit

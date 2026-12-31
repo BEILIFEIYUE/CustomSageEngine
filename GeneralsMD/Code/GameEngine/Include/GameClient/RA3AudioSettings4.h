@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3AudioSettings4.h -- OpenCNC (Red Alert 3, Phase 4 Audio, EVA & PathMusic):
+// RA3AudioSettings4.h -- CustomSageEngine (Red Alert 3, Phase 4 Audio, EVA & PathMusic):
 // Client-only loader and IDA-verified runtime driver for all 17 Phase 4 dynamic
 // music, condition nugget, EVA settings, animation sound settings, audio LOD,
 // and LargeGroupAudioMap assets + LargeGroupAudioClientUpdate 4-grid driver
@@ -43,8 +43,8 @@ namespace RA3AudioSettings4
 {
 
 // Master Phase 4 gates (rules 4 + RA3 only, 0-CRC).
-Bool pathMusicDynamicOn(); // GGC_RA3_PATH_MUSIC_DYNAMIC_OLD
-Bool audioSettingsOn();    // GGC_RA3_AUDIO_SETTINGS_P4_OLD
+Bool pathMusicDynamicOn(); // CSE_RA3_PATH_MUSIC_DYNAMIC_OLD
+Bool audioSettingsOn();    // CSE_RA3_AUDIO_SETTINGS_P4_OLD
 
 /// whether a drawable is in the view (set by the view that draws; none: headless)
 typedef bool (*OnScreenQuery)(const Drawable *draw);

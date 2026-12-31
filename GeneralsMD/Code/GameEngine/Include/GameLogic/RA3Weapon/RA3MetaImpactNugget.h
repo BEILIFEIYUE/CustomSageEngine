@@ -57,7 +57,7 @@ public:
 protected:
 	virtual void bind(const Sage::BinaryWeaponEffectSpec &spec) override;
 	/// 747260, 79C3D0 -> 79C240 (E1): a weapon is fired at nobody for the sake of its wave whom the wave would not take, from where the shooter stands: no
-	/// STRUCTURE, nobody further than ShockWaveRadius. GGC_RA3_SHOCK_LEGAL_OLD=1: whoever its filter takes
+	/// STRUCTURE, nobody further than ShockWaveRadius. CSE_RA3_SHOCK_LEGAL_OLD=1: whoever its filter takes
 	virtual Bool targetsFrom(const Object *source, const Object *victim) const override;
 
 private:
@@ -68,7 +68,7 @@ private:
 	void hitBy(const Object *owner, Object *victim) const;
 	void push(Object *victim, const Coord3D &way, const Coord3D &from) const;	///< (778D00) the way it is pushed, and where from
 	void fallDown(Object *victim, class RA3PhysicsBehavior *physics) const;
-	// as before GGC_RA3_SHOCK_WAVE_OLD
+	// as before CSE_RA3_SHOCK_WAVE_OLD
 	void executeOnImpactOld(const RA3WeaponHitContext &hit) const;
 	void throwRecorded(Object *victim, const RA3FixedVictim &r) const;
 };

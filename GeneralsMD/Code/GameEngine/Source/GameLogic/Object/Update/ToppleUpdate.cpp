@@ -47,7 +47,7 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Damage.h"
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
 //-------------------------------------------------------------------------------------------------
 // this is our "bounce" limit -- slightly less that 90 degrees, to account for slop.

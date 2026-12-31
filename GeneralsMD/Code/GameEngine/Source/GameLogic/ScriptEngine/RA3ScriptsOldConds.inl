@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3ScriptsOldConds.inl -- part of RA3Scripts.cpp: what only the older switches still reach (GGC_RA3_SCRIPT_OPS_OLD=1 first of all): conditions as they were before they
+// RA3ScriptsOldConds.inl -- part of RA3Scripts.cpp: what only the older switches still reach (CSE_RA3_SCRIPT_OPS_OLD=1 first of all): conditions as they were before they
 // were checked against 1.12.
 
 Bool isCompletedPlayerObject(const Object *obj)
@@ -588,7 +588,7 @@ Bool evaluateOldCondition(const RA3ScriptCondition *c)
 			return has != st.scriptEvents.end() && (has->second & 1) != 0;
 		}
 		// (0x59AEB0) the event 2: made since the last pass, not one that is there
-		if (ev.compareNoCase("CONTROL_GROUP_CREATED") == 0 && Sage::isRedAlert3Family() && !(GGC_LOGIC_ENV("GGC_RA3_GROUP_EVENT_OLD") && GGC_LOGIC_ENV("GGC_RA3_GROUP_EVENT_OLD")[0] == '1'))
+		if (ev.compareNoCase("CONTROL_GROUP_CREATED") == 0 && Sage::isRedAlert3Family() && !(CSE_LOGIC_ENV("CSE_RA3_GROUP_EVENT_OLD") && CSE_LOGIC_ENV("CSE_RA3_GROUP_EVENT_OLD")[0] == '1'))
 		{
 			const Player *p = resolvePlayer(paramStr(c, 0));
 			const auto has = p ? st.scriptEvents.find(p->getPlayerIndex()) : st.scriptEvents.end();

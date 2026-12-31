@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3AttributeModifierNugget.h"
 
 #include "Common/GlobalData.h"
@@ -109,7 +109,7 @@ void RA3AttributeModifierNugget::strikePlace(const RA3WeaponHitContext &hit) con
 void RA3AttributeModifierNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	Bool any = FALSE;
-	RA3VictimTestScope ra3Test((m_hasPartitionFilterTestType ? m_partitionFilterTestType : -1));	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) by its test type
+	RA3VictimTestScope ra3Test((m_hasPartitionFilterTestType ? m_partitionFilterTestType : -1));	// CustomSageEngine (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) by its test type
 	if (m_modifier.isNotEmpty())
 		forEachVictim(hit, m_radius, m_specialObjectFilter, m_arc, FALSE,
 		              [&](Object *victim, Real, Object *source, ObjectID, const Coord3D *)

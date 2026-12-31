@@ -65,7 +65,7 @@
 #include <vector>
 #include <cstdio>
 #include <cstdlib>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
 // --- RA3RepairUpdate -----------------------------------------------------------------------------
 
@@ -97,19 +97,19 @@ void RA3RepairUpdateModuleData::parseCostPercent(INI *ini, void * /*instance*/, 
 		p[i] = INI::scanReal(ini->getNextToken());
 }
 
-/// The repair in the original's own steps (789CA0, 772480). GGC_RA3_REPAIR_STEPS_OLD=1, GGC_RA3_REPAIR_SPEED_OLD=1, Command & Conquer 3 and Kane's
+/// The repair in the original's own steps (789CA0, 772480). CSE_RA3_REPAIR_STEPS_OLD=1, CSE_RA3_REPAIR_SPEED_OLD=1, Command & Conquer 3 and Kane's
 /// Wrath: as before (RA3RepairUpdateOld.inl)
 static Bool ownStepsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_REPAIR_STEPS_OLD"), *speed = GGC_LOGIC_ENV("GGC_RA3_REPAIR_SPEED_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_REPAIR_STEPS_OLD"), *speed = CSE_LOGIC_ENV("CSE_RA3_REPAIR_SPEED_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') && !(speed != nullptr && speed[0] == '1');
 }
 
 /// (6F5290, 772480, E1) nothing asks whether it is being sold: the sale is its death as it is ordered (7BC6E0), and the dead are not repaired.
-/// GGC_RA3_REPAIR_SOLD_OLD=1, and where the sale is no death: one that is SOLD is not repaired
+/// CSE_RA3_REPAIR_SOLD_OLD=1, and where the sale is no death: one that is SOLD is not repaired
 static Bool soldStopsIt(const Object *obj)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_REPAIR_SOLD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_REPAIR_SOLD_OLD");
 	const Bool asked = !ownStepsOn() || !RA3StructureSellUpdate::diesAtOrder() || (old != nullptr && old[0] == '1');
 	return asked && obj->testStatus(OBJECT_STATUS_SOLD);
 }
@@ -324,7 +324,7 @@ DisabledMaskType RA3RepairUpdate::getDisabledTypesToProcess() const
 {
 	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 	{
-		const char *v = GGC_LOGIC_ENV("GGC_RA3_REPAIR_SPEED_OLD");
+		const char *v = CSE_LOGIC_ENV("CSE_RA3_REPAIR_SPEED_OLD");
 		if (!(v && v[0] == '1'))
 			return MAKE_DISABLED_MASK(DISABLED_UNDERPOWERED); // 0x0070E190: 0x40 (DISABLED_UNDERPOWERED only)
 	}
@@ -437,5 +437,5 @@ void RA3RepairUpdate::loadPostProcess()
 }
 
 //-------------------------------------------------------------------------------------------------
-// GGC_RA3_REPAIR_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+// CSE_RA3_REPAIR_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
 #include "RA3RepairUpdateOld.inl"

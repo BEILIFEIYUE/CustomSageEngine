@@ -1,4 +1,4 @@
--- tests/game/play.lua -- OpenCNC (R7.6, its acceptance): a whole game won through the in-game interface. Everything
+-- tests/game/play.lua -- CustomSageEngine (R7.6, its acceptance): a whole game won through the in-game interface. Everything
 -- the player does goes through the interface as the player does it, with the mouse (ui.input: the interface's buttons,
 -- the ground, the radar; the game's own mouse for a box and a right click on the enemy, ui.input.gameDrag and
 -- gameClick); game.* only reads the game (what the player sees) and never gives an order. The scenario

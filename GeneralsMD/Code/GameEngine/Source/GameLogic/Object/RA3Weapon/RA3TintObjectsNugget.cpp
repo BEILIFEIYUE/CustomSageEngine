@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3TintObjectsNugget.h"
 
 #include "Common/GlobalData.h"
@@ -93,7 +93,7 @@ void RA3TintObjectsNugget::strikePlace(const RA3WeaponHitContext &hit) const
 
 void RA3TintObjectsNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
-	const char *tintOld = GGC_LOGIC_ENV("GGC_RA3_TINTOBJECTS_NUGGET_OLD");
+	const char *tintOld = CSE_LOGIC_ENV("CSE_RA3_TINTOBJECTS_NUGGET_OLD");
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || (tintOld != nullptr && tintOld[0] == '1'))
 		return;
 	auto tintOne = [&](Object *v, Object *src)

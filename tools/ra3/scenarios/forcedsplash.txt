@@ -2,7 +2,7 @@
 # relationships hold no one back: the Peacekeeper's shotgun (centred on the shooter, RadiusDamageAffects=ENEMIES,
 # DamageArc 5) force-fired at its own Peacekeeper also hurts the one standing behind it on the line. In an ordinary
 # attack on an enemy it does not hurt its own behind the enemy. Before (test9): only the one fired at was let through
-# (GGC_RA3_FORCED_RADIUS_OLD=1).
+# (CSE_RA3_FORCED_RADIUS_OLD=1).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay, as test9); without
 # graphics: -headless -noFPSLimit.
 timebase: 15

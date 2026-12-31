@@ -1,7 +1,7 @@
 -- tests/challenge/warriors.lua -- the second Commander's Challenge of Uprising: the two empires' warriors the map puts in its middle
 -- (56 and 55, the teams Player_1/TEAM - Warriors and Player_2/TEAM - Warriors: one name, two sides) are both there and go for each
 -- other after 17 seconds; both have their 6 archers.
---   generalszh.exe ... -raugame <Uprising dir> -win -ra3ui tests/challenge/warriors
+--   customsageengine.exe ... -raugame <Uprising dir> -win -ra3ui tests/challenge/warriors
 
 local ui = require("ui")
 require("main")

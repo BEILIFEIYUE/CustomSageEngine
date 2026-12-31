@@ -43,7 +43,7 @@
 #include "GameLogic/RA3Scripts.h"
 #include "Common/LogicSwitch.h"
 #include "Common/RA3GlobalSettings1C.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/Module/RA3RepairUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3DOTManager.h"
@@ -67,10 +67,10 @@ RA3RedAlertManager::~RA3RedAlertManager()
 
 namespace
 {
-/// GGC_RA3_REDALERT_STEPS_OLD=1: as before (RA3RedAlertManagerOld.inl)
+/// CSE_RA3_REDALERT_STEPS_OLD=1: as before (RA3RedAlertManagerOld.inl)
 Bool stepsOn()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_REDALERT_STEPS_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_REDALERT_STEPS_OLD"));
 }
 
 /// (GameLogic +328 is 1, 2 or 4) players against each other, or the computer
@@ -128,12 +128,12 @@ void RA3RedAlertManager::addThreat(Real amount)
 //-------------------------------------------------------------------------------------------------
 /** (79ECB0, E1) whatever dies: its price (BuildCost, without what changes it: 7DF7E0) times DeathThreatMultiplier to its player (8466C0), but not for
 	* a SUICIDED or a PRODUCTION_CANCELLED one; times KillThreatMultiplier to another player whose object killed it (8467A0). A clone as any other
-	* (GGC_RA3_CLONE_THREAT_OLD=1: neither) */
+	* (CSE_RA3_CLONE_THREAT_OLD=1: neither) */
 /*static*/ void RA3RedAlertManager::died(const Object *victim, const DamageInfo *damageInfo)
 {
 	if (!stepsOn())
 		return;
-	const char *cloneOld = GGC_LOGIC_ENV("GGC_RA3_CLONE_THREAT_OLD");
+	const char *cloneOld = CSE_LOGIC_ENV("CSE_RA3_CLONE_THREAT_OLD");
 	if (cloneOld != nullptr && cloneOld[0] == '1' && RA3WeaponStatuses::isOn(victim, "CLONED"))
 		return;
 	const Real price = (Real)RA3ObjectResourceInfo::of(victim->getTemplate()).getBuildCost();
@@ -150,7 +150,7 @@ void RA3RedAlertManager::addThreat(Real amount)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_REDALERT_STEPS_OLD=1: only what one kills for the rank points (addSkillPointsForKill)
+/// CSE_RA3_REDALERT_STEPS_OLD=1: only what one kills for the rank points (addSkillPointsForKill)
 void RA3RedAlertManager::onUnitKilled(Player *loser, Real victimBuildCost)
 {
 	if (stepsOn())
@@ -288,11 +288,11 @@ void RA3RedAlertManager::updateOneSecond()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_REDALERT_EFFECTS_OLD=1: no object has the modifiers; the level's EXPERIENCE is asked for with the experience, the red alert's
+/// CSE_RA3_REDALERT_EFFECTS_OLD=1: no object has the modifiers; the level's EXPERIENCE is asked for with the experience, the red alert's
 /// RECHARGE_TIME shortens only the charges that run as it begins
 Bool RA3RedAlertManager::effectsOn()
 {
-	return stepsOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_REDALERT_EFFECTS_OLD"));
+	return stepsOn() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_REDALERT_EFFECTS_OLD"));
 }
 
 /// (846880, 84AE00, E1) his UNITS_AND_STRUCTURES: no projectiles and the like
@@ -355,10 +355,10 @@ void RA3RedAlertManager::onObjectCreated(Object *obj)
 
 //-------------------------------------------------------------------------------------------------
 /** (73E190, E1) between players, in his red alert no building that is ready is put down, whatever DisableStructureBuilding says.
-	* GGC_RA3_REDALERT_PLACE_OLD=1: as ever */
+	* CSE_RA3_REDALERT_PLACE_OLD=1: as ever */
 Bool RA3RedAlertManager::keepsBuildings() const
 {
-	return m_redAlertStartFrame != 0 && versus() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_REDALERT_PLACE_OLD"));
+	return m_redAlertStartFrame != 0 && versus() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_REDALERT_PLACE_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -390,8 +390,8 @@ void RA3RedAlertManager::onStructureCreated(Object *structure)
 //-------------------------------------------------------------------------------------------------
 /** (84AE00, E1) from the red level only, once: the announcement (the others': the enemies' one, but for his allies); between players: what he has
 	* wears away, its powers charge by RedAlertEffect, its buildings are not repaired any more (83C5D0), everything of his is seen by all.
-	* GGC_RA3_REDALERT_STEPS_OLD=1: from any level. In a mission nothing at all (its first question, 4D5400: the modes 5 to 8).
-	* GGC_RA3_REDALERT_MISSION_OLD=1: there the announcement and the alert, as before */
+	* CSE_RA3_REDALERT_STEPS_OLD=1: from any level. In a mission nothing at all (its first question, 4D5400: the modes 5 to 8).
+	* CSE_RA3_REDALERT_MISSION_OLD=1: there the announcement and the alert, as before */
 void RA3RedAlertManager::activateRedAlert()
 {
 	// Uprising 854F10: it has no other than a challenge's (startDeposit)
@@ -404,7 +404,7 @@ void RA3RedAlertManager::activateRedAlert()
 	}
 	if (m_owner == nullptr || m_template == nullptr || m_redAlertStartFrame != 0 || m_level != 2)
 		return;
-	if (TheGameLogic->isInSinglePlayerGame() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_REDALERT_MISSION_OLD")))
+	if (TheGameLogic->isInSinglePlayerGame() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_REDALERT_MISSION_OLD")))
 		return;
 	m_redAlertStartFrame = std::max(TheGameLogic->getFrame(), 1u);
 	const Player *local = rts::getObservedOrLocalPlayer();

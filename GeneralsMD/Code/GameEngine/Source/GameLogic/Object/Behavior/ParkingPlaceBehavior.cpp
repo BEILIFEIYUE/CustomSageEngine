@@ -371,7 +371,7 @@ void ParkingPlaceBehavior::calcPPInfo( ObjectID id, PPInfo *info )
 		//Utter failure.
 		return;
 	}
-	// OpenCNC (Red Alert 3, R6.6): an airfield without runways (its aircraft go up and down on their pads): the pad is
+	// CustomSageEngine (Red Alert 3, R6.6): an airfield without runways (its aircraft go up and down on their pads): the pad is
 	// its runway too
 	RunwayInfo padRunway;
 	if( ppi->m_runway < 0 || ppi->m_runway >= (Int)m_runways.size() )
@@ -470,7 +470,7 @@ ObjectID ParkingPlaceBehavior::getRunwayReservation( Int runway, RunwayReservati
 	//Note: We don't care about type because these runways share the runway for taking off and landing.
 	buildInfo();
 	purgeDead();
-	// (OpenCNC: an airfield without runways has none to reserve)
+	// (CustomSageEngine: an airfield without runways has none to reserve)
 	if( runway < 0 || runway >= (Int)m_runways.size() )
 		return INVALID_ID;
 	return m_runways[runway].m_inUseBy;
@@ -546,7 +546,7 @@ Bool ParkingPlaceBehavior::reserveRunway(ObjectID id, Bool forLanding)
 		return false;
 	}
 
-	// (OpenCNC: an airfield without runways: nothing to wait for)
+	// (CustomSageEngine: an airfield without runways: nothing to wait for)
 	if (runway >= (Int)m_runways.size())
 		return true;
 

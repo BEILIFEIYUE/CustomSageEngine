@@ -1,4 +1,4 @@
--- tests/shell/lan12.lua -- OpenCNC (R9.6, the acceptance of Red Alert 3's 6v6): a network game of twelve set up from the
+-- tests/shell/lan12.lua -- CustomSageEngine (R9.6, the acceptance of Red Alert 3's 6v6): a network game of twelve set up from the
 -- main menu and played to its end, by the host (this script, in a window) and eleven other instances of the game on the
 -- same machine (tools/ra3/lan.sh's LAN_12=1: -lanTest join, without graphics; each picks its faction and team, slot i in
 -- team i % 2, and accepts):
@@ -6,7 +6,7 @@
 --   tools/maps/add_start_positions.py, in the user data's data\maps) from the list: twelve rows in two columns; its own
 --   faction the Allies and team 1; the eleven others join, all ready (picture lan12_setup); START: the load screen, twelve
 --   rows; the game: twelve players, two teams of six (picture lan12_game);
---   the second team's six instances give up at frame 900 (GGC_LAN_TEST_QUIT_TEAM=1:900: their things destroyed, as the
+--   the second team's six instances give up at frame 900 (CSE_LAN_TEST_QUIT_TEAM=1:900: their things destroyed, as the
 --   pause menu's QUIT) and leave: the first team has won: VICTORIOUS (picture lan12_victory);
 --   the game left by itself for its statistics: twelve players (picture lan12_postgame); CONTINUE: the network lobby.
 -- The log has "[ra3lua] lan12: ..." lines, "lan12: N passed, M failed" at the end; the logic's CRCs of the twelve

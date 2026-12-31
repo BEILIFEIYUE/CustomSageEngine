@@ -23,7 +23,7 @@
 //   - When the tactic begins its transports load those, and whoever else has room (loadUp, 8BC2C0); it goes when they are in (stillBoarding, 8BCEE0).
 //   - They are let out as soon as the team sees its target or fights (unload, 8C9890, 8C97B0).
 //
-// GGC_RA3_AI_TRANSPORT_OLD=1: updateLift, and everyone is taken. Part of RA3AITactics.cpp's rules
+// CSE_RA3_AI_TRANSPORT_OLD=1: updateLift, and everyone is taken. Part of RA3AITactics.cpp's rules
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
@@ -95,19 +95,19 @@ Bool mayBoard( const Object *unit, const Object *carrier )
 	return unit != carrier && TheActionManager->canEnterObject(unit, carrier, CMD_FROM_PLAYER, CHECK_CAPACITY);
 }
 
-/// GGC_RA3_AI_BOARDING_OLD=1: the walls are open to those who come only when one who was in the team before opens them, and he who cannot get into his
+/// CSE_RA3_AI_BOARDING_OLD=1: the walls are open to those who come only when one who was in the team before opens them, and he who cannot get into his
 /// transport is left out
 Bool boardsAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_BOARDING_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_BOARDING_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
 /// (89DA0D and 8BBA11, E2: its KindOf STRUCTURE) the way to a building goes to the cells round it (6AFAE0), so not through the buildings that shut it in.
-/// GGC_RA3_AI_REACH_BUILDING_OLD=1: to its middle, and whatever buildings stand side by side join the ground on both sides (6AF3A0, 68C8E0)
+/// CSE_RA3_AI_REACH_BUILDING_OLD=1: to its middle, and whatever buildings stand side by side join the ground on both sides (6AF3A0, 68C8E0)
 Bool goesRound( const Object *target )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_REACH_BUILDING_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_REACH_BUILDING_OLD");
 	static const Int structure = RA3GameObjectTemplate::kindOfBit("STRUCTURE");
 	return target != nullptr && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && hasKind(target, structure);
 }
@@ -138,7 +138,7 @@ UnsignedInt firstClass( UnsignedInt all, UnsignedInt now, UnsignedInt walls )
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::transportsAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_TRANSPORT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_TRANSPORT_OLD");
 	return tacticsAsOriginal() && !(old != nullptr && old[0] == '1');
 }
 
@@ -248,7 +248,7 @@ Bool RA3AIPlayer::hasWayTo( Int check, const Object *unit, const Object *carrier
 //-------------------------------------------------------------------------------------------------
 /** (8BB860 -> 6B2D40, or without a weapon 6AFA60; E1) as hasWayTo for a unit by itself, but reckoned at each look, by its kind (cells' middles, no grid of its
 	* own); and it goes on as well when it stands where it could not (7), or behind a broken bridge (9): only no way (1), no such ground (2, 4, 5) or no map (6) is
-	* none. GGC_RA3_AI_REACH_CODES_OLD=1: hasWayTo */
+	* none. CSE_RA3_AI_REACH_CODES_OLD=1: hasWayTo */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::staysOnWay( Int check, const Object *unit, const Coord3D &to, const Object *target, Bool wallsOpen ) const
 {
@@ -291,7 +291,7 @@ Bool RA3AIPlayer::getsThere( const Operation &op, const Object *unit, const Coor
 					weapons.push_back(o);
 			}
 	const Int check = inReach ? static_cast<Int>(CHECK_ATTACK_PATH) : pathCheckOf(op);
-	const char *codesOld = GGC_LOGIC_ENV("GGC_RA3_AI_REACH_CODES_OLD");
+	const char *codesOld = CSE_LOGIC_ENV("CSE_RA3_AI_REACH_CODES_OLD");
 	if (codesOld != nullptr && codesOld[0] == '1' ? hasWayTo(check, unit, nullptr, to, target, wallsOpen, FALSE)	// (8BB650: only one that breaks them)
 		: staysOnWay(check, unit, to, target, wallsOpen))
 		return TRUE;
@@ -303,10 +303,10 @@ Bool RA3AIPlayer::getsThere( const Operation &op, const Object *unit, const Coor
 }
 
 /// (8A89C0, E1) whether the unit may get into that one, as a team that looks for its units asks: the answer holds for AIData's
-/// Optimization_TimeToCacheCanEnterTransport, whatever becomes of the two. GGC_RA3_AI_BOARD_KEPT_OLD=1: asked anew each time
+/// Optimization_TimeToCacheCanEnterTransport, whatever becomes of the two. CSE_RA3_AI_BOARD_KEPT_OLD=1: asked anew each time
 Bool RA3AIPlayer::keptMayBoard( const Object *unit, const Object *carrier )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_BOARD_KEPT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_BOARD_KEPT_OLD");
 	if (old != nullptr && old[0] == '1')
 		return mayBoard(unit, carrier);
 	const UnsignedInt frame = TheGameLogic->getFrame();
@@ -323,18 +323,18 @@ Bool RA3AIPlayer::keptMayBoard( const Object *unit, const Object *carrier )
 }
 
 /// (8D9E20, E1 + E2) one for whom the team is full, or that goes nowhere while the team is on foot, waits too: a siege weapon that comes may still open
-/// him the way. GGC_RA3_AI_RECRUIT_WAIT_OLD=1: he is out, and the CreateUnits are never too many
+/// him the way. CSE_RA3_AI_RECRUIT_WAIT_OLD=1: he is out, and the CreateUnits are never too many
 Bool RA3AIPlayer::waitsAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_RECRUIT_WAIT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_RECRUIT_WAIT_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
-/// (8BE700, E1) the first siege weapon that comes makes the list of those the others may follow: the team's own are in it. GGC_RA3_AI_SIEGE_LEADS_OLD=1:
+/// (8BE700, E1) the first siege weapon that comes makes the list of those the others may follow: the team's own are in it. CSE_RA3_AI_SIEGE_LEADS_OLD=1:
 /// only those that come
 static Bool allSiegeLeads()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_SIEGE_LEADS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_SIEGE_LEADS_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -714,7 +714,7 @@ Bool RA3AIPlayer::stillBoarding( Team &team )
 
 //-------------------------------------------------------------------------------------------------
 /** (8A5DB0, E1) where a transport throws its passengers to: the target, or without one the end of its path (AI+336, its +20), or on the way to it as near as the
-	power goes; else round itself; else where it is. GGC_RA3_AI_THROW_PATH_OLD=1: its goal in place of the path's end, with a path or without */
+	power goes; else round itself; else where it is. CSE_RA3_AI_THROW_PATH_OLD=1: its goal in place of the path's end, with a path or without */
 //-------------------------------------------------------------------------------------------------
 Coord3D RA3AIPlayer::throwTo( const Object *unit, const RA3AI::AbilityDef &a, const Team &team, const Coord3D *target ) const
 {
@@ -726,7 +726,7 @@ Coord3D RA3AIPlayer::throwTo( const Object *unit, const RA3AI::AbilityDef &a, co
 		return RA3SpecialPowerModule::ra3TargetValid(unit, a.power, &p, nullptr, &why);
 	};
 	const Coord3D *goal = team.micro.tacticalInRange ? target : nullptr;
-	const char *goalOld = GGC_LOGIC_ENV("GGC_RA3_AI_THROW_PATH_OLD");
+	const char *goalOld = CSE_LOGIC_ENV("CSE_RA3_AI_THROW_PATH_OLD");
 	if (goal == nullptr && unit->getAI() != nullptr)
 	{
 		Path *path = const_cast<Path *>(unit->getAI()->getPath());
@@ -778,10 +778,10 @@ Coord3D RA3AIPlayer::throwTo( const Object *unit, const RA3AI::AbilityDef &a, co
 	return at;
 }
 
-/// GGC_RA3_AI_UNLOAD_PLACE_OLD=1: by a power anywhere, by the command on any clear cell, and that again and again
+/// CSE_RA3_AI_UNLOAD_PLACE_OLD=1: by a power anywhere, by the command on any clear cell, and that again and again
 static Bool unloadsAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_UNLOAD_PLACE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_UNLOAD_PLACE_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -838,12 +838,12 @@ void RA3AIPlayer::unload( Team &team, const Coord3D *target )
 }
 
 /// (8C9890's end: 8C98F6 to 8C9A4E, E2) original 1.12 has cmp edi, edi; jz 0x8C9A4E skipping the stop loop and only clearing boarding.
-/// GGC_RA3_AI_STOP_BOARDING_OLD=1: runs the stop loop (GGC_RA3_AI_UNLOAD_STOP_OLD=1: neither)
+/// CSE_RA3_AI_STOP_BOARDING_OLD=1: runs the stop loop (CSE_RA3_AI_UNLOAD_STOP_OLD=1: neither)
 void RA3AIPlayer::stopBoarding( Team &team )
 {
-	const char *stopOld = GGC_LOGIC_ENV("GGC_RA3_AI_STOP_BOARDING_OLD");
+	const char *stopOld = CSE_LOGIC_ENV("CSE_RA3_AI_STOP_BOARDING_OLD");
 	const Bool originalSkip = Sage::isRedAlert3Family() && !(stopOld != nullptr && stopOld[0] == '1');
-	if (!originalSkip && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_UNLOAD_STOP_OLD")))
+	if (!originalSkip && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_AI_UNLOAD_STOP_OLD")))
 		for (const std::pair<ObjectID, ObjectID> &pair : team.boarding)
 		{
 			const Object *rider = TheGameLogic->findObjectByID(pair.first), *carrier = TheGameLogic->findObjectByID(pair.second);

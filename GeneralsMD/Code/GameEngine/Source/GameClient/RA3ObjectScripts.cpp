@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3ObjectScripts.cpp -- OpenCNC (Red Alert 3, R10.10): the game's own object scripts. See RA3ObjectScripts.h.
+// RA3ObjectScripts.cpp -- CustomSageEngine (Red Alert 3, R10.10): the game's own object scripts. See RA3ObjectScripts.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3ObjectScripts.h"
@@ -71,7 +71,7 @@ Scripts &scripts()
 
 bool logCalls()
 {
-	static const bool log = getenv("GGC_RA3_SCRIPTS") && getenv("GGC_RA3_SCRIPTS")[0] == '1';
+	static const bool log = getenv("CSE_RA3_SCRIPTS") && getenv("CSE_RA3_SCRIPTS")[0] == '1';
 	return log;
 }
 
@@ -353,7 +353,7 @@ void dispatch(Object *obj, const char *event, const char *data)
 	}
 	s.lua.protectedCall(args, 0);
 }
-/// OpenCNC (rules 4, E153 12-05, package 9B Lua: LUA-1) the same with two strings: f(self, a, b)
+/// CustomSageEngine (rules 4, E153 12-05, package 9B Lua: LUA-1) the same with two strings: f(self, a, b)
 void dispatch2(Object *obj, const char *event, const char *a, const char *b)
 {
 	if (!obj || !TheGlobalData || !TheGlobalData->m_ra3Only || !obj->getDrawable())

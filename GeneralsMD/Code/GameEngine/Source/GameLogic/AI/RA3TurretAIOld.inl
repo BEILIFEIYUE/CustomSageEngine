@@ -1,11 +1,11 @@
 // RA3TurretAIOld.inl -- a turret's own look for a target and its turn as they were before Red Alert 3's target record (837E90) and 80DE60: Command & Conquer 3's
-// and Kane's Wrath's games, and the switches GGC_RA3_CHOOSER_OLD, GGC_RA3_TURRET_TURN_OLD and the older ones of the turn. Included at the end of RA3TurretAI.cpp
+// and Kane's Wrath's games, and the switches CSE_RA3_CHOOSER_OLD, CSE_RA3_TURRET_TURN_OLD and the older ones of the turn. Included at the end of RA3TurretAI.cpp
 
-// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 TURRET_ARC_PICK: R51-58 = R51E-84, 80E250, E2) a Red Alert 3 game of rules 4,
-// GGC_RA3_TURRET_ARC_PICK_OLD not 1, a turret with a MaxDeflection and no CanPickTargetsOutOfTurretAngle (the data: none)
+// CustomSageEngine (rules 4, E254 12-14, the fourth cycle's no. 4 TURRET_ARC_PICK: R51-58 = R51E-84, 80E250, E2) a Red Alert 3 game of rules 4,
+// CSE_RA3_TURRET_ARC_PICK_OLD not 1, a turret with a MaxDeflection and no CanPickTargetsOutOfTurretAngle (the data: none)
 static Bool ra3ArcPickOn( const RA3TurretAIData *data )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TURRET_ARC_PICK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TURRET_ARC_PICK_OLD");
 	return data->m_ra3Deflects && !data->m_ra3PickOutOfArc && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 // (E254, TURRET_ARC_PICK) the look's candidate filter (80E250: its base position, +0x38, from the body's facing, through 7F2940): inside an
@@ -26,10 +26,10 @@ private:
 	const Object *m_owner;
 };
 
-/// (E267) GGC_RA3_SLOT_TURRET_LOG=1 (E254's): [slotturret] lines (prints only)
+/// (E267) CSE_RA3_SLOT_TURRET_LOG=1 (E254's): [slotturret] lines (prints only)
 static Bool ra3E267Log()
 {
-	static const Bool on = getenv( "GGC_RA3_SLOT_TURRET_LOG" ) != nullptr && getenv( "GGC_RA3_SLOT_TURRET_LOG" )[0] == '1';
+	static const Bool on = getenv( "CSE_RA3_SLOT_TURRET_LOG" ) != nullptr && getenv( "CSE_RA3_SLOT_TURRET_LOG" )[0] == '1';
 	return on;
 }
 /// (E267, SCAN) its own look's candidates: inside this turret's arc (80E250; a turret with a MaxDeflection and no
@@ -51,7 +51,7 @@ private:
 };
 
 //----------------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets")
+/// CustomSageEngine (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets")
 /// 1 DROP (835610, R52TB-2 / R52A-44, E1 + E2 + E3 t52b): each frame the AI's assigned target is the turret's unless its chooser has
 ///   CanAcquireDynamicIfAssignedOutOfRange and the target fails 7FE210 (ra3AssignedInReach): then none (+0xA0 = 1, "its own"), the
 ///   turret goes Hold -> Recenter -> Idle -> IdleScan (its draws as any idle turret's) and may look for itself (2); back in reach:
@@ -113,7 +113,7 @@ UnsignedInt RA3TurretAI::ra3TargetStepOld( UnsignedInt now )
 				m_ra3Dropped = TRUE;
 				// (the calibration, 12-16) asked again each frame only while given up: the frame it is in reach again counts. While
 				// held in reach the turret keeps its own sleep (its leaving is seen at its next update: only here, with
-				// GGC_RA3_CHOOSER_OLD=1; 835610, the target record's, asks each frame), or its shots' frames move with the sleep (the Kirov's fourth bomb, bomb_fall_t24)
+				// CSE_RA3_CHOOSER_OLD=1; 835610, the target record's, asks each frame), or its shots' frames move with the sleep (the Kirov's fourth bomb, bomb_fall_t24)
 				wake = now + 1;
 			}
 		}
@@ -136,7 +136,7 @@ UnsignedInt RA3TurretAI::ra3TargetStepOld( UnsignedInt now )
 	AIUpdateInterface *ai = owner->getAIUpdateInterface();
 	if (abilityActiveNew)
 	{
-		// OpenCNC (rules 4, Route 1 R1-2 TURRET_ABILITY_ACTIVE: 0x837E90 -> 0x7FE520 -> 0x6FB7A0, E1 + E2; closes E267-D5 & E267-D11):
+		// CustomSageEngine (rules 4, Route 1 R1-2 TURRET_ABILITY_ACTIVE: 0x837E90 -> 0x7FE520 -> 0x6FB7A0, E1 + E2; closes E267-D5 & E267-D11):
 		// 1) HOLD_FIRE (+159) bars the turret chooser unless owner has MODELCONDITION_ATTACK_MOVING (MC 153).
 		// 2) 0x6FB7A0 bars while status 73 SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING is active unless ActiveWhenPerformingSpecialAbility.
 		// 3) NO_ATTACK (bit 5) bars always; NO_AUTO_ACQUIRE (bit 25) bars only when *(this+36)==0 (!own).
@@ -205,7 +205,7 @@ UnsignedInt RA3TurretAI::ra3TargetStepOld( UnsignedInt now )
 		}
 		if (!keep && !barred && ai != nullptr && range > 0.0f && ra3TakesTarget())
 		{
-			const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
+			const char *aiFsmOld = CSE_LOGIC_ENV("CSE_RAU_AI_FSM_OLD");
 			const Bool rulesNew = !(aiFsmOld != nullptr && aiFsmOld[0] == '1');
 			Real scanRange = range;
 			if (rulesNew && m_data->m_ra3CheckVisionRange)
@@ -250,8 +250,8 @@ Bool RA3TurretAI::turnOwnAngle(Real desiredAngle, Real rateModifier, Real relThr
 	Bool leftwards = normalizeAngle( desiredAngle - m_angle ) < 0.0f;
 	const Real before = m_angle;
 	const Bool there = turnAngle( desiredAngle, rateModifier, relThresh );
-	// (80DE60, E1) by the turn just made: at the end of its arc that is not the way to the angle asked for. GGC_RA3_TURRET_SWING_OLD=1: that one
-	if (there && !Sage::tiberiumGame() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_TURRET_SWING_OLD" ) ))
+	// (80DE60, E1) by the turn just made: at the end of its arc that is not the way to the angle asked for. CSE_RA3_TURRET_SWING_OLD=1: that one
+	if (there && !Sage::tiberiumGame() && RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_TURRET_SWING_OLD" ) ))
 		leftwards = normalizeAngle( m_angle - before ) < 0.0f;
 	if (there)
 	{
@@ -269,13 +269,13 @@ Bool RA3TurretAI::turnAngle(Real desiredAngle, Real rateModifier, Real relThresh
 	if (ra3TurretAlignedOn() && fabs(m_angle - desiredAngle) <= relThresh)	// (80DE60: there already)
 		return TRUE;
 
-	// OpenCNC (S3-2, Red Alert 3's MaxDeflection*): it turns only within its range about its natural angle, never through
+	// CustomSageEngine (S3-2, Red Alert 3's MaxDeflection*): it turns only within its range about its natural angle, never through
 	// the rest (the long way round when need be); a goal out of range: the nearest end, or its natural angle when it
 	// recenters out of range (RecenterWhenOutOfTurnRange). Aligned only on the goal itself.
-	// OpenCNC (rules 4, E267 12-16, TURRET_SHORT_WAY: R52TB-17, E3 t52b: the Athena's turret from -86 to 101 degrees went -110, -134,
+	// CustomSageEngine (rules 4, E267 12-16, TURRET_SHORT_WAY: R52TB-17, E3 t52b: the Athena's turret from -86 to 101 degrees went -110, -134,
 	// -158, 178, 154, 130, 106, 101: behind, outside its arc; 80DE60 keeps only the goal angle in the arc) the comment above is the
 	// HEAD's way (R51C-29-4's "the turn stays inside the arc": overturned); new: the goal as below, the turn the short way round the
-	// circle from where it is. GGC_RA3_TURRET_SHORT_WAY_OLD=1: as before
+	// circle from where it is. CSE_RA3_TURRET_SHORT_WAY_OLD=1: as before
 	if (m_data->m_ra3Deflects)
 	{
 		const Real natural = getNaturalTurretAngle();
@@ -284,8 +284,8 @@ Bool RA3TurretAI::turnAngle(Real desiredAngle, Real rateModifier, Real relThresh
 		if (cur < lo) cur = lo;
 		if (cur > hi) cur = hi;
 		Real goal = normalizeAngle(desiredAngle - natural);
-		// (80DE60, E1) the two make a full circle: it has no ends. GGC_RA3_TURRET_FULL_ARC_OLD=1: it has
-		const char *fullOld = GGC_LOGIC_ENV("GGC_RA3_TURRET_FULL_ARC_OLD");
+		// (80DE60, E1) the two make a full circle: it has no ends. CSE_RA3_TURRET_FULL_ARC_OLD=1: it has
+		const char *fullOld = CSE_LOGIC_ENV("CSE_RA3_TURRET_FULL_ARC_OLD");
 		const Bool allRound = hi - lo >= 6.2831855f && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( fullOld != nullptr && fullOld[0] == '1' );
 		if (!allRound && (goal < lo || goal > hi))
 		{
@@ -294,7 +294,7 @@ Bool RA3TurretAI::turnAngle(Real desiredAngle, Real rateModifier, Real relThresh
 			else
 				goal = (goal < lo) ? lo : hi;
 		}
-		const char *arcEndOld = GGC_LOGIC_ENV("GGC_RA3_TURRET_ARC_END_OLD");
+		const char *arcEndOld = CSE_LOGIC_ENV("CSE_RA3_TURRET_ARC_END_OLD");
 		const Bool arcEnd = !( arcEndOld != nullptr && arcEndOld[0] == '1' ) && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 		const Real asked = normalizeAngle(desiredAngle - natural);
 		Real aim = goal == asked ? desiredAngle : normalizeAngle(natural + goal);	// (80DE60: the angle asked for, or the end of its arc)
@@ -369,7 +369,7 @@ Bool RA3TurretAI::turnAngle(Real desiredAngle, Real rateModifier, Real relThresh
 	reaches it; a target that is neither its AI's nor the record's is let go when none does */
 Bool RA3TurretAI::friend_isAnyWeaponInRangeOf(const Object* o) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TURRET_ANY_RANGE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TURRET_ANY_RANGE_OLD");
 	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
 		return TRUE;
 	for (Int i = 0; i < RA3_WEAPONSLOT_COUNT; ++i)
@@ -394,18 +394,18 @@ void RA3TurretAI::friend_checkForIdleMoodTarget()
 	UnsignedInt moodAdjust = ai->getMoodMatrixActionAdjustment(MM_Action_Idle);
 	if (moodAdjust & MAA_Affect_Range_IgnoreAll)
 		return;
-	// OpenCNC (rules 4, F8): an idle unit whose stance root is native (93 / 94 / 95; not GUARD: see
+	// CustomSageEngine (rules 4, F8): an idle unit whose stance root is native (93 / 94 / 95; not GUARD: see
 	// RA3AIUpdateInterface::ra3StanceRootNative) chooses its victim there
 	// (7FDBF0 / 820700, the targeting module's stand-in lookRound) and its weapon set fires from there: the look below
-	// (the idle's stand-in) stands aside. GGC_RA3_STANCE_ROOTS_OLD=1: as before
+	// (the idle's stand-in) stands aside. CSE_RA3_STANCE_ROOTS_OLD=1: as before
 	if (TheGlobalData->m_ra3Only && ai->isIdle() && RA3AIUpdateInterface::fromAI(ai) != nullptr && RA3AIUpdateInterface::fromAI(ai)->ra3StanceRootNative())
 		return;
 
-	// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM) a slot turret has no look of its own. STAND-IN: the original's every turret's chooser
+	// CustomSageEngine (rules 4, E254 12-14, SLOT_TURRET_AIM) a slot turret has no look of its own. STAND-IN: the original's every turret's chooser
 	// scans on its own timer and its slot fires at what it finds, the unit not attacking (836A80 per turret, R51C-29-2, E1); ours: the AI's
 	// one timer (getNextMoodTarget's) and the independent slots firing at the AI's victim only: its look would be the first turret's again.
 	// The first turret's look takes what any turret's arc holds (TURRET_ARC_PICK below)
-	// (E267 12-16, SCAN: R52A-22) the substitute above is gone with GGC_RA3_SLOT_TURRET_SCAN_OLD unset: a slot turret looks on its own
+	// (E267 12-16, SCAN: R52A-22) the substitute above is gone with CSE_RA3_SLOT_TURRET_SCAN_OLD unset: a slot turret looks on its own
 	// timer (ra3TargetStep) and its slot fires at what it found (RA3AIUpdateInterface::ra3FireSlotTurretsOwn); this look stays the first
 	// turret's
 	if (isRA3SlotTurret())
@@ -416,19 +416,19 @@ void RA3TurretAI::friend_checkForIdleMoodTarget()
 		return;
 
 	// If we're supposed to attack based on mood, etc, then we will do so.
-	// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 TURRET_ARC_PICK: R51-58 = R51E-84, 80E250, the turret chooser's candidate filter
+	// CustomSageEngine (rules 4, E254 12-14, the fourth cycle's no. 4 TURRET_ARC_PICK: R51-58 = R51E-84, 80E250, the turret chooser's candidate filter
 	// (C5A2B8[3]; 80E28A +0x2A CanPickTargetsOutOfTurretAngle, 80E29A the candidate's base position through 7F2940), E2; 836A80 asks it per
 	// candidate, E1) a turret with a MaxDeflection takes no candidate outside an arc: its own or, STAND-IN for their own looks, a slot
 	// turret's (RA3AIUpdateInterface::ra3AnyTurretInArc: the Sickle's three and the Shogun's two cover all round, the Athena's / the Hydrofoil's
-	// one does not); the guard / attack below as ever. GGC_RA3_TURRET_ARC_PICK_OLD=1: any, as before
+	// one does not); the guard / attack below as ever. CSE_RA3_TURRET_ARC_PICK_OLD=1: any, as before
 	PartitionFilterRA3TurretArc ra3ArcFilter( obj );
 	Object* enemy = ai->getNextMoodTarget( true, true, 0.0f, ra3ArcPickOn( m_data ) ? &ra3ArcFilter : nullptr );
-	// OpenCNC (test9): a Red Alert 3 unit whose AI is idle takes what this look finds as its own target, as its AI's
+	// CustomSageEngine (test9): a Red Alert 3 unit whose AI is idle takes what this look finds as its own target, as its AI's
 	// idle state would (GUARD: guard-retaliate, else attack: AIIdleState::update). Since S3-2 the turrets update before
 	// the machine, so this look came first and kept the target for the turret alone: the unit fired from where it stood
 	// and never went after it (stancechange's g1). In test9.1 the original's idle Guardians fight as their stance says.
-	// GGC_RA3_TURRET_IDLE_OLD=1: the turret's alone, as before
-	const Bool turretIdleOld = GGC_LOGIC_ENV("GGC_RA3_TURRET_IDLE_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURRET_IDLE_OLD")[0] == '1';
+	// CSE_RA3_TURRET_IDLE_OLD=1: the turret's alone, as before
+	const Bool turretIdleOld = CSE_LOGIC_ENV("CSE_RA3_TURRET_IDLE_OLD") && CSE_LOGIC_ENV("CSE_RA3_TURRET_IDLE_OLD")[0] == '1';
 	// (its root has no 60 to go to: the turret alone, 837E90)
 	const SageMachine *root = dynamic_cast<const SageMachine *>( ai->getRootStateMachine() );
 	const Bool alone = root != nullptr && root->rowFor( RA3States::GUARD_RETALIATE ) == nullptr;

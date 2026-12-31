@@ -7,7 +7,7 @@
 沿用仓库的 xmake / Visual Studio 2022 构建方式，依赖准备见 `SETUP.md`。
 
 ```powershell
-xmake build z_generals
+xmake build z_customsageengine
 xmake build gltf_viewer
 ```
 
@@ -27,7 +27,7 @@ xmake build gltf_viewer
 .\tools\gltf\run.ps1 -GamePath 'D:\Games\Red Alert 3' -Model 'D:\Models\unit.glb' -Animation Walk
 ```
 
-`-Model` 使用现有的游戏内模型预览区域。完整场景仍使用原版红警 3 的资源。启动脚本将存档、日志和临时数据放在仓库的 `build` 下；也可直接设置 `GGC_USER_DATA_DIR` 后运行引擎。
+`-Model` 使用现有的游戏内模型预览区域。完整场景仍使用原版红警 3 的资源。启动脚本将存档、日志和临时数据放在仓库的 `build` 下；也可直接设置 `CSE_USER_DATA_DIR` 后运行引擎。
 
 ## 在物体上使用
 

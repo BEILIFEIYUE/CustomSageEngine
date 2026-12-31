@@ -72,7 +72,7 @@ extern const Color acceptFalseColor;
 
 void lanUpdateSlotList();
 void updateGameOptions();
-void LANSlotListChanged();	///< OpenCNC (R9.1): lanUpdateSlotList, or TheLANFrontEnd's lanGameChanged
+void LANSlotListChanged();	///< CustomSageEngine (R9.1): lanUpdateSlotList, or TheLANFrontEnd's lanGameChanged
 void setLANPlayerTooltip(LANPlayer* player);
 
 //Enum is used for the utility function so other windows do not need

@@ -1,11 +1,11 @@
-# ai_magsat (E198 12-07, the 12-07 order's 8a, the AI small package; diag/e198/ai/s_ai8a.py, GGC_RA3_AI_MAGSAT_OLD; R47B-30: 898BF0
+# ai_magsat (E198 12-07, the 12-07 order's 8a, the AI small package; diag/e198/ai/s_ai8a.py, CSE_RA3_AI_MAGSAT_OLD; R47B-30: 898BF0
 # E1 + the AISpecialPowerInfo layout E2): rules 4, a hard Soviet computer (1SovietBalanced) with the magnetic satellite (rank 1, its
 # protocols CrushPuppies and IrradiateTarget given first; SearchRadius 150, MinKillValue 500, TargetObjectInclude VEHICLE, Exclude
 # ... T2_UNIT T3_UNIT) charged; the local Allied player's units beside its construction yard (in its sight), on hold fire. Circle A
 # (300 east of the yard): an IFV v1 (AlliedAntiAirVehicleTech1, 800) and a Riptide v2 (AlliedAntiInfantryVehicle, 750) 40 apart, a
 # Guardian g1 (T2_UNIT: excluded) and a Peacekeeper i1 (not a VEHICLE) there. B (300 west): one IFV v3 (800). C (300 north): two
 # Guardians g2 g3 (T2: excluded; 1900 if they counted). Its first look at its powers (logic t 901) uses it, worth 1550 (v1 + v2)
-# either way. GGC_RA3_AI_MAGSAT_OLD (898BF0: a candidate only of the filter, the circle's sum within SearchRadius at least
+# either way. CSE_RA3_AI_MAGSAT_OLD (898BF0: a candidate only of the filter, the circle's sum within SearchRadius at least
 # MinKillValue, the target the costliest there): at v1 (800 > 750): the beam (MagneticSatelliteEffectLvl1, from about t 930 to
 # 1080) right over v1, which goes straight up; v2 is drawn in too. =1 (HEAD, E132's 898220 stand-in: any enemy the centre): at the
 # Peacekeeper i1 (5804, 1237), v1 drifts toward it as it goes up. Both: v1 and v2 gone by t 965, i1 (infantry), v3, g1 stay. Its
@@ -15,7 +15,7 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
 # (162_8, 12-26) 1.12's computer uses its player's powers from its first frame on, looking once a second (8CC130 -> 8C34E0 -> 8B8ED0, E1): not only after 60 s.
 # So the power is made ready at 890 here, not at 5: its next look is at 901, as before.
-# The start yard stands with its corner on the grid now (605370, 605240, 544E40, E1 + E2; GGC_RA3_START_YARD_OLD): what is near it moves with it. So the places are told from it.
+# The start yard stands with its corner on the grid now (605370, 605240, 544E40, E1 + E2; CSE_RA3_START_YARD_OLD): what is near it moves with it. So the places are told from it.
 # (162_9, 12-26) Its units put down at 895 only: 1.12's computer builds and fights from its first frame on (8CC130, E1) and had killed some of them by 901.
 # (162_11, 12-26) The beam goes on to v2 only once v1 is up and away: its next target is the one nearest it, each reckoned by its own radius alone (8A58D0: Query_mid0, kind 1;
 # R51-44, E2), and v1 is right under it; before, both counted as touching the beam and the newer one came first. So v2 goes up from 975 on. Run on u25.
@@ -43,14 +43,14 @@ faction: Allies Soviet
 905: expect enemyspellbook notready RA3_SpecialPowerMagneticSatelliteLvl1
 935: expect objects MagneticSatelliteEffectLvl1 = 1
 935: find bm MagneticSatelliteEffectLvl1 near cy 300 0
-935: ifr4new GGC_RA3_AI_MAGSAT_OLD expect bm distance near cy 300 0 < 1
-935: ifr4old GGC_RA3_AI_MAGSAT_OLD expect bm distance near cy 320 -40 < 1
-955: ifr4new GGC_RA3_AI_MAGSAT_OLD expect v1 distance near cy 300 0 < 0.5
-955: ifr4old GGC_RA3_AI_MAGSAT_OLD expect v1 distance near cy 300 0 > 2
+935: ifr4new CSE_RA3_AI_MAGSAT_OLD expect bm distance near cy 300 0 < 1
+935: ifr4old CSE_RA3_AI_MAGSAT_OLD expect bm distance near cy 320 -40 < 1
+955: ifr4new CSE_RA3_AI_MAGSAT_OLD expect v1 distance near cy 300 0 < 0.5
+955: ifr4old CSE_RA3_AI_MAGSAT_OLD expect v1 distance near cy 300 0 > 2
 970: expect v1 gone
-970: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD expect v2 gone
-970: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD expect v2 distance near cy 340 0 < 1
-1010: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD expect v2 gone
+970: ifr4old CSE_RA3_AI_PLAYER_POWERS_OLD expect v2 gone
+970: ifr4new CSE_RA3_AI_PLAYER_POWERS_OLD expect v2 distance near cy 340 0 < 1
+1010: ifr4new CSE_RA3_AI_PLAYER_POWERS_OLD expect v2 gone
 1040: expect i1 distance near cy 320 -40 < 1
 1040: expect v3 distance near cy -300 0 < 1
 1040: expect g1 distance near cy 300 40 < 1

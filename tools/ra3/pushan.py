@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pushan.py -- OpenCNC: what the pushing samples did (IDA round 17, 17.1.5; scenarios push_s1 / push_s2 / push_s3).
+"""pushan.py -- CustomSageEngine: what the pushing samples did (IDA round 17, 17.1.5; scenarios push_s1 / push_s2 / push_s3).
 
 Reads a scenario's stderr ("[ra3scenario] t=<frame> <name> (...) at x y z facing f ..." lines from "report") and prints,
 per unit: where it started and ended, its path length, the frame it last moved, the farthest it strayed sideways; per

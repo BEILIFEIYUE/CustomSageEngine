@@ -1,4 +1,4 @@
--- hud/disconnect.lua -- OpenCNC (R9.3): the disconnect screen of a network game (feg_m_disconnect), over the in-game
+-- hud/disconnect.lua -- CustomSageEngine (R9.3): the disconnect screen of a network game (feg_m_disconnect), over the in-game
 -- interface while a player is not heard from (game.network().disconnect; Zero Hour's DisconnectManager decides it:
 -- the game waits for them, then drops them).
 --

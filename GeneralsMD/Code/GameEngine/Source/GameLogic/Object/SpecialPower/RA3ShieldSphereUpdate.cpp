@@ -33,7 +33,7 @@
 #include "GameLogic/Module/RA3ShieldSphereUpdate.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Object.h"
-#include "Common/GlobalData.h"	// OpenCNC (rules 4, E178 12-06) the shields and black hole armors package
+#include "Common/GlobalData.h"	// CustomSageEngine (rules 4, E178 12-06) the shields and black hole armors package
 #include "Common/ThingTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/PartitionManager.h"
@@ -54,7 +54,7 @@ namespace
 {
 /// the objects whose shield is up, in the order they went up
 std::vector<ObjectID> s_up;
-/// OpenCNC (rules 4, E178 12-06, BOMB-9: 776A20's table at TheShieldSphereManager +0x670, up to 400) the projectiles weapons launched
+/// CustomSageEngine (rules 4, E178 12-06, BOMB-9: 776A20's table at TheShieldSphereManager +0x670, up to 400) the projectiles weapons launched
 std::vector<ObjectID> s_shots;
 
 /// (E178, BOMB-9: 6F5930, E1) a step p0 -> p1 against a sphere (middle c, radius r): where it meets it. A step (squared) under 0.0001: p0
@@ -100,19 +100,19 @@ Bool ra3SegmentSphere(const Coord3D &c, Real r, const Coord3D &p0, const Coord3D
 	return TRUE;
 }
 
-/// OpenCNC (rules 4, E235 12-12, the third cycle's P2 SHIELD_IMMOBILE: R50-52 / R50C-6) rules 4 and GGC_RA3_SHIELD_IMMOBILE_OLD not 1
+/// CustomSageEngine (rules 4, E235 12-12, the third cycle's P2 SHIELD_IMMOBILE: R50-52 / R50C-6) rules 4 and CSE_RA3_SHIELD_IMMOBILE_OLD not 1
 Bool ra3ShieldImmobileOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHIELD_IMMOBILE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SHIELD_IMMOBILE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
-/// GGC_RA3_EFFECTS=2: the shields' catches (reads only)
+/// CSE_RA3_EFFECTS=2: the shields' catches (reads only)
 Bool ra3LogShield()
 {
-	static const Bool on = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '2';
+	static const Bool on = getenv("CSE_RA3_EFFECTS") && getenv("CSE_RA3_EFFECTS")[0] == '2';
 	return on;
 }
 
@@ -121,10 +121,10 @@ void parseFilter(INI *ini, void *, void *store, const void *)
 	static_cast<RA3ObjectFilter *>(store)->parse(ini);
 }
 
-/// GGC_RA3_SHIELD_START_OLD=1: one that is up is not put up again; the unit's attack is ended as its shield goes up; TEMPORARILY_BUSY does not end it
+/// CSE_RA3_SHIELD_START_OLD=1: one that is up is not put up again; the unit's attack is ended as its shield goes up; TEMPORARILY_BUSY does not end it
 Bool startsAsOriginal()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHIELD_START_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SHIELD_START_OLD"));
 }
 
 RA3ShieldSphereUpdate *findActiveShieldOn(Object *owner)
@@ -164,7 +164,7 @@ void RA3ShieldSphereUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "AlliesPass", INI::parseBool, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_alliesPass) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_filter) },
 		{ "InsideFilter", parseFilter, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_insideFilter) },
-		// OpenCNC (rules 4, E178 12-06: the importer's ra3ShieldSphereLines)
+		// CustomSageEngine (rules 4, E178 12-06: the importer's ra3ShieldSphereLines)
 		{ "RA3DurationSeconds", INI::parseReal, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_ra3DurationSeconds) },
 		{ "RA3ScanFrequency", INI::parseReal, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_ra3ScanFrequency) },
 		{ "RA3PositionOffset", INI::parseCoord3D, nullptr, offsetof(RA3ShieldSphereUpdateModuleData, m_ra3Offset) },
@@ -202,8 +202,8 @@ Real RA3ShieldSphereUpdate::getRadius() const
 	const RA3ShieldSphereUpdateModuleData *d = getRA3ShieldSphereUpdateModuleData();
 	if (m_until == 0)
 		return 0.0f;
-	// OpenCNC (rules 4, E178 12-06, R44C-7: 78A160 / 772C40 / 7731D0, E2 + E1) by what it has taken (MaxDamage / (Duration x 15) each frame
-	// and the damage it took): (Max - taken) / Max x max(RadiusMax - RadiusMin, 1) + RadiusMin; GGC_RA3_SHIELD_ABSORB_OLD=1: as before
+	// CustomSageEngine (rules 4, E178 12-06, R44C-7: 78A160 / 772C40 / 7731D0, E2 + E1) by what it has taken (MaxDamage / (Duration x 15) each frame
+	// and the damage it took): (Max - taken) / Max x max(RadiusMax - RadiusMin, 1) + RadiusMin; CSE_RA3_SHIELD_ABSORB_OLD=1: as before
 	if (ra3AbsorbOn())
 		return (ra3Max() - m_absorbed) / ra3Max() * std::max(d->m_radiusMax - d->m_radiusMin, 1.0f) + d->m_radiusMin;
 	// (V4, step 4) RadiusMax when it goes up, shrinking to RadiusMin over its Duration: the original's test2 (f8058 up:
@@ -224,7 +224,7 @@ Real RA3ShieldSphereUpdate::getDrawnSize() const
 
 Bool RA3ShieldSphereUpdate::activeShieldRatioOf(const Object *obj, Real &outRatio)
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SHIELD_BAR_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SHIELD_BAR_OLD");
 	if (!obj || obj->isEffectivelyDead() || !TheGlobalData || !TheGlobalData->m_ra3Only ||
 	    !RA3Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1'))
 		return FALSE;
@@ -259,7 +259,7 @@ void RA3ShieldSphereUpdate::setStatus(Bool on)
 		else
 			obj->clearModelConditionState((ModelConditionFlagType)bit);
 	}
-	// OpenCNC (rules 4, E235 12-12, the third cycle's P2 SHIELD_IMMOBILE: R50-52 / R50C-6; 78A050 / 73ED50, E2: 78A0B5 `or [obj+84h],
+	// CustomSageEngine (rules 4, E235 12-12, the third cycle's P2 SHIELD_IMMOBILE: R50-52 / R50C-6; 78A050 / 73ED50, E2: 78A0B5 `or [obj+84h],
 	// 80000h`, 73ED87 `and [obj+84h], 0FFF7FFFFh`, the analysis session's check) up: Red Alert 3's status 51 IMMOBILE on, written in
 	// whatever the data's Status lists; down (its end, taken down, deleted): off, whoever else set it (73ED87 clears the bit as it is).
 	// Our move gates read it (RA3FsmTable ra3Immobile: 86's enter fails, its update holds the move: 8136B0 / 813800; AIStates
@@ -268,10 +268,10 @@ void RA3ShieldSphereUpdate::setStatus(Bool on)
 	// -2, r51_result_C-cont2, E2: 727370's jump table has a branch for the messages 2 / 90 / 122 / 190 only, and the command gate 717410
 	// reads KindOf 4, not status 51; R47B-10's "717410 drops it for IMMOBILE" was the KindOf) the message 51 not sent: the original's goes
 	// to nothing, so ours is the same: settled. A move under way: held from the next frame, on after it
-	// is down (R51C-86-4: doLocomotor's gate). GGC_RA3_SHIELD_IMMOBILE_OLD=1 (and rules 2 / 3): none, as before
+	// is down (R51C-86-4: doLocomotor's gate). CSE_RA3_SHIELD_IMMOBILE_OLD=1 (and rules 2 / 3): none, as before
 	if (isYurikoReflectShield())
 	{
-		if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_SHIELD_REFLECT_OLD")))
+		if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RAU_SHIELD_REFLECT_OLD")))
 			RA3WeaponStatuses::set(obj, "REFLECTING", on);	// (Uprising 0x7B17C0 / 0x76F830, E2: status 0xE1 = 225 REFLECTING)
 	}
 	else if (ra3ShieldImmobileOn())
@@ -286,7 +286,7 @@ void RA3ShieldSphereUpdate::down()
 	m_until = 0;
 	setStatus(FALSE);
 	const ObjectID id = getObject()->getID();
-	// OpenCNC (rules 4, E178 12-06, R44C-7 / BOMB-9: 73ED50 -> 70FDC0, its place in table A taken by the last; 73E9F0 lets go of the
+	// CustomSageEngine (rules 4, E178 12-06, R44C-7 / BOMB-9: 73ED50 -> 70FDC0, its place in table A taken by the last; 73E9F0 lets go of the
 	// ones it protects, E1)
 	if (ra3SweepOn() || ra3AbsorbOn())
 	{
@@ -306,10 +306,10 @@ void RA3ShieldSphereUpdate::down()
 //-------------------------------------------------------------------------------------------------
 /** (Uprising 0x754C40, E2) with InitiallyActive it is up as its owner is made, no power asked: YurikoShieldProp's, which her maps' scripts put
 	* there for its ten seconds. Called from RA3ObjectExtension::initDone once the object has its ID, statuses and partition entry.
-	* GGC_RAU_SHIELD_BORN_OLD=1: it never goes up */
+	* CSE_RAU_SHIELD_BORN_OLD=1: it never goes up */
 void RA3ShieldSphereUpdate::applyOnBirth(Object *obj)
 {
-	if (!obj || !Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_SHIELD_BORN_OLD")))
+	if (!obj || !Sage::isUprisingData() || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RAU_SHIELD_BORN_OLD")))
 		return;
 	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
 		if (RA3ShieldSphereUpdate *s = dynamic_cast<RA3ShieldSphereUpdate *>(*m))
@@ -350,17 +350,17 @@ void RA3ShieldSphereUpdate::up()
 	setStatus(TRUE);
 	// (V3 of the comparison with the original) the shield's order replaces what the Athena was doing: an attack stops (the
 	// original's test2: one beam at the ground, none once the shield was up; ours fired 7 more, one every 110 frames).
-	// GGC_RA3_SHIELDFIRE=1: as before
+	// CSE_RA3_SHIELDFIRE=1: as before
 	// (78A050, 76B600; E1) not so: nothing there tells its AI anything (IdleWhenStartingPower is false in its data). It holds its fire because its weapon
 	// has ForbiddenObjectStatus GENERIC_TOGGLE_STATE, which the shield sets, and goes on with its order after it
-	const Bool shieldFire = asOriginal || (GGC_LOGIC_ENV("GGC_RA3_SHIELDFIRE") && GGC_LOGIC_ENV("GGC_RA3_SHIELDFIRE")[0] == '1');
+	const Bool shieldFire = asOriginal || (CSE_LOGIC_ENV("CSE_RA3_SHIELDFIRE") && CSE_LOGIC_ENV("CSE_RA3_SHIELDFIRE")[0] == '1');
 	if (AIUpdateInterface *ai = obj->getAI())
 		if (!shieldFire && ai->isAttacking())
 			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	s_up.push_back(obj->getID());
 	setWakeFrame(obj, UPDATE_SLEEP(m_until - m_started));
-	// OpenCNC (rules 4, E178 12-06, R44C-7: 78A220 -> 78A050, E1 + E2) up till what it has taken reaches MaxDamage (78A160 each frame from
-	// the next); its scan's count 0 and the ones it protects scanned at once (7731D0). GGC_RA3_SHIELD_ABSORB_OLD=1: Duration, as before
+	// CustomSageEngine (rules 4, E178 12-06, R44C-7: 78A220 -> 78A050, E1 + E2) up till what it has taken reaches MaxDamage (78A160 each frame from
+	// the next); its scan's count 0 and the ones it protects scanned at once (7731D0). CSE_RA3_SHIELD_ABSORB_OLD=1: Duration, as before
 	if (ra3AbsorbOn())
 	{
 		m_until = m_started + 0x3FFFFFFF;
@@ -373,10 +373,10 @@ void RA3ShieldSphereUpdate::up()
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3ShieldSphereUpdate::update()
 {
-	// OpenCNC (rules 4, E178 12-06, R44C-7: 78A160, the machine code, E2) each frame while up: an owner with any disabled bit (+0x26C) has
+	// CustomSageEngine (rules 4, E178 12-06, R44C-7: 78A160, the machine code, E2) each frame while up: an owner with any disabled bit (+0x26C) has
 	// taken MaxDamage; else what it has taken + MaxDamage / (Duration x 15) (float); at MaxDamage it is down; every trunc(ScanFrequency
 	// x 15) frames the ones it protects scanned again (7731D0). Not hit, its radius still shrinks with the frames (this, not the damage
-	// alone). GGC_RA3_SHIELD_ABSORB_OLD=1: down at Duration, as before
+	// alone). CSE_RA3_SHIELD_ABSORB_OLD=1: down at Duration, as before
 	if (ra3AbsorbOn() && m_until != 0)
 	{
 		Object *obj = getObject();
@@ -458,7 +458,7 @@ Bool RA3ShieldSphereUpdate::takes(const Object *victim, const DamageInfo *damage
 //-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::absorbs(const Object *victim, const DamageInfo *damage)
 {
-	// OpenCNC (rules 4, E178 12-06, R44C-7) the protector list's turn instead (ra3Protect, from Object::attemptDamage)
+	// CustomSageEngine (rules 4, E178 12-06, R44C-7) the protector list's turn instead (ra3Protect, from Object::attemptDamage)
 	if (ra3AbsorbOn())
 		return FALSE;
 	if (s_up.empty() || !victim || !damage || damage->in.m_damageType == DAMAGE_UNRESISTABLE || damage->in.m_amount <= 0.0f)
@@ -501,7 +501,7 @@ Bool RA3ShieldSphereUpdate::ra3EndsOnShield(const Object *target, const Coord3D 
 }
 
 //-------------------------------------------------------------------------------------------------
-/** GGC_RA3_SHIELD_SWEEP_OLD=1 only: the falling bombs' own test (RA3ProjectileUpdateOld.inl). The original has one sweep for every shot, a falling bomb's
+/** CSE_RA3_SHIELD_SWEEP_OLD=1 only: the falling bombs' own test (RA3ProjectileUpdateOld.inl). The original has one sweep for every shot, a falling bomb's
 	* too (773080, 772EB0, 772C40; ra3SweepShots): the sphere's middle is its owner's place + PositionOffset, its radius goes down with what the shield has taken
 	* (getRadius), and one that starts inside is not caught (6F5930; E3: R50TB-21, R51TA-10) */
 //-------------------------------------------------------------------------------------------------
@@ -550,13 +550,13 @@ Bool RA3ShieldSphereUpdate::ra3SweepHit(const Object *projectile, const Coord3D 
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) the switches: rules 4 and the switch not 1 */
+/** CustomSageEngine (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) the switches: rules 4 and the switch not 1 */
 //-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::ra3SweepOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHIELD_SWEEP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SHIELD_SWEEP_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -564,7 +564,7 @@ Bool RA3ShieldSphereUpdate::ra3AbsorbOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHIELD_ABSORB_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SHIELD_ABSORB_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -619,8 +619,8 @@ void RA3ShieldSphereUpdate::ra3Scan()
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	// (7731D0, Uprising 0x785420; E1) round the place, and no one is left out: its owner too, whose shield takes what the shots it stops do to him
-	// (742A60, 73EAE0). GGC_RA3_SHIELD_BLAST_OLD=1: Red Alert 3's leaves its owner out, as before
-	const char *blastOld = GGC_LOGIC_ENV("GGC_RA3_SHIELD_BLAST_OLD");
+	// (742A60, 73EAE0). CSE_RA3_SHIELD_BLAST_OLD=1: Red Alert 3's leaves its owner out, as before
+	const char *blastOld = CSE_LOGIC_ENV("CSE_RA3_SHIELD_BLAST_OLD");
 	SimpleObjectIterator *iter = isYurikoReflectShield() || !(blastOld != nullptr && blastOld[0] == '1')
 		? ThePartitionManager->iterateObjectsInRange(obj->getPosition(), getRadius(), FROM_CENTER_2D, nullptr)
 		: ThePartitionManager->iterateObjectsInRange(obj, getRadius(), FROM_CENTER_2D, nullptr);
@@ -735,12 +735,12 @@ Bool RA3ShieldSphereUpdate::ra3Absorb(const Object *victim, DamageInfo *damage, 
 /** (R44C-7 / NBM-11: 7D2310's protector list, E1) each protector of the victim in order: its shield (73EAE0) takes it whole -> done; its
 	black hole armor (770CC0) negates it -> done (not when the victim protects itself). A kill (79EA50: its maximum health, UNRESISTABLE) is
 	a damage as any other here, from no projectile: a shield with room for that much takes it, and the victim lives (the original's error, kept).
-	GGC_RA3_SHIELD_KILL_OLD=1: a kill is not offered, as before */
+	CSE_RA3_SHIELD_KILL_OLD=1: a kill is not offered, as before */
 //-------------------------------------------------------------------------------------------------
 Bool RA3ShieldSphereUpdate::ra3Protect(Object *victim, DamageInfo *damage)
 {
 	const Bool absorb = ra3AbsorbOn(), negate = RA3MagneticEffectUpdate::ra3PullOn();
-	if ((!absorb && !negate) || !victim || !damage || (damage->in.m_kill && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHIELD_KILL_OLD"))))
+	if ((!absorb && !negate) || !victim || !damage || (damage->in.m_kill && !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SHIELD_KILL_OLD"))))
 		return FALSE;
 	const std::vector<ObjectID> *list = RA3WeaponStatuses::protectors(victim);
 	if (!list || list->empty())
@@ -784,14 +784,14 @@ Bool RA3ShieldSphereUpdate::ra3RegisterShot(const Object *projectile)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (78E560, E1) not an IMMOBILE one's, unless it is TOPPLING (GGC_RA3_POSE_TOPPLING_OLD=1: not then either). 1.12 has it also in the frame an
+/** (78E560, E1) not an IMMOBILE one's, unless it is TOPPLING (CSE_RA3_POSE_TOPPLING_OLD=1: not then either). 1.12 has it also in the frame an
 	* IMMOBILE one is made. That changes nothing: its speed (6FD340, the only reader) is how far it is from there, 0 as long as it stays, and what is
 	* moved topples */
 //-------------------------------------------------------------------------------------------------
 static Bool hasItsPoseSaved(const Object *obj, UnsignedInt now)
 {
 	if (obj->isKindOf(KINDOF_IMMOBILE) &&
-		!(RA3WeaponStatuses::isOn(obj, "TOPPLING") && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_POSE_TOPPLING_OLD"))))
+		!(RA3WeaponStatuses::isOn(obj, "TOPPLING") && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_POSE_TOPPLING_OLD"))))
 		return FALSE;
 	return !(RA3ObjectExtension::poseHasSaved(obj) && RA3ObjectExtension::poseStamp(obj) == now);
 }
@@ -930,7 +930,7 @@ Int RA3ShieldSphereUpdate::s_blastType = 0;
 	Before (=1): what the shield has no room for goes through whatever the blast reaches */
 Bool RA3ShieldSphereUpdate::ra3StopsShortOfOwner(const Object *shot)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHIELD_WHOLE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SHIELD_WHOLE_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
 		return FALSE;
 	const Object *owner = s_caughtFor != INVALID_ID ? TheGameLogic->findObjectByID(s_caughtFor) : nullptr;
@@ -952,7 +952,7 @@ void RA3ShieldSphereUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3ShieldSphereUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;	// OpenCNC (rules 4, E178 12-06, R44C-7) 2: its scan's count, the ones it protects
+	XferVersion currentVersion = 2;	// CustomSageEngine (rules 4, E178 12-06, R44C-7) 2: its scan's count, the ones it protects
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );

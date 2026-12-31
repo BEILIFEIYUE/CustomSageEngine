@@ -41,25 +41,25 @@
 
 #include <algorithm>
 #include <cmath>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
 #include "GameLogic/AI.h"
 #include "Common/SageGame.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
-#include "GameLogic/RA3Pathfinder.h"	// OpenCNC (rules 4, E179 12-06, M-13's rest) RA3Pathfinder::ra3Rules4Game
+#include "GameLogic/RA3Pathfinder.h"	// CustomSageEngine (rules 4, E179 12-06, M-13's rest) RA3Pathfinder::ra3Rules4Game
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E179 12-06, the command give-back package: M-13's rest; claude_docs/pkg_cmdrestore_1206.md) with Options'
+/** CustomSageEngine (rules 4, E179 12-06, the command give-back package: M-13's rest; claude_docs/pkg_cmdrestore_1206.md) with Options'
 	RECONSTITUTE_STORED_COMMAND (bit 26: the Century bomber's and the Soviet support bomber's untargeted drops; the man-cannon has none)
 	the transport's command is kept as the ability starts (the family's 0x55: 76D500) and given back at its normal end, the last one
 	out (773E10 -> 76D5D0); the original runs this module on the family's machine (its vtable's slot 27 = the base's 7BBFD0, E2).
-	(GGC_RA3_ABILITY_KINDS_OLD=1's way only, RA3EjectPassengersUpdateOld.inl; else the ability's own machine does it) It does not put the transport in the ability's state meanwhile (it flies on); the give-back in the frame of the last
-	one out. GGC_RA3_EJECT_RESTORE_OLD=1: nothing kept, as before */
+	(CSE_RA3_ABILITY_KINDS_OLD=1's way only, RA3EjectPassengersUpdateOld.inl; else the ability's own machine does it) It does not put the transport in the ability's state meanwhile (it flies on); the give-back in the frame of the last
+	one out. CSE_RA3_EJECT_RESTORE_OLD=1: nothing kept, as before */
 //-------------------------------------------------------------------------------------------------
 static Bool ra3EjectRestore( const RA3EjectPassengersUpdateModuleData *d )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_EJECT_RESTORE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_EJECT_RESTORE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') && RA3SpecialAbilityUpdate::optParseOn() &&
 		((d->m_abilityOptions[0] >> 26) & 1u) != 0;
 }
@@ -181,7 +181,7 @@ Bool RA3EjectPassengersUpdate::ra3Falls(const Object *obj)
 
 Bool RA3EjectPassengersUpdate::ra3FallToDeath(Object *obj)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_FALL_TO_DEATH_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_FALL_TO_DEATH_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1') || ra3Collapsing() < 0)
 		return FALSE;
 	const Drawable *draw = obj->getDrawable();
@@ -279,20 +279,20 @@ Bool RA3EjectPassengersUpdate::ra3CanUseAt( const Coord3D *at, Real angle ) cons
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (2026-10-29, test4) GGC_RA3_EJECT_HIDDEN=1: those in the air hidden till they are down, as before */
+/** (2026-10-29, test4) CSE_RA3_EJECT_HIDDEN=1: those in the air hidden till they are down, as before */
 //-------------------------------------------------------------------------------------------------
 Bool RA3EjectPassengersUpdate::hiddenFlight()
 {
-	const Bool hidden = GGC_LOGIC_ENV("GGC_RA3_EJECT_HIDDEN") && GGC_LOGIC_ENV("GGC_RA3_EJECT_HIDDEN")[0] == '1';
+	const Bool hidden = CSE_LOGIC_ENV("CSE_RA3_EJECT_HIDDEN") && CSE_LOGIC_ENV("CSE_RA3_EJECT_HIDDEN")[0] == '1';
 	return hidden;
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Out of play while it flies: held, not to be targeted or chosen, nor bumped into (GGC_RA3_EJECT_HIDDEN=1: hidden) */
+/** Out of play while it flies: held, not to be targeted or chosen, nor bumped into (CSE_RA3_EJECT_HIDDEN=1: hidden) */
 //-------------------------------------------------------------------------------------------------
 static void setFlying( Object *passenger, Bool on )
 {
-	const Bool selOld = GGC_LOGIC_ENV("GGC_RA3_PARACHUTE_SELECT_OLD") && GGC_LOGIC_ENV("GGC_RA3_PARACHUTE_SELECT_OLD")[0] == '1';
+	const Bool selOld = CSE_LOGIC_ENV("CSE_RA3_PARACHUTE_SELECT_OLD") && CSE_LOGIC_ENV("CSE_RA3_PARACHUTE_SELECT_OLD")[0] == '1';
 	if (!RA3Pathfinder::ra3Rules4Game() || selOld)
 	{
 		passenger->setStatus(MAKE_OBJECT_STATUS_MASK3(OBJECT_STATUS_MASKED, OBJECT_STATUS_UNSELECTABLE, OBJECT_STATUS_NO_COLLISIONS), on);
@@ -358,19 +358,19 @@ void RA3EjectPassengersUpdate::moveFlying( Object *passenger, const Flying &f, U
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_EJECT_THROW_OLD=1: its launcher moves it, up and over in so many frames, as before
+/// CSE_RA3_EJECT_THROW_OLD=1: its launcher moves it, up and over in so many frames, as before
 static Bool ra3EjectThrowOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_EJECT_THROW_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_EJECT_THROW_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && RA3Pathfinder::ra3EjectSurfaceFifoOn() &&
 		!RA3EjectPassengersUpdate::hiddenFlight() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_EJECT_PLACE_OLD=1: over the water's surface, always turned as its unit, a death as he lands is its unit's kill
+/// CSE_RA3_EJECT_PLACE_OLD=1: over the water's surface, always turned as its unit, a death as he lands is its unit's kill
 static Bool throwsAsOriginal()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_EJECT_PLACE_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_EJECT_PLACE_OLD"));
 }
 
 /// (85FB50 with 1, 5C6500, E1) the highest whole bridge there, or the ground, though it is under water
@@ -390,7 +390,7 @@ void RA3EjectPassengersUpdate::throwOut( Object *passenger, const Coord3D &surfa
 	const RA3EjectPassengersUpdateModuleData *d = getRA3EjectPassengersUpdateModuleData();
 	if (AIUpdateInterface *ai = passenger->getAI())
 	{
-		if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_EJECT_ORDER_OLD")))
+		if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_EJECT_ORDER_OLD")))
 		{
 			const RA3Orders::AsCommand asCommand;	// (7D4076: AI +648, whom he had his last command from; 7D4084: 54B0A0 -> 787500)
 			RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, ai->getLastCommandSource());
@@ -412,7 +412,7 @@ void RA3EjectPassengersUpdate::throwOut( Object *passenger, const Coord3D &surfa
 	const Bool byItself = physics->ra3SetUnderChute();		// (7CDEB0) its own state 107 takes it from the curve's end to the ground
 	if (!byItself)
 		setFlying(passenger, TRUE);
-	else if (RA3PhysicsBehavior::ra3Own(GGC_LOGIC_ENV("GGC_RA3_THROWN_STUNNED_OLD")))
+	else if (RA3PhysicsBehavior::ra3Own(CSE_LOGIC_ENV("CSE_RA3_THROWN_STUNNED_OLD")))
 		physics->setStunned(TRUE);	// (757950) till the curve's end; =1: not
 	Coord3D top = surface;
 	top.z += d->m_height;
@@ -431,7 +431,7 @@ void RA3EjectPassengersUpdate::throwOut( Object *passenger, const Coord3D &surfa
 //-------------------------------------------------------------------------------------------------
 static Bool landsOnBridges()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DRIFT_BRIDGE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_DRIFT_BRIDGE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -484,7 +484,7 @@ void RA3EjectPassengersUpdate::landPassenger( Object *passenger, const Coord3D &
 	setFlying(passenger, FALSE);
 	if (AIUpdateInterface *ai = passenger->getAI())
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
-	// OpenCNC (rules 4, IDA displacement package 1: 0x7D3E80 -> 0x757840 -> 0x7BA340 -> 0x70CEB0, E1 + E2)
+	// CustomSageEngine (rules 4, IDA displacement package 1: 0x7D3E80 -> 0x757840 -> 0x7BA340 -> 0x70CEB0, E1 + E2)
 	if (TheAI && !passenger->isEffectivelyDead())
 		RA3Pathfinder::get()->ra3CheckLandingSurfaceOrKill(passenger, launcherId, TRUE);
 }
@@ -533,8 +533,8 @@ Bool RA3EjectPassengersUpdate::isPrepared()
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	// (7D3E92 with 6D7450 and 6D7460, E2: +0xC5, on as any kind of disabling comes on and off as one ends) nobody goes while it is disabled, though its
-	// ability goes on under HELD. GGC_RA3_EJECT_HELD_OLD=1: they go
-	if( obj->isDisabled() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_EJECT_HELD_OLD") ) )
+	// ability goes on under HELD. CSE_RA3_EJECT_HELD_OLD=1: they go
+	if( obj->isDisabled() && RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_EJECT_HELD_OLD") ) )
 		return FALSE;
 	leaveMap();
 	if( now < m_nextEject )

@@ -32,11 +32,11 @@
 #include "GameLogic/SageStateMachine.h"
 
 /// Red Alert 3 and Uprising: these states as 1.12 has them where it is not Generals' (each at its place, with the address).
-/// GGC_RA3_AISTATE_ZH_OLD=1, or Command & Conquer 3's games (their 1.9 not read yet): Generals' way, as before
+/// CSE_RA3_AISTATE_ZH_OLD=1, or Command & Conquer 3's games (their 1.9 not read yet): Generals' way, as before
 Bool sageAIStates112();
-/// (so) and its moves as RA3AIStates.cpp has them. GGC_RA3_PLAIN_STATES_OLD=1: as SageAIStates.cpp has, as before
+/// (so) and its moves as RA3AIStates.cpp has them. CSE_RA3_PLAIN_STATES_OLD=1: as SageAIStates.cpp has, as before
 Bool plainStates112();
-/// (so) and its 15 AIEnterState. GGC_RA3_PLAIN_ENTER_OLD=1: Zero Hour's
+/// (so) and its 15 AIEnterState. CSE_RA3_PLAIN_ENTER_OLD=1: Zero Hour's
 Bool plainEnter112();
 
 class SageAIAttackState;
@@ -83,7 +83,7 @@ private:
 	UnsignedShort m_initialSleepOffset;
 	Bool m_shouldLookForTargets;
 	Bool m_inited;
-	Bool m_noEnterDraw;		///< OpenCNC (rules 4): no random offset drawn on enter (Red Alert 3's native idle)
+	Bool m_noEnterDraw;		///< CustomSageEngine (rules 4): no random offset drawn on enter (Red Alert 3's native idle)
 
 	void doInitIdleState();
 
@@ -95,7 +95,7 @@ public:
 	};
 	virtual Bool isIdle() const override { return true; }
 	SageAIIdleState( StateMachine *machine, AIIdleTargetingType shouldLookForTargets);
-	/// OpenCNC (rules 4): enter without drawing the look's random initial offset (Red Alert 3's idle enter 7EEE50 draws
+	/// CustomSageEngine (rules 4): enter without drawing the look's random initial offset (Red Alert 3's idle enter 7EEE50 draws
 	/// nothing; RA3UnitIdleState)
 	void setNoEnterDraw( Bool on ) { m_noEnterDraw = on; }
 	void setLookForTargets( Bool on ) { m_shouldLookForTargets = on; }
@@ -905,7 +905,7 @@ enum StateType CPP_11(: Int)
 	SageAttackStateMachine( Object *owner, SageAIAttackState* att, AsciiString name, Bool follow, Bool attackingObject, Bool forceAttacking );
 
 protected:
-	/// OpenCNC: no states yet, another machine of an attack puts its own (CC3DeployStyleAIUpdate)
+	/// CustomSageEngine: no states yet, another machine of an attack puts its own (CC3DeployStyleAIUpdate)
 	SageAttackStateMachine( Object *owner, AsciiString name ) : SageStateMachine( owner, name ) { }
 
 	// snapshot interface
@@ -1034,7 +1034,7 @@ private:
 	Bool m_canTurnInPlace;
 	Bool m_setLocomotor;
 	Bool m_isForceAttacking;
-	Int m_keptLocomotorSet = -1;	///< OpenCNC (rules 4, LC-3): the locomotor set kept at the enter (-1, LOCOMOTORSET_INVALID: none); not saved
+	Int m_keptLocomotorSet = -1;	///< CustomSageEngine (rules 4, LC-3): the locomotor set kept at the enter (-1, LOCOMOTORSET_INVALID: none); not saved
 };
 EMPTY_DTOR(SageAIAttackAimAtTargetState)
 
@@ -1272,7 +1272,7 @@ protected:
 private:
 	StateMachine* m_huntMachine;					///< state sub-machine for hunt behavior
 	UnsignedInt m_nextEnemyScanTime;			///< time of last enemy scan
-	static UnsignedInt enemyScanRate() { return LOGICFRAMES_PER_SECOND; }	// OpenCNC (R11.5 (6)): was a constant
+	static UnsignedInt enemyScanRate() { return LOGICFRAMES_PER_SECOND; }	// CustomSageEngine (R11.5 (6)): was a constant
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -1301,7 +1301,7 @@ protected:
 private:
 	StateMachine *m_attackMachine;					///< state sub-machine for attack behavior
 	UnsignedInt m_nextEnemyScanTime;			///< time of last enemy scan
-	static UnsignedInt enemyScanRate() { return LOGICFRAMES_PER_SECOND; }	// OpenCNC (R11.5 (6)): was a constant
+	static UnsignedInt enemyScanRate() { return LOGICFRAMES_PER_SECOND; }	// CustomSageEngine (R11.5 (6)): was a constant
 };
 
 //-----------------------------------------------------------------------------------------------------------

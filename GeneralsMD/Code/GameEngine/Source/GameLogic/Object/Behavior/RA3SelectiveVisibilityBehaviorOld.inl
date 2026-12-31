@@ -17,7 +17,7 @@
 */
 
 // RA3SelectiveVisibilityBehaviorOld.inl -- who sees it before 1.12's 704F60 was read (its bits: allies, enemies, neutrals): with
-// GGC_RA3_SELECTIVE_VIEW_OLD=1, and the later games. Included by RA3SelectiveVisibilityBehavior.cpp.
+// CSE_RA3_SELECTIVE_VIEW_OLD=1, and the later games. Included by RA3SelectiveVisibilityBehavior.cpp.
 
 #pragma once
 

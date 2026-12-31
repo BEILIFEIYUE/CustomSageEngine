@@ -31,7 +31,7 @@
 #include "GameLogic/Module/UpdateModule.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 
 //----------------------------------------------------------------------------------------------------------
 /**

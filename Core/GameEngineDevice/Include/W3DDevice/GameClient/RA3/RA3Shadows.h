@@ -31,7 +31,7 @@
 //      their shadowed pixel shaders, which compare four texels around the point
 //      (shadow(), ShadowMap_win32.fxh).
 //
-// Client only: nothing here reaches the game logic. GGC_RA3_SHADOWS=0 turns it off.
+// Client only: nothing here reaches the game logic. CSE_RA3_SHADOWS=0 turns it off.
 // ---------------------------------------------------------------------------
 
 #pragma once

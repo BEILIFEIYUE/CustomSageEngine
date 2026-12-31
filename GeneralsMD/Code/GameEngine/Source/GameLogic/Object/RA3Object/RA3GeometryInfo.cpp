@@ -80,15 +80,15 @@ public:
 const RA3GeometryInfo::Extension RA3GeometryInfo::Extension::s_instance;
 
 //-------------------------------------------------------------------------------------------------
-/** (P-B PF-08, GEOM_SPHERE) a Red Alert 3 game of rules 4 and GGC_RA3_GEOM_SPHERE_OLD unset: the bounding sphere and the
+/** (P-B PF-08, GEOM_SPHERE) a Red Alert 3 game of rules 4 and CSE_RA3_GEOM_SPHERE_OLD unset: the bounding sphere and the
 	* centre's height are the original's (987E80 / 987B70); else the engine's */
 //-------------------------------------------------------------------------------------------------
 Bool RA3GeometryInfo::Extension::usesShapeBounds() const
 {
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	// (GGC_LOGIC_ENV keeps each site's answer for the game: as cheap as a const)
-	return !(GGC_LOGIC_ENV("GGC_RA3_GEOM_SPHERE_OLD") && GGC_LOGIC_ENV("GGC_RA3_GEOM_SPHERE_OLD")[0] == '1');
+	// (CSE_LOGIC_ENV keeps each site's answer for the game: as cheap as a const)
+	return !(CSE_LOGIC_ENV("CSE_RA3_GEOM_SPHERE_OLD") && CSE_LOGIC_ENV("CSE_RA3_GEOM_SPHERE_OLD")[0] == '1');
 }
 
 // (R11.5 (5); IDA round 5, 4.4.1: the original's 0x987FE0) the bounding circle is the largest of the shapes', from the object's
@@ -164,11 +164,11 @@ void RA3GeometryInfo::Extension::calcBounds(const GeometryInfo &g, Real &circleR
 
 //-------------------------------------------------------------------------------------------------
 /** (985C70, E1) the highest of its shapes: a sphere's radius, else its height, above its offset; at least 0.
-	* GGC_RA3_SHAPES_TOP_OLD=1: the first shape's height, whatever its offset */
+	* CSE_RA3_SHAPES_TOP_OLD=1: the first shape's height, whatever its offset */
 Bool RA3GeometryInfo::Extension::getTop(const GeometryInfo &g, Real &top) const
 {
 	const std::vector<RA3GeometryShape> *shapes = shapesOf( g );
-	if (shapes == nullptr || shapes->empty() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SHAPES_TOP_OLD") ))
+	if (shapes == nullptr || shapes->empty() || !RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_SHAPES_TOP_OLD") ))
 		return FALSE;
 	top = 0.0f;
 	for (const RA3GeometryShape &s : *shapes)
@@ -177,11 +177,11 @@ Bool RA3GeometryInfo::Extension::getTop(const GeometryInfo &g, Real &top) const
 }
 
 /** (985D70, E1) the lowest of its shapes: a sphere's radius, else nothing, less its offset; at least 0. Command & Conquer 3's and Kane's Wrath's
-	* have a rule of their own (1.9's 80CDAA: the sphere's radius alone). GGC_RA3_SHAPES_LOW_OLD=1: the first shape's, whatever its offset */
+	* have a rule of their own (1.9's 80CDAA: the sphere's radius alone). CSE_RA3_SHAPES_LOW_OLD=1: the first shape's, whatever its offset */
 Bool RA3GeometryInfo::Extension::getBelow(const GeometryInfo &g, Real &below) const
 {
 	const std::vector<RA3GeometryShape> *shapes = shapesOf( g );
-	if (shapes == nullptr || shapes->empty() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SHAPES_LOW_OLD") ))
+	if (shapes == nullptr || shapes->empty() || !RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_SHAPES_LOW_OLD") ))
 		return FALSE;
 	below = 0.0f;
 	for (size_t i = 0; i < shapes->size(); ++i)
@@ -192,7 +192,7 @@ Bool RA3GeometryInfo::Extension::getBelow(const GeometryInfo &g, Real &below) co
 //-------------------------------------------------------------------------------------------------
 /*static*/ Bool RA3GeometryInfo::scaleApart()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHAPE_SCALE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SHAPE_SCALE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -347,7 +347,7 @@ const GeometryShapes *RA3GeometryInfo::Extension::xferShapes(Xfer *xfer, const G
 /// (985EC0) an object's shapes as one, at the object's own place. One: itself. Several, those that count all boxes: the box round them; else a
 /// circle. One less than 1 in all its measures does not count. One that is shrunk (E1; who asks takes the measures times the shape's scale, which is 1 for the
 /// box and the geometry's for the circle): the box is of its whole size, the circle's scaled radius is scaled once more. The original's oddity, kept.
-/// GGC_RA3_SHAPE_SCALE_OLD=1: both scaled once
+/// CSE_RA3_SHAPE_SCALE_OLD=1: both scaled once
 /*static*/ void RA3GeometryInfo::asOneShape( const GeometryInfo &whole, GeometryType &type, Real &major, Real &minor )
 {
 	const std::vector<RA3GeometryShape> *shapes = shapesOf( whole );

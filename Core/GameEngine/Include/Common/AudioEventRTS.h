@@ -206,7 +206,7 @@ protected:
 
 	PortionToPlay m_portionToPlayNext;	///< Which portion (attack, sound, decay) should be played next?
 
-	// OpenCNC (AssetTypeAudio.xsd): per-file modifiers, range shifts, initial delay, non-interruptible time & subsound overrides
+	// CustomSageEngine (AssetTypeAudio.xsd): per-file modifiers, range shifts, initial delay, non-interruptible time & subsound overrides
 	Real m_perFilePitchShift = 1.0f;
 	Real m_perFileVolumeShift = 1.0f;
 	Real m_currentFileVolume = 1.0f;

@@ -1,6 +1,6 @@
 # Command & Conquer 3 (1.1): every NOD unit and building with a build cost, in rows (lineup), all the local player's;
 # the camera goes from row to row and each row is saved (shot: <VK8_DUMP_DIR>\cc3_nod_u<row>.bmp, _s<row>). Map: -cncgame <CC3>
-# -ra3skirmish map_mp_2_bass1, windowed, RA3_CAMERA=55,480; GGC_RA3_DRAWREPORT=1 writes what each one draws
+# -ra3skirmish map_mp_2_bass1, windowed, RA3_CAMERA=55,480; CSE_RA3_DRAWREPORT=1 writes what each one draws
 # (~/tools/allshots.sh on the device, tools/sage/drawcheck.py).
 0: anchor at 1200 1000
 0: reveal

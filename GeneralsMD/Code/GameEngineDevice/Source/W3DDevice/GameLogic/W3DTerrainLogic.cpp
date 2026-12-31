@@ -349,7 +349,7 @@ Bool W3DTerrainLogic::isCliffCell( Real x, Real y) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, terrain package R40C-3) W3D isNoBuildCell for terrain logic: the map's buildability plane, as isCliffCell */
+/** CustomSageEngine (rules 4, terrain package R40C-3) W3D isNoBuildCell for terrain logic: the map's buildability plane, as isCliffCell */
 //-------------------------------------------------------------------------------------------------
 Bool W3DTerrainLogic::isNoBuildCell( Real x, Real y ) const
 {

@@ -2,7 +2,7 @@
 # move before every shot, whatever the objects' order). Rules 4, as the original: two copies of one case far apart, the order of making
 # swapped: A the target made first, B the shooter first. A conscript squad (instant shots) holding its place fires at a Hammer driving
 # straight away across the edge of its range: the range is asked at the target's position after this frame's move in both copies, so
-# both shoot alike (the same shots, the same last frame). GGC_RA3_FIRE_ROUND_OLD=1 (as before): the target's move comes before or
+# both shoot alike (the same shots, the same last frame). CSE_RA3_FIRE_ROUND_OLD=1 (as before): the target's move comes before or
 # after the shot by the making's order: the copies may differ (a frame, a shot). FOUND (e192ca2): d, o and c all alike; the two
 # copies differ from each other the same way in all three (the conscripts chase their Hammers: 5 / 6 shots, last t 47 / 137), so
 # the case does not tell the order apart here; kept as a guard (the values the same with or without the switches).
@@ -10,11 +10,11 @@
 # Logic frames (timebase 15).
 # (E203 12-08, 8c WEAPON_DRAW_ENTER + TOGGLE_BIRTH_RELOAD: R47A-18 / R47T3-11 / R47T-18) the squads' birth and reload draws move the
 # stream: 150's four lines for each way of the two switches (e203ca4: d, b, w; both old: as before)
-# (E228 12-11, L3: R49-25 (4)) with GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD / GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD unset the Tank Bounty Hunters'
+# (E228 12-11, L3: R49-25 (4)) with CSE_RA3_TOGGLE_RELOAD_UNMADE_OLD / CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD unset the Tank Bounty Hunters'
 # unmade entries draw at birth and in the state 0 reload: their reloads from other draws (e228bk2).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
-# (E222 12-12, 10'-b: R47B-17 / R50-28: 75A070 chooses the contact points again when the target changes, E1 + E2) under rules 4 the target change's contact points drawn at once: sb's shots 6 by 150, the last at 50 (e222dk3 d). GGC_RA3_REACQUIRE_ORDER_OLD=1: as before.
+# (E222 12-12, 10'-b: R47B-17 / R50-28: 75A070 chooses the contact points again when the target changes, E1 + E2) under rules 4 the target change's contact points drawn at once: sb's shots 6 by 150, the last at 50 (e222dk3 d). CSE_RA3_REACQUIRE_ORDER_OLD=1: as before.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn ta enemy SovietAntiVehicleVehicleTech1 near start -300 -400 facing 0
@@ -47,6 +47,6 @@ every 3: report sa ta sb tb
 150: expect sa shotframe > 120
 150: expect sb shotframe > 120
 150: expect ta health < 536.5
-150: ifr4old GGC_RA3_FIRE_ROUND_OLD expect sa shots >= 1
-150: ifr4old GGC_RA3_FIRE_ROUND_OLD expect sb shots >= 1
+150: ifr4old CSE_RA3_FIRE_ROUND_OLD expect sa shots >= 1
+150: ifr4old CSE_RA3_FIRE_ROUND_OLD expect sb shots >= 1
 151: quit

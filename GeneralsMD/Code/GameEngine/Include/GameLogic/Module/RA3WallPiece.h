@@ -52,7 +52,7 @@ public:
 
 	static RA3WallPiece *of(const Object *obj);
 	static const RA3WallPieceModuleData *dataOf(const ThingTemplate *t);
-	/// OpenCNC (Allied Playtest-17 #4, GGC_RA3_WALL_BUILDER_CONNECT_OLD: 0x793400 / 0x71DAF0 / 0x6E6900 / 0x77DAF0 / 0x764990 / 0x77DA30, E1 + E2)
+	/// CustomSageEngine (Allied Playtest-17 #4, CSE_RA3_WALL_BUILDER_CONNECT_OLD: 0x793400 / 0x71DAF0 / 0x6E6900 / 0x77DAF0 / 0x764990 / 0x77DA30, E1 + E2)
 	static Bool wallBuilderConnectOn();
 	/// how far apart the pieces of a line are (the piece's diameter)
 	static Real spacingOf(const ThingTemplate *t);

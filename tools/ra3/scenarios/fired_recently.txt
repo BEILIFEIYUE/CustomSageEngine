@@ -1,4 +1,4 @@
-# fired_recently (rules 4; GGC_RA3_FIRED_RECENTLY_OLD): the original's stealth test (7185B0 and its copies 7AC770, 719810, 79E0B0, E1)
+# fired_recently (rules 4; CSE_RA3_FIRED_RECENTLY_OLD): the original's stealth test (7185B0 and its copies 7AC770, 719810, 79E0B0, E1)
 # lets a computer player see a stealthed object that fired in the last HasFiredRecentlyTime (7183F0; 2 s = 30 frames, all of the data);
 # a human does not. A Mirage field's unit is stealthed again only 31 frames after its shot (reinvis_field), so the status is put on by
 # hand here: ga fires at ta at t 43, is stealthed at 46, and the computer's eb is told to attack it: it may (=1: not). gb never fired:
@@ -25,8 +25,8 @@ faction: Allies Soviet
 50: report ga gb eb ec
 # (12-25; 837E90 -> 826310 -> 7FE650, 7FE6B0-7FE6B5: 7185B0 asked with no player, E2) the target record asks without the 2 seconds: eb is told, and the
 # record drops ga at once
-52: ifr4new GGC_RA3_CHOOSER_OLD expect eb attacking none
-52: ifr4old GGC_RA3_CHOOSER_OLD ifr4new GGC_RA3_FIRED_RECENTLY_OLD expect eb attacking ga
-52: ifr4old GGC_RA3_FIRED_RECENTLY_OLD expect eb attacking none
+52: ifr4new CSE_RA3_CHOOSER_OLD expect eb attacking none
+52: ifr4old CSE_RA3_CHOOSER_OLD ifr4new CSE_RA3_FIRED_RECENTLY_OLD expect eb attacking ga
+52: ifr4old CSE_RA3_FIRED_RECENTLY_OLD expect eb attacking none
 52: expect ec attacking none
 60: quit

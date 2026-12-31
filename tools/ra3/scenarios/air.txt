@@ -61,16 +61,16 @@
 190: expect tb speed < 155
 190: expect vi speed > 172
 190: expect vi speed < 195
-190: ifenv GGC_RULES_ON!=physics,fsm expect ki speed > 28
-190: ifenv GGC_RULES_ON!=physics,fsm expect ki speed < 31
+190: ifenv CSE_RULES_ON!=physics,fsm expect ki speed > 28
+190: ifenv CSE_RULES_ON!=physics,fsm expect ki speed < 31
 # (rules 4 with F10, round 24 B A1: spawned on the ground it is not FLYING, so its first move begins with 1002, straight
 # up at its TakeOffAndLandingSpeed (logic 52-67 here), and only then turns north (about 80 degrees at the Kirov's slow
 # turn) and flies: its speed measured after that, logic 100-125, our window)
-190: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_AIRCRAFT_OLD=1 expect ki speed > 28
-200: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_AIRCRAFT_OLD!=1 measure ki
-250: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_AIRCRAFT_OLD!=1 measure ki report
-250: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_AIRCRAFT_OLD!=1 expect ki speed > 28
-250: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_AIRCRAFT_OLD!=1 expect ki speed < 31
+190: ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_AIRCRAFT_OLD=1 expect ki speed > 28
+200: ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_AIRCRAFT_OLD!=1 measure ki
+250: ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_AIRCRAFT_OLD!=1 measure ki report
+250: ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_AIRCRAFT_OLD!=1 expect ki speed > 28
+250: ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_AIRCRAFT_OLD!=1 expect ki speed < 31
 250: measure hm report
 250: measure m2 report
 250: report ea hm m2

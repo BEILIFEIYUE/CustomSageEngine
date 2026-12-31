@@ -236,7 +236,7 @@ atan2_accurate (double y, double x)
     res = (y > 0) ? PI_H + PI_L : -PI_H - PI_L;
     goto end;
   }
-  { // OpenCNC: a block (C++: the gotos to end may not jump past these initializations)
+  { // CustomSageEngine: a block (C++: the gotos to end may not jump past these initializations)
   double corr = __builtin_fma (t, x, -y);
   if (corr == 0 && x > 0) // t is exact
     if (__builtin_fabs (t) <= 0x1.d12ed0af1a27fp-27)

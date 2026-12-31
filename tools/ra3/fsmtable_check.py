@@ -1,7 +1,7 @@
 """fsmtable_check.py <dump> --tsv <IDA dir> [--extra <state_defs.tsv> ...] [--mode N] [--brief]: compare the engine's SageFsm
 tables with the IDA tables.
 
-  generalszh.exe -dumpFsmTables fsm.txt
+  customsageengine.exe -dumpFsmTables fsm.txt
   python tools/ra3/fsmtable_check.py fsm.txt --tsv <...>/ida_exports_round15/.../20261102T034441Z_b2 \
       --extra <...>/ida_exports_round17/.../20261103T032232Z_b1/state_defs.tsv \
       --extra <...>/ida_exports_round18/.../20261104T014247Z_b1234/state_defs_r18.tsv \

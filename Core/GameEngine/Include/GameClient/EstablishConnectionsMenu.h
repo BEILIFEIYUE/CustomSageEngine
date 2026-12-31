@@ -47,7 +47,7 @@ public:
 protected:
 	EstablishConnectionsMenuStateType m_menuState;
 
-	// OpenCNC: the layout has rows for 7 other players; the entries past them are null.
+	// CustomSageEngine: the layout has rows for 7 other players; the entries past them are null.
 	static const char *const m_playerReadyControlNames[MAX_SLOTS];
 	static const char *const m_playerNameControlNames[MAX_SLOTS];
 	static const char *const m_playerStatusControlNames[MAX_SLOTS];

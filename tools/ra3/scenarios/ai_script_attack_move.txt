@@ -1,7 +1,7 @@
 # ai_script_attack_move: ATTACK_MOVE_TEAM_TO (579F90, 82C290, 82CCD0): a team attacks on its way to a waypoint;
 # ATTACK_MOVE_TEAM_TO_NEAREST_OBJECT_OF_TYPE_OF_PLAYER (584D80): to the nearest of exactly that type of that player;
 # PLAYER_TRIGGERED_SCRIPT_EVENT ATTACK_MOVE_ISSUED (598E40, 5AF510): true until the pass after the order ends;
-# TEAM_CAN_PATH_TO_WAYPOINT (57EDC0). GGC_RA3_SCRIPT_OPS_OLD=1: as before.
+# TEAM_CAN_PATH_TO_WAYPOINT (57EDC0). CSE_RA3_SCRIPT_OPS_OLD=1: as before.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -19,13 +19,13 @@ faction: Allies Soviet
 # (the scripts' team is the tank alone: 57EDC0 asks for the team's first member)
 3: campaign5 act UNIT_AI_TRANSFER Unit_Tank 0
 # (6AF940) the waypoint is in the bay: no way there for a tank, but for a ship (once the yard on it is gone)
-4: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond TEAM_CAN_PATH_TO_WAYPOINT @enemyteam Player_1_Start = 0
-4: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond TEAM_CAN_PATH_TO_WAYPOINT @enemyteam Player_1_Start = 1
+4: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond TEAM_CAN_PATH_TO_WAYPOINT @enemyteam Player_1_Start = 0
+4: ifr4old CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond TEAM_CAN_PATH_TO_WAYPOINT @enemyteam Player_1_Start = 1
 4: expect campaign5 cond TEAM_CAN_PATH_TO_WAYPOINT @enemyteam NoSuchWaypoint = 0
 4: expect campaign5 cond PLAYER_TRIGGERED_SCRIPT_EVENT @enemy ATTACK_MOVE_ISSUED = 0
 5: campaign5 act ATTACK_MOVE_TEAM_TO_NEAREST_OBJECT_OF_TYPE_OF_PLAYER @enemyteam AlliedPowerPlant @me
-5: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_TRIGGERED_SCRIPT_EVENT @enemy ATTACK_MOVE_ISSUED = 1
-5: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_TRIGGERED_SCRIPT_EVENT @enemy ATTACK_MOVE_ISSUED = 0
+5: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_TRIGGERED_SCRIPT_EVENT @enemy ATTACK_MOVE_ISSUED = 1
+5: ifr4old CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_TRIGGERED_SCRIPT_EVENT @enemy ATTACK_MOVE_ISSUED = 0
 5: expect campaign5 cond PLAYER_TRIGGERED_SCRIPT_EVENT @me ATTACK_MOVE_ISSUED = 0
 8: expect campaign5 cond PLAYER_TRIGGERED_SCRIPT_EVENT @enemy ATTACK_MOVE_ISSUED = 0
 30: expect tank moving

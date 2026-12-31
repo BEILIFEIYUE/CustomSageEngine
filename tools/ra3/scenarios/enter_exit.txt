@@ -1,16 +1,16 @@
 # Rules 4, F6: entering and leaving native (IDA round 20 C 20.7: mode 7's 15 UnitAIEnterGoalState with 802190, 1
 # MoveToGoal -> 2000 CanEnter; 38 UnitAIExitGoalState with 802370). Two peacekeepers into a Riptide ACV on land, two
 # conscripts into a hotel (garrison); each let out (evacuate: the passengers' 38); one peacekeeper back in. Ours: who is
-# let in and out stays the contain modules' (touching, the doors), the states drive them (GGC_FSM_LOG=1: 7:15>1,
+# let in and out stays the contain modules' (touching, the doors), the states drive them (CSE_FSM_LOG=1: 7:15>1,
 # 7:15>2000, 7:38, 7:38>1). 28 (move and evacuate) has no scenario verb (scripts and the skirmish AI order it).
 # Expectations: at 150 / 310 / 450 from evacuate.txt's and garrison.txt's setups and times (their runs, not rules 4);
 # the ones marked "ours" are our own numbers from the first rules-4 run (2026-11-05, F6 apply; logic frame = time / 2):
 # both peacekeepers in at frame 29 (58), the conscripts at 47 / 51 (94 / 102), everyone out at 103 (206), the
 # peacekeeper back in at 173 (346); a few frames' margin. The units are taken in while still in 1 MoveToGoal (the
 # touch; cond 7F2430 -> 0), so 2000 CanEnter is not reached here; the evacuees' 38 is left the next frame for the
-# door's path (6). With GGC_RA3_ENTER_OLD=1 GGC_RA3_EXIT_OLD=1 GGC_RA3_MOVE_EVACUATE_OLD=1 (Generals' states, as
+# door's path (6). With CSE_RA3_ENTER_OLD=1 CSE_RA3_EXIT_OLD=1 CSE_RA3_MOVE_EVACUATE_OLD=1 (Generals' states, as
 # before) every expectation holds as well (first run: the same reports and CRC).
-# Map: -ra3skirmish map_mp_2_feasel1; GGC_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
+# Map: -ra3skirmish map_mp_2_feasel1; CSE_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
 
 0: anchor at 1520 1980
 0: spawn rt me AlliedAntiInfantryVehicle_Ground near start -400 -150 facing 90

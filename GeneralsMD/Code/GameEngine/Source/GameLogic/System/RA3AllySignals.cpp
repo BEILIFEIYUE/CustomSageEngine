@@ -49,7 +49,7 @@ typedef std::vector<RA3Player::AllySignal> Signals;
 //-------------------------------------------------------------------------------------------------
 Bool isOn()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_ALLY_SIGNAL_OLD" ) );
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_ALLY_SIGNAL_OLD" ) );
 }
 
 /// 838E70, and (4F53CD, E2) in a skirmish or over a network whether he is defeated (5583E0); in a mission whether the scripts have it lost
@@ -110,10 +110,10 @@ static void announce( const Player *player, const Object *marker )
 		RA3Eva::get()->playRA3Misc( "BeaconPlacedAlly", marker->getPosition() );
 }
 
-/// GGC_RA3_SIGNAL_PLACE_OLD=1: a mark on the ground, on a bridge too; his default team's
+/// CSE_RA3_SIGNAL_PLACE_OLD=1: a mark on the ground, on a bridge too; his default team's
 static Bool placeOld()
 {
-	return !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_SIGNAL_PLACE_OLD" ) );
+	return !RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_SIGNAL_PLACE_OLD" ) );
 }
 
 /// 84DA20 with 845CC0 (at a place) and 845DB0 (on an object): the new one comes first; when that is one too many the oldest goes
@@ -143,11 +143,11 @@ static void place( Player *player, Object *on, Coord3D at )
 
 //-------------------------------------------------------------------------------------------------
 /// (84A700, E1; 859D50: each frame, after his planes) a mark on something he does not see any more goes, those at a place stay.
-/// GGC_RA3_SIGNAL_LOST_OLD=1: it stays on it
+/// CSE_RA3_SIGNAL_LOST_OLD=1: it stays on it
 void dropUnseen( Player *player )
 {
 	Signals &signals = RA3Player::of( player )->m_allySignals;
-	if (signals.empty() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_SIGNAL_LOST_OLD" ) ))
+	if (signals.empty() || !RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_SIGNAL_LOST_OLD" ) ))
 		return;
 	for (size_t i = 0; i < signals.size(); )
 	{
@@ -162,10 +162,10 @@ void dropUnseen( Player *player )
 
 //-------------------------------------------------------------------------------------------------
 /// (4F53CD, E2) 587 asks whether he is still in it; 588 and 589 (84A800, 83BE70, 841330) only that he is there: who has just lost may still take one away or
-/// write on it, if the order was given before. GGC_RA3_SIGNAL_ALWAYS_OLD=1: all three ask
+/// write on it, if the order was given before. CSE_RA3_SIGNAL_ALWAYS_OLD=1: all three ask
 void execute( const GameMessage *msg, Player *player )
 {
-	const Bool asks = msg->getType() == GameMessage::MSG_RA3_SIGNAL || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_SIGNAL_ALWAYS_OLD" ) );
+	const Bool asks = msg->getType() == GameMessage::MSG_RA3_SIGNAL || !RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_SIGNAL_ALWAYS_OLD" ) );
 	if (!isOn() || player == nullptr || (asks && !mayUse( player )))
 		return;
 	if (msg->getType() == GameMessage::MSG_RA3_SIGNAL_REMOVE)		// 84A800

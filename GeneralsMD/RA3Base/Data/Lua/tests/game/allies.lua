@@ -1,4 +1,4 @@
--- tests/game/allies.lua -- OpenCNC (R7.5): the whole Allied game of tools/ra3/scenarios/game_allies.txt played as the
+-- tests/game/allies.lua -- CustomSageEngine (R7.5): the whole Allied game of tools/ra3/scenarios/game_allies.txt played as the
 -- interface plays it: what the player sees through game.* (the state), what he does through game.* (GameMessages,
 -- carried out on the next frame). The scenario lua_allies.txt sets up the enemy's base and tops the money up once, as
 -- game_allies does; everything the player does and checks is here.

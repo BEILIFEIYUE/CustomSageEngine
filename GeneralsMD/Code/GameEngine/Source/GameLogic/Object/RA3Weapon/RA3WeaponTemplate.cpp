@@ -27,7 +27,7 @@
 #include "GameLogic/RA3Weapon/RA3WeaponTemplate.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/crc.h"
 #include "GameLogic/WeaponEffect.h"
 #include "Common/CRCDebug.h"
@@ -204,9 +204,9 @@ Int RA3WeaponTemplate::getRA3Frames(RA3Time which, Real rateOfFire, Bool shortes
 	const UnsignedInt lo = m_ra3Times[which][0], hi = m_ra3Times[which][1];
 	const Int drawn = (shortest || lo == hi) ? (Int)lo : GameLogicRandomValue((Int)lo, (Int)hi);
 	const Int step = LOGICFRAMES_PER_SECOND >= 30 ? LOGICFRAMES_PER_SECOND / 15 : 1;
-	// OpenCNC (rules 4, E92 11-30, AM-5; R42B-4: 6F8FE0 / 7BDF60 / 7136A0, E2) a rate of fire of 0 (the attribute modifiers' fold,
+	// CustomSageEngine (rules 4, E92 11-30, AM-5; R42B-4: 6F8FE0 / 7BDF60 / 7136A0, E2) a rate of fire of 0 (the attribute modifiers' fold,
 	// no least one now): 0 frames (the x87 truncation of the draw over 0; the cool down or reload over at once). The division as
-	// before: the original's x87 is PC_24 (985060, r32 C; t42 E3), its quotient a float as ours. GGC_RA3_ATTRMOD_ZERO_OLD=1: as before
+	// before: the original's x87 is PC_24 (985060, r32 C; t42 E3), its quotient a float as ours. CSE_RA3_ATTRMOD_ZERO_OLD=1: as before
 	if (rateOfFire == 0.0f && SageAttributeModifierPool::zeroOn())
 		return 0;
 	return (rateOfFire > 0.0f ? REAL_TO_INT_FLOOR(drawn / rateOfFire) : drawn) * step;
@@ -221,7 +221,7 @@ Int RA3WeaponTemplate::getRA3PreAttackFrames(Real preAttackBonus) const
 	return (Int)(drawn * preAttackBonus) * step;
 }
 
-// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) every RA3VetProjectile object named
+// CustomSageEngine (rules 4, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) every RA3VetProjectile object named
 static std::vector<AsciiString> &ra3VetNames()
 {
 	static std::vector<AsciiString> names;
@@ -231,16 +231,16 @@ const std::vector<AsciiString> &RA3WeaponTemplate::ra3VetProjectileNames() { ret
 void RA3WeaponTemplateStore::forgetVetProjectileNames() { ra3VetNames().clear(); }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R5.10): the projectiles of a weapon of several (RA3Projectile), each launched at the place its
+/** CustomSageEngine (Red Alert 3, R5.10): the projectiles of a weapon of several (RA3Projectile), each launched at the place its
 	offset gives: the first is the one fireWeaponTemplate made, the others are made here. On the water, at its height */
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, IDA round 15, 15.1.5: 713BD0) where a miss lands: evenly within [0, radius] (not by the area;
+/// CustomSageEngine (Red Alert 3, IDA round 15, 15.1.5: 713BD0) where a miss lands: evenly within [0, radius] (not by the area;
 /// nothing drawn at radius 0), at an object on the shooter's side of it (within 90 degrees either way of the direction
-/// from it to the shooter), at a place anywhere round (the angle drawn even at radius 0). GGC_RA3_MISS_OLD=1: always
+/// from it to the shooter), at a place anywhere round (the angle drawn even at radius 0). CSE_RA3_MISS_OLD=1: always
 /// anywhere round, as Generals
 static Bool ra3MissOld()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MISS_OLD") && GGC_LOGIC_ENV("GGC_RA3_MISS_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_MISS_OLD") && CSE_LOGIC_ENV("CSE_RA3_MISS_OLD")[0] == '1';
 	return old;
 }
 
@@ -260,16 +260,16 @@ static Real ra3MissOffset( Real radius, const Coord3D *shooter, const Coord3D *t
 static Bool ra3ScatterWalkOn();
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE; NUG-4 / R44C-21: 6F9C50 reads the ProjectileNugget's +44 / +56,
+/// CustomSageEngine (rules 4, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE; NUG-4 / R44C-21: 6F9C50 reads the ProjectileNugget's +44 / +56,
 /// E1 + E2) the projectile its shot `index` makes: the first RA3VetProjectile of that index whose VeterancyLevel (the game's enum: 0 REGULAR ..
 /// 3 HEROIC, the RA3 layout's) is the shooter's (the original's "entry + 1 == the tracker's level", its tracker counting from 1: R44C-21, the
 /// data's 46 all HEROIC, "as >="), else `normal` (one the engine has not got: normal too). A Red Alert 3 game of rules 4 and
-/// GGC_RA3_VET_PROJECTILE_OLD not 1; else normal, as before. GGC_RA3_NUGGET_LOG=1: [nugget]
+/// CSE_RA3_VET_PROJECTILE_OLD not 1; else normal, as before. CSE_RA3_NUGGET_LOG=1: [nugget]
 static Bool ra3VetProjectileOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_VET_PROJECTILE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -315,7 +315,7 @@ void RA3WeaponTemplate::launchRA3Projectiles( const Shot &shot, const Object *so
 		if (i > 0)
 		{
 			const ThingTemplate *tt = TheThingFactory->findTemplate(p.m_name, FALSE);
-			tt = ra3VetProjectile( sourceObj, (Int)i, tt );	// OpenCNC (rules 4, E204 12-08, 8f-1: VET_PROJECTILE) its veteran one
+			tt = ra3VetProjectile( sourceObj, (Int)i, tt );	// CustomSageEngine (rules 4, E204 12-08, 8f-1: VET_PROJECTILE) its veteran one
 			if (!tt || !owningPlayer)
 				continue;
 			projectile = TheThingFactory->newObject(tt, owningPlayer->getDefaultTeam());
@@ -331,8 +331,8 @@ void RA3WeaponTemplate::launchRA3Projectiles( const Shot &shot, const Object *so
 		if (p.m_x == 0.0f && p.m_y == 0.0f && towards)
 		{
 			at = *towards;
-			const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-			const char *rauWpnOld = GGC_LOGIC_ENV("GGC_RAU_WEAPON_MISC_OLD");
+			const char *rauCompatOld = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
+			const char *rauWpnOld = CSE_LOGIC_ENV("CSE_RAU_WEAPON_MISC_OLD");
 			const Bool rauScatterGate = m_ra3FromUprising && RA3Pathfinder::ra3Rules4Game() &&
 				!(rauCompatOld && rauCompatOld[0] == '1') && !(rauWpnOld && rauWpnOld[0] == '1');
 			const Bool allowIndep = !rauScatterGate || victimObj == nullptr || m_ra3ScatterAlways;
@@ -360,14 +360,14 @@ void RA3WeaponTemplate::launchRA3Projectiles( const Shot &shot, const Object *so
 		for (BehaviorModule **u = projectile->getBehaviorModules(); *u; ++u)
 			if ((pui = (*u)->getProjectileUpdateInterface()) != nullptr)
 				break;
-		// (GGC_RA3_EFFECTS=1: where each goes, in the log)
-		static const bool logEffects = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '1';
+		// (CSE_RA3_EFFECTS=1: where each goes, in the log)
+		static const bool logEffects = getenv("CSE_RA3_EFFECTS") && getenv("CSE_RA3_EFFECTS")[0] == '1';
 		if (logEffects)
 			fprintf(stderr, "[ra3effects] frame %u %s: projectile %u from %.1f %.1f %.1f to %.1f %.1f %.1f\n", TheGameLogic->getFrame(),
 				m_name.str(), (unsigned)projectile->getID(), src->x, src->y, src->z, at.x, at.y, at.z);
 		if (pui)
 		{
-			const char *barrelOld = GGC_LOGIC_ENV("GGC_RA3_PROJ_BARREL_OVERRIDE_OLD");
+			const char *barrelOld = CSE_LOGIC_ENV("CSE_RA3_PROJ_BARREL_OVERRIDE_OLD");
 			const Bool useBarrelOverride = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!(barrelOld != nullptr && barrelOld[0] == '1') && p.m_barrelOverride >= 0;
 			const Int barrelIdx = useBarrelOverride ? p.m_barrelOverride : specificBarrelToUse;
@@ -417,7 +417,7 @@ void RA3WeaponTemplate::applyNuggets(const RA3WeaponHitContext &hit) const
 	}
 	// (75A5D0, E1) a weapon does what its nuggets do and no more. NO_NUGGET: one without any (DummyWeaponWarhead, ConfettiWeapon, BlankWeapon);
 	// STANDARD_DAMAGE: one with none that we can do. Before (=1), Command & Conquer 3's and Kane's Wrath's: standardDamageOld
-	const char *old = m_nuggets.empty() ? GGC_LOGIC_ENV("GGC_RA3_NO_NUGGET_OLD") : GGC_LOGIC_ENV("GGC_RA3_STANDARD_DAMAGE_OLD");
+	const char *old = m_nuggets.empty() ? CSE_LOGIC_ENV("CSE_RA3_NO_NUGGET_OLD") : CSE_LOGIC_ENV("CSE_RA3_STANDARD_DAMAGE_OLD");
 	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
 		return;
 	standardDamageOld(hit.sourceID, hit.primaryVictimID, hit.impactPos, *hit.bonus, hit.isProjectileDetonation);
@@ -441,11 +441,11 @@ void RA3WeaponTemplate::ra3ExpectNuggets(const RA3WeaponHitContext &hit, const O
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (7142D0, E1) and the weapon its WeaponAiHintInfo counts it as, added (ESTIMATE_HINT: the Athena cannon's). GGC_RA3_ESTIMATE_HINT_OLD=1: not
+/// (7142D0, E1) and the weapon its WeaponAiHintInfo counts it as, added (ESTIMATE_HINT: the Athena cannon's). CSE_RA3_ESTIMATE_HINT_OLD=1: not
 Real RA3WeaponTemplate::ra3EstimateNuggets(const Object *source, const Object *victim, const WeaponBonus &bonus) const
 {
 	const Real own = RA3WeaponEffectNugget::estimateAll(this, m_nuggets, source, victim, bonus);
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ESTIMATE_HINT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ESTIMATE_HINT_OLD");
 	if (m_ra3CountsAsName.isEmpty() || !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
 		return own;
 	const RA3WeaponTemplate *countsAs = TheRA3WeaponStore->findRA3WeaponTemplate(m_ra3CountsAsName);
@@ -459,20 +459,20 @@ Bool RA3WeaponTemplate::ra3HasSplitEffects() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R11.5; IDA round 6, 6.5: the original's 0x713770, 0x6DED20): its range is AttackRange - 5
+/** CustomSageEngine (Red Alert 3, R11.5; IDA round 6, 6.5: the original's 0x713770, 0x6DED20): its range is AttackRange - 5
 	(none when that is below 0), times the range modifier; its minimum range MinimumAttackRange - 5, at least 0 (not the
 	engine's quarter of a pathfinding cell less). The original adds RangeBonus above RangeBonusMinHeight and has none
-	beyond RestrictedHeightRange: no weapon in the data has those. Red Alert 3 and Uprising; GGC_RA3_RANGE_OLD=1: the
+	beyond RestrictedHeightRange: no weapon in the data has those. Red Alert 3 and Uprising; CSE_RA3_RANGE_OLD=1: the
 	engine's */
 Bool ra3RangeRules()
 {
-	const Bool old = (GGC_LOGIC_ENV("GGC_RA3_RANGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_RANGE_OLD")[0] == '1');
+	const Bool old = (CSE_LOGIC_ENV("CSE_RA3_RANGE_OLD") && CSE_LOGIC_ENV("CSE_RA3_RANGE_OLD")[0] == '1');
 	return !old && TheGlobalData->m_ra3Only;
 }
 
 //-------------------------------------------------------------------------------------------------
 /** (713770's first and last factor, E1) AttackRange less 5, at least 0, times the range bonus (its height and the clip's share:
-	RA3Weapon::getRA3Reach). GGC_RA3_RANGE_OLD=1, and in Zero Hour's game: a quarter of a cell less, after the bonus */
+	RA3Weapon::getRA3Reach). CSE_RA3_RANGE_OLD=1, and in Zero Hour's game: a quarter of a cell less, after the bonus */
 Real RA3WeaponTemplate::getAttackRange(const WeaponBonus& bonus) const
 {
 	const Real more = bonus.getField( WeaponBonus::RANGE );
@@ -530,10 +530,10 @@ Int RA3WeaponTemplate::getPreAttackDelay(const WeaponBonus& bonus) const
 //-------------------------------------------------------------------------------------------------
 /** (725950: +324 and a STRUCTURE: the two shapes must touch; 6FEBE0: +324 has no pitch limit; E1) the data's ContactWeapon: Red Alert 3's
 	two kamikaze attacks (ranges 300 and 99999), not the Kirov's bombs (range 5) or a charge being stuck on (1, 10).
-	GGC_RA3_CONTACT_FLAG_OLD=1: by its range, less than a pathfinding cell */
+	CSE_RA3_CONTACT_FLAG_OLD=1: by its range, less than a pathfinding cell */
 Bool RA3WeaponTemplate::isContactWeapon() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CONTACT_FLAG_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CONTACT_FLAG_OLD");
 	if (TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1'))
 		return m_ra3ContactWeapon;
 	const Real UNDERSIZE = PATHFIND_CELL_SIZE_F*0.25f;
@@ -559,13 +559,13 @@ Real RA3WeaponTemplate::estimateWeaponTemplateDamage(
 		return damageAmount;
 
 	// ESTIMATE_SUM (7142D0, E1): each of its effects says what it would do to that one. Before (=1): the first damage alone
-	const char *sumOld = GGC_LOGIC_ENV("GGC_RA3_ESTIMATE_SUM_OLD");
+	const char *sumOld = CSE_LOGIC_ENV("CSE_RA3_ESTIMATE_SUM_OLD");
 	if ( m_ra3NuggetsGiven && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( sumOld != nullptr && sumOld[0] == '1' ) )
 		return ra3EstimateNuggets( sourceObj, victimObj, bonus );
 
 	// (7142D0 -> a DamageNugget's 75BA40 -> 78CDE0, 75B330 and the body's own estimate, E1) nothing special about a SHRUBBERY or an
-	// empty building under a SNIPER: the nuggets' filters say whom they hurt. GGC_RA3_ESTIMATE_KINDS_OLD=1: Zero Hour's two exceptions
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ESTIMATE_KINDS_OLD");
+	// empty building under a SNIPER: the nuggets' filters say whom they hurt. CSE_RA3_ESTIMATE_KINDS_OLD=1: Zero Hour's two exceptions
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ESTIMATE_KINDS_OLD");
 	if ( !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1') )
 	{
 		if ( victimObj->isKindOf(KINDOF_SHRUBBERY) )
@@ -596,7 +596,7 @@ Int RA3WeaponTemplate::getClipReloadTime(const WeaponBonus& bonus) const
 //-------------------------------------------------------------------------------------------------
 Int RA3WeaponTemplate::getClipReloadTimeForReload(const WeaponBonus& bonus) const
 {
-	// OpenCNC (S3-2): Red Alert 3's times: Reload alone (the shot's FiringDuration is added by privateFireWeapon)
+	// CustomSageEngine (S3-2): Red Alert 3's times: Reload alone (the shot's FiringDuration is added by privateFireWeapon)
 	if (m_ra3TimesGiven)
 		return getRA3Frames(RA3_TIME_RELOAD, bonus.getField(WeaponBonus::RATE_OF_FIRE));
 	if (m_clipReloadTimeMax <= m_clipReloadTime)
@@ -635,8 +635,8 @@ Bool RA3WeaponTemplate::shouldProjectileCollideWith(
  			return false;
 
 		// FLAME_BURNED (78C900, 78C800; E1): a shot whose nuggets, or its warhead's, do FLAME damage goes past what is BURNED, while its launcher
-		// has a weapon. (No weapon of the data does FLAME.) GGC_RA3_FLAME_BURNED_OLD=1: it does not
-		const char *flameOld = GGC_LOGIC_ENV("GGC_RA3_FLAME_BURNED_OLD");
+		// has a weapon. (No weapon of the data does FLAME.) CSE_RA3_FLAME_BURNED_OLD=1: it does not
+		const char *flameOld = CSE_LOGIC_ENV("CSE_RA3_FLAME_BURNED_OLD");
 		if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(flameOld != nullptr && flameOld[0] == '1') &&
 				projectileLauncher->getCurrentWeapon() != nullptr && RA3WeaponStatuses::isOn( thingWeCollidedWith, "BURNED" ) &&
 				ra3HitsWithFlame( projectileLauncher ))
@@ -647,7 +647,7 @@ Bool RA3WeaponTemplate::shouldProjectileCollideWith(
 	// horrible special case for airplanes sitting on airfields: the projectile might
 	// "collide" with the airfield's (invisible) collision geometry when a resting plane
 	// is targeted. we don't want this. special case it:
-	const char *collidesOld = GGC_LOGIC_ENV("GGC_RA3_PROJECTILE_COLLIDES_OLD");
+	const char *collidesOld = CSE_LOGIC_ENV("CSE_RA3_PROJECTILE_COLLIDES_OLD");
 	const Bool byData = m_ra3CollidesWith >= 0 && !(collidesOld != nullptr && collidesOld[0] == '1');
 	const Int AIRFIELD_BIT = 36;
 	if (byData ? RA3GameObjectTemplate::of( thingWeCollidedWith->getTemplate() ).hasKindOfBit( AIRFIELD_BIT ) : thingWeCollidedWith->isKindOf(KINDOF_FS_AIRFIELD))
@@ -703,7 +703,7 @@ Bool RA3WeaponTemplate::shouldProjectileCollideWith(
 	if (thingWeCollidedWith->isKindOf(KINDOF_SHRUBBERY))					requiredMask |= WEAPON_COLLIDE_SHRUBBERY;
 	if (thingWeCollidedWith->isKindOf(KINDOF_PROJECTILE))
 	{
-		const char *barrelOld = GGC_LOGIC_ENV("GGC_RA3_PROJ_BARREL_OVERRIDE_OLD");
+		const char *barrelOld = CSE_LOGIC_ENV("CSE_RA3_PROJ_BARREL_OVERRIDE_OLD");
 		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(barrelOld != nullptr && barrelOld[0] == '1'))
 		{
@@ -773,25 +773,25 @@ Int RA3WeaponTemplate::collideBitsOf( const Object *projectile, const Object *ot
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4; round 24 D 24.8 (b) change 2): Red Alert 3's game with the physics or the state machine of rules 4,
-	unless GGC_RA3_V4AIM_OLD=1 */
+/** CustomSageEngine (rules 4; round 24 D 24.8 (b) change 2): Red Alert 3's game with the physics or the state machine of rules 4,
+	unless CSE_RA3_V4AIM_OLD=1 */
 Bool ra3V4AimOn()
 {
 	if ( !TheGlobalData->m_ra3Only )
 		return FALSE;
-	if ( !(OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE)) )
+	if ( !(CustomSageRules::has(CustomSageRules::FEATURE_NEW_PHYSICS) || CustomSageRules::has(CustomSageRules::FEATURE_RA3_STATE_MACHINE)) )
 		return FALSE;
-	return !( GGC_LOGIC_ENV("GGC_RA3_V4AIM_OLD") && GGC_LOGIC_ENV("GGC_RA3_V4AIM_OLD")[0] == '1' );
+	return !( CSE_LOGIC_ENV("CSE_RA3_V4AIM_OLD") && CSE_LOGIC_ENV("CSE_RA3_V4AIM_OLD")[0] == '1' );
 }
 
-/** OpenCNC (rules 4; round 24 D 24.8 (b) change 1, v424 E1 + data E2 + the recording test16-8 case D, E3): the
+/** CustomSageEngine (rules 4; round 24 D 24.8 (b) change 1, v424 E1 + data E2 + the recording test16-8 case D, E3): the
 	original's projectile fired at an object goes to a contact point of the target's geometry (the gatehouse's one BOX,
 	ContactPointGeneration STRUCTURE, Offset (0.3, -105.4): its kiosk), not to its position (6FDB80 is not on the
 	weapon's way: E1). Only the flights before 1.12's ask this (the Old.inl of the two projectile updates): the weapon chooses its
 	contact point itself (747810, ra3PickContactPoint). The shape's centre, its Offset turned by the object's facing, its height's middle; with several
 	shapes the centre of the box around them, at half the highest top. Objects without Red Alert 3 shapes: as Generals.
 	Neither the V4's weapon nor its projectile has IgnoresContactPoints / IGNORE_CONTACT_POINTS (E2; we do not read
-	them: a gap). GGC_RA3_V4AIM_OLD=1: FALSE */
+	them: a gap). CSE_RA3_V4AIM_OLD=1: FALSE */
 Bool ra3AimAtGeometry( const Object *victim, Coord3D &out )
 {
 	if ( victim == nullptr || !ra3V4AimOn() )
@@ -830,11 +830,11 @@ Bool ra3AimAtGeometry( const Object *victim, Coord3D &out )
 
 //-------------------------------------------------------------------------------------------------
 // The point on an object that a weapon aims at: 747810 (E1), aimPointOn below; ra3PickContactPointOld (RA3WeaponTemplateOld.inl) before that.
-// GGC_RA3_CONTACT_POINT_OLD=1: none (the shape's centre, ra3AimAtGeometry); GGC_RA3_V4AIM_OLD=1 the same
+// CSE_RA3_CONTACT_POINT_OLD=1: none (the shape's centre, ra3AimAtGeometry); CSE_RA3_V4AIM_OLD=1 the same
 /// CONTACT_POINTS: Red Alert 3's own aim points (aimPointOn) of its own contact points (98C300, the importer)
 static Bool ra3ContactPointsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CONTACT_POINTS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CONTACT_POINTS_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -1036,7 +1036,7 @@ Bool lineMeetsCylinder( const RA3CpShape &s, const Coord3D &from, const Coord3D 
 }
 
 /// AIM_LINE (988D40, 986670; E1): the nearest of the shapes the line from one place to another meets: the place becomes 1 inside it. FALSE: none.
-/// GGC_RA3_AIM_LINE_OLD=1: ra3CpRay
+/// CSE_RA3_AIM_LINE_OLD=1: ra3CpRay
 Bool aimLine( const std::vector<RA3CpShape> &shapes, const Coord3D &from, Coord3D &to, Bool asBefore )
 {
 	if (asBefore)
@@ -1060,7 +1060,7 @@ Bool aimLine( const std::vector<RA3CpShape> &shapes, const Coord3D &from, Coord3
 }
 
 /// AIM_BALL (9892A0, 9881D0, BB95A0; E1 + E2): "in a shape" is asked of a ball of 2 round the point, by its height and on the map, not of the point.
-/// GGC_RA3_AIM_BALL_OLD=1: of the point
+/// CSE_RA3_AIM_BALL_OLD=1: of the point
 static Bool ballMeets( const RA3CpShape &s, const Coord3D &p )
 {
 	const Real BALL = 2.0f;
@@ -1087,7 +1087,7 @@ static Bool aimPointOn( const Coord3D *from, const Object *victim, const RA3Weap
 	if ( !fixed && count <= 0 )
 		return FALSE;
 
-	const char *lineOld = GGC_LOGIC_ENV("GGC_RA3_AIM_LINE_OLD");
+	const char *lineOld = CSE_LOGIC_ENV("CSE_RA3_AIM_LINE_OLD");
 	const Bool asBefore = lineOld != nullptr && lineOld[0] == '1';
 	std::vector<RA3CpShape> shapes;
 	ra3CpShapes( victim, shapes );
@@ -1122,7 +1122,7 @@ static Bool aimPointOn( const Coord3D *from, const Object *victim, const RA3Weap
 				p.z = next.z * ( 1.0f - share ) + one.z * share;
 			}
 			p.z = min( p.z, top );
-			const Bool ball = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_AIM_BALL_OLD") );
+			const Bool ball = RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_AIM_BALL_OLD") );
 			if ( !shapes.empty() && std::none_of( shapes.begin(), shapes.end(), [&p, ball]( const RA3CpShape &s ) { return ( ball ? ballMeets( s, p ) : ra3CpInside( s, p ) ) != FALSE; } ) )
 				p.set( shapes[0].x / size, shapes[0].y / size, ( shapes[0].z + 0.5f * shapes[0].height ) / size );
 			p.z = max( min( p.z, top ), 0.1f * top );
@@ -1174,7 +1174,7 @@ Bool ra3PickContactPoint( const Coord3D *from, const Object *victim, const RA3We
 {
 	if ( victim == nullptr || !ra3V4AimOn() )
 		return FALSE;
-	if ( GGC_LOGIC_ENV("GGC_RA3_CONTACT_POINT_OLD") && GGC_LOGIC_ENV("GGC_RA3_CONTACT_POINT_OLD")[0] == '1' )
+	if ( CSE_LOGIC_ENV("CSE_RA3_CONTACT_POINT_OLD") && CSE_LOGIC_ENV("CSE_RA3_CONTACT_POINT_OLD")[0] == '1' )
 		return FALSE;
 	if ( ( weapon != nullptr && weapon->isRA3IgnoresContactPoints() ) || projectileIgnores )
 		return FALSE;
@@ -1239,7 +1239,7 @@ struct RA3WeaponTemplate::Shot
 //-------------------------------------------------------------------------------------------------
 Bool RA3WeaponTemplate::ra3PlaceStrays() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCATTER_PLACE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SCATTER_PLACE_OLD");
 	return TheGlobalData->m_ra3Only && !m_ra3FromUprising && !ra3MissOld() && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() &&
 		!( old != nullptr && old[0] == '1' );
 }
@@ -1258,7 +1258,7 @@ Coord3D RA3WeaponTemplate::ra3StrayedFrom( const Coord3D &place ) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3WeaponTemplate::ra3KeepsMisses() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MISS_KEPT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MISS_KEPT_OLD");
 	return TheGlobalData->m_ra3Only && !m_ra3FromUprising && !ra3MissOld() && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() &&
 		!( old != nullptr && old[0] == '1' );
 }
@@ -1280,7 +1280,7 @@ Real RA3WeaponTemplate::ra3ScatterAt( const Object *source, const Object *victim
 	is at the water's surface; any other as high as the object. Before (=1): always as high as the object */
 static Bool ra3MissHeightOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MISS_HEIGHT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MISS_HEIGHT_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -1288,7 +1288,7 @@ static void setMissHeight( const Object &victim, Coord3D &lands )
 {
 	Real water;
 	// MISS_WATER: the water is asked for where the object is, not where the miss falls. Before (=1): where it falls
-	const Coord3D &where = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_MISS_WATER_OLD") ) ? *victim.getPosition() : lands;
+	const Coord3D &where = RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_MISS_WATER_OLD") ) ? *victim.getPosition() : lands;
 	const AIUpdateInterface *ai = victim.getAI();
 	if (!victim.isKindOf( KINDOF_MINE ) && ai != nullptr && ai->isDoingGroundMovement() && !RA3WeaponStatuses::isOn( &victim, "SUBMERGED" ) &&
 			TheTerrainLogic->isUnderwater( where.x, where.y, &water ))
@@ -1322,7 +1322,7 @@ Bool RA3WeaponTemplate::ra3RollMiss( const Object *source, const Object *victim,
 	from the aim */
 static Bool ra3ScatterWalkOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCATTER_WALK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SCATTER_WALK_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !ra3MissOld() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -1344,10 +1344,10 @@ Real RA3WeaponTemplate::aimShot( Shot &shot ) const
 
 //-------------------------------------------------------------------------------------------------
 /** the ranges asked again as it fires: only of a caller that has not asked (75A5D0 asks none: SHOT_NORANGE).
-	GGC_RA3_SHOT_NORANGE_LOG=1: a shot this would have made empty (prints only) */
+	CSE_RA3_SHOT_NORANGE_LOG=1: a shot this would have made empty (prints only) */
 Bool RA3WeaponTemplate::shotReaches( const Shot &shot, Real distSqr, Bool ignoreRanges ) const
 {
-	static const Bool s_log = getenv("GGC_RA3_SHOT_NORANGE_LOG") != nullptr && getenv("GGC_RA3_SHOT_NORANGE_LOG")[0] == '1';
+	static const Bool s_log = getenv("CSE_RA3_SHOT_NORANGE_LOG") != nullptr && getenv("CSE_RA3_SHOT_NORANGE_LOG")[0] == '1';
 	if (ignoreRanges && !( s_log && RA3Weapon::ra3ShotNoRangeOn() ))
 		return TRUE;
 	const Real most = getAttackRange( shot.bonus ), least = getMinimumAttackRange();
@@ -1382,7 +1382,7 @@ static Bool isSeenToFire( const Object *source, const Drawable *draw )
 	recoils without any too, when the owner is seen; what that did not play, and one without a drawable, at the owner's place */
 void RA3WeaponTemplate::drawShot( const Shot &shot, const Weapon *weapon ) const
 {
-	const char *lifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+	const char *lifeOld = CSE_LOGIC_ENV("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 	const Bool lifeNew = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( lifeOld != nullptr && lifeOld[0] == '1' );
 	const Object *source = shot.source;
 	Drawable *draw = source->getDrawable();
@@ -1392,7 +1392,7 @@ void RA3WeaponTemplate::drawShot( const Shot &shot, const Weapon *weapon ) const
 	const Bool ownAtEnd = lifeNew && m_ra3ImpactFX == nullptr;
 	const SageFXList *ra3Fx = !shot.detonation || ownAtEnd ? m_ra3FireFX : nullptr;
 	// VETERAN_FX (6F9650, E1): from a HEROIC shooter FireVeteranFX, when there is one. (FireFlankFX never: 746A20 says no to all, E2)
-	const char *vetOld = GGC_LOGIC_ENV("GGC_RA3_VETERAN_FX_OLD");
+	const char *vetOld = CSE_LOGIC_ENV("CSE_RA3_VETERAN_FX_OLD");
 	if (ra3Fx != nullptr || !shot.detonation)
 		if (m_ra3FireVeteranFX != nullptr && source->getVeterancyLevel() == LEVEL_HEROIC && !( vetOld != nullptr && vetOld[0] == '1' ) && (!Sage::tiberiumGame() || Sage::sage2PathsOn()))
 			ra3Fx = m_ra3FireVeteranFX;
@@ -1402,18 +1402,18 @@ void RA3WeaponTemplate::drawShot( const Shot &shot, const Weapon *weapon ) const
 	const Coord3D to = shot.drawnAt();
 	const Real radius = getPrimaryDamageRadius( shot.bonus );
 	// SHOT_FX_SPEED (6DCA10, E1): it is told the weapon's own WeaponSpeed, whatever its projectile's is, or without one
-	const Real speed = ra3ShotNuggetsOn() && !isSet( GGC_LOGIC_ENV("GGC_RA3_SHOT_FX_SPEED_OLD") ) ? getRA3SpeedAsWritten() : getWeaponSpeed();
+	const Real speed = ra3ShotNuggetsOn() && !isSet( CSE_LOGIC_ENV("CSE_RA3_SHOT_FX_SPEED_OLD") ) ? getRA3SpeedAsWritten() : getWeaponSpeed();
 	if (draw != nullptr)
 	{
 		// (Uprising 0x786C90 +320) UpdateBarrelConditions: the barrel's condition, seen or not
-		// SHOT_SEEN. GGC_RA3_SHOT_SEEN_OLD=1, and Uprising's, not read: Generals' rule, an ally's always, a mine's too
-		const Bool seen = !m_ra3FromUprising && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SHOT_SEEN_OLD") ) ? isSeenToFire( source, draw )
+		// SHOT_SEEN. CSE_RA3_SHOT_SEEN_OLD=1, and Uprising's, not read: Generals' rule, an ally's always, a mine's too
+		const Bool seen = !m_ra3FromUprising && RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_SHOT_SEEN_OLD") ) ? isSeenToFire( source, draw )
 			: source->isLogicallyVisible() || source->isKindOf( KINDOF_MINE );
 		const Bool shown = seen || isPlayFXWhenStealthed() || m_ra3UpdateBarrelConditions;
 		if (!shown)
 			return;
-		const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-		const char *miscOld = GGC_LOGIC_ENV("GGC_RAU_WEAPON_MISC_OLD");
+		const char *compatOld = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
+		const char *miscOld = CSE_LOGIC_ENV("CSE_RAU_WEAPON_MISC_OLD");
 		if (m_ra3UpdateBarrelConditions && !( compatOld && compatOld[0] == '1' ) && !( miscOld && miscOld[0] == '1' ))
 		{
 			ModelConditionFlags all, now;
@@ -1428,8 +1428,8 @@ void RA3WeaponTemplate::drawShot( const Shot &shot, const Weapon *weapon ) const
 		if (RA3DrawableExtension::handleWeaponFireFX( draw, shot.slot, shot.barrel, nullptr, speed, recoil, recoilDir, &to, radius, ra3Fx ))
 			return;
 		// SHOT_FX_OBJECT (75A5D0 -> 4D44B0, 52A660, E1): what no barrel showed is the shooter's own, with its target when it did not go astray; only a
-		// ContactWeapon's is at a place (4D4470). GGC_RA3_SHOT_FX_OBJECT_OLD=1, Uprising's: all at a place, nobody's
-		if (ra3Fx != nullptr && !isContactWeapon() && !m_ra3FromUprising && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SHOT_FX_OBJECT_OLD") ))
+		// ContactWeapon's is at a place (4D4470). CSE_RA3_SHOT_FX_OBJECT_OLD=1, Uprising's: all at a place, nobody's
+		if (ra3Fx != nullptr && !isContactWeapon() && !m_ra3FromUprising && RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_SHOT_FX_OBJECT_OLD") ))
 		{
 			SageFXList::doFXObj( ra3Fx, source, shot.astray() && !RA3ProjectileEnd::ra3BridgePartDirect( shot.victim ) ? nullptr : shot.victim );
 			return;
@@ -1447,7 +1447,7 @@ void RA3WeaponTemplate::drawShot( const Shot &shot, const Weapon *weapon ) const
 	against infantry in the air) is a miss at once; without one HitPercentage is rolled against. A miss is a place: strayed from an object to
 	the shooter's side, at radius 0 the object's middle. (CanBeDodged with a body's DodgePercent: none in the data.)
 	At a place: nothing here, the weapon has moved the place already (SCATTER_PLACE: ra3PlaceStrays); before (=1): every weapon with a radius.
-	GGC_RA3_MISS_OLD=1: Generals', all round and the object still hit */
+	CSE_RA3_MISS_OLD=1: Generals', all round and the object still hit */
 void RA3WeaponTemplate::strayShot( Shot &shot ) const
 {
 	shot.lands = *shot.at;		// (its own: the victim may move)
@@ -1460,7 +1460,7 @@ void RA3WeaponTemplate::strayShot( Shot &shot ) const
 	{
 		// SHOT_KEPT (75A5D0, 6FEDD0; E1): what its weapon has settled on, a miss or a point of the object where that is now. It loses its target
 		// when it scatters against it now, or has a HitPercentage, whatever it was then. Before (=1): when that was a miss
-		const char *keptOld = GGC_LOGIC_ENV("GGC_RA3_SHOT_KEPT_OLD");
+		const char *keptOld = CSE_LOGIC_ENV("CSE_RA3_SHOT_KEPT_OLD");
 		if (ra3ShotNuggetsOn() && !( keptOld != nullptr && keptOld[0] == '1' ))
 		{
 			Coord3D local;
@@ -1530,10 +1530,10 @@ void RA3WeaponTemplate::strayShot( Shot &shot ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_MISS_LOG=1: each miss, and how far round from the way to the shooter it fell (prints only)
+/// CSE_RA3_MISS_LOG=1: each miss, and how far round from the way to the shooter it fell (prints only)
 void RA3WeaponTemplate::logMiss( const Shot &shot, Real dx, Real dy ) const
 {
-	static const Bool s_log = getenv("GGC_RA3_MISS_LOG") && getenv("GGC_RA3_MISS_LOG")[0] == '1';
+	static const Bool s_log = getenv("CSE_RA3_MISS_LOG") && getenv("CSE_RA3_MISS_LOG")[0] == '1';
 	if (!s_log || !shot.missed)
 		return;
 	const Coord3D *from = shot.source->getPosition();
@@ -1550,8 +1550,8 @@ void RA3WeaponTemplate::logMiss( const Shot &shot, Real dx, Real dy ) const
 /// (6FB7D0, E1) a forced attack: FORCE_ATTACKING, or its AI's order is one
 static Bool firesByForce( const Object *source )
 {
-	const Bool byOrder = TheGlobalData->m_ra3Only && !isSet( GGC_LOGIC_ENV("GGC_RA3_SELFPOS_TARGET_OLD") ) &&
-		!isSet( GGC_LOGIC_ENV("GGC_RA3_FORCED_RADIUS_OLD") );
+	const Bool byOrder = TheGlobalData->m_ra3Only && !isSet( CSE_LOGIC_ENV("CSE_RA3_SELFPOS_TARGET_OLD") ) &&
+		!isSet( CSE_LOGIC_ENV("CSE_RA3_FORCED_RADIUS_OLD") );
 	const AIUpdateInterface *ai = source->getAI();
 	return ( byOrder && ai != nullptr && ai->getAIStateType() == AI_FORCE_ATTACK_OBJECT ) || RA3WeaponSet::ra3IsSourceForceAttacking( source );
 }
@@ -1573,11 +1573,11 @@ UnsignedInt RA3WeaponTemplate::strikeShot( const Shot &shot, Bool inflictDamage 
 
 	Coord3D way = *shot.at;
 	way.sub( *source->getPosition() );
-	// OpenCNC (rules 4, E248 12-13, BITE_SPLIT) a split flight's landing (RA3SelfProjectileUpdate::detonate): its warheads now, as the
+	// CustomSageEngine (rules 4, E248 12-13, BITE_SPLIT) a split flight's landing (RA3SelfProjectileUpdate::detonate): its warheads now, as the
 	// original's ProjectileNugget warhead where its projectile goes off (t50a e-2: F+3, our landing frame)
 	// SPEED_DELAY (75A5D0, 7BE800, 7BE8D0, 75B330; E1): its nuggets are done as it fires. What a hit waits for is the nugget's own (DelayTime,
 	// DamageSpeed), not the weapon's WeaponSpeed. Uprising's was not read. Before (=1, and the other games): the way at WeaponSpeed
-	const char *delayOld = GGC_LOGIC_ENV("GGC_RA3_SPEED_DELAY_OLD");
+	const char *delayOld = CSE_LOGIC_ENV("CSE_RA3_SPEED_DELAY_OLD");
 	const Bool atOnce = Sage::isRedAlert3Family() && !m_ra3FromUprising && !( delayOld != nullptr && delayOld[0] == '1' );
 	const Real frames = atOnce || RA3BezierProjectileUpdate::ra3LandsNow() ? 0.0f : way.length() / getWeaponSpeed();
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -1593,12 +1593,12 @@ UnsignedInt RA3WeaponTemplate::strikeShot( const Shot &shot, Bool inflictDamage 
 		return now;
 
 	// (IDA round 15, 15.6.3: 713950 / 6F9410) a forced attack lets RadiusDamageAffects' relationships through for all it reaches (the
-	// shooter itself only with SELF). GGC_RA3_FORCED_RADIUS_OLD=1: for the one fired at only; GGC_RA3_SELFPOS_TARGET_OLD=1: for none
-	const Bool forcedOld = isSet( GGC_LOGIC_ENV("GGC_RA3_FORCED_RADIUS_OLD") );
-	const Bool ra3 = TheGlobalData->m_ra3Only && !isSet( GGC_LOGIC_ENV("GGC_RA3_SELFPOS_TARGET_OLD") );
+	// shooter itself only with SELF). CSE_RA3_FORCED_RADIUS_OLD=1: for the one fired at only; CSE_RA3_SELFPOS_TARGET_OLD=1: for none
+	const Bool forcedOld = isSet( CSE_LOGIC_ENV("CSE_RA3_FORCED_RADIUS_OLD") );
+	const Bool ra3 = TheGlobalData->m_ra3Only && !isSet( CSE_LOGIC_ENV("CSE_RA3_SELFPOS_TARGET_OLD") );
 	const Bool forced = firesByForce( source );
 	const ObjectID intendedID = atSelf && ra3 && forcedOld ? shot.victimID() : INVALID_ID;
-	// OpenCNC (rules 4, E48 11-27, M-31; R39-01 (a), E1 + t22g-2 E3: the Peacekeepers' shotgun hits on a building at
+	// CustomSageEngine (rules 4, E48 11-27, M-31; R39-01 (a), E1 + t22g-2 E3: the Peacekeepers' shotgun hits on a building at
 	// the building's position, the weapon's target) centred on the shooter, its damage has no victim: the object it
 	// was fired at kept for where it lands on a building's pieces (RA3BuildingDestruction; data only)
 	RA3BuildingDestruction::AimScope aim( this, source->getID(), atSelf ? shot.victimID() : INVALID_ID );
@@ -1644,7 +1644,7 @@ void RA3WeaponTemplate::ra3NoteOnItsWay( const Shot &shot, size_t which, ObjectI
 void RA3WeaponTemplate::launchShot( const Shot &shot, ObjectID *projectileID ) const
 {
 	const Object *source = shot.source;
-	// OpenCNC (rules 4, E204 12-08, 8f-1: VET_PROJECTILE) a veteran shooter's own projectile (ra3VetProjectile; the normal one as before)
+	// CustomSageEngine (rules 4, E204 12-08, 8f-1: VET_PROJECTILE) a veteran shooter's own projectile (ra3VetProjectile; the normal one as before)
 	Object *projectile = TheThingFactory->newObject( ra3VetProjectile( source, 0, getProjectileTemplate() ), source->getControllingPlayer()->getDefaultTeam() );
 	projectile->setProducer( source );
 	if (projectileID != nullptr)
@@ -1653,7 +1653,7 @@ void RA3WeaponTemplate::launchShot( const Shot &shot, ObjectID *projectileID ) c
 
 	if (!m_ra3Projectiles.empty())
 	{
-		// OpenCNC (Red Alert 3, R5.10): several, each at its place
+		// CustomSageEngine (Red Alert 3, R5.10): several, each at its place
 		launchRA3Projectiles( shot, source, projectile, &shot.lands, shot.at, shot.slot, shot.barrel, shot.victim );
 		return;
 	}
@@ -1667,12 +1667,12 @@ void RA3WeaponTemplate::launchShot( const Shot &shot, ObjectID *projectileID ) c
 	}
 	const Bool astray = shot.missed || shot.strays > 0.0f;
 	flight->projectileLaunchAtObjectOrPosition( astray ? nullptr : shot.victim, &shot.lands, source, shot.slot, shot.barrel, this, nullptr );
-	// OpenCNC (R11.2 (8)): what it was fired at, for its warheads with HitStoredTarget (RA3ProjectileEnd), whatever its scatter
+	// CustomSageEngine (R11.2 (8)): what it was fired at, for its warheads with HitStoredTarget (RA3ProjectileEnd), whatever its scatter
 	flight->setStoredTarget( shot.victimID() );
 	ra3NoteOnItsWay( shot, 0, projectile->getID() );
 	// (rules 4, round 24 D 24.10 (d), E1: only the original's request at an object carries its victim, +28) its end may count the stored
 	// target as a direct hit (splashSpares) unless it went astray; (E269, BRIDGE_PART_VICTIM; R52A-4, 75A7B2-75A7D9, E2) a bridge's part
-	// is direct whatever its scatter: the original's oddity, kept. GGC_RA3_BRIDGE_PART_VICTIM_OLD=1: as before
+	// is direct whatever its scatter: the original's oddity, kept. CSE_RA3_BRIDGE_PART_VICTIM_OLD=1: as before
 	flight->setDirectShot( shot.victim != nullptr && ( !astray || RA3ProjectileEnd::ra3BridgePartDirect( shot.victim ) ) );
 }
 
@@ -1682,8 +1682,8 @@ void RA3WeaponTemplate::launchShot( const Shot &shot, ObjectID *projectileID ) c
 	its notices as it fires, the projectiles together, and all its other nuggets (Suppression, WeaponOCL) where each projectile goes off */
 Bool RA3WeaponTemplate::ra3ShotNuggetsOn() const
 {
-	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !m_ra3FromUprising && !isSet( GGC_LOGIC_ENV("GGC_RA3_SHOT_NUGGETS_OLD") ) &&
-		!isSet( GGC_LOGIC_ENV("GGC_RA3_SHOT_ORDER_OLD") );
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !m_ra3FromUprising && !isSet( CSE_LOGIC_ENV("CSE_RA3_SHOT_NUGGETS_OLD") ) &&
+		!isSet( CSE_LOGIC_ENV("CSE_RA3_SHOT_ORDER_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1797,7 +1797,7 @@ Object *RA3WeaponTemplate::launchNugget( const Shot &shot, size_t which, Object 
 		return nullptr;
 
 	Coord3D goal = place;
-	if (hasAttackOffset( which ) && !isSet( GGC_LOGIC_ENV("GGC_RA3_ATTACK_OFFSET_OLD") ) && !Sage::tiberiumGame())
+	if (hasAttackOffset( which ) && !isSet( CSE_LOGIC_ENV("CSE_RA3_ATTACK_OFFSET_OLD") ) && !Sage::tiberiumGame())
 		goal = offsetGoal( *source, place, own->m_x, own->m_y );
 	else if (hasAttackOffset( which ))
 	{
@@ -1815,7 +1815,7 @@ Object *RA3WeaponTemplate::launchNugget( const Shot &shot, size_t which, Object 
 	}
 
 	Team *team = const_cast<Object *>( source )->getTeam();
-	if (team == nullptr || isSet( GGC_LOGIC_ENV("GGC_RA3_SHOT_TEAM_OLD") ))
+	if (team == nullptr || isSet( CSE_LOGIC_ENV("CSE_RA3_SHOT_TEAM_OLD") ))
 		team = source->getControllingPlayer()->getDefaultTeam();
 	Object *projectile = TheThingFactory->newObject( made, team );
 	projectile->setProducer( source );
@@ -1827,7 +1827,7 @@ Object *RA3WeaponTemplate::launchNugget( const Shot &shot, size_t which, Object 
 		TheGameLogic->destroyObject( projectile );
 		return nullptr;
 	}
-	const Bool barrels = own != nullptr && own->m_barrelOverride >= 0 && !isSet( GGC_LOGIC_ENV("GGC_RA3_PROJ_BARREL_OVERRIDE_OLD") );
+	const Bool barrels = own != nullptr && own->m_barrelOverride >= 0 && !isSet( CSE_LOGIC_ENV("CSE_RA3_PROJ_BARREL_OVERRIDE_OLD") );
 	flight->projectileLaunchAtObjectOrPosition( shot.astray() ? nullptr : victim, &goal, source, shot.slot,
 		barrels ? own->m_barrelOverride : shot.barrel, this, nullptr );
 	flight->setStoredTarget( victim != nullptr ? victim->getID() : INVALID_ID );
@@ -1932,9 +1932,9 @@ UnsignedInt RA3WeaponTemplate::fireWeaponTemplate
 		this : nullptr );
 	shot.exact = ra3ShotNuggetsOn() && !isProjectileDetonation;
 	// DRAWN_SELF (75A5D0's last steps, E1: its weapon's +60 after DamageDealtAtSelfPosition): one an armor draws does its harm round the armor, not round
-	// the shooter (of the data's three such weapons only the Peacekeeper's shotgun can be drawn). GGC_RA3_DRAWN_SELF_OLD=1: round the shooter
+	// the shooter (of the data's three such weapons only the Peacekeeper's shotgun can be drawn). CSE_RA3_DRAWN_SELF_OLD=1: round the shooter
 	if (firingWeapon != nullptr && victimObj != nullptr && RA3Weapon::orNone( firingWeapon ).ra3MarkTo( nullptr ) == victimObj->getID() &&
-			RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_DRAWN_SELF_OLD") ))
+			RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_DRAWN_SELF_OLD") ))
 		shot.drawnTo = victimObj->getPosition();
 	const Real distSqr = aimShot( shot );
 	if (!shotReaches( shot, distSqr, ignoreRanges ))
@@ -1943,7 +1943,7 @@ UnsignedInt RA3WeaponTemplate::fireWeaponTemplate
 	// SHOT_ORDER (75A5D0, E1): whether it goes astray, then what is seen of it, then its effects, which know its target only when it does not go
 	// astray and does not act at the shooter (DamageDealtAtSelfPosition). Uprising's was not read. Before (=1): the effects at the target
 	// itself first, then what is seen, then the miss
-	const char *orderOld = GGC_LOGIC_ENV("GGC_RA3_SHOT_ORDER_OLD");
+	const char *orderOld = CSE_LOGIC_ENV("CSE_RA3_SHOT_ORDER_OLD");
 	const Bool ordered = RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !m_ra3FromUprising && !( orderOld != nullptr && orderOld[0] == '1' );
 	if (ordered)
 		strayShot( shot );
@@ -2066,7 +2066,7 @@ static void fireOnce( Weapon *weapon, const Object *source, Mark mark, Fire fire
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponTemplateStore::handleProjectileDetonation(const WeaponTemplate* wt, const Object *source, const Coord3D* pos, WeaponBonusConditionFlags extraBonusFlags, Bool inflictDamage )
 {
-	// OpenCNC (rules 4, E222 12-12, 10'-b TW1) a temporary weapon (Weapon::ra3TempDrawsOn)
+	// CustomSageEngine (rules 4, E222 12-12, 10'-b TW1) a temporary weapon (Weapon::ra3TempDrawsOn)
 	auto temporary = []( Weapon *w ) { if (RA3Weapon *own = RA3Weapon::of( w )) own->ra3SetTemp(); };
 	fireOnce( allocateNewWeapon( wt, PRIMARY_WEAPON ), source, temporary,
 		[&]( Weapon &w ) { w.fireProjectileDetonationWeapon( source, pos, extraBonusFlags, inflictDamage ); } );
@@ -2075,7 +2075,7 @@ void RA3WeaponTemplateStore::handleProjectileDetonation(const WeaponTemplate* wt
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponTemplateStore::createAndFireTempWeapon(const WeaponTemplate* wt, const Object *source, const Coord3D* pos)
 {
-	if (wt != nullptr)	// OpenCNC (rules 4, E222 12-12, 10'-b TW1 / R50-28) temporary, unless StrafeAreaUpdate's; an ability's
+	if (wt != nullptr)	// CustomSageEngine (rules 4, E222 12-12, 10'-b TW1 / R50-28) temporary, unless StrafeAreaUpdate's; an ability's
 		fireOnce( allocateNewWeapon( wt, PRIMARY_WEAPON ), source, [source]( Weapon *w ) { ra3MarkTempWeapon( w, source ); },
 			[&]( Weapon &w ) { w.fireWeapon( source, pos ); } );
 }
@@ -2083,7 +2083,7 @@ void RA3WeaponTemplateStore::createAndFireTempWeapon(const WeaponTemplate* wt, c
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponTemplateStore::createAndFireTempWeapon(const WeaponTemplate* wt, const Object *source, Object *target)
 {
-	if (wt != nullptr)	// OpenCNC (rules 4, E222 12-12, 10'-b TW1 / R50-28) temporary, unless StrafeAreaUpdate's; an ability's
+	if (wt != nullptr)	// CustomSageEngine (rules 4, E222 12-12, 10'-b TW1 / R50-28) temporary, unless StrafeAreaUpdate's; an ability's
 		fireOnce( allocateNewWeapon( wt, PRIMARY_WEAPON ), source, [source]( Weapon *w ) { ra3MarkTempWeapon( w, source ); },
 			[&]( Weapon &w ) { w.fireWeapon( source, target ); } );
 }
@@ -2091,7 +2091,7 @@ void RA3WeaponTemplateStore::createAndFireTempWeapon(const WeaponTemplate* wt, c
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponTemplateStore::createAndForceFireTempWeapon(const WeaponTemplate* wt, const Object *source, Object *target)
 {
-	if (wt != nullptr)	// OpenCNC (rules 4, E222 12-12, 10'-b TW1 / R50-28) temporary, unless StrafeAreaUpdate's; an ability's
+	if (wt != nullptr)	// CustomSageEngine (rules 4, E222 12-12, 10'-b TW1 / R50-28) temporary, unless StrafeAreaUpdate's; an ability's
 		fireOnce( allocateNewWeapon( wt, PRIMARY_WEAPON ), source, [source]( Weapon *w ) { ra3MarkTempWeapon( w, source ); },
 			[&]( Weapon &w ) { w.forceFireWeaponAt( source, target ); } );
 }
@@ -2099,7 +2099,7 @@ void RA3WeaponTemplateStore::createAndForceFireTempWeapon(const WeaponTemplate* 
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponTemplateStore::createAndForceFireTempWeapon(const WeaponTemplate* wt, const Object *source, const Coord3D* pos)
 {
-	if (wt != nullptr)	// OpenCNC (rules 4, E222 12-12, 10'-b TW1 / R50-28) temporary, unless StrafeAreaUpdate's; an ability's
+	if (wt != nullptr)	// CustomSageEngine (rules 4, E222 12-12, 10'-b TW1 / R50-28) temporary, unless StrafeAreaUpdate's; an ability's
 		fireOnce( allocateNewWeapon( wt, PRIMARY_WEAPON ), source, [source]( Weapon *w ) { ra3MarkTempWeapon( w, source ); },
 			[&]( Weapon &w ) { w.forceFireWeapon( source, pos ); } );
 }
@@ -2145,7 +2145,7 @@ void RA3WeaponTemplateStore::update()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b: DELAY_RECORD, E205-DDI) see Weapon.h */
+/** CustomSageEngine (rules 4, E222 12-12, the 10' leftovers 10'-b: DELAY_RECORD, E205-DDI) see Weapon.h */
 //-------------------------------------------------------------------------------------------------
 void RA3WeaponTemplateStore::ra3MarkLastRecord()
 {
@@ -2252,7 +2252,7 @@ void RA3WeaponTemplateStore::ra3DeliverRecords( UnsignedInt now )
 
 /*static*/ Bool RA3WeaponTemplateStore::ra3DdiSaveOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DDI_SAVE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_DDI_SAVE_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -2265,10 +2265,10 @@ void RA3WeaponTemplateStore::ra3DeliverRecords( UnsignedInt now )
 	return base;
 }
 
-/// (E222, DDI) GGC_RA3_DDI_SAVE_LOG=1: [ddisave] lines (prints only)
+/// (E222, DDI) CSE_RA3_DDI_SAVE_LOG=1: [ddisave] lines (prints only)
 static Bool ra3DdiSaveLog()
 {
-	static const Bool on = getenv("GGC_RA3_DDI_SAVE_LOG") != nullptr && getenv("GGC_RA3_DDI_SAVE_LOG")[0] == '1';
+	static const Bool on = getenv("CSE_RA3_DDI_SAVE_LOG") != nullptr && getenv("CSE_RA3_DDI_SAVE_LOG")[0] == '1';
 	return on;
 }
 
@@ -2730,16 +2730,16 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 		weapon->m_ra3RevealShroudOnFire = TRUE;
 	weapon->m_ra3VirtualDamage = item.ra3VirtualDamage;
 	// CONTINUE_RANGE (76EA80, E1: the template's +144): one told to attack a place (the Century bomber's bombs) attacks what is within that of it, else drops
-	// one alone (RA3AIUpdateInterface::privateAttackPosition). GGC_RA3_CONTINUE_RANGE_OLD=1: not read
-	const char *continueOld = GGC_LOGIC_ENV("GGC_RA3_CONTINUE_RANGE_OLD");
+	// one alone (RA3AIUpdateInterface::privateAttackPosition). CSE_RA3_CONTINUE_RANGE_OLD=1: not read
+	const char *continueOld = CSE_LOGIC_ENV("CSE_RA3_CONTINUE_RANGE_OLD");
 	if (item.ra3ContinueAttackRange > 0.0f && !(continueOld != nullptr && continueOld[0] == '1'))
 		weapon->m_continueAttackRange = SageBinaryBinder::iniQuantizeNum(item.ra3ContinueAttackRange);
 	weapon->m_ra3BombardType = item.ra3BombardType ? TRUE : FALSE;
 	weapon->m_ra3IdleAfterFiring = (Int)ceilf( item.ra3IdleAfterFiringSeconds * LOGICFRAMES_PER_SECOND );	// (6DC930, E1)
 	// TARGET_PITCH (6FE7D0, 79B8D0 -> 6FEBE0; E1) a weapon of either limit is asked for the pitch as its slot chooses; none is the full half turn. It is
 	// seen where a slot has another beside it: a Hammer Tank with an Apocalypse's gun takes its own at what is steeply above or below.
-	// GGC_RA3_TARGET_PITCH_OLD=1: not read
-	const char *pitchOld = GGC_LOGIC_ENV("GGC_RA3_TARGET_PITCH_OLD");
+	// CSE_RA3_TARGET_PITCH_OLD=1: not read
+	const char *pitchOld = CSE_LOGIC_ENV("CSE_RA3_TARGET_PITCH_OLD");
 	const Bool pitches = !(pitchOld != nullptr && pitchOld[0] == '1');
 	if (pitches && item.ra3MinTargetPitchDeg > -179.99f)
 		weapon->m_minTargetPitch = SageBinaryBinder::degToRad(item.ra3MinTargetPitchDeg);
@@ -2756,21 +2756,21 @@ void RA3WeaponTemplateStore::bindFromSageBinary(const Sage::BinaryWeaponItem &it
 
 Bool RA3WeaponTemplate::ra3FireStatusOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIRE_STATUS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_FIRE_STATUS_OLD");
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(old != nullptr && old[0] == '1');
 }
 
 Bool RA3WeaponTemplate::ra3TargetBoneOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TARGET_BONE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TARGET_BONE_OLD");
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(old != nullptr && old[0] == '1');
 }
 
 Bool RA3WeaponTemplate::ra3TargetObstacleOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TARGET_OBSTACLE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TARGET_OBSTACLE_OLD");
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(old != nullptr && old[0] == '1');
 }
@@ -2793,10 +2793,10 @@ Bool RA3WeaponTemplate::ra3ChoiceStatusAllows( const Object *source ) const
 {
 	// CHOICE_STATUS: Red Alert 3 asks them (6FEB30) of every weapon it chooses among or may attack with (79B8D0, 712FE0, 79A620; E1), whatever
 	// CheckStatusFlagsInRangeChecks says. Before (=1, and Command & Conquer 3's and Kane's Wrath's): only with it
-	const char *always = GGC_LOGIC_ENV("GGC_RA3_CHOICE_STATUS_OLD");
+	const char *always = CSE_LOGIC_ENV("CSE_RA3_CHOICE_STATUS_OLD");
 	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(always != nullptr && always[0] == '1'))
 		return ra3FiringStatusAllows( source );
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_DEPLOYSTYLE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_DEPLOYSTYLE_OLD");
 	if (!m_ra3CheckStatusFlagsInRangeChecks && !(old != nullptr && old[0] == '1'))
 		return TRUE;
 	return ra3FiringStatusAllows( source );
@@ -2805,32 +2805,32 @@ Bool RA3WeaponTemplate::ra3ChoiceStatusAllows( const Object *source ) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3WeaponTemplate::ra3Round14On()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_WEAPON14_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPON14_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_WEAPON14_OLD") && CSE_LOGIC_ENV("CSE_RA3_WEAPON14_OLD")[0] == '1';
 	return !old;
 }
 
 //-------------------------------------------------------------------------------------------------
 /** (R11.2 (3)) Red Alert 3 (and Uprising): a weapon cannot target what all of its effects that have a say refuse (the
 	dogs' bite at a vehicle or a building, Tanya's pistols at a building, the sniper's rifle at a vehicle); an effect that
-	acts on it, or has no filter, is enough. GGC_RA3_REACH_OLD=1, and the other games: never refused (as before).
+	acts on it, or has no filter, is enough. CSE_RA3_REACH_OLD=1, and the other games: never refused (as before).
 	(R11.2 (4)) a weapon with the importer's RA3Nuggets: refused when none of its nuggets is legal against it and counts
-	as an attack (WeaponNuggetCheck, the original's rule); GGC_RA3_LEGAL_OLD=1: by its effects, as R11.2 (3) */
+	as an attack (WeaponNuggetCheck, the original's rule); CSE_RA3_LEGAL_OLD=1: by its effects, as R11.2 (3) */
 /// AFFECTS_NEUTRAL: 713950 -> 6F9410 asks NEUTRALS of a weapon for a neutral as it asks ENEMIES for an enemy; a MINE that is IMMOBILE is taken
 /// whoever's it is. Before (=1): never asked, so an ENEMIES weapon took a neutral
 static Bool ra3AffectsNeutralOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AFFECTS_NEUTRAL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AFFECTS_NEUTRAL_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *source, Int depth, Bool isForced) const
 {
-	const Bool legalOld = GGC_LOGIC_ENV("GGC_RA3_LEGAL_OLD") && GGC_LOGIC_ENV("GGC_RA3_LEGAL_OLD")[0] == '1';
+	const Bool legalOld = CSE_LOGIC_ENV("CSE_RA3_LEGAL_OLD") && CSE_LOGIC_ENV("CSE_RA3_LEGAL_OLD")[0] == '1';
 	// (R11.2 (5)) and before the nuggets, whom the weapon affects (its RadiusDamageAffects, the original's 0x713950): not
 	// itself without SELF; an enemy only with ENEMIES; one like the shooter among its allies not with NOT_SIMILAR; one in
-	// the air not with NOT_AIRBORNE (the Spectrum tower's link at an enemy). GGC_RA3_AFFECTS_OLD=1: not looked at
-	const Bool affectsOld = GGC_LOGIC_ENV("GGC_RA3_AFFECTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_AFFECTS_OLD")[0] == '1';
+	// the air not with NOT_AIRBORNE (the Spectrum tower's link at an enemy). CSE_RA3_AFFECTS_OLD=1: not looked at
+	const Bool affectsOld = CSE_LOGIC_ENV("CSE_RA3_AFFECTS_OLD") && CSE_LOGIC_ENV("CSE_RA3_AFFECTS_OLD")[0] == '1';
 	const Bool hoverClickGate = RA3WeaponSet::ra3ForceAttackHoverClickOn() && !(source != nullptr && source->isKindOf(KINDOF_PROJECTILE));
 	const Bool forced = hoverClickGate ? (RA3WeaponSet::ra3ForceAttackFriendOn() && isForced)
 	                                   : RA3WeaponSet::ra3IsSourceForceAttacking(source, isForced);
@@ -2839,7 +2839,7 @@ Bool RA3WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *sou
 	{
 		// AFFECTS_WHOLE (747260 -> 713950, E1): all of 713950, as where it hits: no projectile without PROJECTILES, any MINE that is IMMOBILE, a
 		// TARGETABLE thing, a wall with IGNORE_WALL_RELATIONSHIP. Before (=1), Uprising's: the part below
-		const char *wholeOld = GGC_LOGIC_ENV("GGC_RA3_AFFECTS_WHOLE_OLD");
+		const char *wholeOld = CSE_LOGIC_ENV("CSE_RA3_AFFECTS_WHOLE_OLD");
 		if (!affectsOld && depth == 0 && source && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !m_ra3FromUprising &&
 				!(wholeOld != nullptr && wholeOld[0] == '1'))
 		{
@@ -2852,12 +2852,12 @@ Bool RA3WeaponTemplate::ra3EffectsRefuse(const Object *victim, const Object *sou
 			if (source == victim && !(affects & WEAPON_AFFECTS_SELF))
 				return TRUE;
 			const Relationship r = source->getRelationship(victim);
-			// OpenCNC (rules 4, Allies Playtest #4, GGC_RA3_FORCE_ATTACK_FRIEND_OLD: 0x713950 -> 0x6F9410 Mask_byCompare, E2)
+			// CustomSageEngine (rules 4, Allies Playtest #4, CSE_RA3_FORCE_ATTACK_FRIEND_OLD: 0x713950 -> 0x6F9410 Mask_byCompare, E2)
 			// when forced (lv1 & 1), Mask_byCompare returns true immediately, bypassing ALLIES / ENEMIES / NEUTRALS bits while
 			// preserving SELF, NOT_SIMILAR, and NOT_AIRBORNE checks.
 			if (!forced && r == ENEMIES && !(affects & WEAPON_AFFECTS_ENEMIES))
 				return TRUE;
-			// OpenCNC (rules 4, E272 12-18, FRIEND_WEAPON_TARGET: R52-79 = R52C-16, 713950 -> 6F9410, E2) an ally (other than self, handled
+			// CustomSageEngine (rules 4, E272 12-18, FRIEND_WEAPON_TARGET: R52-79 = R52C-16, 713950 -> 6F9410, E2) an ally (other than self, handled
 			// above) needs ALLIES in RadiusDamageAffects, so normal enemy-only weapons never get an attack cursor on friendlies
 			if (!forced && source != victim && r == ALLIES && !(affects & WEAPON_AFFECTS_ALLIES) && RA3WeaponSet::ra3FriendWeaponTargetOn())
 				return TRUE;

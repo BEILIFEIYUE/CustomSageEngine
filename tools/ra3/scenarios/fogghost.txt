@@ -3,9 +3,9 @@
 # observation post (in the fog, never seen: neutral) is taken by an enemy engineer: it still looks neutral, on the radar
 # too, until it is seen again. A civilian hotel the player saw (his dog by it, then killed) is destroyed in the fog: it is still drawn where it was (one never seen is not: the engine's ghost objects keep only what someone saw).
 # Then the map is revealed: the post the enemy's, the hotel gone. Data/Lua/tests/game/fogghost.lua checks the post's
-# picture (game.object(id).ghost) and the pick on it; pictures fogghost_* in VK8_DUMP_DIR. GGC_RA3_GHOSTS_OLD=1: the
+# picture (game.object(id).ghost) and the pick on it; pictures fogghost_* in VK8_DUMP_DIR. CSE_RA3_GHOSTS_OLD=1: the
 # buildings themselves drawn in the fog, as before (it fails). fogghost_edge: the edge of the sight of the player's base
-# (GGC_RA3_SHROUD_TEXELS=1: in the cells' steps, as before). Windowed: -win -xres 1280 -yres 720
+# (CSE_RA3_SHROUD_TEXELS=1: in the cells' steps, as before). Windowed: -win -xres 1280 -yres 720
 # -ra3skirmish map_mp_2_feasel1.
 
 faction: Allies Soviet

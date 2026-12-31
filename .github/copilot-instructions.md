@@ -2,14 +2,13 @@
 
 ## Project Overview
 
-This is the **GeneralsGameCode** project - a community-driven effort to fix and improve the classic RTS games *Command & Conquer: Generals* and *Zero Hour*. The codebase has been modernized from Visual Studio 6/C++98 to Visual Studio 2022/C++20 while maintaining retail compatibility.
+This is **CustomSageEngine** - a SAGE-engine workbench focused on **Red Alert 3 (and Uprising) only**, built on the GPL release of *Command & Conquer: Generals — Zero Hour* with a rebuilt SAGE 2.0 gameplay layer. The ZH-derived base classes remain as the engine skeleton, but Zero Hour game data is not a supported mode (startup refuses `INIZH.big`), and the C&C 3 / Kane's Wrath / C&C 4 layers have been removed.
 
 ## Architecture
 
-### Dual Game Structure
-- **Generals/**: Original C&C Generals (v1.08) codebase
-- **GeneralsMD/**: Zero Hour expansion (v1.04) codebase - **primary focus**
-- **Core/**: Shared game engine and libraries used by both games
+### Layer Structure
+- **GeneralsMD/**: the game-side tree - the ZH-derived base classes, the parallel `RA3*` gameplay layer (selected at runtime by `GlobalData::m_ra3Only`), and `RA3Base/` (the engine's own RA3 base data)
+- **Core/**: the engine base - shared game engine, the SAGE 2.0 asset/services layer (`Sage*`), and the Vulkan render device behind the Direct3D 8 interface
 
 ### Key Components
 - **Core/GameEngine/**: Base game engine with GameClient/GameLogic separation
@@ -20,7 +19,7 @@ This is the **GeneralsGameCode** project - a community-driven effort to fix and 
 
 ## Build System
 
-OpenCNC builds 64-bit Windows only, with xmake (the upstream CMake presets, VC6 and
+CustomSageEngine builds 64-bit Windows only, with xmake (the upstream CMake presets, VC6 and
 win32 builds were removed):
 
 ```bash
@@ -59,7 +58,7 @@ Common keywords: `@bugfix`, `@feature`, `@performance`, `@refactor`, `@tweak`, `
 ### Replay Compatibility Testing
 Located in `GeneralsReplays/` - critical for ensuring retail compatibility:
 ```bash
-generalszh.exe -jobs 4 -headless -replay subfolder/*.rep
+customsageengine.exe -jobs 4 -headless -replay subfolder/*.rep
 ```
 - Requires VC6 optimized build with RTS_BUILD_OPTION_DEBUG=OFF
 - Copies replays to `%USERPROFILE%/Documents/Command and Conquer Generals Zero Hour Data/Replays`

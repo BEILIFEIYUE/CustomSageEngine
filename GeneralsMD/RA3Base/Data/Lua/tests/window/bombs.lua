@@ -1,4 +1,4 @@
--- tests/window/bombs.lua -- OpenCNC (R10.10): the main menu's front bombs exploding (shell/wall.lua), to look at
+-- tests/window/bombs.lua -- CustomSageEngine (R10.10): the main menu's front bombs exploding (shell/wall.lua), to look at
 -- (-ra3ui tests/window/bombs, VK8_DUMP_DIR: the picture). The first one to explode: the log has each update of it
 -- ("bombs: <ms> ms: ..."): its state, timeline frame, place on the screen, rotation; a picture once it is above again
 -- (bombs_after; none before: taking one holds the game for a second). Then it quits.

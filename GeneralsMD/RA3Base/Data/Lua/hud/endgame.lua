@@ -1,4 +1,4 @@
--- hud/endgame.lua -- OpenCNC (R7.6): the end of the game (TacticalEndGameDialog), shown over the in-game interface
+-- hud/endgame.lua -- CustomSageEngine (R7.6): the end of the game (TacticalEndGameDialog), shown over the in-game interface
 -- once the game has ended for the local player (game.result()): his alliance won, he is out, or (an observer's) one
 -- alliance is left.
 --

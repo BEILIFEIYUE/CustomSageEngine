@@ -114,10 +114,10 @@ RA3DynamicsUpdate *RA3DynamicsUpdate::of( const Object *obj )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (a test aid, prints only) GGC_RAU_THROW_LOG=1
+/// (a test aid, prints only) CSE_RAU_THROW_LOG=1
 static Bool throwLog()
 {
-	static const Bool on = getenv( "GGC_RAU_THROW_LOG" ) != nullptr && getenv( "GGC_RAU_THROW_LOG" )[0] == '1';
+	static const Bool on = getenv( "CSE_RAU_THROW_LOG" ) != nullptr && getenv( "CSE_RAU_THROW_LOG" )[0] == '1';
 	return on;
 }
 
@@ -129,7 +129,7 @@ void RA3DynamicsUpdate::launch( const Coord3D &velocity, Real gravity, ObjectID 
 	m_thrower = thrower;
 	m_launched = TheGameLogic->getFrame();
 	m_flying = TRUE;
-	m_stepped = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RAU_THROWN_STEPS_OLD") );
+	m_stepped = RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RAU_THROWN_STEPS_OLD") );
 	m_step = velocity;
 	m_step.scale( 1.0f / (Real)LOGICFRAMES_PER_SECOND );		// (0x9217F0: by the step's length, +B0h)
 	RA3WeaponStatuses::set( getObject(), "DYNAMICS_SIMULATION_ACTIVE", TRUE );	// (status 74)
@@ -154,11 +154,11 @@ Bool RA3DynamicsUpdate::meets( const Object *other ) const
 
 //-------------------------------------------------------------------------------------------------
 /** what it runs into there (nullptr: nothing): not another one flying (Uprising's 0x7E8CB0: status 74, E2).
-	* GGC_RAU_THROWN_ALL_OLD=1: anything but its thrower and what has no collisions */
+	* CSE_RAU_THROWN_ALL_OLD=1: anything but its thrower and what has no collisions */
 Object *RA3DynamicsUpdate::touched( const Coord3D &at ) const
 {
 	const Object *obj = getObject();
-	const Bool byBodies = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RAU_THROWN_ALL_OLD") );
+	const Bool byBodies = RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RAU_THROWN_ALL_OLD") );
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( &at, obj->getGeometryInfo().getBoundingSphereRadius(),
 		FROM_BOUNDINGSPHERE_3D, nullptr, ITER_SORTED_NEAR_TO_FAR );
 	MemoryPoolObjectHolder hold( iter );
@@ -174,12 +174,12 @@ Object *RA3DynamicsUpdate::touched( const Coord3D &at ) const
 
 //-------------------------------------------------------------------------------------------------
 /** (8E1A20 -> 8DF570, E1; Uprising's 922180, 9227B0, E2) the ground these bodies meet is the height map alone, 10 a cell and 0.0390625 a
-	* step: no bridge and no water is in their world. GGC_RAU_THROWN_WATER_OLD=1: it stops on the water */
+	* step: no bridge and no water is in their world. CSE_RAU_THROWN_WATER_OLD=1: it stops on the water */
 static Real thrownFloor( const Coord3D &at, Coord3D *up )
 {
 	Real floor = TheTerrainLogic->getGroundHeight( at.x, at.y, up );
 	Real water = 0.0f;
-	const char *waterOld = GGC_LOGIC_ENV("GGC_RAU_THROWN_WATER_OLD");
+	const char *waterOld = CSE_LOGIC_ENV("CSE_RAU_THROWN_WATER_OLD");
 	if (waterOld != nullptr && waterOld[0] == '1' && TheTerrainLogic->isUnderwater( at.x, at.y, &water ) && water > floor)
 	{
 		floor = water;
@@ -237,7 +237,7 @@ UpdateSleepTime RA3DynamicsUpdate::stepOn()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RAU_THROWN_STEPS_OLD=1: along the parabola its speed was worked out for, and done with in the frame it touches
+/// CSE_RAU_THROWN_STEPS_OLD=1: along the parabola its speed was worked out for, and done with in the frame it touches
 UpdateSleepTime RA3DynamicsUpdate::update()
 {
 	if (!m_flying)

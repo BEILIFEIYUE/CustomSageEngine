@@ -1,5 +1,5 @@
 # Rules 4, the locomotor package (E102 11-30; claude_docs/locopkg_1130.md; r42_result_C-continued five-2, LC-2 / R42C-1):
-# GGC_RA3_LOCO_FORBID_OLD: a locomotor set's locomotors with a ForbiddenObjectStatus the object has are no candidates; none
+# CSE_RA3_LOCO_FORBID_OLD: a locomotor set's locomotors with a ForbiddenObjectStatus the object has are no candidates; none
 # left: the set is not taken, nothing changes (796890 / 7A9750, E1). The data's only ones: the Sea-Wing's water locomotors
 # (_Attacking, _LeavingFactory) forbid AIRBORNE_TARGET.
 # REPORT ONLY (lines of both ways, no package expectation): in ours nothing reaches it with the multiplayer data. s2, a

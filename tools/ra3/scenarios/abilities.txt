@@ -39,10 +39,10 @@ every 30: report ya c1 c2 c3 wb p1 p2 na gt
 40: expect p2 enabled
 # the snipe: into range, then the tank is empty
 # (12-25) 73FB70 -> 558D20 (E1): StartAbilityRange (500) to the edge of the target's circle (20 x 12: 23.3), looked at each frame on her way: she
-# stops at the first frame within 523.3. As before (GGC_RA3_ABILITY_MACHINE_OLD=1): to its middle
+# stops at the first frame within 523.3. As before (CSE_RA3_ABILITY_MACHINE_OLD=1): to its middle
 300: expect na distance gt < 523.4
-300: ifr4new GGC_RA3_ABILITY_MACHINE_OLD expect na distance gt > 500
-300: ifr4old GGC_RA3_ABILITY_MACHINE_OLD expect na distance gt < 520
+300: ifr4new CSE_RA3_ABILITY_MACHINE_OLD expect na distance gt > 500
+300: ifr4old CSE_RA3_ABILITY_MACHINE_OLD expect na distance gt < 520
 300: expect na moved > 150
 300: expect gt disabled UNMANNED
 300: expect gt owner neutral

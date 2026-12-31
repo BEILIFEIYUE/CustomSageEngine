@@ -1,4 +1,4 @@
--- cafe/checkbox.lua -- OpenCNC (R7.7): Red Alert 3's check box (std_MouseCheckBox, a Cafe2 component): the skirmish
+-- cafe/checkbox.lua -- CustomSageEngine (R7.7): Red Alert 3's check box (std_MouseCheckBox, a Cafe2 component): the skirmish
 -- screen's rules.
 --
 -- The screens place it as "std_MouseCheckBoxSymbol" (empty), the content its construct event names (m_contentSymbol:

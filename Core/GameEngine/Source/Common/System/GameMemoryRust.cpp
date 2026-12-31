@@ -41,7 +41,7 @@ static Bool theMainInitFlag = false;
 //-----------------------------------------------------------------------------
 static inline void *dmaAllocate(size_t size, int zero)
 {
-	void *p = ggc_dma_alloc(size, zero);
+	void *p = cse_dma_alloc(size, zero);
 	if (p == nullptr)
 		throw ERROR_OUT_OF_MEMORY;
 	return p;
@@ -52,7 +52,7 @@ void initMemoryManager()
 {
 	// The pool library initialises itself on first use (often before main, from the first
 	// operator new); this just makes sure it has happened.
-	ggc_mem_init();
+	cse_mem_init();
 	theMainInitFlag = true;
 }
 
@@ -70,9 +70,9 @@ void shutdownMemoryManager()
 	// whenever memory had been allocated before main, which is always the case.)
 	theMainInitFlag = false;
 
-	// Set GGC_MEM_REPORT=<path without extension> to get the pool usage report
+	// Set CSE_MEM_REPORT=<path without extension> to get the pool usage report
 	// (<path>.csv) at shutdown in any build configuration.
-	if (const char *report = getenv("GGC_MEM_REPORT"))
+	if (const char *report = getenv("CSE_MEM_REPORT"))
 		TheMemoryPoolFactory->memoryPoolUsageReport(report);
 }
 
@@ -84,12 +84,12 @@ void *operator new(size_t size)																	{ return dmaAllocate(size, 1); }
 void *operator new[](size_t size)																{ return dmaAllocate(size, 1); }
 void *operator new(size_t size, const char *, int)							{ return dmaAllocate(size, 1); }
 void *operator new[](size_t size, const char *, int)						{ return dmaAllocate(size, 1); }
-void operator delete(void *p)																		{ ggc_dma_free(p); }
-void operator delete(void *p, size_t)														{ ggc_dma_free(p); }
-void operator delete[](void *p)																	{ ggc_dma_free(p); }
-void operator delete[](void *p, size_t)													{ ggc_dma_free(p); }
-void operator delete(void *p, const char *, int)								{ ggc_dma_free(p); }
-void operator delete[](void *p, const char *, int)							{ ggc_dma_free(p); }
+void operator delete(void *p)																		{ cse_dma_free(p); }
+void operator delete(void *p, size_t)														{ cse_dma_free(p); }
+void operator delete[](void *p)																	{ cse_dma_free(p); }
+void operator delete[](void *p, size_t)													{ cse_dma_free(p); }
+void operator delete(void *p, const char *, int)								{ cse_dma_free(p); }
+void operator delete[](void *p, const char *, int)							{ cse_dma_free(p); }
 
 //-----------------------------------------------------------------------------
 void *STLSpecialAlloc::allocate(size_t __n)
@@ -100,7 +100,7 @@ void *STLSpecialAlloc::allocate(size_t __n)
 //-----------------------------------------------------------------------------
 void STLSpecialAlloc::deallocate(void *__p, size_t)
 {
-	ggc_dma_free(__p);
+	cse_dma_free(__p);
 }
 
 //-----------------------------------------------------------------------------
@@ -154,15 +154,15 @@ void MemoryPoolFactory::memoryPoolUsageReport(const char *filename, FILE *append
 	}
 
 	fprintf(fp, "Pool,BlockSize,Initial,Overflow,Used,Peak,Total,Blobs\n");
-	const Int count = ggc_pool_count();
+	const Int count = cse_pool_count();
 	for (Int i = 0; i < count; ++i)
 	{
-		const GgcPool *pool = ggc_pool_at(i);
+		const GgcPool *pool = cse_pool_at(i);
 		GgcPoolStats s;
-		ggc_pool_stats(pool, &s);
-		fprintf(fp, "%s,%d,%d,%d,%d,%d,%d,%d\n", ggc_pool_name(pool), s.blockSize, s.initial, s.overflow, s.used, s.peak, s.total, s.blobs);
+		cse_pool_stats(pool, &s);
+		fprintf(fp, "%s,%d,%d,%d,%d,%d,%d,%d\n", cse_pool_name(pool), s.blockSize, s.initial, s.overflow, s.used, s.peak, s.total, s.blobs);
 	}
-	fprintf(fp, "Unpooled Large Blocks (>1024 bytes) in use,%d\n", ggc_dma_raw_blocks());
+	fprintf(fp, "Unpooled Large Blocks (>1024 bytes) in use,%d\n", cse_dma_raw_blocks());
 
 	if (appendToFileInstead == nullptr)
 		fclose(fp);
@@ -174,12 +174,12 @@ void MemoryPoolFactory::memoryPoolUsageReport(const char *filename, FILE *append
 static void reportPool(const GgcPool *pool, FILE *fp)
 {
 	GgcPoolStats s;
-	ggc_pool_stats(pool, &s);
+	cse_pool_stats(pool, &s);
 	if (fp)
 		fprintf(fp, "%-40s size %5d  init %6d  ovf %6d  used %6d  peak %6d  total %6d  blobs %3d\n",
-			ggc_pool_name(pool), s.blockSize, s.initial, s.overflow, s.used, s.peak, s.total, s.blobs);
+			cse_pool_name(pool), s.blockSize, s.initial, s.overflow, s.used, s.peak, s.total, s.blobs);
 	DEBUG_LOG(("%-40s size %5d  init %6d  ovf %6d  used %6d  peak %6d  total %6d  blobs %3d",
-		ggc_pool_name(pool), s.blockSize, s.initial, s.overflow, s.used, s.peak, s.total, s.blobs));
+		cse_pool_name(pool), s.blockSize, s.initial, s.overflow, s.used, s.peak, s.total, s.blobs));
 }
 
 void MemoryPool::debugPoolInfoReport(MemoryPool *pool, FILE *fp)
@@ -215,12 +215,12 @@ void DynamicMemoryAllocator::debugDmaInfoReport(FILE *fp)
 {
 	for (Int i = 0; i < getDmaMemoryPoolCount(); ++i)
 		reportPool((const GgcPool *)getNthDmaMemoryPool(i), fp);
-	DEBUG_LOG(("Unpooled large blocks in use: %d", ggc_dma_raw_blocks()));
+	DEBUG_LOG(("Unpooled large blocks in use: %d", cse_dma_raw_blocks()));
 }
 
 Int DynamicMemoryAllocator::debugDmaReportLeaks()
 {
-	Int leaks = ggc_dma_raw_blocks();
+	Int leaks = cse_dma_raw_blocks();
 	for (Int i = 0; i < getDmaMemoryPoolCount(); ++i)
 		leaks += getNthDmaMemoryPool(i)->getUsedBlockCount();
 	return leaks;
@@ -238,7 +238,7 @@ void MemoryPoolFactory::debugMemoryReport(Int flags, Int startCheckpoint, Int en
 {
 	const Int count = getMemoryPoolCount();
 	if (flags & REPORT_FACTORYINFO)
-		DEBUG_LOG(("------ Memory pools: %d pools, %d unpooled large blocks", count, ggc_dma_raw_blocks()));
+		DEBUG_LOG(("------ Memory pools: %d pools, %d unpooled large blocks", count, cse_dma_raw_blocks()));
 	for (Int i = 0; i < count; ++i)
 	{
 		MemoryPool *pool = getNthMemoryPool(i);

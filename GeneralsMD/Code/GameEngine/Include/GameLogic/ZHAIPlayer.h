@@ -114,7 +114,7 @@ public:
 	Bool includesADozer();		///< Returns true if the team includes a dozer unit.
 	Bool areBuildsComplete();	///< Returns true if all units in factories have finished building.
 	void disband();						///< Disbands the team (moves units into the default team).
-	void disband( Team *newTeam );	///< OpenCNC: moves them into this one; none: they stay where they are
+	void disband( Team *newTeam );	///< CustomSageEngine: moves them into this one; none: they stay where they are
 	void stopQueueing() {m_stopQueueing=true;} ///< Stops building new units, just finishes current.
 
 public:
@@ -193,7 +193,7 @@ protected:
 	virtual void processTeamBuilding();		///< do team-building behaviors
  	static Int getPlayerSuperweaponValue( Coord3D *center, Int playerNdx, Real radius, Bool includeMilitaryUnits = TRUE );
 
-	// OpenCNC: what gathers and holds supplies, for a game whose supply sources are other modules
+	// CustomSageEngine: what gathers and holds supplies, for a game whose supply sources are other modules
 	virtual Bool getSupplySourceBoxes( Object *source, Int *boxes ) const;	///< the boxes a supply source has left; false: it is none
 	virtual Bool hasUncountedSupplies( Object *source ) const {return false;}	///< it still gives something with no boxes left
 	virtual Bool isSupplyCenter( Object *bldg ) const;	///< the building takes supplies in

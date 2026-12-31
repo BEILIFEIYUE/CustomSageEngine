@@ -58,7 +58,7 @@
 //-------------------------------------------------------------------------------------------------
 Bool CC3Radar::radarOn()
 {
-	const char *v = getenv( "GGC_CC3_RADAR_OLD" );
+	const char *v = getenv( "CSE_CC3_RADAR_OLD" );
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only &&
 	       TheSageAssetManager != nullptr && Sage::structuredGame( TheSageAssetManager->game() ) &&
 	       !(v != nullptr && v[ 0 ] == '1');

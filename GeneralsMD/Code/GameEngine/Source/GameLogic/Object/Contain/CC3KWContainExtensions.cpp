@@ -252,7 +252,7 @@ Bool CC3KWContainExtensions::kwContainUpgradeOn()
 {
 	if (!Sage::tiberiumGame())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV( "GGC_KW_CONTAIN_UPGRADE_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_KW_CONTAIN_UPGRADE_OLD" );
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -261,7 +261,7 @@ Bool CC3KWContainExtensions::kwStatusContainedOn()
 {
 	if (!Sage::tiberiumGame())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV( "GGC_KW_STATUS_CONTAINED_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_KW_STATUS_CONTAINED_OLD" );
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -270,7 +270,7 @@ Bool CC3KWContainExtensions::kwHordeExtOn()
 {
 	if (!Sage::tiberiumGame())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV( "GGC_KW_HORDE_EXT_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_KW_HORDE_EXT_OLD" );
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -710,7 +710,7 @@ Int CC3KWContainExtensions::resolveTransportContainMax(
 
 //-------------------------------------------------------------------------------------------------
 /** KW 1.02 0x0065DF27 (upgradeImplementation) & 0x0065DFB8 (undoUpgrade):
-	* Iterates container->getContain()->getContainedItemsList() (plus squad members in OpenCNC
+	* Iterates container->getContain()->getContainedItemsList() (plus squad members in CustomSageEngine
 	* CC3HordeTransportContain) and applies or undoes StatusToSet / StatusToClear on each passenger.
 	*/
 void CC3KWContainExtensions::applyStatusBitsToContained(
@@ -757,7 +757,7 @@ void CC3KWContainExtensions::applyStatusBitsToContained(
 		}
 	}
 
-	// Refresh OpenCNC RA3OpenContain firing permission & garrison firepoints when CAN_ATTACK changes
+	// Refresh CustomSageEngine RA3OpenContain firing permission & garrison firepoints when CAN_ATTACK changes
 	// (e.g. NODBunkerTruck deploying with Upgrade_DeployNODBunkerTruck while squads are already inside).
 	const Bool grantsCanAttack = (!isUndo && setHasCanAttack) || (isUndo && clearHasCanAttack);
 	const Bool revokesCanAttack = (!isUndo && clearHasCanAttack) || (isUndo && setHasCanAttack);
@@ -815,7 +815,7 @@ void CC3KWContainExtensions::applyStatusMasksToContained(
 /** KW 1.02 0x00673B88 (called from 0x0068C2AB at 0x0068C4C6 when the entire squad dies):
 	* Checks RequiredStatus on squad (plus fallback check on lastDeadMember for per-soldier area
 	* weapon nuggets such as RedemptionTriggerWeapon -> AttributeModifier_Redemption -> PARACHUTING
-	* in OpenCNC), syncs squad position to the final member's death location, and spawns each OCL
+	* in CustomSageEngine), syncs squad position to the final member's death location, and spawns each OCL
 	* with primaryObj = squad so spawned units (NODCyborgInfantrySquad) belong to squad->getTeam().
 	*/
 void CC3KWContainExtensions::triggerHordeOnDeathBehaviors(

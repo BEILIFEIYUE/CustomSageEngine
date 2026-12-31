@@ -17,7 +17,7 @@
 */
 
 // RA3UnitCrateCollideOld.inl -- what a crate did before 1.12's was read: Command & Conquer 3's, and Red Alert 3's
-// with GGC_RA3_CRATE_PICKUP_OLD=1 (who may have it) or GGC_RA3_CRATE_EFFECT_OLD=1 (what it does).
+// with CSE_RA3_CRATE_PICKUP_OLD=1 (who may have it) or CSE_RA3_CRATE_EFFECT_OLD=1 (what it does).
 // Included by RA3UnitCrateCollide.cpp.
 
 #pragma once
@@ -27,7 +27,7 @@ Bool RA3UnitCrateCollide::executeCrateBehaviorOld(Object *other)
 {
 	const UnsignedInt unitCount = getRA3UnitCrateCollideModuleData()->m_unitCount;
 	const ThingTemplate *unitType = TheThingFactory->findTemplate(getRA3UnitCrateCollideModuleData()->m_unitType);
-	const char *crateOld = GGC_LOGIC_ENV("GGC_RA3_CRATE_PARITY_OLD");
+	const char *crateOld = CSE_LOGIC_ENV("CSE_RA3_CRATE_PARITY_OLD");
 	const Bool ra3Crate = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1');
 	if (unitType == nullptr && ra3Crate && other != nullptr)
 		unitType = other->getTemplate();

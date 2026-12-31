@@ -48,14 +48,14 @@ static RA3OCLMonitorUpdate *findOCLMonitorModule(const Object *obj)
 
 static Bool ra3MonitorWeaponTargetOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MONITOR_WEAPON_TARGET_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MONITOR_WEAPON_TARGET_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
-/// the AI that has 1.12's target record; nullptr: none. GGC_RA3_MONITOR_CHOSEN_OLD=1: as if none had: its AI's victim, else what its weapons are aimed at
+/// the AI that has 1.12's target record; nullptr: none. CSE_RA3_MONITOR_CHOSEN_OLD=1: as if none had: its AI's victim, else what its weapons are aimed at
 static const RA3AIUpdateInterface *ra3Chooses(const Object *master)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MONITOR_CHOSEN_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MONITOR_CHOSEN_OLD");
 	const AIUpdateInterface *ai = master != nullptr && ra3MonitorWeaponTargetOn() && !(old != nullptr && old[0] == '1') ? master->getAI() : nullptr;
 	const RA3AIUpdateInterface *own = ai != nullptr ? RA3AIUpdateInterface::fromAI(ai) : nullptr;
 	return own != nullptr && own->ra3TargetRecord() != nullptr ? own : nullptr;
@@ -104,7 +104,7 @@ RA3OCLMonitorUpdate::~RA3OCLMonitorUpdate() {}
 
 Bool RA3OCLMonitorUpdate::ra3MonitorOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_OCLMONITOR_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_OCLMONITOR_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -133,7 +133,7 @@ void RA3OCLMonitorUpdate::ra3MonitorFiringOff(Object *master)
 	RA3OCLMonitorUpdate *mod = findOCLMonitorModule(master);
 	if (mod == nullptr || mod->m_watched.empty() || mod->m_monitorDue == 0 || !ra3MonitorOn())
 		return;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MONITOR_SAME_FRAME_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MONITOR_SAME_FRAME_OLD");
 	if (old != nullptr && old[0] == '1')
 		return;
 	mod->m_monitorDue = mod->monitorStep();
@@ -167,10 +167,10 @@ Bool RA3OCLMonitorUpdate::ra3DisabledNow() const
 	return FALSE;
 }
 
-/// GGC_RA3_MONITOR_AT_ONCE_OLD=1: what it made is let go when it looks next, a frame later; not at all once it is gone itself
+/// CSE_RA3_MONITOR_AT_ONCE_OLD=1: what it made is let go when it looks next, a frame later; not at all once it is gone itself
 static Bool ra3LetsGoAtOnce()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MONITOR_AT_ONCE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MONITOR_AT_ONCE_OLD");
 	return RA3OCLMonitorUpdate::ra3MonitorOn() && !(old != nullptr && old[0] == '1');
 }
 

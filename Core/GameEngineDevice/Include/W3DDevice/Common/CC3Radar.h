@@ -44,7 +44,7 @@ protected:
 	virtual Bool drawOwnLook( const ICoord2D &ul, const ICoord2D &lr ) override;
 
 private:
-	// CC3 1.9 IDA retail minimap / radar layers (GGC_CC3_RADAR_OLD):
+	// CC3 1.9 IDA retail minimap / radar layers (CSE_CC3_RADAR_OLD):
 	// Terrain (0x007E9B01 / 0x00A15D75 / 0x00A0F53A), 128x128 ObjectsTexture (0x00A19DAC / 0x00A19C38 / 0x00A18A03 / 0x00A199B4),
 	// Shroud (0x007E9796), Ping (0x007E7837), RadarViewBoxEdge mitered trapezoid (0x007E8A02 / 0x007E8820 / 0x007E854E),
 	// and jammed TV static scanlines (0x007D32C1 / 0x007E8319).

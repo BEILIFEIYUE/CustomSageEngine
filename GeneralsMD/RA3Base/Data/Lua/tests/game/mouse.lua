@@ -1,4 +1,4 @@
--- tests/game/mouse.lua -- OpenCNC (R10.1): orders with the mouse as Windows sends it (ui.input.win32: the messages posted
+-- tests/game/mouse.lua -- CustomSageEngine (R10.1): orders with the mouse as Windows sends it (ui.input.win32: the messages posted
 -- to the game's window). A press and its release are frames apart, as a person's are (the frame rate limited: about
 -- 130 ms), and the release two pixels off the press. (ui.input.gameClick's press and release come at the same
 -- millisecond at the same pixel: such a click was a click even while the game took every real one for a drag.) The

@@ -189,7 +189,7 @@ void RA3FXParticleDrawLightning::drawBatch(const RA3FXParticleSystem *const *sys
 		}
 
 		static std::set<const RA3FXParticleSystemTemplate *> logged;
-		if (getenv("GGC_RA3_PARTICLES") && logged.insert(&t).second)
+		if (getenv("CSE_RA3_PARTICLES") && logged.insert(&t).second)
 		{
 			fprintf(stderr, "[ra3particles] %s: bolt of %u points, %.1f long (%s), waves %.1f %.2f %.2f / %.1f %.2f %.2f at %.2f, colour "
 			        "%.2f %.2f %.2f %.2f\n",

@@ -1,12 +1,12 @@
 # Phase 1B-2 positive/negative matrix scenario (rules 4, map_mp_2_feasel1)
 # Tests:
-#   1. GGC_RA3_CLIENT_VISUAL_1B2_OLD (PlayerPowerManagerBehavior::OnAvailableEvaEvent 0x71CF70 on protocol purchase)
-#   2. GGC_RA3_CONTEST_GARRISON_OLD (ContestableGarrisonContain 0x71F2A0/0x750180/0x7C5850/0x751350: CAN_CONTEST_GARRISON
+#   1. CSE_RA3_CLIENT_VISUAL_1B2_OLD (PlayerPowerManagerBehavior::OnAvailableEvaEvent 0x71CF70 on protocol purchase)
+#   2. CSE_RA3_CONTEST_GARRISON_OLD (ContestableGarrisonContain 0x71F2A0/0x750180/0x7C5850/0x751350: CAN_CONTEST_GARRISON
 #      Riot-Shield Peacekeeper entering full 5/5 enemy-garrisoned civilian building with 1-for-1 mutual death leaving 4
 #      occupants inside, blocked without Riot Shield and blocked when container has UNDER_IRON_CURTAIN)
-#   3. GGC_RA3_HARPOON_KEEPALIVE_OLD (GrapplingHookUpdate 0x7CD250: CrusherLevel > CrushableLevel gate skipping instant
+#   3. CSE_RA3_HARPOON_KEEPALIVE_OLD (GrapplingHookUpdate 0x7CD250: CrusherLevel > CrushableLevel gate skipping instant
 #      999999-damage SingleFireWeapon against CrushableLevel=31 Apocalypse while grinding, vs crushing CrushableLevel=20 Guardian)
-#   4. GGC_RA3_REVEAL_SHROUD_FIRE_OLD (WeaponTemplate::RevealShroudOnFire=true revealing firing enemy V4 in shroud)
+#   4. CSE_RA3_REVEAL_SHROUD_FIRE_OLD (WeaponTemplate::RevealShroudOnFire=true revealing firing enemy V4 in shroud)
 # Map: -ra3skirmish map_mp_2_feasel1
 timebase: 15
 faction: Allies Soviet
@@ -78,12 +78,12 @@ faction: Allies Soviet
 # RevealShroudOnFire check & OnAvailableEvaEvent check after next Eva look (t=25):
 20: expect ev4 unseen
 22: ev4 attack pp
-25: ifr4new GGC_RA3_CLIENT_VISUAL_1B2_OLD expect evaasked HighTechnologyUpgradeAuthorized = 1
-25: ifr4old GGC_RA3_CLIENT_VISUAL_1B2_OLD expect evaasked HighTechnologyUpgradeAuthorized = 0
-25: ifr4new GGC_RA3_CLIENT_VISUAL_1B2_OLD expect evaasked AdvancedAeronauticsUpgradeAuthorized = 1
-25: ifr4old GGC_RA3_CLIENT_VISUAL_1B2_OLD expect evaasked AdvancedAeronauticsUpgradeAuthorized = 0
-85: ifr4new GGC_RA3_REVEAL_SHROUD_FIRE_OLD expect ev4 seen
-85: ifr4old GGC_RA3_REVEAL_SHROUD_FIRE_OLD expect ev4 unseen
+25: ifr4new CSE_RA3_CLIENT_VISUAL_1B2_OLD expect evaasked HighTechnologyUpgradeAuthorized = 1
+25: ifr4old CSE_RA3_CLIENT_VISUAL_1B2_OLD expect evaasked HighTechnologyUpgradeAuthorized = 0
+25: ifr4new CSE_RA3_CLIENT_VISUAL_1B2_OLD expect evaasked AdvancedAeronauticsUpgradeAuthorized = 1
+25: ifr4old CSE_RA3_CLIENT_VISUAL_1B2_OLD expect evaasked AdvancedAeronauticsUpgradeAuthorized = 0
+85: ifr4new CSE_RA3_REVEAL_SHROUD_FIRE_OLD expect ev4 seen
+85: ifr4old CSE_RA3_REVEAL_SHROUD_FIRE_OLD expect ev4 unseen
 90: ev4 stop
 
 # At t=130: h1 has 5 enemy Conscripts (full!), h2 has 1 enemy Conscript; cast enemy Iron Curtain on h2
@@ -103,10 +103,10 @@ faction: Allies Soviet
 146: expect pk2 cannotenter h2
 146: expect pk2 maynotenter h2
 # - Positive: Riot-Shield Peacekeeper CAN contest full (5/5) enemy h1 under new, blocked under =1
-146: ifr4new GGC_RA3_CONTEST_GARRISON_OLD expect pk1 canenter h1
-146: ifr4new GGC_RA3_CONTEST_GARRISON_OLD expect pk1 mayenter h1
-146: ifr4old GGC_RA3_CONTEST_GARRISON_OLD expect pk1 cannotenter h1
-146: ifr4old GGC_RA3_CONTEST_GARRISON_OLD expect pk1 maynotenter h1
+146: ifr4new CSE_RA3_CONTEST_GARRISON_OLD expect pk1 canenter h1
+146: ifr4new CSE_RA3_CONTEST_GARRISON_OLD expect pk1 mayenter h1
+146: ifr4old CSE_RA3_CONTEST_GARRISON_OLD expect pk1 cannotenter h1
+146: ifr4old CSE_RA3_CONTEST_GARRISON_OLD expect pk1 maynotenter h1
 148: pk1 enter h1
 
 # Harpoon CrusherLevel (30) vs CrushableLevel check at t=160:
@@ -114,15 +114,15 @@ faction: Allies Soviet
 160: expect egt dead
 # - Uncrushable target: Apocalypse Tank (CrushableLevel=31 > 30) skips SingleFireWeapon under new (alive, damaged by grind)
 #   whereas under =1 SingleFireWeapon (999999 CRUSH) killed it 1s after arrival!
-160: ifr4new GGC_RA3_HARPOON_KEEPALIVE_OLD expect eap alive
-160: ifr4new GGC_RA3_HARPOON_KEEPALIVE_OLD expect eap health < 2900
-160: ifr4old GGC_RA3_HARPOON_KEEPALIVE_OLD expect eap dead
+160: ifr4new CSE_RA3_HARPOON_KEEPALIVE_OLD expect eap alive
+160: ifr4new CSE_RA3_HARPOON_KEEPALIVE_OLD expect eap health < 2900
+160: ifr4old CSE_RA3_HARPOON_KEEPALIVE_OLD expect eap dead
 
 # By t=250: pk1 has entered h1 under new and mutually killed 1 occupant (pk1 dead, h1 passengers = 4, still enemy);
 # under =1 pk1 could not enter (pk1 alive, h1 passengers = 5)
-250: ifr4new GGC_RA3_CONTEST_GARRISON_OLD expect pk1 dead
-250: ifr4new GGC_RA3_CONTEST_GARRISON_OLD expect h1 passengers = 4
-250: ifr4new GGC_RA3_CONTEST_GARRISON_OLD expect h1 owner enemy
-250: ifr4old GGC_RA3_CONTEST_GARRISON_OLD expect pk1 alive
-250: ifr4old GGC_RA3_CONTEST_GARRISON_OLD expect h1 passengers = 5
+250: ifr4new CSE_RA3_CONTEST_GARRISON_OLD expect pk1 dead
+250: ifr4new CSE_RA3_CONTEST_GARRISON_OLD expect h1 passengers = 4
+250: ifr4new CSE_RA3_CONTEST_GARRISON_OLD expect h1 owner enemy
+250: ifr4old CSE_RA3_CONTEST_GARRISON_OLD expect pk1 alive
+250: ifr4old CSE_RA3_CONTEST_GARRISON_OLD expect h1 passengers = 5
 260: quit

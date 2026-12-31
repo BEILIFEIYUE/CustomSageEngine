@@ -18,7 +18,7 @@
 
 // FILE: SageOldCells.h ////////////////////////////////////////////////////////////////////////////
 // Desc:   the SAGE games' pathfinder with Zero Hour's cells of 10 beside Red Alert 3's of 20: Command & Conquer 3's and Kane's Wrath's (their
-//         cells are 10 wide), Command & Conquer 4's walls, and a game that goes back to an old way (a GGC_*_OLD switch). Red Alert 3's and
+//         cells are 10 wide), Command & Conquer 4's walls, and a game that goes back to an old way (a CSE_*_OLD switch). Red Alert 3's and
 //         Uprising's own is RA3Pathfinder, which has none of this
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -178,7 +178,7 @@ protected:
 	Path *findClosestHierarchicalPath( Bool isHuman, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to, Bool crusher);
 	Bool checkForTarget(const Object *obj, 	Int cellX, Int cellY, const Weapon *weapon, const Object *victim, const Coord3D *victimPos, Int iRadius, Bool center,Coord3D *dest) ;
 	Path *findNavMeshAttackPath(const Object *obj, const Coord3D *from, const Object *victim, const Coord3D *victimPos,
-		const Weapon *weapon, Int radius, Bool centerInCell);	///< OpenCNC (new pathfinding): the navmesh's attack path, or null
+		const Weapon *weapon, Int radius, Bool centerInCell);	///< CustomSageEngine (new pathfinding): the navmesh's attack path, or null
 	enum {NO_ATTACK=0};
 	Int checkPathCost(Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to);
 	void tightenPath(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *from, const Coord3D *to);
@@ -193,7 +193,7 @@ protected:
 	static Int tightenPathCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
 	static Int groundCellsCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
 	static Int moveAlliesDestinationCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
-	void noteWalkabilityChange( Object *obj, Bool insert );	///< OpenCNC: its cells change: the navmesh tiles, the flow fields
+	void noteWalkabilityChange( Object *obj, Bool insert );	///< CustomSageEngine: its cells change: the navmesh tiles, the flow fields
 	Path *buildGroundPath( Bool isCrusher,const Coord3D *fromPos, PathfindCell *goalCell, Bool center, Int pathDiameter );	///< Work backwards from goal cell to construct final path
 	Path *buildHierarchicalPath( const Coord3D *fromPos, PathfindCell *goalCell);	///< Work backwards from goal cell to construct final path
 	void  prependCells( Path *path, const Coord3D *fromPos, PathfindCell *goalCell, Bool center ); ///< Add pathfind cells to a path.
@@ -218,12 +218,12 @@ protected:
 	void oldNewMap();
 	void oldChangeBridgeState( PathfindLayerEnum layer, Bool repaired );
 
-	// OpenCNC (push E change 1, round 25 A section 8.1 / 8.3): Red Alert 3's NORMAL search's open list (a
+	// CustomSageEngine (push E change 1, round 25 A section 8.1 / 8.3): Red Alert 3's NORMAL search's open list (a
 	// binary heap with its own tie rules) and an extend's seeds. Not saved
 	struct RA3HeapEntry { UnsignedInt key; PathfindCell *cell; };
 	struct RA3TerrainLineInfo { Bool isCrusher; LocomotorSurfaceTypeMask surfaces; Int radius; Bool centerInCell; Bool allowPinched;
 		Bool exempt; Int exemptRX; Int exemptRY; };
-	// OpenCNC (round 25 C b4, E1: 6ABD90 saves, 6AB380 / 6AB630 resume): a cut hierarchical search's lists, by the unit
+	// CustomSageEngine (round 25 C b4, E1: 6ABD90 saves, 6AB380 / 6AB630 resume): a cut hierarchical search's lists, by the unit
 	// that asked (the original keeps them on the request: ours on the pathfinder by the unit's ID); not saved
 	struct RA3HierResumeCell { Int x, y, px, py; PathfindLayerEnum layer, playerLayer; Bool hasParent; UnsignedInt cost, total; };
 	struct RA3HierResume { Int goalX, goalY; PathfindLayerEnum goalLayer; std::vector<RA3HierResumeCell> open, closed;
@@ -234,7 +234,7 @@ protected:
 	void ra3OptimizePath( const Object *obj, Path *path );
 	static Int ra3TerrainLineCallback( Pathfinder *pf, PathfindCell *from, PathfindCell *to, Int to_x, Int to_y, void *userData );
  	static Int examineCellsCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
-	/// (OpenCNC, Red Alert 3, bridges, 23.7.1) ra3WaterOnly: a bridge's centre piece or end cap: its water cells alone (6A7900)
+	/// (CustomSageEngine, Red Alert 3, bridges, 23.7.1) ra3WaterOnly: a bridge's centre piece or end cap: its water cells alone (6A7900)
 	void internal_classifyObjectFootprint( Object *obj, Bool insert, Bool ra3WaterOnly);	///< Classify the cells under the given object If 'insert' is true, object is being added If 'insert' is false, object is being removed
 	/// (round 26 B 8.1) the original's MOVE AWAY FROM search (C18B60) on its cells
 	Path *ra3MoveAwaySearch( Object *obj, Object *asker, Path *askerPath, Path *path2 );
@@ -247,7 +247,7 @@ protected:
 	PathfindCell *ra3SeedSearch( PathfindCell *unitCell, PathfindCell *goalCell, Bool centerInCell );
 	void ra3BeginSearch( Real capScale, PathfindCell *start, Bool trackBest );
 	/// (path cap, p05f gap i) findClosestPath at the cap takes its best cell by the hierarchical route (6AEA20's rule);
-	/// GGC_RA3_PATHCAP_CLOSEST_OLD=1: Generals' closest cell, as before
+	/// CSE_RA3_PATHCAP_CLOSEST_OLD=1: Generals' closest cell, as before
 	static Bool ra3ClosestByRoute();
 	Bool ra3CapReached() const { return m_ra3CapOn && m_ra3FrameCount - m_ra3SearchStart >= m_ra3Cap; }
 	void ra3NoteBest( const Object *obj, PathfindCell *cell, const PathfindCell *goalCell, Int radius, Bool centerInCell,
@@ -258,21 +258,21 @@ protected:
 	/// k-2 .. k+1) (from < 0: all); dist: its distance off that segment; nodeZ: the segment's start height; -1 without a route
 	Int ra3RouteProgress( Int from, const Coord3D &pos, Real &dist, Real &nodeZ );
 	/// (round 25 C b3, E1: 68C0C0) the start's progress: the window round the segment that ends at the route node nearest the
-	/// start (within 20 in height); GGC_RA3_START_PROGRESS_OLD=1: the whole route (ra3RouteProgress(-1))
+	/// start (within 20 in height); CSE_RA3_START_PROGRESS_OLD=1: the whole route (ra3RouteProgress(-1))
 	Int ra3StartProgress( const Coord3D &from, Real &dist, Real &nodeZ );
-	/// (round 25 C b1 / b3) GGC_RA3_ROUTE_WINDOW_OLD=1 / GGC_RA3_START_PROGRESS_OLD=1
+	/// (round 25 C b1 / b3) CSE_RA3_ROUTE_WINDOW_OLD=1 / CSE_RA3_START_PROGRESS_OLD=1
 	static Bool ra3RouteWindowOld();
 	static Bool ra3StartProgressOld();
 	/// the segment a progress is on (b3's scale: less 2)
 	static Int ra3ProgressSegment( Int p ) { return p / 64 - (ra3StartProgressOld() ? 0 : 2); }
-	/// (aiwalls) GGC_RA3_HIER24_OLD=1: the route rules before round 24 (ra3RouteIndex)
+	/// (aiwalls) CSE_RA3_HIER24_OLD=1: the route rules before round 24 (ra3RouteIndex)
 	static Bool ra3Hier24Old();
 	/// (aiwalls step 1) a new cell's progress from its parent's (a cell changing layers keeps the parent's)
 	void ra3SetCellProgress( PathfindCell *cell, PathfindCell *parent, Bool centerInCell );
 	/// (aiwalls step 2, round 24 C (a) 2) the corridor's cost of stepping from parent to cell (cell at x, y): d off the
 	/// route in Red Alert 3 cells over 10: (d - 10) x 100; within 3 and further along: -5 (returned as a signed amount)
 	Int ra3CorridorCost( PathfindCell *parent, Int x, Int y, PathfindLayerEnum layer, Bool centerInCell );
-	/// (round 25 C b4) GGC_RA3_HIER_RESUME_OLD=1: a cut hierarchical search starts afresh next time
+	/// (round 25 C b4) CSE_RA3_HIER_RESUME_OLD=1: a cut hierarchical search starts afresh next time
 	static Bool ra3HierResumeOld();
 	static Int linePassableCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
 	static Int attackBlockedByObstacleCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);

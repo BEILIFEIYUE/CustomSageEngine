@@ -1,4 +1,4 @@
--- shell/postgame.lua -- OpenCNC (R7.7): the statistics after a game (fem_m_postgameRoundup, Red Alert 3's skirmish and
+-- shell/postgame.lua -- CustomSageEngine (R7.7): the statistics after a game (fem_m_postgameRoundup, Red Alert 3's skirmish and
 -- multiplayer roundup: STATISTICS), the controller of the screen "postgame", shown once a game has been left (main.lua).
 --
 -- The screen, and what its class (fem_m_postgameRoundup) did, done here with the game's record of the game
@@ -66,7 +66,7 @@ local function retailStatsOn()
     return game.postgameStatsOn()
   end
   if game and game.ruleSwitch then
-    return game.ruleSwitch("GGC_RA3_POSTGAME_STATS_OLD")
+    return game.ruleSwitch("CSE_RA3_POSTGAME_STATS_OLD")
   end
   return true
 end
@@ -88,7 +88,7 @@ local function compact(v)
   return tostring(math.floor(v))
 end
 
--- Legacy 11-row table (GGC_RA3_POSTGAME_STATS_OLD=1)
+-- Legacy 11-row table (CSE_RA3_POSTGAME_STATS_OLD=1)
 local LEGACY_STATS = {
   { "APT:POSTGAMEUNITSCREATED", function(p) return p.stats.unitsBuilt end },
   { "APT:POSTGAMEUNITSLOST", function(p) return p.stats.unitsLost end },

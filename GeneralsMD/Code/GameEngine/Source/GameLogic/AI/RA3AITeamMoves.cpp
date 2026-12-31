@@ -19,7 +19,7 @@
 // RA3AITeamMoves.cpp -- what a team of the skirmish computer does besides fighting, as Red Alert 3 1.12 has it (AIMicroManager, E1): out of the
 // way of what comes down, into buildings, the hurt to be repaired, and back when it would lose. Each time the micromanager thinks (8D98D0,
 // updateTeamMicro): in every state but ALPHA_STRIKE before the state's own orders. A unit sent like this is not one of the team's free members
-// until that is over (8D2E80). GGC_RA3_AI_TEAM_MOVES_OLD=1: updateMicro's own rules.
+// until that is over (8D2E80). CSE_RA3_AI_TEAM_MOVES_OLD=1: updateMicro's own rules.
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
@@ -103,13 +103,13 @@ void RA3AIPlayer::sendOff( TeamMicro &ms, ObjectID id, Int errand )
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::teamMovesAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_TEAM_MOVES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_TEAM_MOVES_OLD");
 	return tacticsAsOriginal() && microStateNew() && microAdvantageNew() && powerDriverNew() && !(old != nullptr && old[0] == '1');
 }
 
 /// (8D2E80's table) what it was sent for is over: what it cleared is no enemy's any more; it is whole again, or was neither hit nor
 /// repaired for 20 seconds (87FB50; one that never was: from 20 seconds into the game on, its frame is -1, 7934C0.
-/// GGC_RA3_AI_NEVER_HIT_OLD=1: at once); who backs off or dodges does not move any more (5 and 9: 755BD0 with 0); who lets his passengers
+/// CSE_RA3_AI_NEVER_HIT_OLD=1: at once); who backs off or dodges does not move any more (5 and 9: 755BD0 with 0); who lets his passengers
 /// out (8) is in none of the states 28, 29, 108 (6D9AE0)
 Bool RA3AIPlayer::errandOver( const Player *player, TeamMicro &ms, const Object *unit )
 {
@@ -130,7 +130,7 @@ Bool RA3AIPlayer::errandOver( const Player *player, TeamMicro &ms, const Object 
 			const BodyModuleInterface *body = unit->getBodyModule();
 			const UnsignedInt now = TheGameLogic->getFrame(), wait = 20 * LOGICFRAMES_PER_SECOND;
 			const UnsignedInt *hit = body ? body->getLastDamageTimestamp() : nullptr, *healed = body ? body->getLastHealingTimestamp() : nullptr;
-			const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_NEVER_HIT_OLD");
+			const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_NEVER_HIT_OLD");
 			const Bool atOnce = !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1');
 			const auto longAgo = [now, wait, atOnce](const UnsignedInt *at)
 			{
@@ -227,7 +227,7 @@ void RA3AIPlayer::dodgeThreats( TeamMicro &ms, const RA3AI::MicroDef &micro )
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::minersAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_MINERS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_MINERS_OLD");
 	return teamMovesAsOriginal() && !(old != nullptr && old[0] == '1');
 }
 
@@ -374,7 +374,7 @@ void RA3AIPlayer::sendToOre( TeamMicro &ms, const Object *miner )
 	ms.assigned.erase(miner->getID());
 }
 
-/// (GGC_RA3_AI_MINERS_OLD=1) the miners dodge at their UpdateTime; updateHarvesters sends them back to work
+/// (CSE_RA3_AI_MINERS_OLD=1) the miners dodge at their UpdateTime; updateHarvesters sends them back to work
 void RA3AIPlayer::dodgeWithMiners( Team &team, const RA3AI::MicroDef &micro )
 {
 	TeamMicro &ms = team.micro;
@@ -442,12 +442,12 @@ void RA3AIPlayer::enterBuildings( Team &team, const RA3AI::MicroDef &micro, cons
 
 /** (8B7DD0, the last of COMBAT and SIEGE) with ReverseMove: a free member that can drive backwards and is nearer to what it fights than its weapon's range
 	* less 10 backs off to that far, but while a weapon with UseLongLockOnTimeCode takes aim. What it fights is its own target (6DDC10), not one that only a
-	* turret of its has picked. GGC_RA3_AI_KEEPDIST_OWN_OLD=1: that one too */
+	* turret of its has picked. CSE_RA3_AI_KEEPDIST_OWN_OLD=1: that one too */
 void RA3AIPlayer::keepDistance( TeamMicro &ms )
 {
-	const Bool ownOnly = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_AI_KEEPDIST_OWN_OLD") );
-	const Bool lock112 = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_AI_KEEPDIST_LOCK_OLD") );
-	const Bool reach112 = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_AI_OWNER_REACH_OLD") );
+	const Bool ownOnly = RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_AI_KEEPDIST_OWN_OLD") );
+	const Bool lock112 = RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_AI_KEEPDIST_LOCK_OLD") );
+	const Bool reach112 = RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_AI_OWNER_REACH_OLD") );
 	const std::vector<ObjectID> free = ms.idle;
 	for (ObjectID id : free)
 	{
@@ -472,10 +472,10 @@ void RA3AIPlayer::keepDistance( TeamMicro &ms )
 	}
 }
 
-/// GGC_RA3_AI_REPAIR_PLACE_OLD=1: an airfield only with room for it, the way by every surface it ever goes on, as before
+/// CSE_RA3_AI_REPAIR_PLACE_OLD=1: an airfield only with room for it, the way by every surface it ever goes on, as before
 static Bool repairPlaceAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_REPAIR_PLACE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_REPAIR_PLACE_OLD");
 	return RA3Pathfinder::ra3ObjectReachOn() && !(old != nullptr && old[0] == '1');
 }
 
@@ -545,7 +545,7 @@ void RA3AIPlayer::sendInjured( TeamMicro &ms, const RA3AI::MicroDef &micro )
 	}
 }
 
-/// (893320 with RetreatBaseCriteria) the base a team falls back to; FALSE: it has none. (GGC_RA3_AI_BUILD_OLD=1, no bases kept: the nearest, not a
+/// (893320 with RetreatBaseCriteria) the base a team falls back to; FALSE: it has none. (CSE_RA3_AI_BUILD_OLD=1, no bases kept: the nearest, not a
 /// captured one if there is another)
 Bool RA3AIPlayer::fallbackBase( const RA3AI::MicroDef &micro, const Coord3D &from, Coord3D &at ) const
 {

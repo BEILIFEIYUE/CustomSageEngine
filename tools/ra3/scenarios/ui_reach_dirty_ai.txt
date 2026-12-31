@@ -4,7 +4,7 @@
 # same whoever asks first and when (GZ1). A hard Allied computer builds its base (each structure it puts down makes the zones again,
 # level 1 dirty) and moves its miners and army (the logic's own level-1 questions, the computers' tier); the local player's C
 # stands still (HOLD_FIRE) and the interface asks every 3 frames whether C reaches a point 405 away (the next 16-cell block): with
-# the new way (the ifr4new lines) it asks and makes what is dirty; GGC_RA3_UI_ZONEBUILD_OLD=1 (o): no such line runs, every table is
+# the new way (the ifr4new lines) it asks and makes what is dirty; CSE_RA3_UI_ZONEBUILD_OLD=1 (o): no such line runs, every table is
 # made by the logic. The check: the CRC is the same both ways (the smoke's d / o of this scenario; the HEAD's exe has no
 # uimoveclient: its h the same CRC). FAR (1515 1634): calibrated (e161prb: the logic's uimove reaches it).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -17,5 +17,5 @@ teams: 1 1
 0: spawn C me SovietAntiInfantryInfantry at 1110 1630 facing 45
 0: C stance HOLD_FIRE
 every 300: report C
-every 3: ifr4new GGC_RA3_UI_ZONEBUILD_OLD expect C uimoveclient at 1515 1634 issued
+every 3: ifr4new CSE_RA3_UI_ZONEBUILD_OLD expect C uimoveclient at 1515 1634 issued
 2400: quit

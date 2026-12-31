@@ -57,14 +57,14 @@ namespace
 {
 Bool ra3ContestGarrisonEnabled()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_CONTEST_GARRISON_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_CONTEST_GARRISON_OLD" );
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old && old[0] == '1' );
 }
 
-/// GGC_RA3_CONTEST_FIGHT_OLD=1: who may fight for it, and how they do, as before
+/// CSE_RA3_CONTEST_FIGHT_OLD=1: who may fight for it, and how they do, as before
 Bool fightOn()
 {
-	return ra3ContestGarrisonEnabled() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTEST_FIGHT_OLD" ) );
+	return ra3ContestGarrisonEnabled() && RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_CONTEST_FIGHT_OLD" ) );
 }
 
 Bool ra3ContestHasStatusName( const Object *obj, const AsciiString &st )
@@ -125,7 +125,7 @@ Bool RA3ContestableGarrisonContain::isValidContainerFor( const Object *obj, Bool
 
 //-------------------------------------------------------------------------------------------------
 /** (7C5850, E1) one with RequiredClearingStatus and the first of those in it who is alive and no ally kill each other, the one inside first, and
-	* both are thrown out. GGC_RA3_CONTEST_FIGHT_OLD=1: as before */
+	* both are thrown out. CSE_RA3_CONTEST_FIGHT_OLD=1: as before */
 void RA3ContestableGarrisonContain::addToContain( Object *rider )
 {
 	if ( !fightOn() )
@@ -196,7 +196,7 @@ void RA3ContestableGarrisonContain::throwOut( Object *who )
 }
 
 //-------------------------------------------------------------------------------------------------
-// as before GGC_RA3_CONTEST_FIGHT_OLD
+// as before CSE_RA3_CONTEST_FIGHT_OLD
 //-------------------------------------------------------------------------------------------------
 Bool RA3ContestableGarrisonContain::canContestOld( const Object *obj ) const
 {

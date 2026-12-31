@@ -1,8 +1,8 @@
-# Rules 4, SM-14's E3 part (GGC_RA3_SPAWN_INSIDE_OLD): an airfield's repair drones (SpawnBehavior SpawnInsideBuilding) are
+# Rules 4, SM-14's E3 part (CSE_RA3_SPAWN_INSIDE_OLD): an airfield's repair drones (SpawnBehavior SpawnInsideBuilding) are
 # born at the building's origin (the point it was placed at) at the building's z, not at its helipad bone: the original's
 # test19 M3 (claude_docs/r31_rec_M3.md section 0 items 1 / 2, E3: 1407 at (1072, 369, 280) = the airfield's origin and z;
 # then +1 (1071, 368), +2 (1069, 367), +3 (1066, 365): a few units a frame). STAND-INs kept: the three come at once (the
-# original's +7 / +21, GGC_RA3_SPAWN_SPACING_OLD not built), their climb (the original's +3 a frame, then 1/15 of what is
+# original's +7 / +21, CSE_RA3_SPAWN_SPACING_OLD not built), their climb (the original's +3 a frame, then 1/15 of what is
 # left) not built. The old way only reports (its pad bone's offset is not an expectation).
 # Map: -ra3skirmish map_mp_2_feasel1 (as air_rally.txt); without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -11,11 +11,11 @@ timebase: 15
 0: spawn a2 me AlliedAirfield near start -300 650 facing 270
 0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
 # (7B1AC0, E1) none in the first frames, then one after another (the original +7, +21, E3)
-3: ifr4old GGC_RA3_SPAWN_STEPS_OLD find d1 AlliedAirfieldRepairDrone near a2 0 0
-9: ifr4new GGC_RA3_SPAWN_STEPS_OLD find d1 AlliedAirfieldRepairDrone near a2 0 0
+3: ifr4old CSE_RA3_SPAWN_STEPS_OLD find d1 AlliedAirfieldRepairDrone near a2 0 0
+9: ifr4new CSE_RA3_SPAWN_STEPS_OLD find d1 AlliedAirfieldRepairDrone near a2 0 0
 9: report d1 a2
-3: ifr4old GGC_RA3_SPAWN_STEPS_OLD ifr4new GGC_RA3_SPAWN_INSIDE_OLD expect d1 distance a2 < 20
-9: ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4new GGC_RA3_SPAWN_INSIDE_OLD expect d1 distance a2 < 20
+3: ifr4old CSE_RA3_SPAWN_STEPS_OLD ifr4new CSE_RA3_SPAWN_INSIDE_OLD expect d1 distance a2 < 20
+9: ifr4new CSE_RA3_SPAWN_STEPS_OLD ifr4new CSE_RA3_SPAWN_INSIDE_OLD expect d1 distance a2 < 20
 10: report d1
 40: report d1
 41: quit

@@ -1,4 +1,4 @@
-# Rules 4, T38-12 / AIR3-12 (air package 3, GGC_RA3_RELOAD_7251_OLD; IDA round 23 B 23.4.5.2 and round 24 B C1, E1: the
+# Rules 4, T38-12 / AIR3-12 (air package 3, CSE_RA3_RELOAD_7251_OLD; IDA round 23 B 23.4.5.2 and round 24 B C1, E1: the
 # aircraft roots' condition 7F2540 -> 54 is 7251E0 alone, every weapon's clip empty and its reload type not AUTO). The
 # carrier's drones as the original's test21 R1 / t38w (claude_docs/r38_trace_decode_t38wk.md section 3, E3): the carrier
 # 725 from an Allied airfield; each drone fires its one missile and goes from 10 to 54 through that condition the next
@@ -13,9 +13,9 @@
 # 145 / 154 from the order (R1 +119 / 131 / 135 / 147 / 161); =1: on to the centre (0 at t 75), the last in at t 195.
 # Map: -ra3skirmish map_mp_2_feasel1 (as air_drone_return.txt: the sea west of the first start position, the shore east
 # of it); without graphics: -headless -noFPSLimit.
-# (E222 12-12, 10'-b: R47B-17 / R50-28: 75A070 chooses the contact points again when the target changes, E1 + E2) under rules 4 the target change's contact points drawn at once: one drone left at 152 (e222dk3 d). GGC_RA3_REACQUIRE_ORDER_OLD=1: as before.
+# (E222 12-12, 10'-b: R47B-17 / R50-28: 75A070 chooses the contact points again when the target changes, E1 + E2) under rules 4 the target change's contact points drawn at once: one drone left at 152 (e222dk3 d). CSE_RA3_REACQUIRE_ORDER_OLD=1: as before.
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 0
 0: spawn ef enemy AlliedAirfield at 1100 2280 facing 180
 3: cv attack ef
@@ -24,30 +24,30 @@ timebase: 15
 60: expect objects AlliedAttackDrone = 5
 # new: back after the shot, never near the target's centre (orig: turns at 185-194, an arc of radius about 36, nearest 162). (12-26: 100 for every frame, the header's; the curve it
 # turns on is drawn, 6AD3A0, E1, 0.6 to 1.7 of 40: over fourteen seeds it came to 125 to 156)
-every 1: within 40 110 ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 100
+every 1: within 40 110 ifr4new CSE_RA3_RELOAD_7251_OLD expect d1 distance ef > 100
 # (E145 12-04, RP21: the user 12-04, recalibrated for the new random sequence (the random package df6c8dfb7, its draws as the original's); the ifr4old lines: the values before, the switches set back): d1 turns back nearer, 135.0 at 70 (134.9 at 71); the last drone in at 150 (calibration e145rc1)
-# (E145 12-04, the weapon package two: WPN-2, the contact point chosen at ReAcquireDetailType's times (747810's callers, E1): more logic random numbers drawn, at other times: d1 comes to 126.7 of the airfield (71) before it turns, the last ones in 3 frames later (152 / 153); the ifr4old lines: the values before, GGC_RA3_REACQUIRE_OLD=1)
+# (E145 12-04, the weapon package two: WPN-2, the contact point chosen at ReAcquireDetailType's times (747810's callers, E1): more logic random numbers drawn, at other times: d1 comes to 126.7 of the airfield (71) before it turns, the last ones in 3 frames later (152 / 153); the ifr4old lines: the values before, CSE_RA3_REACQUIRE_OLD=1)
 # (139.7: the curve it turns on is drawn, 6AD3A0, E1: 0.6 to 1.7 of 40)
 # =1: on to the target's centre (ours at a war factory: there at logic 77, 10 done at 78)
-73: ifr4old GGC_RA3_RELOAD_7251_OLD expect d1 distance ef < 40
-75: ifr4old GGC_RA3_RELOAD_7251_OLD expect d1 distance ef < 10
+73: ifr4old CSE_RA3_RELOAD_7251_OLD expect d1 distance ef < 40
+75: ifr4old CSE_RA3_RELOAD_7251_OLD expect d1 distance ef < 10
 110: expect d1 shots >= 1
 110: measure d1 report
 # all back in (orig +161 at 725, the order at logic 5; ours with the package +154: the last in at t 157)
 # (12-26) each by itself, from its making (21 / 29 / 37 / 45 / 53) to the frame it is in: 95 to 117; test21 R1, E3: 100 / 104 / 100 / 104 / 110; ours over fourteen seeds 97 to 111. The last
 # of all in by 161 after the order. (Before: how many were left at 149 to 157, one run's draws)
 60: group dr AlliedAttackDrone
-115: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#5 here
-138: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#5 gone
-123: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#4 here
-146: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#4 gone
-131: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#3 here
-154: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#3 gone
-139: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#2 here
-162: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#2 gone
-147: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#1 here
-170: ifr4new GGC_RA3_RELOAD_7251_OLD expect dr#1 gone
-164: ifr4new GGC_RA3_RELOAD_7251_OLD expect objects AlliedAttackDrone = 0
+115: ifr4new CSE_RA3_RELOAD_7251_OLD expect dr#5 here
+138: ifr4new CSE_RA3_RELOAD_7251_OLD expect dr#5 gone
+123: ifr4new CSE_RA3_RELOAD_7251_OLD expect dr#4 here
+146: ifr4new CSE_RA3_RELOAD_7251_OLD expect dr#4 gone
+131: ifr4new CSE_RA3_RELOAD_7251_OLD expect dr#3 here
+154: ifr4new CSE_RA3_RELOAD_7251_OLD expect dr#3 gone
+139: ifr4new CSE_RA3_RELOAD_7251_OLD expect dr#2 here
+162: ifr4new CSE_RA3_RELOAD_7251_OLD expect dr#2 gone
+147: ifr4new CSE_RA3_RELOAD_7251_OLD expect dr#1 here
+170: ifr4new CSE_RA3_RELOAD_7251_OLD expect dr#1 gone
+164: ifr4new CSE_RA3_RELOAD_7251_OLD expect objects AlliedAttackDrone = 0
 195: expect objects AlliedAttackDrone = 0
 195: expect cv health = 1500
 60: report d1
@@ -73,10 +73,10 @@ every 1: within 40 110 ifr4new GGC_RA3_RELOAD_7251_OLD expect d1 distance ef > 1
 80: report d1
 81: report d1
 196: quit
-# (rules 4, the repair drones package M-36, E60 11-28) GGC_RA3_DRONE_WANDER_OLD's new way: the enemy airfield's three
+# (rules 4, the repair drones package M-36, E60 11-28) CSE_RA3_DRONE_WANDER_OLD's new way: the enemy airfield's three
 # repair drones wander round it (the original's 73F160, a logic random at each idle look), so the random stream differs
 # (d1's path from its shot at t 68 on, 150 and more from them): the last drone in at t 152 (+149 from the order; the
-# line at 156 above, +154, for GGC_RA3_DRONE_WANDER_OLD=1; the original's +161). The new value accepted by the user
+# line at 156 above, +154, for CSE_RA3_DRONE_WANDER_OLD=1; the original's +161). The new value accepted by the user
 # 11-28 20:04 (Toronto; a random-stream shift from the drone wander, recorded: DRN-14), carried in E72's package
 # (E192 12-07, the fire round package; e192dg2) the shots after the moves: the last drone in at about +151 / 152 (before +149),
-# toward the original's +161 (test21 R1, E3, above). GGC_RA3_FIRE_ROUND_OLD=1: as before
+# toward the original's +161 (test21 R1, E3, above). CSE_RA3_FIRE_ROUND_OLD=1: as before

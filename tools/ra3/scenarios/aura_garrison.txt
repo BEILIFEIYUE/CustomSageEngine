@@ -1,5 +1,5 @@
-# aura_garrison (rules 4, the garrison aura package, E101 11-30; GGC_RA3_AURA_CONTAINED_OLD, GGC_RA3_WEAPON_INCOMPAT_MOD_OLD,
-# GGC_RA3_AURA_STAGGER_OLD; claude_docs/aurapkg_1130.md): AM-2 / AM-3 / R42B-16. As the original (756520 / 722860 / 6D9C10 /
+# aura_garrison (rules 4, the garrison aura package, E101 11-30; CSE_RA3_AURA_CONTAINED_OLD, CSE_RA3_WEAPON_INCOMPAT_MOD_OLD,
+# CSE_RA3_AURA_STAGGER_OLD; claude_docs/aurapkg_1130.md): AM-2 / AM-3 / R42B-16. As the original (756520 / 722860 / 6D9C10 /
 # 6F9260 / 4D7410, E1 + E2): a civilian building's AttributeModifierAuraUpdate (AffectContainedOnly, RefreshDelay 0.5 s) puts
 # AttributeModifier_Garrisoned (RANGE 175%, VISION 250%, 1 s, Category NONE) on each man inside, whatever his distance; a
 # weapon with IncompatibleAttributeModifier (the anti-air _Aircraft ones) leaves the records of that Category out of its range.
@@ -30,38 +30,38 @@ timebase: 15
 10: f enter h1
 every 15: report h1 j f j2
 47: expect j inside h1
-52: ifr4new GGC_RA3_AURA_CONTAINED_OLD ifr4new GGC_RA3_AURA_STAGGER_OLD expect j unmodified AttributeModifier_Garrisoned
-52: ifr4new GGC_RA3_AURA_CONTAINED_OLD ifr4old GGC_RA3_AURA_STAGGER_OLD expect j modified AttributeModifier_Garrisoned
-53: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect j modified AttributeModifier_Garrisoned
+52: ifr4new CSE_RA3_AURA_CONTAINED_OLD ifr4new CSE_RA3_AURA_STAGGER_OLD expect j unmodified AttributeModifier_Garrisoned
+52: ifr4new CSE_RA3_AURA_CONTAINED_OLD ifr4old CSE_RA3_AURA_STAGGER_OLD expect j modified AttributeModifier_Garrisoned
+53: ifr4new CSE_RA3_AURA_CONTAINED_OLD expect j modified AttributeModifier_Garrisoned
 60: expect f inside h1
-60: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect j modified AttributeModifier_Garrisoned
-60: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect f modified AttributeModifier_Garrisoned
-60: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect j modifier RANGE = 1.75
-60: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect j range RA3_AlliedAntiVehicleInfantryMissileLauncher = 297.5
-60: ifr4new GGC_RA3_AURA_CONTAINED_OLD ifr4new GGC_RA3_WEAPON_INCOMPAT_MOD_OLD expect j range RA3_AlliedAntiVehicleInfantryMissileLauncher_Aircraft = 295
-60: ifr4new GGC_RA3_AURA_CONTAINED_OLD ifr4old GGC_RA3_WEAPON_INCOMPAT_MOD_OLD expect j range RA3_AlliedAntiVehicleInfantryMissileLauncher_Aircraft = 516.25
-60: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect j vision = 500
-60: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect f range RA3_SovietAntiVehicleFlakLauncher = 297.5
-60: ifr4new GGC_RA3_AURA_CONTAINED_OLD ifr4new GGC_RA3_WEAPON_INCOMPAT_MOD_OLD expect f range RA3_SovietAntiVehicleFlakLauncher_Aircraft = 295
-60: ifr4new GGC_RA3_AURA_CONTAINED_OLD ifr4old GGC_RA3_WEAPON_INCOMPAT_MOD_OLD expect f range RA3_SovietAntiVehicleFlakLauncher_Aircraft = 516.25
-60: ifr4new GGC_RA3_AURA_CONTAINED_OLD expect f vision = 500
-60: ifr4old GGC_RA3_AURA_CONTAINED_OLD expect j unmodified AttributeModifier_Garrisoned
-60: ifr4old GGC_RA3_AURA_CONTAINED_OLD expect f unmodified AttributeModifier_Garrisoned
-60: ifr4old GGC_RA3_AURA_CONTAINED_OLD expect j range RA3_AlliedAntiVehicleInfantryMissileLauncher = 170
-60: ifr4old GGC_RA3_AURA_CONTAINED_OLD expect j range RA3_AlliedAntiVehicleInfantryMissileLauncher_Aircraft = 295
-60: ifr4old GGC_RA3_AURA_CONTAINED_OLD expect j vision = 200
-60: ifr4old GGC_RA3_AURA_CONTAINED_OLD expect f range RA3_SovietAntiVehicleFlakLauncher = 170
-60: ifr4old GGC_RA3_AURA_CONTAINED_OLD expect f range RA3_SovietAntiVehicleFlakLauncher_Aircraft = 295
+60: ifr4new CSE_RA3_AURA_CONTAINED_OLD expect j modified AttributeModifier_Garrisoned
+60: ifr4new CSE_RA3_AURA_CONTAINED_OLD expect f modified AttributeModifier_Garrisoned
+60: ifr4new CSE_RA3_AURA_CONTAINED_OLD expect j modifier RANGE = 1.75
+60: ifr4new CSE_RA3_AURA_CONTAINED_OLD expect j range RA3_AlliedAntiVehicleInfantryMissileLauncher = 297.5
+60: ifr4new CSE_RA3_AURA_CONTAINED_OLD ifr4new CSE_RA3_WEAPON_INCOMPAT_MOD_OLD expect j range RA3_AlliedAntiVehicleInfantryMissileLauncher_Aircraft = 295
+60: ifr4new CSE_RA3_AURA_CONTAINED_OLD ifr4old CSE_RA3_WEAPON_INCOMPAT_MOD_OLD expect j range RA3_AlliedAntiVehicleInfantryMissileLauncher_Aircraft = 516.25
+60: ifr4new CSE_RA3_AURA_CONTAINED_OLD expect j vision = 500
+60: ifr4new CSE_RA3_AURA_CONTAINED_OLD expect f range RA3_SovietAntiVehicleFlakLauncher = 297.5
+60: ifr4new CSE_RA3_AURA_CONTAINED_OLD ifr4new CSE_RA3_WEAPON_INCOMPAT_MOD_OLD expect f range RA3_SovietAntiVehicleFlakLauncher_Aircraft = 295
+60: ifr4new CSE_RA3_AURA_CONTAINED_OLD ifr4old CSE_RA3_WEAPON_INCOMPAT_MOD_OLD expect f range RA3_SovietAntiVehicleFlakLauncher_Aircraft = 516.25
+60: ifr4new CSE_RA3_AURA_CONTAINED_OLD expect f vision = 500
+60: ifr4old CSE_RA3_AURA_CONTAINED_OLD expect j unmodified AttributeModifier_Garrisoned
+60: ifr4old CSE_RA3_AURA_CONTAINED_OLD expect f unmodified AttributeModifier_Garrisoned
+60: ifr4old CSE_RA3_AURA_CONTAINED_OLD expect j range RA3_AlliedAntiVehicleInfantryMissileLauncher = 170
+60: ifr4old CSE_RA3_AURA_CONTAINED_OLD expect j range RA3_AlliedAntiVehicleInfantryMissileLauncher_Aircraft = 295
+60: ifr4old CSE_RA3_AURA_CONTAINED_OLD expect j vision = 200
+60: ifr4old CSE_RA3_AURA_CONTAINED_OLD expect f range RA3_SovietAntiVehicleFlakLauncher = 170
+60: ifr4old CSE_RA3_AURA_CONTAINED_OLD expect f range RA3_SovietAntiVehicleFlakLauncher_Aircraft = 295
 # (outside: nothing either way)
 60: expect j2 unmodified AttributeModifier_Garrisoned
 60: expect j2 range RA3_AlliedAntiVehicleInfantryMissileLauncher = 170
 60: expect j2 vision = 200
 120: h1 evacuate
 121: expect j outside
-127: ifr4new GGC_RA3_AURA_CONTAINED_OLD ifr4old GGC_RA3_AURA_STAGGER_OLD expect j modified AttributeModifier_Garrisoned
-128: ifr4new GGC_RA3_AURA_CONTAINED_OLD ifr4old GGC_RA3_AURA_STAGGER_OLD expect j unmodified AttributeModifier_Garrisoned
-132: ifr4new GGC_RA3_AURA_CONTAINED_OLD ifr4new GGC_RA3_AURA_STAGGER_OLD expect j modified AttributeModifier_Garrisoned
-133: ifr4new GGC_RA3_AURA_CONTAINED_OLD ifr4new GGC_RA3_AURA_STAGGER_OLD expect j unmodified AttributeModifier_Garrisoned
+127: ifr4new CSE_RA3_AURA_CONTAINED_OLD ifr4old CSE_RA3_AURA_STAGGER_OLD expect j modified AttributeModifier_Garrisoned
+128: ifr4new CSE_RA3_AURA_CONTAINED_OLD ifr4old CSE_RA3_AURA_STAGGER_OLD expect j unmodified AttributeModifier_Garrisoned
+132: ifr4new CSE_RA3_AURA_CONTAINED_OLD ifr4new CSE_RA3_AURA_STAGGER_OLD expect j modified AttributeModifier_Garrisoned
+133: ifr4new CSE_RA3_AURA_CONTAINED_OLD ifr4new CSE_RA3_AURA_STAGGER_OLD expect j unmodified AttributeModifier_Garrisoned
 150: expect j unmodified AttributeModifier_Garrisoned
 150: expect j range RA3_AlliedAntiVehicleInfantryMissileLauncher = 170
 150: expect j range RA3_AlliedAntiVehicleInfantryMissileLauncher_Aircraft = 295

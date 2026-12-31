@@ -1,25 +1,25 @@
 # Rules 4, the computer package (E149 12-05; claude_docs/aipkg_1205.md; 8B9630 / 899060 / 8A5670 562 E1; SWP12 taken out):
 # a hard Allied computer (1AlliedBalanced) with the Surveillance Sweep (NumTargets 2) bought and charged; the local Soviet player's
 # construction yard and two power plants it does not see (three structures: 899060's pair (c0, c[Rand_rangeInt(1, 2)])).
-# GGC_RA3_AI_SWEEP_TWOPOINT_OLD: one order with both places (one 562; the check only83FA00): the sweep from where the line from
+# CSE_RA3_AI_SWEEP_TWOPOINT_OLD: one order with both places (one 562; the check only83FA00): the sweep from where the line from
 # the pair's first away from its second leaves the playable area (on the 20-unit cell + 2), over the second, taken away at the
-# far edge; no "from the AI: made as before" line. GGC_RA3_AI_SWEEP_PAIR_OLD: the pair's first c0 (=1: E132's c[j - 1]).
+# far edge; no "from the AI: made as before" line. CSE_RA3_AI_SWEEP_PAIR_OLD: the pair's first c0 (=1: E132's c[j - 1]).
 # =1 (both): the first place only, made as before (SWP12: from the spell book's side, out over the edge).
 # The computer's powers start once its opening is done or 60 s in (frame 900): it uses the sweep at t 901 (its places: c0 the
 # plant p2 (1915, 1278), c1 the plant p1 (1315, 1878); Rand_rangeInt(1, 2) gave 1: the same pair either way), carried out at 902.
-# GGC_RA3_AI_SWEEP_TWOPOINT_OLD: the line from p2 away from p1 leaves the area at (3193.52, 0), on the 20-unit cell (3182, 2),
+# CSE_RA3_AI_SWEEP_TWOPOINT_OLD: the line from p2 away from p1 leaves the area at (3193.52, 0), on the 20-unit cell (3182, 2),
 # facing p1 (135 degrees), 500 a second; over p1, taken away at the far edge (0, 3193.5) at t 1036-1039. =1: one place, made as
 # before: from the east edge (6700, 1276) facing west, still there at t 1100 (out over the west edge later).
-# Expectations: ours (the E149 12-05 calibration e149cal4; RA3_AI_POWERS=1 RA3_AI_REPORT=10 GGC_RA3_CMD_LOG=1); when follows the
+# Expectations: ours (the E149 12-05 calibration e149cal4; RA3_AI_POWERS=1 RA3_AI_REPORT=10 CSE_RA3_CMD_LOG=1); when follows the
 # computer's own choices and the logic stream (any change to them may move it).
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
 # (162_8, 12-26) 1.12's computer uses its player's powers from its first frame on, looking once a second (8CC130 -> 8C34E0 -> 8B8ED0, E1): not only after 60 s.
 # So the power is made ready at 890 here, not at 5: its next look is at 901, as before.
-# The start yard stands with its corner on the grid now (605370, 605240, 544E40, E1 + E2; GGC_RA3_START_YARD_OLD): what is near it moves with it.
+# The start yard stands with its corner on the grid now (605370, 605240, 544E40, E1 + E2; CSE_RA3_START_YARD_OLD): what is near it moves with it.
 # (Rand_rangeInt( 1, 2 )) 2 now, it would be ai_sweep_pair's: 102 1282.2, facing 0.
 # (162_11, 12-26) The two power plants stand in one line with the yard now, 600 and 1200 east of the start: 899060 takes the yard first and draws the second (R51A-3), so
 # it is the same line whichever is drawn, and nothing here hangs on the random sequence. Run on u25: the places are read off, each switch at 1 alone and all of them.
-# It gathers speed (AccelerationSeconds 0.5 s: 740DF0, 7DCFD0, E1; GGC_RA3_STRAFE_FLIGHT_OLD): 75 behind at 903, 117 later on, gone 5 frames later.
+# It gathers speed (AccelerationSeconds 0.5 s: 740DF0, 7DCFD0, E1; CSE_RA3_STRAFE_FLIGHT_OLD): 75 behind at 903, 117 later on, gone 5 frames later.
 timebase: 15
 players: 2
 ai p2: hard 1AlliedBalanced
@@ -33,15 +33,15 @@ faction: Soviet Allies
 # (E259 12-14, AI_PAIR_ORDER: R51-01, E2) the places by the object ID up: from the south edge
 903: expect objects AlliedSatelliteSweepShroudRevealer = 1
 903: expect enemyspellbook notready RA3_SpecialPowerSatelliteSweep
-903: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_START_YARD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD expect sw distance at 27 1282.2 < 1
-903: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_START_YARD_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD expect sw distance at 102 1282.2 < 1
-903: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4old GGC_RA3_START_YARD_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD expect sw distance at 27 1262.1 < 1
-903: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4old GGC_RA3_START_YARD_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD expect sw distance at 102 1262.7 < 1
-903: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw facing = 0
-1100: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD expect sw distance at 6552 1299 < 12
-1100: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD expect sw distance at 6668.5 1306 < 14
-1104: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD expect objects AlliedSatelliteSweepShroudRevealer = 1
-1104: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD ifr4old GGC_RA3_STRAFE_FLIGHT_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
-1109: ifr4new GGC_RA3_AI_PAIR_ORDER_OLD ifr4new GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw gone
-903: ifr4old GGC_RA3_AI_SWEEP_TWOPOINT_OLD expect sw facing = 180   # (one place, along the angle of old; seen with every switch at 1 and this one)
+903: ifr4new CSE_RA3_AI_PAIR_ORDER_OLD ifr4new CSE_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new CSE_RA3_START_YARD_OLD ifr4new CSE_RA3_STRAFE_FLIGHT_OLD expect sw distance at 27 1282.2 < 1
+903: ifr4new CSE_RA3_AI_PAIR_ORDER_OLD ifr4new CSE_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new CSE_RA3_START_YARD_OLD ifr4old CSE_RA3_STRAFE_FLIGHT_OLD expect sw distance at 102 1282.2 < 1
+903: ifr4new CSE_RA3_AI_PAIR_ORDER_OLD ifr4new CSE_RA3_AI_SWEEP_TWOPOINT_OLD ifr4old CSE_RA3_START_YARD_OLD ifr4new CSE_RA3_STRAFE_FLIGHT_OLD expect sw distance at 27 1262.1 < 1
+903: ifr4new CSE_RA3_AI_PAIR_ORDER_OLD ifr4new CSE_RA3_AI_SWEEP_TWOPOINT_OLD ifr4old CSE_RA3_START_YARD_OLD ifr4old CSE_RA3_STRAFE_FLIGHT_OLD expect sw distance at 102 1262.7 < 1
+903: ifr4new CSE_RA3_AI_PAIR_ORDER_OLD ifr4new CSE_RA3_AI_SWEEP_TWOPOINT_OLD expect sw facing = 0
+1100: ifr4new CSE_RA3_AI_PAIR_ORDER_OLD ifr4new CSE_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new CSE_RA3_STRAFE_FLIGHT_OLD expect sw distance at 6552 1299 < 12
+1100: ifr4new CSE_RA3_AI_PAIR_ORDER_OLD ifr4new CSE_RA3_AI_SWEEP_TWOPOINT_OLD ifr4old CSE_RA3_STRAFE_FLIGHT_OLD expect sw distance at 6668.5 1306 < 14
+1104: ifr4new CSE_RA3_AI_PAIR_ORDER_OLD ifr4new CSE_RA3_AI_SWEEP_TWOPOINT_OLD ifr4new CSE_RA3_STRAFE_FLIGHT_OLD expect objects AlliedSatelliteSweepShroudRevealer = 1
+1104: ifr4new CSE_RA3_AI_PAIR_ORDER_OLD ifr4new CSE_RA3_AI_SWEEP_TWOPOINT_OLD ifr4old CSE_RA3_STRAFE_FLIGHT_OLD expect objects AlliedSatelliteSweepShroudRevealer = 0
+1109: ifr4new CSE_RA3_AI_PAIR_ORDER_OLD ifr4new CSE_RA3_AI_SWEEP_TWOPOINT_OLD expect sw gone
+903: ifr4old CSE_RA3_AI_SWEEP_TWOPOINT_OLD expect sw facing = 180   # (one place, along the angle of old; seen with every switch at 1 and this one)
 1115: quit

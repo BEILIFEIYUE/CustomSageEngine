@@ -43,17 +43,17 @@ The orders file: "id" lines (as above, the map's as "<id> map <GameObject> <x> <
                                      562, the Surveillance Sweep): "at" once for each of its points
   <frame> attackmove <id>            (E121 11-30, R43C-18: command 39, message 569) an attack move at an object
   <frame> forceattackmove <x> <y> <z> | <id>   (R43C-18: 38 / 3A, messages 568 / 570) a forced attack move, at a place or an
-                                     object (our engine: a plain attack move till the engine's half, GGC_RA3_FORCE_ATTACKMOVE_OLD)
+                                     object (our engine: a plain attack move till the engine's half, CSE_RA3_FORCE_ATTACKMOVE_OLD)
   <frame> reversemove <x> <y> <z>    (R43C-18: 36, message 566) a reverse move
   <frame> end
   <frame> camera <x> <y> <z> <qx> <qy> <qz> <qw>   (the player's camera: where it is, its turn)
 The frames are the original's logic frames (15 a second) from the start of the game.
 (E113 11-30, SD-1 of claude_docs/seed_1130.md) "seed <SD>" after the "map" line: the header's seed (SD=, as it is); the
 original plays its replays seeded with it (61C4C0 -> InitRandom(SD)), our scenario's game too under rules 4
-(RA3Game::startSkirmish; GGC_RA3_ORIG_SEED_OLD=1: 1234 as before). No SD= in the header: no line.
+(RA3Game::startSkirmish; CSE_RA3_ORIG_SEED_OLD=1: 1234 as before). No SD= in the header: no line.
 (E131 12-01, SD-2 of claude_docs/seed_1130.md 4.2) "slot <i> human|computer|commentator color <c> template <t> start <s>
 team <k>" lines after it: the header's slots as they are (-1 random / none; the original's template 3, the observers', a
-commentator); the scenario's game under rules 4 is set up by them (RA3Game::startSkirmish; GGC_RA3_START_DRAWS_OLD=1: not
+commentator); the scenario's game under rules 4 is set up by them (RA3Game::startSkirmish; CSE_RA3_START_DRAWS_OLD=1: not
 read), so that its start draws are the original's.
 """
 import argparse
@@ -134,7 +134,7 @@ def main():
     # (E131 12-01, SD-2 of claude_docs/seed_1130.md 4.2) the header's slots (S=) as they are: "slot <i> human|computer|commentator
     # color <c> template <t> start <s> team <k>" (-1: random / none). The original's template 3 is the observers' (t22d-2 / t23's
     # "post Commentator", which took the observer's start in 613160, t44s E3): a commentator. The scenario sets its slots up by
-    # them under rules 4 (RA3Game::startSkirmish, GGC_RA3_START_DRAWS_OLD), so that its start draws are the original's
+    # them under rules 4 (RA3Game::startSkirmish, CSE_RA3_START_DRAWS_OLD), so that its start draws are the original's
     for s in h['settings']['slots']:
         f = s.get('fields', [])
         if s.get('kind') == 'human' and len(f) >= 7:

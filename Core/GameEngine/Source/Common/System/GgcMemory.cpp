@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// C++ memory pools behind ggc_memory.h.
+// C++ memory pools behind cse_memory.h.
 //
 // Each named row in GgcPoolTable.inl becomes its own pool the first time that
 // name is allocated: one free list, one lock. The seven DMA size classes are
@@ -24,7 +24,7 @@
 // pools do not share a lock.
 //
 // Bookkeeping uses malloc / _aligned_malloc. The engine's operator new calls
-// back into ggc_dma_alloc, so this file must not use new or STL containers.
+// back into cse_dma_alloc, so this file must not use new or STL containers.
 
 #define WIN32_LEAN_AND_MEAN
 #define _CRT_SECURE_NO_WARNINGS
@@ -38,7 +38,7 @@
 #include <cstring>
 #include <climits>
 
-#include "ggc_memory.h"
+#include "cse_memory.h"
 
 static const size_t kBlobAlign = 16;
 static const size_t kMaxBlobBytes = (size_t)1 << 30; // 1 GiB cap per pool blob: avoids 64 GiB swap commit on INT_MAX INI counts
@@ -154,8 +154,8 @@ struct ExclusiveLock
 	ExclusiveLock &operator=(const ExclusiveLock &) = delete;
 };
 
-// DMA ownership contract (final decision, not a TODO): ggc_dma_alloc /
-// ggc_dma_free do NOT track ownership. Reclamation relies on the caller:
+// DMA ownership contract (final decision, not a TODO): cse_dma_alloc /
+// cse_dma_free do NOT track ownership. Reclamation relies on the caller:
 // free exactly once, never touch the memory afterwards. Users of this
 // allocator must respect that contract.
 //
@@ -163,8 +163,8 @@ struct ExclusiveLock
 // would have to be the allocation call site (_ReturnAddress()), but the
 // engine funnels every allocation through operator new and every free
 // through operator delete - two different functions - so "free site ==
-// alloc site" can never hold; capture points inside ggc_dma_alloc /
-// ggc_dma_free are likewise two different fixed addresses, so any token
+// alloc site" can never hold; capture points inside cse_dma_alloc /
+// cse_dma_free are likewise two different fixed addresses, so any token
 // check here would flag every legitimate free.
 //
 // What the allocator enforces: the header magic rejects immediate double
@@ -178,7 +178,7 @@ struct ExclusiveLock
 // Debug-build fault reporting. Detection of allocator misuse (double free,
 // stale free, corrupt header) prints the reason and breaks into the debugger
 // (or raises a breakpoint exception if none is attached), stopping a debug
-// build at the fault. Tests install a recorder via ggc_debug_set_fault_hook
+// build at the fault. Tests install a recorder via cse_debug_set_fault_hook
 // to verify detection without dying. Release builds degrade to skipping the
 // faulty free - leak instead of corrupt.
 #ifndef NDEBUG
@@ -846,19 +846,19 @@ static void dmaFree(Registry *reg, void *p)
 extern "C"
 {
 
-void ggc_mem_init(void)
+void cse_mem_init(void)
 {
 	(void)registry();
 }
 
-const GgcPool *ggc_pool_create(const char *name, int blockSize, int initial, int overflow)
+const GgcPool *cse_pool_create(const char *name, int blockSize, int initial, int overflow)
 {
 	if (name == nullptr || blockSize <= 0)
 		return nullptr;
 	return registryCreate(registry(), name, (size_t)blockSize, initial, overflow);
 }
 
-const GgcPool *ggc_pool_find(const char *name)
+const GgcPool *cse_pool_find(const char *name)
 {
 	if (name == nullptr)
 		return nullptr;
@@ -867,7 +867,7 @@ const GgcPool *ggc_pool_find(const char *name)
 	return registryFindLocked(reg, name);
 }
 
-void ggc_pool_destroy(const GgcPool *pool)
+void cse_pool_destroy(const GgcPool *pool)
 {
 	if (pool == nullptr)
 		return;
@@ -887,14 +887,14 @@ void ggc_pool_destroy(const GgcPool *pool)
 	}
 }
 
-int ggc_pool_count(void)
+int cse_pool_count(void)
 {
 	Registry *reg = registry();
 	ExclusiveLock guard(&reg->lock);
 	return reg->poolCount;
 }
 
-const GgcPool *ggc_pool_at(int index)
+const GgcPool *cse_pool_at(int index)
 {
 	if (index < 0)
 		return nullptr;
@@ -905,7 +905,7 @@ const GgcPool *ggc_pool_at(int index)
 	return reg->pools[index];
 }
 
-void ggc_pools_reset_all(void)
+void cse_pools_reset_all(void)
 {
 	Registry *reg = registry();
 	ExclusiveLock guard(&reg->lock);
@@ -913,12 +913,12 @@ void ggc_pools_reset_all(void)
 		poolReset(reg->pools[i]);
 }
 
-void *ggc_pool_alloc(const GgcPool *pool, int zero)
+void *cse_pool_alloc(const GgcPool *pool, int zero)
 {
 	return poolAlloc((GgcPool *)pool, zero != 0);
 }
 
-void ggc_pool_free(const GgcPool *pool, void *p)
+void cse_pool_free(const GgcPool *pool, void *p)
 {
 	if (p == nullptr)
 		return;
@@ -934,53 +934,53 @@ void ggc_pool_free(const GgcPool *pool, void *p)
 	poolFree((GgcPool *)pool, p);
 }
 
-const char *ggc_pool_name(const GgcPool *pool)
+const char *cse_pool_name(const GgcPool *pool)
 {
 	return pool->name;
 }
 
-int ggc_pool_block_size(const GgcPool *pool)
+int cse_pool_block_size(const GgcPool *pool)
 {
 	return (int)pool->blockSize;
 }
 
-int ggc_pool_used(const GgcPool *pool)
+int cse_pool_used(const GgcPool *pool)
 {
 	ExclusiveLock guard(const_cast<SRWLOCK *>(&pool->lock));
 	return (int)pool->used;
 }
 
-void ggc_pool_stats(const GgcPool *pool, GgcPoolStats *out)
+void cse_pool_stats(const GgcPool *pool, GgcPoolStats *out)
 {
 	poolStats(pool, out);
 }
 
-int ggc_pool_owns(const GgcPool *pool, const void *p)
+int cse_pool_owns(const GgcPool *pool, const void *p)
 {
 	return poolOwns((GgcPool *)pool, p) ? 1 : 0;
 }
 
-int ggc_pool_release_empties(const GgcPool *pool)
+int cse_pool_release_empties(const GgcPool *pool)
 {
 	return poolReleaseEmpties((GgcPool *)pool);
 }
 
-void ggc_pool_reset(const GgcPool *pool)
+void cse_pool_reset(const GgcPool *pool)
 {
 	poolReset((GgcPool *)pool);
 }
 
-void *ggc_dma_alloc(size_t size, int zero)
+void *cse_dma_alloc(size_t size, int zero)
 {
 	return dmaAlloc(registry(), size, zero != 0);
 }
 
-void ggc_dma_free(void *p)
+void cse_dma_free(void *p)
 {
 	dmaFree(registry(), p);
 }
 
-size_t ggc_dma_actual_size(size_t size)
+size_t cse_dma_actual_size(size_t size)
 {
 	Registry *reg = registry();
 	int clazz = dmaClassFor(reg, size);
@@ -989,20 +989,20 @@ size_t ggc_dma_actual_size(size_t size)
 	return reg->dma[clazz]->blockSize;
 }
 
-void ggc_dma_reset(void)
+void cse_dma_reset(void)
 {
 	Registry *reg = registry();
 	for (int i = 0; i < kDmaCount; ++i)
 		poolReset(reg->dma[i]);
 }
 
-int ggc_dma_pool_count(void)
+int cse_dma_pool_count(void)
 {
 	(void)registry();
 	return kDmaCount;
 }
 
-const GgcPool *ggc_dma_pool_at(int index)
+const GgcPool *cse_dma_pool_at(int index)
 {
 	Registry *reg = registry();
 	if (index < 0)
@@ -1012,7 +1012,7 @@ const GgcPool *ggc_dma_pool_at(int index)
 	return reg->dma[index];
 }
 
-int ggc_dma_raw_blocks(void)
+int cse_dma_raw_blocks(void)
 {
 	return (int)registry()->rawBlocks;
 }
@@ -1022,7 +1022,7 @@ int ggc_dma_raw_blocks(void)
    restores the default behaviour (print + break into the debugger). Only the
    first hook call races with nothing: it is meant to be installed once, from
    the test main, before worker threads start. */
-void ggc_debug_set_fault_hook(void (*hook)(const char *reason))
+void cse_debug_set_fault_hook(void (*hook)(const char *reason))
 {
 #ifndef NDEBUG
 	g_faultHook = hook;

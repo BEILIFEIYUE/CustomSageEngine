@@ -1155,7 +1155,7 @@ size_t NetPacketFileAnnounceCommandData::getSize(const NetCommandMsg &msg)
 	size_t size = 0;
 	size += cmdMsg->getPortableFilename().getByteCount() + 1;
 	size += sizeof(UnsignedShort);
-	size += sizeof(SlotMask);	// OpenCNC: 16 bits (a byte in the original game)
+	size += sizeof(SlotMask);	// CustomSageEngine: 16 bits (a byte in the original game)
 	return size;
 }
 

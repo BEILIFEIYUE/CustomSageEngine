@@ -1,4 +1,4 @@
-# abilityrange (rules 4; E17 11-22, package SM-17 = XSD M-13, switch GGC_RA3_ABILITY_RANGEBITS_OLD): the abilities' Options
+# abilityrange (rules 4; E17 11-22, package SM-17 = XSD M-13, switch CSE_RA3_ABILITY_RANGEBITS_OLD): the abilities' Options
 # approach and range bits, IDA R34-14 (E1 opts34.c + E2 8107C0 / 73FB70 / 7F44D0 / 7BBFD0). The ability machine 8107C0: its
 # walk into range (1) ends as soon as it is in range (73FB70) or when the walk is over; then (110) with Options bit 30
 # FAIL_WITH_INVALID_APPROACH and still not in range the ability fails, at once (no 10 s give-up). Bit 20
@@ -15,7 +15,7 @@
 #    yard there, 30 to 50 from it. =1: within 2 (or stopped within 15: R6.10; within 60 after 10 s: R8.7). R34-14 (E2).
 # C. The spy (AlliedInfiltrationInfantry, its bribe DominateEnemySpecialPower: Options 9 29) disguised as an enemy conscript
 #    bribes the Hammer tank next to it: the disguise off as it triggers (R34-14, E2: 7BBFD0 -> 753BB0). =1: still disguised.
-# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit. GGC_RA3_ABILITY=1: the abilities' steps.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit. CSE_RA3_ABILITY=1: the abilities' steps.
 
 0: money 10000
 0: spawn dp me AlliedAntiNavalScout at 800 2300 facing 0
@@ -34,9 +34,9 @@ every 30: report dp mc sp e1 ec
 280: expect dp water
 290: measure dp
 290: dp ability RA3_SpecialPower_TriggerJump near dp -150 0
-400: ifr4new GGC_RA3_ABILITY_RANGEBITS_OLD expect dp notready RA3_SpecialPower_TriggerJump
-400: ifr4new GGC_RA3_ABILITY_RANGEBITS_OLD expect dp displacement > 100
-400: ifr4old GGC_RA3_ABILITY_RANGEBITS_OLD expect dp ready RA3_SpecialPower_TriggerJump
+400: ifr4new CSE_RA3_ABILITY_RANGEBITS_OLD expect dp notready RA3_SpecialPower_TriggerJump
+400: ifr4new CSE_RA3_ABILITY_RANGEBITS_OLD expect dp displacement > 100
+400: ifr4old CSE_RA3_ABILITY_RANGEBITS_OLD expect dp ready RA3_SpecialPower_TriggerJump
 # B. the MCV
 10: expect mc radius > 40
 # (196_3, 12-26) the place as a player's order has it: on the placement grid for its facing (544E40, E2), where the original puts it whatever the order says
@@ -44,18 +44,18 @@ every 30: report dp mc sp e1 ec
 700: expect mc gone
 700: find ay AlliedConstructionYard at 1376.0 2442.4
 700: report ay
-700: ifr4new GGC_RA3_ABILITY_RANGEBITS_OLD ifr4old GGC_RA3_REPLACE_SLIDE_OLD expect ay distance at 1370 2430 > 30
-700: ifr4new GGC_RA3_ABILITY_RANGEBITS_OLD ifr4old GGC_RA3_REPLACE_SLIDE_OLD expect ay distance at 1370 2430 < 50
-700: ifr4old GGC_RA3_ABILITY_RANGEBITS_OLD expect ay distance at 1370 2430 < 20
+700: ifr4new CSE_RA3_ABILITY_RANGEBITS_OLD ifr4old CSE_RA3_REPLACE_SLIDE_OLD expect ay distance at 1370 2430 > 30
+700: ifr4new CSE_RA3_ABILITY_RANGEBITS_OLD ifr4old CSE_RA3_REPLACE_SLIDE_OLD expect ay distance at 1370 2430 < 50
+700: ifr4old CSE_RA3_ABILITY_RANGEBITS_OLD expect ay distance at 1370 2430 < 20
 # (rules 4, E147 12-04, the RP11 package (a): claude_docs/rp11pkg_1204.md; 7D9670, E2) the MCV slides to the place once in range,
-# then unpacks there (GGC_RA3_REPLACE_SLIDE_OLD=1: where it got in range, the two lines above)
-700: ifr4new GGC_RA3_ABILITY_RANGEBITS_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect ay distance at 1376.0 2442.4 < 2
+# then unpacks there (CSE_RA3_REPLACE_SLIDE_OLD=1: where it got in range, the two lines above)
+700: ifr4new CSE_RA3_ABILITY_RANGEBITS_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD expect ay distance at 1376.0 2442.4 < 2
 # C. the spy
 10: sp ability RA3_SpecialPower_InfantryDisguise ec
 40: expect sp status DISGUISED
 60: sp ability RA3_SpecialPower_Bribe
 62: expect e1 owner me
 62: expect sp notready RA3_SpecialPower_Bribe
-100: ifr4new GGC_RA3_ABILITY_RANGEBITS_OLD expect sp nostatus DISGUISED
-100: ifr4old GGC_RA3_ABILITY_RANGEBITS_OLD expect sp status DISGUISED
+100: ifr4new CSE_RA3_ABILITY_RANGEBITS_OLD expect sp nostatus DISGUISED
+100: ifr4old CSE_RA3_ABILITY_RANGEBITS_OLD expect sp status DISGUISED
 710: quit

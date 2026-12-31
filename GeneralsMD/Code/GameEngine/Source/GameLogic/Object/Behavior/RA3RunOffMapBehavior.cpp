@@ -74,10 +74,10 @@ RA3RunOffMapBehavior *RA3RunOffMapBehavior::of(const Object *obj)
 
 namespace
 {
-/// (7A2790 E1) it goes, or dies, in the frame it is told to. GGC_RA3_RUNOFFMAP_ONCE_OLD=1: by the module's own looks at it, as before
+/// (7A2790 E1) it goes, or dies, in the frame it is told to. CSE_RA3_RUNOFFMAP_ONCE_OLD=1: by the module's own looks at it, as before
 Bool ra3RunOffOnceOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RUNOFFMAP_ONCE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RUNOFFMAP_ONCE_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return FALSE;
 	if (Sage::tiberiumGame())
@@ -152,7 +152,7 @@ UpdateSleepTime RA3RunOffMapBehavior::update()
 	Object *obj = getObject();
 	if (!m_triggered || obj == nullptr || obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
-	if (!RA3Pathfinder::ra3Rules4Game() || (GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1'))
+	if (!RA3Pathfinder::ra3Rules4Game() || (CSE_LOGIC_ENV("CSE_RAU_AI_FSM_OLD") && CSE_LOGIC_ENV("CSE_RAU_AI_FSM_OLD")[0] == '1'))
 		return UPDATE_SLEEP_FOREVER;
 
 	const RA3RunOffMapBehaviorModuleData *d = getRA3RunOffMapBehaviorModuleData();

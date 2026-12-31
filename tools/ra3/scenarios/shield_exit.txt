@@ -3,7 +3,7 @@
 # 6E1290's path steps) are caught where they leave the sphere (the far root) and go off there (7B0420): the catches on the sphere
 # (shieldgap), the tank outside hurt only by the blasts of those caught nearest it (about 20 from it; not protected: out of the sphere). (A StraightLineProjectile could not show it: a cannon's 150 is one or two steps of about 75,
 # and its last step ends in its own update's going off, before the next frame's sweep -- the original's order too.)
-# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): no catch; every missile on the tank.
+# CSE_RA3_SHIELD_SWEEP_OLD=1 CSE_RA3_SHIELD_ABSORB_OLD=1 CSE_RA3_MAGNET_PULL_OLD=1 (as before): no catch; every missile on the tank.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
 # without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers (cal: e178cal .. e178ca5).
 faction: Allies Soviet
@@ -21,9 +21,9 @@ every 10: report ath gd jv
 20: jv attack gd
 # (cal e178ca2: 11 caught, frames 31-124, each where its step from inside (x 1690 / 1670 / 1649) leaves the sphere, 0.00 off it;
 # the Guardian 405 / 480: three blasts reached it; before: 180 / 480)
-140: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect gd healthpct > 80
-140: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches >= 11
-140: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldgap < 0.5
-140: ifr4old GGC_RA3_SHIELD_SWEEP_OLD expect gd healthpct < 50
-140: ifr4old GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches = 0
+140: ifr4new CSE_RA3_SHIELD_SWEEP_OLD expect gd healthpct > 80
+140: ifr4new CSE_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches >= 11
+140: ifr4new CSE_RA3_SHIELD_SWEEP_OLD expect ath shieldgap < 0.5
+140: ifr4old CSE_RA3_SHIELD_SWEEP_OLD expect gd healthpct < 50
+140: ifr4old CSE_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches = 0
 141: quit

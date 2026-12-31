@@ -1,4 +1,4 @@
--- tests/game/shots.lua -- OpenCNC (R7.8 (6)): pictures of the in-game interface at the window's size, as
+-- tests/game/shots.lua -- CustomSageEngine (R7.8 (6)): pictures of the in-game interface at the window's size, as
 -- tools/ra3/scenarios/shots.txt runs it (windowed, at the game's own speed; VK8_DUMP_DIR: where they go):
 --   hud_selection: the interface, the local player's units selected (the selection panel, the build bar, the radar,
 --                  the power meter);

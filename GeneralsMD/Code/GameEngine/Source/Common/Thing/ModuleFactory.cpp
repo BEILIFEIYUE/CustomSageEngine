@@ -1092,23 +1092,23 @@ void ModuleFactory::init()
 	addModule( RA3TemporaryOwnerSpecialPower );
 	(void)makeDecoratedNameKey( "CC3TiberiumField", MODULETYPE_BEHAVIOR );
 	addModule( CC3DistributedMoney );
-	// OpenCNC (rules 4, E82 11-29, MT-9) Red Alert 3's MonitorConditionUpdate (the Japanese miners' ore dump:
+	// CustomSageEngine (rules 4, E82 11-29, MT-9) Red Alert 3's MonitorConditionUpdate (the Japanese miners' ore dump:
 	// SupplyTruckAIUpdate.h); last, so that the others' name keys stay
 	addModule( RA3MonitorConditionUpdate );
-	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) Red Alert 3's StrafeAreaTargetChooser (RA3PlayerPowers.h); last, so that the
+	// CustomSageEngine (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) Red Alert 3's StrafeAreaTargetChooser (RA3PlayerPowers.h); last, so that the
 	// others' name keys stay
 	addModule( RA3StrafeChooser );
-	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES) Red Alert 3's AssignSlavesTargetObjectSpecialPower (RA3AttachUpdate.h); last, so that
+	// CustomSageEngine (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES) Red Alert 3's AssignSlavesTargetObjectSpecialPower (RA3AttachUpdate.h); last, so that
 	// the others' name keys stay
 	addModule( RA3AssignSlavesPower );
-	// OpenCNC (rules 4, E216 12-08, 9-3 SLAUGHTER) Red Alert 3's SlaughterHordeContain with the EngineerContain (RA3EngineerContain.h); last,
+	// CustomSageEngine (rules 4, E216 12-08, 9-3 SLAUGHTER) Red Alert 3's SlaughterHordeContain with the EngineerContain (RA3EngineerContain.h); last,
 	// so that the others' name keys stay
 	addModule( RA3SlaughterHordeContain );
-	// OpenCNC (rules 4, RAU AI/FSM audit P2): appended last so all earlier module NameKeyTypes remain unchanged
+	// CustomSageEngine (rules 4, RAU AI/FSM audit P2): appended last so all earlier module NameKeyTypes remain unchanged
 	addModule( RA3AnimalAIUpdate );
 	addModule( RA3RunOffMapBehavior );
 	addModule( RA3SetLocomotorSpeedUpdate );
-	// OpenCNC (RA3 & Uprising Behaviors Audit Part 5): appended strictly last so all earlier module NameKeyTypes remain unchanged
+	// CustomSageEngine (RA3 & Uprising Behaviors Audit Part 5): appended strictly last so all earlier module NameKeyTypes remain unchanged
 	addModule( RA3AddToLiftSpecialPower );
 	addModule( RA3FlingStoredSpecialPower );
 	addModule( RA3LureObjectsUpdate );

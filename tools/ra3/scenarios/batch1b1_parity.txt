@@ -1,10 +1,10 @@
 # Phase 1B-1 positive/negative matrix scenario (rules 4, map_mp_2_feasel1)
 # Tests:
-#   1. GGC_RA3_PARKING_DOORS_FILTER_OLD (AlliedAirfield DoorsUnpackOpen=true vs SovietAirfield DoorsUnpackOpen=false,
+#   1. CSE_RA3_PARKING_DOORS_FILTER_OLD (AlliedAirfield DoorsUnpackOpen=true vs SovietAirfield DoorsUnpackOpen=false,
 #      helipad door pulse on repair drone/Twinblade exit, CanParkHereFilter rejecting SUMMONED SovietSupportBomber & Twinblade/enemy)
-#   2. GGC_RA3_PURCHASE_PRICE_OLD (SetPurchasePrice=true free miner kickback=350; repair drone 0x6F0670 preferring higher
+#   2. CSE_RA3_PURCHASE_PRICE_OLD (SetPurchasePrice=true free miner kickback=350; repair drone 0x6F0670 preferring higher
 #      purchase price Athena Cannon at 80% HP=320 over 3rd lower-price IFV at 50% HP)
-#   3. GGC_RA3_QUEUEDOCK_BONES_OLD + GGC_RA3_ORENODE_NOTIFY_OLD + GGC_RA3_SPAWN_PRODUCE_FADE_OLD + GGC_RA3_AUTODEPOSIT_PARITY_OLD
+#   3. CSE_RA3_QUEUEDOCK_BONES_OLD + CSE_RA3_ORENODE_NOTIFY_OLD + CSE_RA3_SPAWN_PRODUCE_FADE_OLD + CSE_RA3_AUTODEPOSIT_PARITY_OLD
 #      (6-slot QueueDockBehavior without untimed DOCKING_ENDING, OilDerrick GiveNoXP=true ACTIVE_WHEN_REPAIRING)
 # Map: -ra3skirmish map_mp_2_feasel1
 timebase: 15
@@ -43,13 +43,13 @@ faction: Soviet Allies
 
 # 1) ParkingPlace doors unpack state at t=5:
 # AlliedAirfield has DoorsUnpackOpen=true (DoorCloseTime=2s=30f): CLOSING + CLOSED active
-5: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_1_DOOR_CLOSING
-5: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_1_DOOR_CLOSED
-5: ifr4old GGC_RA3_PARKING_DOORS_FILTER_OLD expect af nocondition PARKINGPLACE_1_DOOR_CLOSING
-5: ifr4old GGC_RA3_PARKING_DOORS_FILTER_OLD expect af nocondition PARKINGPLACE_HELIPAD_DOOR_CLOSED
+5: ifr4new CSE_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_1_DOOR_CLOSING
+5: ifr4new CSE_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_1_DOOR_CLOSED
+5: ifr4old CSE_RA3_PARKING_DOORS_FILTER_OLD expect af nocondition PARKINGPLACE_1_DOOR_CLOSING
+5: ifr4old CSE_RA3_PARKING_DOORS_FILTER_OLD expect af nocondition PARKINGPLACE_HELIPAD_DOOR_CLOSED
 # SovietAirfield has DoorsUnpackOpen=false: hangar doors directly CLOSED without CLOSING
-5: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect sf nocondition PARKINGPLACE_1_DOOR_CLOSING
-5: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect sf condition PARKINGPLACE_1_DOOR_CLOSED
+5: ifr4new CSE_RA3_PARKING_DOORS_FILTER_OLD expect sf nocondition PARKINGPLACE_1_DOOR_CLOSING
+5: ifr4new CSE_RA3_PARKING_DOORS_FILTER_OLD expect sf condition PARKINGPLACE_1_DOOR_CLOSED
 
 # 2) CanParkHereFilter positive & negative matrix (t=8..14, aircraft airborne):
 8: expect ap airborne
@@ -63,10 +63,10 @@ faction: Soviet Allies
 # Athena ($1400, 80% HP = 320.0) vs 3 IFVs ($600, 50% HP):
 # Under PURCHASE_PRICE new, one of the 3 drones picks Athena immediately so Athena heals > 321 HP;
 # under =1, all 3 drones pick the 3 IFVs first so Athena stays at 320.0 HP (< 321)!
-45: ifr4old GGC_RA3_DRONE_HOVER_MOVER_OLD ifr4new GGC_RA3_PURCHASE_PRICE_OLD expect ath health > 321
-45: ifr4old GGC_RA3_PURCHASE_PRICE_OLD expect ath health < 321
-60: ifr4new GGC_RA3_DRONE_HOVER_MOVER_OLD ifr4new GGC_RA3_PURCHASE_PRICE_OLD expect ath health > 321
-60: ifr4old GGC_RA3_PURCHASE_PRICE_OLD expect ath health < 321
+45: ifr4old CSE_RA3_DRONE_HOVER_MOVER_OLD ifr4new CSE_RA3_PURCHASE_PRICE_OLD expect ath health > 321
+45: ifr4old CSE_RA3_PURCHASE_PRICE_OLD expect ath health < 321
+60: ifr4new CSE_RA3_DRONE_HOVER_MOVER_OLD ifr4new CSE_RA3_PURCHASE_PRICE_OLD expect ath health > 321
+60: ifr4old CSE_RA3_PURCHASE_PRICE_OLD expect ath health < 321
 
 # 4) Free miner SetPurchasePrice=true kickback check (before queuing any production so money is exact):
 50: find sm SovietMiner near sr 0 0
@@ -74,10 +74,10 @@ faction: Soviet Allies
 55: spellbook ability RA3_SpecialPower_ProductionKickbacks near sm 0 0
 70: money 10000
 # At t=70 (> 68f = 8 + 30 + 30): AlliedAirfield unpack CLOSING & initial repair drone helipad pulse have both expired into CLOSED
-70: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af nocondition PARKINGPLACE_1_DOOR_CLOSING
-70: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_1_DOOR_CLOSED
-70: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af nocondition PARKINGPLACE_HELIPAD_DOOR_CLOSING
-70: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_HELIPAD_DOOR_CLOSED
+70: ifr4new CSE_RA3_PARKING_DOORS_FILTER_OLD expect af nocondition PARKINGPLACE_1_DOOR_CLOSING
+70: ifr4new CSE_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_1_DOOR_CLOSED
+70: ifr4new CSE_RA3_PARKING_DOORS_FILTER_OLD expect af nocondition PARKINGPLACE_HELIPAD_DOOR_CLOSING
+70: ifr4new CSE_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_HELIPAD_DOOR_CLOSED
 72: sm kill
 74: expect money = 10350
 
@@ -95,13 +95,13 @@ faction: Soviet Allies
 # Summoned airborne SovietSupportBomber (flying after T+105=115, KindOf=AIRCRAFT SUMMONED): excluded by CanParkHereFilter Exclude="SUMMONED" under new, allowed under =1
 139: find sb SovietSupportBomber at 3100 600
 140: expect sb airborne
-140: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect sb maynotenter sf
-140: ifr4old GGC_RA3_PARKING_DOORS_FILTER_OLD expect sb mayenter sf
+140: ifr4new CSE_RA3_PARKING_DOORS_FILTER_OLD expect sb maynotenter sf
+140: ifr4old CSE_RA3_PARKING_DOORS_FILTER_OLD expect sb mayenter sf
 141: sb kill
 # When Vindicator finishes at af (~t=310), hangar 1 opens (PARKINGPLACE_1_DOOR_OPEN) while hangar 2 stays CLOSED
-330: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_1_DOOR_OPEN
-330: ifr4new GGC_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_2_DOOR_CLOSED
+330: ifr4new CSE_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_1_DOOR_OPEN
+330: ifr4new CSE_RA3_PARKING_DOORS_FILTER_OLD expect af condition PARKINGPLACE_2_DOOR_CLOSED
 # Check QueueDockBehavior after miner completes first delivery (~t=380):
-390: ifr4new GGC_RA3_QUEUEDOCK_BONES_OLD expect ar nocondition DOCKING_ENDING
-390: ifr4new GGC_RA3_QUEUEDOCK_BONES_OLD expect ne nocondition DOCKING_ENDING
+390: ifr4new CSE_RA3_QUEUEDOCK_BONES_OLD expect ar nocondition DOCKING_ENDING
+390: ifr4new CSE_RA3_QUEUEDOCK_BONES_OLD expect ne nocondition DOCKING_ENDING
 400: quit

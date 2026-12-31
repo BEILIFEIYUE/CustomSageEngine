@@ -1,4 +1,4 @@
--- cafe/slider.lua -- OpenCNC (R7.7): Red Alert 3's slider (std_mouseSlider, a Cafe2 component): the options screen's
+-- cafe/slider.lua -- CustomSageEngine (R7.7): Red Alert 3's slider (std_mouseSlider, a Cafe2 component): the options screen's
 -- volumes, brightness, mouse sensitivity and tooltip delay.
 --
 -- The screens place it as "std_mouseSliderSymbol" (empty), the content its construct event names (m_contentSymbol:

@@ -2,7 +2,7 @@
 # crccheck.sh <name|zh|all> [start|result]: plays the CRC baseline replays back without graphics (Windows, through
 # tools/runwin.sh) and checks every CRC:
 #   test1   test1.rep (original rules, 100 checkpoints): the CRCs this build computes against build/crc_base_test1.txt
-#   6v6     ocn_6v6_base.rep (OpenCNC rules 1, 180): against build/crc_base_6v6.txt
+#   6v6     ocn_6v6_base.rep (CustomSageEngine rules 1, 180): against build/crc_base_6v6.txt
 #   6v6m2   ocn_6v6_m2.rep (rules 2, CORE-MATH, 181; recorded 2026-10-31): every CRC as the replay has it
 #   ra3     ocn_ra3_ai12_m2.rep (Red Alert 3, rules 2, 271 at 15 logic frames a second): as the replay has it
 #   ra3m3   ocn_ra3_ai12_m3.rep (Red Alert 3, rules 3: the new pathfinding; recorded 2026-11-01): as the replay has it
@@ -10,7 +10,7 @@
 # zh: test1, 6v6, 6v6m2; ra3all: ra3, ra3m3, ra3m4; all: the six (about ten minutes): start it, then "crccheck.sh all result"
 # until done.
 # Output: build/crccheck/<name>.txt (the game's stdout); prints "<name>: N checkpoints, M differ".
-# CRCCHECK_ENV="VAR=value ...": more variables for the games (e.g. GGC_FMA3_OFF=1: the rules-2 ones must not change).
+# CRCCHECK_ENV="VAR=value ...": more variables for the games (e.g. CSE_FMA3_OFF=1: the rules-2 ones must not change).
 R="$HOME/mnt/GeneralsGameCode"; B="$R/build"; D="$B/crccheck"
 WHAT="${1:-all}"; ACT="${2:-start}"
 want() { [ "$WHAT" = all ] || [ "$WHAT" = "$1" ] || { [ "$WHAT" = zh ] && [ "${1#ra3}" = "$1" ]; } || { [ "$WHAT" = ra3all ] && [ "${1#ra3}" != "$1" ]; }; }
@@ -41,10 +41,10 @@ if [ "$ACT" = result ]; then
 fi
 JOB="$B/claude-jobs/crccheck_job.sh"
 cat > "$JOB" <<EOS
-REPO="\$(pwd)"; EXE="\$REPO/build/xmake/GeneralsMD/generalszh.exe"; OUT="\$REPO/build/crccheck"; mkdir -p "\$OUT"
+REPO="\$(pwd)"; EXE="\$REPO/build/xmake/GeneralsMD/customsageengine.exe"; OUT="\$REPO/build/crccheck"; mkdir -p "\$OUT"
 ZH="/c/personal/Command & Conquer Generals Gold/Command & Conquer Generals Zero Hour"
-run_zh() { rm -f "\$OUT/\$1.txt" "\$OUT/\$1.exit"; ( cd "\$ZH" && $CRCCHECK_ENV MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 200 "\$EXE" -useCwd -headless -replay "\$2" > "\$OUT/\$1.txt" 2> "\$OUT/\$1.err" ); echo "exit \$?" > "\$OUT/\$1.exit"; }
-run_ra3() { rm -f "\$OUT/\$1.txt" "\$OUT/\$1.exit"; $CRCCHECK_ENV MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 500 "\$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -ra3game C:/personal/56134 -ra3lang english -replay "\$2" > "\$OUT/\$1.txt" 2> "\$OUT/\$1.err"; echo "exit \$?" > "\$OUT/\$1.exit"; }
+run_zh() { rm -f "\$OUT/\$1.txt" "\$OUT/\$1.exit"; ( cd "\$ZH" && $CRCCHECK_ENV MILES_EMU_MUTE=1 CSE_CRC_LOG=1 timeout -k 5 200 "\$EXE" -useCwd -headless -replay "\$2" > "\$OUT/\$1.txt" 2> "\$OUT/\$1.err" ); echo "exit \$?" > "\$OUT/\$1.exit"; }
+run_ra3() { rm -f "\$OUT/\$1.txt" "\$OUT/\$1.exit"; $CRCCHECK_ENV MILES_EMU_MUTE=1 CSE_CRC_LOG=1 timeout -k 5 500 "\$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' -quickstart -nologo -noshellmap -headless -ra3game C:/personal/56134 -ra3lang english -replay "\$2" > "\$OUT/\$1.txt" 2> "\$OUT/\$1.err"; echo "exit \$?" > "\$OUT/\$1.exit"; }
 $(want test1 && echo 'run_zh test1 test1.rep')
 $(want 6v6 && echo 'run_zh 6v6 ocn_6v6_base.rep')
 $(want 6v6m2 && echo 'run_zh 6v6m2 ocn_6v6_m2.rep')

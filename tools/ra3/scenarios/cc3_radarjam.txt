@@ -2,7 +2,7 @@
 # 49EC97; Red Alert 3's 7C9930, 7C9890, 845B10). Nod's Operations Center unpacks for 5 s, then its enemies have no radar for 10 s
 # (JamRadius -1: everywhere); the one who does it keeps his. The Venom's signature generator (from its upgrade on) stops
 # their radar for 20 s: they have one still, what is on it does not move.
-# GGC_CC3_RADARJAM_OLD=1: neither does anything, as before.
+# CSE_CC3_RADARJAM_OLD=1: neither does anything, as before.
 timebase: 15
 0: anchor at 1200 1000
 0: reveal
@@ -20,18 +20,18 @@ timebase: 15
 20: oc ability CC3_SpecialPowerDispatchRadarJammingMissile
 80: expect radar
 every 15: report oc v
-110: ifr4new GGC_CC3_RADARJAM_OLD expect noradar
-110: ifr4old GGC_CC3_RADARJAM_OLD expect radar
-225: ifr4new GGC_CC3_RADARJAM_OLD expect noradar
+110: ifr4new CSE_CC3_RADARJAM_OLD expect noradar
+110: ifr4old CSE_CC3_RADARJAM_OLD expect radar
+225: ifr4new CSE_CC3_RADARJAM_OLD expect noradar
 260: expect radar
 270: v ability CC3_NODSignatureGenerator
 280: expect radarfree
 290: v upgrade CC3_Upgrade_NODSignatureGenerator
 310: v charge CC3_NODSignatureGenerator
 320: v ability CC3_NODSignatureGenerator
-340: ifr4new GGC_CC3_RADARJAM_OLD expect radarhacked
-340: ifr4old GGC_CC3_RADARJAM_OLD expect radarfree
+340: ifr4new CSE_CC3_RADARJAM_OLD expect radarhacked
+340: ifr4old CSE_CC3_RADARJAM_OLD expect radarfree
 340: expect radar
-600: ifr4new GGC_CC3_RADARJAM_OLD expect radarhacked
+600: ifr4new CSE_CC3_RADARJAM_OLD expect radarhacked
 650: expect radarfree
 650: quit

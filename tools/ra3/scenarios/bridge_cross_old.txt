@@ -1,4 +1,4 @@
-# Map: -ra3skirmish map_mp_2_feasel5. Run it with GGC_RULES_ON=bridge (rules 4); without it there is no bridge to cross.
+# Map: -ra3skirmish map_mp_2_feasel5. Run it with CSE_RULES_ON=bridge (rules 4); without it there is no bridge to cross.
 # (bridges, commit 3; claude_docs/bridge_design_draft.md, four 2) Red Alert 3's bridges in the old (grid) pathfinder:
 # Snow Plow (map_mp_2_feasel5), one Soviet player. Bridge 2 (the test9 bridge) runs from its gatehouse 0 at
 # (1711.7, 3131.2) to its far gatehouse at (1961.5, 3621.2) (63 degrees, 550 long, 180 wide, deck z 210). Along its axis
@@ -8,9 +8,9 @@
 #   (layer bridge, z over 205) at mid-bridge, then on the ground at their goals (about 90 and 130 beyond the far end).
 #   A Bullfrog (100, in the water) and a Dreadnought (50) cross under it on the river, 350 to each side of the axis
 #   (200 and 400 along it, ground 123-145): always layer ground, in the water, then at their goals.
-# "report bridges" gives each bridge's layer (no longer 0). Switches: GGC_RA3_BRIDGE_FOOTPRINT_OLD=1 (the deck's parts
-# take ground cells again: the ships may be stopped), GGC_RA3_BRIDGE_NAVFALLBACK_OFF=1 (the navmesh's path: no bridge,
-# the land units go round or stop at the bank), GGC_RA3_BRIDGE_AFTER=1 (the layers registered after newMap).
+# "report bridges" gives each bridge's layer (no longer 0). Switches: CSE_RA3_BRIDGE_FOOTPRINT_OLD=1 (the deck's parts
+# take ground cells again: the ships may be stopped), CSE_RA3_BRIDGE_NAVFALLBACK_OFF=1 (the navmesh's path: no bridge,
+# the land units go round or stop at the bank), CSE_RA3_BRIDGE_AFTER=1 (the layers registered after newMap).
 timebase: 15
 faction: Soviet
 players: 1
@@ -47,12 +47,12 @@ players: 1
 140: expect d layer ground
 160: report c h f d
 200: report c h f d
-# (199, 12-27) The low bridge 2, its deck 10 over the water, keeps ships back while it stands (test13_bridge_decode.md, T7, E3; GGC_RA3_BRIDGE_CLEARANCE, 40): the Bullfrog goes round
+# (199, 12-27) The low bridge 2, its deck 10 over the water, keeps ships back while it stands (test13_bridge_decode.md, T7, E3; CSE_RA3_BRIDGE_CLEARANCE, 40): the Bullfrog goes round
 # another way, the Dreadnought stops before it. Those that pass under the high one: bridge_cross_new
 300: expect f distance at 1490.7 3468.3 > 300
 300: expect f layer ground
 450: expect c distance at 2000 3700 < 30
-450: ifenv GGC_RULES_ON!=physics,fsm expect c layer ground
+450: ifenv CSE_RULES_ON!=physics,fsm expect c layer ground
 450: expect h distance at 2020.6 3737 < 30
 450: expect h layer ground
 450: expect d distance at 2205.2 3328.6 > 300
@@ -61,6 +61,6 @@ players: 1
 460: quit
 # (e6_r30, the user's decision of 11-13) rules 4 (line 53 above is now rules 3's alone): c's goal (2000, 3700) lies in
 # bridge 2's quadrangle's end band; 85F8C0 (E1) gives layer 3, so it stops on the deck (the 20-unit cells' bridge
-# layers); the old expectation was the navmesh's, which put it on the ground. GGC_RA3_G20_LAYERS_OLD=1: as before
-450: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_G20_LAYERS_OLD!=1 expect c layer bridge
-450: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_G20_LAYERS_OLD=1 expect c layer ground
+# layers); the old expectation was the navmesh's, which put it on the ground. CSE_RA3_G20_LAYERS_OLD=1: as before
+450: ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_G20_LAYERS_OLD!=1 expect c layer bridge
+450: ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_G20_LAYERS_OLD=1 expect c layer ground

@@ -138,7 +138,7 @@ protected:
 	VecICoord2D m_boundaries;	///< the in-game boundaries
 	Int m_dataSize;			///< size of m_data.
 	HeightSampleType *m_data;	///< array of z(height) values in the height map.
-	HeightSampleType *m_fineData;	///< OpenCNC (rules 4, P-E PF-11): a 16-bit map's samples as read (1/16 of MAP_HEIGHT_SCALE), else null
+	HeightSampleType *m_fineData;	///< CustomSageEngine (rules 4, P-E PF-11): a 16-bit map's samples as read (1/16 of MAP_HEIGHT_SCALE), else null
 	Int m_maxHeightValue;	///< K_MAX_HEIGHT for a Generals map, K_MAX_HEIGHT_WIDE for a map with 16-bit samples
 
   UnsignedByte *m_seismicUpdateFlag;  ///< array of bits to prevent ovelapping physics-update regions from doubling effects on shared cells
@@ -148,7 +148,7 @@ protected:
   UnsignedByte *m_cellFlipState;	///< array of bits to indicate the flip state of each cell.
 	Int m_flipStateWidth;			///< with of the array holding cellFlipState
 	UnsignedByte *m_cellCliffState;	///< array of bits to indicate the cliff state of each cell.
-	/// OpenCNC (rules 4, terrain package R40C-3; IDA round 40 4D9550 / 8E5530, E1; R31-1's order of the planes, E2) the buildability
+	/// CustomSageEngine (rules 4, terrain package R40C-3; IDA round 40 4D9550 / 8E5530, E1; R31-1's order of the planes, E2) the buildability
 	/// plane of a map of Red Alert 3 or Uprising (BlendTileData versions 25 / 27: the 6th plane), bits as m_cellCliffState's;
 	/// null for the others
 	UnsignedByte *m_cellNoBuildState = nullptr;
@@ -255,7 +255,7 @@ public:  // height map info.
 	static Bool isValidMapSize(Int width, Int height, Int borderSize); ///< Within MAX_MAP_DIMENSION and MAX_MAP_AREA, width and height include the border
 
 	HeightSampleType *getDataPtr() {return m_data;}
-	HeightSampleType *getFineDataPtr() {return m_fineData;}	///< OpenCNC (rules 4, P-E PF-11): null but for a 16-bit map
+	HeightSampleType *getFineDataPtr() {return m_fineData;}	///< CustomSageEngine (rules 4, P-E PF-11): null but for a 16-bit map
 	const HeightSampleType *getFineDataPtr() const { return m_fineData; }
 
 
@@ -336,7 +336,7 @@ public:  // tile and texture info.
 	Bool getCliffState(Int xIndex, Int yIndex) const;
 	Bool getNoTiberiumState(Int xIndex, Int yIndex) const;
 	Int getPathPlanes(Int xIndex, Int yIndex) const;	///< 1 closed to human players, 2 a road
-	Bool getNoBuildState(Int xIndex, Int yIndex) const;	///< OpenCNC (R40C-3) the buildability plane's bit (false without it)
+	Bool getNoBuildState(Int xIndex, Int yIndex) const;	///< CustomSageEngine (R40C-3) the buildability plane's bit (false without it)
 	Bool getExtraAlphaUVData(Int xIndex, Int yIndex, float U[4], float V[4], UnsignedByte alpha[4], Bool *flip, Bool *cliff);
 	/// UV mapping data for a cell to map into the alpha terrain texture.
 	void getAlphaUVData(Int xIndex, Int yIndex, float U[4], float V[4], UnsignedByte alpha[4], Bool *flip);
@@ -355,7 +355,7 @@ public:  // tile and texture info.
 
 
 
-public:  // OpenCNC: what Red Alert 3's terrain renderer reads (RA3/RA3TerrainRender)
+public:  // CustomSageEngine: what Red Alert 3's terrain renderer reads (RA3/RA3TerrainRender)
 	Short getTileIndexAt(Int ndx) const { return (m_tileNdxes && ndx >= 0 && ndx < m_dataSize) ? m_tileNdxes[ndx] : 0; }
 	Short getBlendIndexAt(Int ndx) const { return (m_blendTileNdxes && ndx >= 0 && ndx < m_dataSize) ? m_blendTileNdxes[ndx] : 0; }
 	Short getExtraBlendIndexAt(Int ndx) const { return (m_extraBlendTileNdxes && ndx >= 0 && ndx < m_dataSize) ? m_extraBlendTileNdxes[ndx] : 0; }
@@ -380,7 +380,7 @@ public:  // modify height value
 	void setRawHeight(Int xIndex, Int yIndex, Int height) {
 		Int ndx = (yIndex*m_width)+xIndex;
 		if ((ndx>=0) && (ndx<m_dataSize) && m_data) m_data[ndx]=(HeightSampleType)(height & m_maxHeightValue);
-		// OpenCNC (rules 4, P-E PF-11): the sample as read follows (a flattened vertex is at the rounded height)
+		// CustomSageEngine (rules 4, P-E PF-11): the sample as read follows (a flattened vertex is at the rounded height)
 		if ((ndx>=0) && (ndx<m_dataSize) && m_fineData) m_fineData[ndx]=(HeightSampleType)((height & m_maxHeightValue) << 4);
 	};
 public: // Read tile utilities. jba [7/9/2003]

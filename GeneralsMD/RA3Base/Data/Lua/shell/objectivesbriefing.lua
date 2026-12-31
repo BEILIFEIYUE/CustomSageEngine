@@ -1,4 +1,4 @@
--- shell/objectivesbriefing.lua -- OpenCNC: Campaign Tactical Objectives Briefing & Co-Commander / Difficulty Setup
+-- shell/objectivesbriefing.lua -- CustomSageEngine: Campaign Tactical Objectives Briefing & Co-Commander / Difficulty Setup
 -- (fes_m_objectivesBriefing + <mission>_objective_briefing), controller of "fes_m_objectivesbriefing".
 --
 -- Screen structure & behaviour (matching fes_m_objectivesBriefing):

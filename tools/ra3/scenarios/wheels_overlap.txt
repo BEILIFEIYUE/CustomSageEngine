@@ -1,10 +1,10 @@
 # wheels_overlap (E243 12-13, the third cycle's group 2 no. 16 V1 WHEELS_OVERLAP: R50-45 Q6, r50_result_D; 526BD0 E1 cl30: the four
-# corners at its start whatever it overlaps; GGC_RA3_WHEELS_OVERLAP_OLD, the client only). Rules 4, as the original: a TREADS body
+# corners at its start whatever it overlaps; CSE_RA3_WHEELS_OVERLAP_OLD, the client only). Rules 4, as the original: a TREADS body
 # whose locomotor has UseTerrainSmoothing takes its corners' pitch / roll while it rides on what it crushes too (o: Zero Hour's
 # overlap normal then). A Hammer tank (SovietAntiVehicleVehicleTech1Locomotor, TREADS, UseTerrainSmoothing) drives through two
 # Peacekeepers, a second Hammer through a third (crush.txt's way: crushed, no stance set). The pose is the client's
 # (0 CRC): this scenario holds the logic (the same frames in d and o: the peacekeepers die at the same frame); the pose is checked by
-# the cal job's windowed runs with GGC_RA3_WHEELS_LOG=SovietAntiVehicleVehicleTech1 (d: a [wheels]
+# the cal job's windowed runs with CSE_RA3_WHEELS_LOG=SovietAntiVehicleVehicleTech1 (d: a [wheels]
 # "treads" line every pose round the crush; o: none while it overlaps).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as crush.txt's); without
 # graphics: -headless -noFPSLimit (no pose then: the logic only).
@@ -27,12 +27,12 @@ timebase: 15
 every 5: camera h1
 every 5: report h1 h2 c1 c2 c3
 # (E252 12-14, KNOCK_AI_FREEZE: R51-05, 7A9870 E2) the Peacekeepers' shotguns throw the Hammers on their way and each stands still till it
-# is up (e252tk1): by 90 c2 / c3 not reached yet. GGC_RA3_KNOCK_AI_FREEZE_OLD=1: the lines as before
+# is up (e252tk1): by 90 c2 / c3 not reached yet. CSE_RA3_KNOCK_AI_FREEZE_OLD=1: the lines as before
 90: expect c1 dead
-90: ifr4old GGC_RA3_KNOCK_AI_FREEZE_OLD expect c2 dead
-90: ifr4old GGC_RA3_KNOCK_AI_FREEZE_OLD expect c3 dead
-90: ifr4old GGC_RA3_KNOCK_AI_FREEZE_OLD expect h1 moved > 200
-90: ifr4new GGC_RA3_KNOCK_AI_FREEZE_OLD expect h1 moved > 80   # (E252: 85.3)
-90: ifr4old GGC_RA3_KNOCK_AI_FREEZE_OLD expect h2 moved > 200
-90: ifr4new GGC_RA3_KNOCK_AI_FREEZE_OLD expect h2 moved > 80   # (E252: 88.2)
+90: ifr4old CSE_RA3_KNOCK_AI_FREEZE_OLD expect c2 dead
+90: ifr4old CSE_RA3_KNOCK_AI_FREEZE_OLD expect c3 dead
+90: ifr4old CSE_RA3_KNOCK_AI_FREEZE_OLD expect h1 moved > 200
+90: ifr4new CSE_RA3_KNOCK_AI_FREEZE_OLD expect h1 moved > 80   # (E252: 85.3)
+90: ifr4old CSE_RA3_KNOCK_AI_FREEZE_OLD expect h2 moved > 200
+90: ifr4new CSE_RA3_KNOCK_AI_FREEZE_OLD expect h2 moved > 80   # (E252: 88.2)
 95: quit

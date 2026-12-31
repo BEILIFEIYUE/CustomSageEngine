@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3ActiveBodyOld.inl -- what RA3ActiveBody did before it was read from 1.12: only GGC_RA3_RETALIATE_OLD=1 gets here.
+// RA3ActiveBodyOld.inl -- what RA3ActiveBody did before it was read from 1.12: only CSE_RA3_RETALIATE_OLD=1 gets here.
 // To be deleted with the switch. Included by RA3ActiveBody.cpp, in its unnamed namespace.
 
 #pragma once
@@ -82,7 +82,7 @@ void retaliateOld(Object *obj, Object *damager)
 				{
 					if (RA3AIUpdateInterface::fromAI(ai)->ra3StancesApply() && RA3AIUpdateInterface::fromAI(ai)->getRA3Stance() == RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE)
 					{
-						RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry(RA3AIUpdateInterface::ra3DupModuleOn("GGC_RA3_DUPCMD_MOD_RETAL_OLD"));
+						RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry(RA3AIUpdateInterface::ra3DupModuleOn("CSE_RA3_DUPCMD_MOD_RETAL_OLD"));
 						ai->aiAttackObject(damager, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 					}
 					else

@@ -1,5 +1,5 @@
 # The skirmish AI's team, whether it is the stronger one (86F030, 8CDA90, 8A4A20, E1): the seconds the hostile ones need to destroy the team by the seconds it
-# needs to destroy them, against CleanupPowerAdvantage. More: CLEANUP; else COMBAT. Old rules: GGC_RA3_AI_MICRO_ADVANTAGE_OLD, only with GGC_RA3_AI_TEAM_MICRO_OLD=1.
+# needs to destroy them, against CleanupPowerAdvantage. More: CLEANUP; else COMBAT. Old rules: CSE_RA3_AI_MICRO_ADVANTAGE_OLD, only with CSE_RA3_AI_TEAM_MICRO_OLD=1.
 # (182, 12-26) Rewritten: three programs in a day had moved the old lines, which asked at what moment one course of the match got there. Everybody is healed all
 # the time now, so nobody falls and the team's state stands still; then one thing is changed and the state has to follow at its next thought (UpdateTime 0.5 s).
 # When the team arrives is drawn (t 1500 to 1900); all lines are well after it. The same for the seeds 1234 and 1 to 5 (-skirmishSeed).
@@ -72,9 +72,9 @@ every 2: within 4401 99999 w10 heal
 every 2: within 4401 99999 w11 heal
 every 2: within 4401 99999 w12 heal
 every 600: report h1 v1
-4390: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamstate CLEANUP
-4390: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h7 teamstate CLEANUP
-4390: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamnotseen COMBAT
-4430: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamstate COMBAT
-4430: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h7 teamstate COMBAT
+4390: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect h1 teamstate CLEANUP
+4390: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect h7 teamstate CLEANUP
+4390: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect h1 teamnotseen COMBAT
+4430: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect h1 teamstate COMBAT
+4430: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect h7 teamstate COMBAT
 4440: quit

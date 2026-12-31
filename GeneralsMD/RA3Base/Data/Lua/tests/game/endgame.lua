@@ -1,4 +1,4 @@
--- tests/game/endgame.lua -- OpenCNC (R7.6): the end of the game (hud/endgame.lua), as tools/ra3/scenarios/
+-- tests/game/endgame.lua -- CustomSageEngine (R7.6): the end of the game (hud/endgame.lua), as tools/ra3/scenarios/
 -- hud_victory.txt and hud_defeat.txt run it (windowed, at the game's own speed): the scenario kills one side; then
 --   the end of the game is shown: "Victory" and VICTORIOUS, or "Defeat" and DEFEATED, as game.result() says; the
 --   faction's picture; its half black background over the whole window;

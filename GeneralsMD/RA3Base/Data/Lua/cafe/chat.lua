@@ -1,4 +1,4 @@
--- cafe/chat.lua -- OpenCNC (R9.2): Red Alert 3's chat box (chatComponent): the network lobby's and a network game's
+-- cafe/chat.lua -- CustomSageEngine (R9.2): Red Alert 3's chat box (chatComponent): the network lobby's and a network game's
 -- setup (fem_m_lanLobby, fem_m_lanGameSetup).
 --
 -- The screens place "chatComponentSymbol" with its size in the construct event (m_width, m_height: the lobby's 465 x

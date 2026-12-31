@@ -1,4 +1,4 @@
--- tests/game.lua -- OpenCNC (R7.5): the native module `game` (GameClient/RA3GameAPI.h) outside a game. In a game it is
+-- tests/game.lua -- CustomSageEngine (R7.5): the native module `game` (GameClient/RA3GameAPI.h) outside a game. In a game it is
 -- tested by tools/ra3/scenarios/lua_allies.txt, a whole game played through it (Data/Lua/tests/game/allies.lua).
 
 local test = require("test")

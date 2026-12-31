@@ -62,7 +62,7 @@ RA3CaptureSpecialAbilityUpdate::~RA3CaptureSpecialAbilityUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_ABILITY_KINDS_OLD=1: its target is its player's in the next frame, wherever it is
+/// CSE_RA3_ABILITY_KINDS_OLD=1: its target is its player's in the next frame, wherever it is
 Bool RA3CaptureSpecialAbilityUpdate::startOld( const RA3SpecialPowerTemplate *power, const Object *target )
 {
 	if( power == nullptr || power != getRA3CaptureSpecialAbilityUpdateModuleData()->m_specialPowerTemplate )

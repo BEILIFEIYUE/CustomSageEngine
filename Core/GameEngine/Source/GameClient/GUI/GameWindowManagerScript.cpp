@@ -2774,7 +2774,7 @@ GameWindow *GameWindowManager::winCreateFromScript( AsciiString filenameString,
   // read into memory
   inFile=inFile->convertToRAMFile();
 
-	// OpenCNC: screens with one row of windows per slot get the rows of slots 9-16 (WindowSlotRows.h)
+	// CustomSageEngine: screens with one row of windows per slot get the rows of slots 9-16 (WindowSlotRows.h)
 	if( LayoutHasSlotRows( filepath ) )
 	{
 		const Int fileSize = inFile->size();

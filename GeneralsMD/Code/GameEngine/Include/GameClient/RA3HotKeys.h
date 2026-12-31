@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3HotKeys.h -- OpenCNC (Red Alert 3, R11.3): Red Alert 3's keys.
+// RA3HotKeys.h -- CustomSageEngine (Red Alert 3, R11.3): Red Alert 3's keys.
 //
 // Red Alert 3 names what a key does by a "slot" (HotKeySlot: "AttackMove", "SelectGroup1", ...); its DefaultHotKeys
 // gives each slot its key and modifiers (HotKey: Slot, Key: a MappableKey, whose KeyDef is a KEY_* name; Modifiers:
@@ -83,7 +83,7 @@ Bool allHealthBars();
 
 // (R11.3) the options' hotkeys tab: the slots of a group (Camera 0 .. Misc 5) in their order, with their keys now
 // (unassigned: KEY_NONE without modifiers); begin keeps them, a change is in effect at once (the engine's key map
-// too), the end saves them (the player's file: OPENCNC_RA3_HOTKEYS, else RA3HotKeys.ini in the user's data folder,
+// too), the end saves them (the player's file: CSE_RA3_HOTKEYS, else RA3HotKeys.ini in the user's data folder,
 // read by load: the slots not as DefaultHotKeys has them) or puts back what was kept
 std::vector<const Binding *> group(Int group);
 void beginEdit();

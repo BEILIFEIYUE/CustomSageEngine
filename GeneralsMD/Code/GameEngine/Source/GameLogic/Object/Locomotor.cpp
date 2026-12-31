@@ -47,7 +47,7 @@
 #include "GameLogic/Module/AIUpdate.h"
 #include "Common/UnitTrace.h"
 #include "GameLogic/TerrainLogic.h"
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
 
 static const Real DONUT_TIME_DELAY_SECONDS=2.5f;
@@ -1052,7 +1052,7 @@ void Locomotor::locoUpdate_moveTowardsPosition(Object* obj, const Coord3D& goalP
 {
 	setFlag(MAINTAIN_POS_IS_VALID, false);
 	if (UnitTrace::g_enabled)
-		UnitTrace::locoMove(obj, goalPos, onPathDistToGoal, desiredSpeed);	// OpenCNC (T1)
+		UnitTrace::locoMove(obj, goalPos, onPathDistToGoal, desiredSpeed);	// CustomSageEngine (T1)
 
 	BodyDamageType bdt = obj->getBodyModule()->getDamageState();
 	Real maxSpeed = getMaxSpeedForCondition(bdt);

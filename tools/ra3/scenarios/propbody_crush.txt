@@ -1,4 +1,4 @@
-# propbody_crush (rules 4, E138 12-01, the damage package one; GGC_RA3_TOPPLE_OLD / GGC_RA3_PROPBODY_OLD / GGC_RA3_CRUSH_KILLFLAG_OLD;
+# propbody_crush (rules 4, E138 12-01, the damage package one; CSE_RA3_TOPPLE_OLD / CSE_RA3_PROPBODY_OLD / CSE_RA3_CRUSH_KILLFLAG_OLD;
 # claude_docs/dmgpkg1_1201.md): NBM-2 / R44C-3 / R44C-4. A Hammer drives through a tree (CC_Tree03), a street light
 # (YU_StreetLight01) and an oil drum (MY_AllyOilDrum01), Cabana Republic's PropBody props with a ToppleUpdate (KillWhenToppled; the
 # light KillWhenStartToppled too) and no SquishCollide, put in its way (nosolid). The original's ToppleUpdate collide (7BCC70: the
@@ -17,9 +17,9 @@ timebase: 15
 2: all stop
 5: h move near start -100 -300
 every 2: report h tr sl od
-70: ifr4new GGC_RA3_TOPPLE_OLD expect tr dead
-70: ifr4old GGC_RA3_TOPPLE_OLD expect tr alive
+70: ifr4new CSE_RA3_TOPPLE_OLD expect tr dead
+70: ifr4old CSE_RA3_TOPPLE_OLD expect tr alive
 70: expect sl dead
-70: ifr4new GGC_RA3_TOPPLE_OLD expect od dead
-70: ifr4old GGC_RA3_TOPPLE_OLD expect od alive
+70: ifr4new CSE_RA3_TOPPLE_OLD expect od dead
+70: ifr4old CSE_RA3_TOPPLE_OLD expect od alive
 75: quit

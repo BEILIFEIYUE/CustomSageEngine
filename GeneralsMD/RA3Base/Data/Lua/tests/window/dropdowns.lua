@@ -1,4 +1,4 @@
--- tests/window/dropdowns.lua -- OpenCNC (R10.11): the skirmish screen's drop-down menus opened, to look at
+-- tests/window/dropdowns.lua -- CustomSageEngine (R10.11): the skirmish screen's drop-down menus opened, to look at
 -- (-ra3ui tests/window/dropdowns, VK8_DUMP_DIR: the pictures): slot 1's faction menu (dropdown_faction), slot 1's team
 -- menu (dropdown_team), slot 1's colour menu (dropdown_color). The log has each menu's list
 -- settings (its construct event's: "dropdowns: faction m_BgVisible=...") and whether its background plate is shown.

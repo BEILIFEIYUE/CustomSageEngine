@@ -1,5 +1,5 @@
 #version 450
-// The scene's grade (OpenCNC, R10.5): bloom, a level added to the next smaller one's
+// The scene's grade (CustomSageEngine, R10.5): bloom, a level added to the next smaller one's
 // result (bilinear) -- the glows of three sizes summed.
 layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 outColor;

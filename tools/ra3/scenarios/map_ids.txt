@@ -5,7 +5,7 @@
 # WALK_ON_TOP_OF_WALL objects, one spell book a player, the other map objects, the construction yards). The original's:
 #   map_mp_2_feasel5 (Snow Plow) 625, map_mp_2_feasel3 (Secret Shrine) 2280, map_mp_4_stewart_1 (Cold Showdown) 2882,
 #   map_mp_6_ssmith2 (Carville) 1372, map_mp_2_feasel1 (Cabana Republic) 976.
-# GGC_RA3_MAPOBJ_OLD=1 gives the IDs as before (the spell books with the construction yards; the map objects by the
+# CSE_RA3_MAPOBJ_OLD=1 gives the IDs as before (the spell books with the construction yards; the map objects by the
 # Generals branches).
 timebase: 15
 faction: Allies

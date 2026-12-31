@@ -1,7 +1,7 @@
 # dbgcrash.py <report file> <exe> [args...]: runs the program under a minimal debugger; at each first-chance access
 # violation (and at a second-chance exception of any kind) writes the faulting thread's stack (dbghelp, the PDBs next to
 # the modules) to the report file. Windows, x64, Python 3 (ctypes), the Windows SDK's x64 dbghelp.dll; the program's
-# standard output and error are the script's. Where a crash is when the game's own crash report does not say (OpenCNC,
+# standard output and error are the script's. Where a crash is when the game's own crash report does not say (CustomSageEngine,
 # multi-game 1.3.5: the crash after a failed load of a Command & Conquer 3 save).
 import ctypes, sys, os, subprocess
 from ctypes import wintypes as W

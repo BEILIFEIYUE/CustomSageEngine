@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""perf_summary.py -- OpenCNC: table of the [perf] lines of a game run with -perfReport <n>.
+"""perf_summary.py -- CustomSageEngine: table of the [perf] lines of a game run with -perfReport <n>.
 
     python tools/perf/perf_summary.py <log> [<log> ...]
 

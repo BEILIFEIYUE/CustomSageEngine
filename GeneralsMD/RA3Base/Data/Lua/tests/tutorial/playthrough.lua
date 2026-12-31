@@ -1,4 +1,4 @@
--- tests/tutorial/playthrough.lua -- OpenCNC (Tutorial Module, T5):
+-- tests/tutorial/playthrough.lua -- CustomSageEngine (Tutorial Module, T5):
 -- End-to-end automated playthrough of all 6 official Red Alert 3 tutorial lessons (1..6),
 -- driving every lesson purely via real player commands and UI interactions through
 -- VICTORY_SCREEN / QUICKVICTORY -> persistent completion star lit -> return to feg_m_tutorialmenu.

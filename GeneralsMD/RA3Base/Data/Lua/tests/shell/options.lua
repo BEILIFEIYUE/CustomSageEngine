@@ -1,6 +1,6 @@
--- tests/shell/options.lua -- OpenCNC (R7.7): the settings, played with the mouse in a window:
+-- tests/shell/options.lua -- CustomSageEngine (R7.7): the settings, played with the mouse in a window:
 --
---   generalszh.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/options
+--   customsageengine.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/options
 --
 -- starts the game's interface as main.lua does (the front end), then: OPTIONS > Settings shows the settings (the
 -- graphics tab chosen, its panel shown, the others hidden; (R11.3) the hotkeys' and the network's tabs usable; what the

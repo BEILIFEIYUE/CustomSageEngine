@@ -27,21 +27,21 @@
 namespace RA3Selection
 {
 
-/// GGC_RA3_SELECT_CLICK_OLD=1, GGC_RA3_SELECT_BOX_OLD=1, GGC_RA3_SELECT_ALIKE_OLD=1 (and Command & Conquer 3, Kane's Wrath): SELECT_NOT_SAID
+/// CSE_RA3_SELECT_CLICK_OLD=1, CSE_RA3_SELECT_BOX_OLD=1, CSE_RA3_SELECT_ALIKE_OLD=1 (and Command & Conquer 3, Kane's Wrath): SELECT_NOT_SAID
 CommandXlatExtension::SelectAnswer click( const std::list<Drawable *> &under );
 CommandXlatExtension::SelectAnswer box( const std::list<Drawable *> &inside );
 CommandXlatExtension::SelectAnswer doubleClick( const ICoord2D &at );
 
-/// GGC_RA3_GROUP_KEYS_OLD=1 (and Command & Conquer 3, Kane's Wrath): FALSE
+/// CSE_RA3_GROUP_KEYS_OLD=1 (and Command & Conquer 3, Kane's Wrath): FALSE
 Bool groupKey( CommandXlatExtension::GroupKey key, Int group );
 
-/// (A86A00) a MOVE_ONLY; a BRIDGE while the first one selected is the player's own. GGC_RA3_SELECT_BRIDGE_OLD=1: FALSE
+/// (A86A00) a MOVE_ONLY; a BRIDGE while the first one selected is the player's own. CSE_RA3_SELECT_BRIDGE_OLD=1: FALSE
 Bool refuses( const Drawable *draw );
 
-/// (A86A00, AB90A0, E1) neither asks for a window. GGC_RA3_SELECT_WINDOW_OLD=1 (and Command & Conquer 3, Kane's Wrath): TRUE
+/// (A86A00, AB90A0, E1) neither asks for a window. CSE_RA3_SELECT_WINDOW_OLD=1 (and Command & Conquer 3, Kane's Wrath): TRUE
 Bool asksWindows();
 
-/// GGC_RA3_SELECT_ALL_OLD=1 (and Command & Conquer 3, Kane's Wrath): FALSE
+/// CSE_RA3_SELECT_ALL_OLD=1 (and Command & Conquer 3, Kane's Wrath): FALSE
 Bool all();
 
 }

@@ -194,7 +194,7 @@ void RA3OreNodeBehavior::setCraneCondition( Int phase )
 	}
 	getObject()->clearAndSetModelConditionFlags( clear, set );
 	m_cranePhase = phase;
-	static const bool log = getenv("GGC_RA3_DOCK_LOG") && getenv("GGC_RA3_DOCK_LOG")[0] == '1';
+	static const bool log = getenv("CSE_RA3_DOCK_LOG") && getenv("CSE_RA3_DOCK_LOG")[0] == '1';
 	if ( log )
 		fprintf( stderr, "ra3dock: frame %u %s crane phase %d\n", TheGameLogic->getFrame(),
 			getObject()->getTemplate()->getName().str(), phase );
@@ -215,10 +215,10 @@ static Bool ra3OreRecentUserOn();
 
 //-------------------------------------------------------------------------------------------------
 /** (81F4C0, 81F620, 7EDEC0, 7EDFC0, 7EDF60 E1) the node knows only that a miner has come; which one it loads is whoever has the dock's
-	place 1 then. GGC_RA3_ORE_DOCK_USER_OLD=1 (or the old dock): the node's own note of the miner, as before */
+	place 1 then. CSE_RA3_ORE_DOCK_USER_OLD=1 (or the old dock): the node's own note of the miner, as before */
 Bool RA3OreNodeBehavior::ra3DockHasMiner()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORE_DOCK_USER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ORE_DOCK_USER_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !RA3QueueDockBehavior::isOld() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -259,7 +259,7 @@ void RA3OreNodeBehavior::ra3LoadStep()
 }
 
 /// (81F620's last frame, 71C990, E1) the miner's load is the whole, also for one that came halfway, another having left; the node is that
-/// much poorer with nobody there to have it, too. GGC_RA3_ORE_LAST_LOAD_OLD=1: only what the steps left out, whoever got them, as before
+/// much poorer with nobody there to have it, too. CSE_RA3_ORE_LAST_LOAD_OLD=1: only what the steps left out, whoever got them, as before
 void RA3OreNodeBehavior::ra3LoadDone()
 {
 	const RA3OreNodeBehaviorModuleData *d = getRA3OreNodeBehaviorModuleData();
@@ -267,12 +267,12 @@ void RA3OreNodeBehavior::ra3LoadDone()
 	const Int left = empty ? 0 : m_boxesStored - 1;
 	if ( Object *miner = ra3MinerAtDock() )
 	{
-		// (81F75F, E1: ahead of the look at the time, 81F78B) it is the recent user in the last frame too. GGC_RA3_ORE_USER_LAST_OLD=1: not
-		if ( ra3OreRecentUserOn() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ORE_USER_LAST_OLD") ) )
+		// (81F75F, E1: ahead of the look at the time, 81F78B) it is the recent user in the last frame too. CSE_RA3_ORE_USER_LAST_OLD=1: not
+		if ( ra3OreRecentUserOn() && RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_ORE_USER_LAST_OLD") ) )
 			ra3NoteRecentUser( miner->getID() );
 		AIUpdateInterface *ai = miner->getAIUpdateInterface();
 		SupplyTruckAIInterface *truck = ai != nullptr ? ai->getSupplyTruckAIInterface() : nullptr;
-		RA3OreMinerBehavior *load = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ORE_LAST_LOAD_OLD") ) ? RA3OreMinerBehavior::of( miner ) : nullptr;
+		RA3OreMinerBehavior *load = RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_ORE_LAST_LOAD_OLD") ) ? RA3OreMinerBehavior::of( miner ) : nullptr;
 		if ( load != nullptr )
 			load->setLastLoad( ra3LoadWorth() );
 		else if ( truck != nullptr && truck->gainOneBox( left ) && ra3LoadWorth() > m_valueGiven )
@@ -396,21 +396,21 @@ Object *RA3OreNodeBehavior::ra3RecentUser() const
 //-------------------------------------------------------------------------------------------------
 static Bool ra3OreRecentUserOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_LOCATENODE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_LOCATENODE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 static Bool ra3OreDockRegisterOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_DOCK_REGISTER_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_DOCK_REGISTER_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
-/// (81F620 E1) the load goes to the miner that waits, wherever it stands. GGC_RA3_ORE_GIVE_OLD=1: through action(), which moves one that
+/// (81F620 E1) the load goes to the miner that waits, wherever it stands. CSE_RA3_ORE_GIVE_OLD=1: through action(), which moves one that
 /// is too far by a random step instead, as before
 static Bool ra3OreGiveOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_ORE_GIVE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_ORE_GIVE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( v != nullptr && v[0] == '1' );
 }
 
@@ -418,7 +418,7 @@ static Bool ra3OreNotifyOn()
 {
 	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
 		return FALSE;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_ORENODE_NOTIFY_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_ORENODE_NOTIFY_OLD");
 	return !( v != nullptr && v[0] == '1' );
 }
 
@@ -465,8 +465,8 @@ void RA3OreNodeBehavior::advanceGatheredAndNotify( Bool wasEmpty )
 		if ( fromBoxes > m_gatheredValue )
 			m_gatheredValue = fromBoxes > maximum ? maximum : fromBoxes;
 	}
-	// (71CA13, 71CA91, E1) both are said with the node's place. GGC_RA3_ORE_SAID_AT_OLD=1 (sound only): with none, as before
-	const Coord3D *saidAt = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ORE_SAID_AT_OLD") ) ? getObject()->getPosition() : nullptr;
+	// (71CA13, 71CA91, E1) both are said with the node's place. CSE_RA3_ORE_SAID_AT_OLD=1 (sound only): with none, as before
+	const Coord3D *saidAt = RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_ORE_SAID_AT_OLD") ) ? getObject()->getPosition() : nullptr;
 	if ( m_notifyState == 0 )
 	{
 		const double rem = 1.0 - (double)(UnsignedInt)m_gatheredValue / (double)(UnsignedInt)maximum;

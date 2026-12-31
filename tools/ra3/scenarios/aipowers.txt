@@ -31,8 +31,8 @@ faction: Allies Soviet
 4: protocol PlayerTech_Allied_TimeBomb_Rank1
 10: vb charge RA3_SpecialPowerVacuumBomb
 # (it plays from a minute on, or when its opening is done)
-1700: ifr4old GGC_RA3_AI_BUILD_OLD expect vb charged RA3_SpecialPowerVacuumBomb > 90
-1700: ifr4new GGC_RA3_AI_BUILD_OLD expect vb charged RA3_SpecialPowerVacuumBomb < 50
+1700: ifr4old CSE_RA3_AI_BUILD_OLD expect vb charged RA3_SpecialPowerVacuumBomb > 90
+1700: ifr4new CSE_RA3_AI_BUILD_OLD expect vb charged RA3_SpecialPowerVacuumBomb < 50
 2400: expect vb charged RA3_SpecialPowerVacuumBomb < 50
 2400: expect protocolpoints enemy < 6
 3600: expect protocolpoints enemy < 3

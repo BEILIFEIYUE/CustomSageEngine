@@ -1,6 +1,6 @@
 # exit_sovref (the exit package P1's other side, E31 11-23; rules 4; claude_docs/exit_1123.md; IDA round 37 R37-26' / C37-1,
 # E1 + E2; D23's original Soviet miners 979 / 981 / 985, E3): a Soviet refinery's free miner (SovietMiner, not an
-# EXPANSION_UNIT) still gets the exit path (7; the original's cmd 10), with GGC_RA3_EXIT_EXPANSION_GATE_OLD set or not. Its end
+# EXPANSION_UNIT) still gets the exit path (7; the original's cmd 10), with CSE_RA3_EXIT_EXPANSION_GATE_OLD set or not. Its end
 # as before (P1 only, the user 11-23: MR-1 a waits for an original recording of a naval yard's ship): the refinery's
 # NaturalRallyPoint (75, 0) out 20 ((95, 0)), our 10-unit snap: (1100.5, 1630.5), at it logic 19-20 (the e31ex1d run's =1). The
 # original's end (70C690's 40 out, 691500's 20-unit snap) would be (1101, 1601) here (D23's 979 / 981 / 985 at (1021, 1521) /
@@ -18,9 +18,9 @@ messages: on
 every 151: report m
 # (the exit package 2, MR-1 a, E44 11-24) the original's end now (115 ahead, 691500's snap: (1101, 1601), as t38m's 979 / 981 /
 # 985, E3), at it t=26-27 (e44x2c3c; the coordinator 11-24, the user's 11-22 leave for miner moves toward the original);
-# GGC_RA3_RALLY_OFFSET40_OLD=1: the old end
-17: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect m distance at 1100.5 1630.5 < 4
-18: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect m distance at 1100.5 1630.5 < 4
-26: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect m distance at 1101 1601 < 4
-27: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect m distance at 1101 1601 < 4
+# CSE_RA3_RALLY_OFFSET40_OLD=1: the old end
+17: ifr4old CSE_RA3_RALLY_OFFSET40_OLD expect m distance at 1100.5 1630.5 < 4
+18: ifr4old CSE_RA3_RALLY_OFFSET40_OLD expect m distance at 1100.5 1630.5 < 4
+26: ifr4new CSE_RA3_RALLY_OFFSET40_OLD expect m distance at 1101 1601 < 4
+27: ifr4new CSE_RA3_RALLY_OFFSET40_OLD expect m distance at 1101 1601 < 4
 200: quit

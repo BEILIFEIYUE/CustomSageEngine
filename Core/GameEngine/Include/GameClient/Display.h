@@ -94,11 +94,11 @@ public:
 	virtual Int getDisplayModeCount() {return 0;}	///<return number of display modes/resolutions supported by video card.
 	virtual void getDisplayModeDescription(Int modeIndex, Int *xres, Int *yres, Int *bitDepth) {}	///<return description of mode
  	virtual void setGamma(Real gamma, Real bright, Real contrast, Bool calibrate) {};
-	// OpenCNC: anti-aliasing of the 3D scene, by its Options.ini "AntiAliasing" value
+	// CustomSageEngine: anti-aliasing of the 3D scene, by its Options.ini "AntiAliasing" value
 	// ("0" = off, "FXAA", "SMAA", "TAA", or the MSAA sample count "2" / "4" / "8").
 	virtual void setAntiAliasing( const char *mode ) {}
 	virtual Bool isAntiAliasingAvailable( const char *mode ) { return FALSE; }
-	// OpenCNC: the render options that go with temporal AA, by their Options.ini names and values:
+	// CustomSageEngine: the render options that go with temporal AA, by their Options.ini names and values:
 	// "RenderScale" (native / quality / balanced / performance / ultra, or a number 0.33 .. 1),
 	// "Upscaler" (taau / fsr / dlss), "FrameGeneration" (off / fsr / dlss), "LowLatency" (off / on / boost).
 	// They take effect from the next frame.  A choice may only be usable after the game is started
@@ -196,7 +196,7 @@ public:
 	virtual void preloadTextureAssets( AsciiString texture ) = 0;	///< preload texture asset
 
 	virtual void takeScreenShot(ScreenshotFormat format, Int jpegQuality = DEFAULT_JPEG_QUALITY) = 0;			///< saves screenshot in specified format
-	virtual void dumpNextFrame(const char *name) { (void)name; }	///< OpenCNC (R7.8 (6), tests): the next frame shown, saved by that name
+	virtual void dumpNextFrame(const char *name) { (void)name; }	///< CustomSageEngine (R7.8 (6), tests): the next frame shown, saved by that name
 	virtual void toggleMovieCapture() = 0;							///< starts saving frames to an avi or frame sequence
 	virtual void toggleLetterBox() = 0;										///< enabled letter-boxed display
 	virtual void enableLetterBox(Bool enable) = 0;						///< forces letter-boxed display on/off

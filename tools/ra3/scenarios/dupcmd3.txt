@@ -5,11 +5,11 @@
 #    passed): two Hammer tanks move 60 east; s1 then takes a new stance (its idle goes through 787500 and is remembered:
 #    the move is forgotten), s2 not; both are then told to move 19.5 beyond the first point within 75 frames of it.
 #    s2's is the same as its last one (same type, within 20): dropped, it stays. s1's last one is the stance's idle
-#    now: taken, it moves. GGC_RA3_DUPCMD_MODULES_OLD=1 (or the DEBUG GGC_RA3_DUPCMD_MOD_STANCE_OLD=1): s1's dropped too.
+#    now: taken, it moves. CSE_RA3_DUPCMD_MODULES_OLD=1 (or the DEBUG CSE_RA3_DUPCMD_MOD_STANCE_OLD=1): s1's dropped too.
 # X. B3-2 / B3-3, the exit (r35 R35-03 (1), E1: 802450 forgets at once as the exit begins; R35-01 (a), E1: 4DDBD0's
 #    command 0x19 is never remembered): a peacekeeper enters a Riptide, gets out, and is told to enter it again 35
 #    frames after the exit. Its memory was forgotten as it got out: taken, it is inside again. Without the forgetting
-#    (GGC_RA3_DUPCMD_FORGET_OLD=1) but with the exit not remembered, the memory is still the first enter (same type, same
+#    (CSE_RA3_DUPCMD_FORGET_OLD=1) but with the exit not remembered, the memory is still the first enter (same type, same
 #    object, the exit's frame stamped 35 frames before): dropped, it stays out. With both old (as before): the exit is
 #    remembered, the enter is another type: taken.
 # R. B3-1 (E11's review B; r35 R35-05 / drone35.c 147-160, E1: 73B7F0 sends cmd 5, then cmd 0): a war factory's repair
@@ -43,18 +43,18 @@ every 15: report s1 s2 rt p1 wf tk
 64: measure s2
 65: s1 move near start -340.5 0
 65: s2 move near start -340.5 -150
-150: ifr4new GGC_RA3_DUPCMD_OLD ifr4new GGC_RA3_DUPCMD_MODULES_OLD ifr4new GGC_RA3_DUPCMD_MOD_STANCE_OLD expect s1 moved > 5
-150: ifr4new GGC_RA3_DUPCMD_OLD ifr4old GGC_RA3_DUPCMD_MODULES_OLD expect s1 moved < 2
-150: ifr4new GGC_RA3_DUPCMD_OLD expect s2 moved < 2
+150: ifr4new CSE_RA3_DUPCMD_OLD ifr4new CSE_RA3_DUPCMD_MODULES_OLD ifr4new CSE_RA3_DUPCMD_MOD_STANCE_OLD expect s1 moved > 5
+150: ifr4new CSE_RA3_DUPCMD_OLD ifr4old CSE_RA3_DUPCMD_MODULES_OLD expect s1 moved < 2
+150: ifr4new CSE_RA3_DUPCMD_OLD expect s2 moved < 2
 # X
 10: p1 enter rt
 110: expect p1 inside rt
 115: p1 exit
 150: expect p1 outside
 150: p1 enter rt
-280: ifr4new GGC_RA3_DUPCMD_OLD ifr4new GGC_RA3_DUPCMD_FORGET_OLD expect p1 inside rt
-280: ifr4new GGC_RA3_DUPCMD_OLD ifr4old GGC_RA3_DUPCMD_FORGET_OLD ifr4old GGC_RA3_DUPCMD_NOREMEMBER_OLD expect p1 inside rt
-280: ifr4new GGC_RA3_DUPCMD_OLD ifr4old GGC_RA3_DUPCMD_FORGET_OLD ifr4new GGC_RA3_DUPCMD_NOREMEMBER_OLD expect p1 outside
+280: ifr4new CSE_RA3_DUPCMD_OLD ifr4new CSE_RA3_DUPCMD_FORGET_OLD expect p1 inside rt
+280: ifr4new CSE_RA3_DUPCMD_OLD ifr4old CSE_RA3_DUPCMD_FORGET_OLD ifr4old CSE_RA3_DUPCMD_NOREMEMBER_OLD expect p1 inside rt
+280: ifr4new CSE_RA3_DUPCMD_OLD ifr4old CSE_RA3_DUPCMD_FORGET_OLD ifr4new CSE_RA3_DUPCMD_NOREMEMBER_OLD expect p1 outside
 # R
 40: expect objects AlliedWarFactoryRepairDrone = 3
 60: tk move near start 120 180

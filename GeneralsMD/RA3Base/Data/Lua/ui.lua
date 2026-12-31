@@ -1,4 +1,4 @@
--- ui.lua -- OpenCNC (R7.4): Red Alert 3's interface as the scripts use it.
+-- ui.lua -- CustomSageEngine (R7.4): Red Alert 3's interface as the scripts use it.
 --
 -- Built on `apt`, the native module (GameClient/RA3UI.cpp). The game calls ui.update each frame and gives the mouse
 -- and the keyboard to ui.input; what ui.input takes does not reach the game. The game's state and the player's commands
@@ -528,7 +528,7 @@ function ui.cursor(name)
 	return apt.cursor(name)
 end
 
--- OpenCNC (E264 12-15) the faction whose pictures the clips made from now on show, where they have them (nil: none)
+-- CustomSageEngine (E264 12-15) the faction whose pictures the clips made from now on show, where they have them (nil: none)
 function ui.skin(faction)
 	return apt.skin and apt.skin(faction) or false
 end

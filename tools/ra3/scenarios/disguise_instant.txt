@@ -4,13 +4,13 @@
 # Rules 4, as disguise.txt: the spy sp disguised as the enemy conscript ec (no unpack), the Sudden transport st as the enemy Hammer ht
 # (unpack 1 s), the Mirage tank mt by itself as a tree (its state machine, standing still). New: each takes its disguise in the frame it
 # is asked (the [ra3disguise] "disguised now" line's frame = the first frame with DISGUISED: T_SP / T_ST / T_MT).
-# GGC_RA3_DISGUISE_INSTANT_OLD=1 (the HEAD's Generals transition, 500 ms = 8 frames): DISGUISED from its half-way point (T_x + 4: T_SP_O
+# CSE_RA3_DISGUISE_INSTANT_OLD=1 (the HEAD's Generals transition, 500 ms = 8 frames): DISGUISED from its half-way point (T_x + 4: T_SP_O
 # ...). Taking it off is the HEAD's both ways (STAND-IN, the coordinator 12-08: the original's undisguise path E0, E220-IDA-2): a war
 # bear eb (looks every 0.4 s) finds sp at T_DET; DISGUISED off at its reveal transition's half-way point (T_DET4), STEALTHED at its end
 # (T_DET8), the same in d and o.
-# The process: GGC_RA3_DISGUISE_LOG=1, the [ra3disguise] lines (new: one "disguised now" each for sp / st / mt; =1: none).
+# The process: CSE_RA3_DISGUISE_LOG=1, the [ra3disguise] lines (new: one "disguised now" each for sp / st / mt; =1: none).
 # Frames from the calibration e220ik1 (d: sp 11, st 25, mt 20; =1: 15, 29, 24; the reveal 149 / 153 both ways).
-# (E228 12-11, L3: R49-25 (4)) with GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD and GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD unset the toggle units' unmade
+# (E228 12-11, L3: R49-25 (4)) with CSE_RA3_TOGGLE_RELOAD_UNMADE_OLD and CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD unset the toggle units' unmade
 # weapons draw at their births: the war bear finds the spy a frame earlier (e228bk2 / bk3).
 # (E238 12-12, L5b DISGUISE_REVEAL_INSTANT: R50-26 (2) = R50D-55, 753BB0 in one call, E2) under it the reveal is instant too: the spy
 # found loses DISGUISED and STEALTHED in that frame (both off by 146); the HEAD's transition lines (4 / 8 frames) behind ifr4old.
@@ -29,18 +29,18 @@ every 10: report sp st mt eb
 10: sp ability RA3_SpecialPower_InfantryDisguise ec
 10: st ability RA3_SpecialPower_JapanLightTransportVehicleDisguise ht
 # (12-25, 4F85FD -> 73F6E0 -> 609B20, 6016A0, 7CA0D0; E1) in range, facing it, no time to unpack or prepare: in the very frame of the order
-10: ifr4new GGC_RA3_DISGUISE_ABILITY_OLD expect sp status DISGUISED
-10: ifr4old GGC_RA3_DISGUISE_ABILITY_OLD expect sp nostatus DISGUISED
-11: ifr4new GGC_RA3_DISGUISE_INSTANT_OLD expect sp status DISGUISED
-11: ifr4old GGC_RA3_DISGUISE_INSTANT_OLD expect sp nostatus DISGUISED
+10: ifr4new CSE_RA3_DISGUISE_ABILITY_OLD expect sp status DISGUISED
+10: ifr4old CSE_RA3_DISGUISE_ABILITY_OLD expect sp nostatus DISGUISED
+11: ifr4new CSE_RA3_DISGUISE_INSTANT_OLD expect sp status DISGUISED
+11: ifr4old CSE_RA3_DISGUISE_INSTANT_OLD expect sp nostatus DISGUISED
 15: expect sp status DISGUISED
 24: expect st nostatus DISGUISED
-25: ifr4new GGC_RA3_DISGUISE_INSTANT_OLD expect st status DISGUISED
-25: ifr4old GGC_RA3_DISGUISE_INSTANT_OLD expect st nostatus DISGUISED
+25: ifr4new CSE_RA3_DISGUISE_INSTANT_OLD expect st status DISGUISED
+25: ifr4old CSE_RA3_DISGUISE_INSTANT_OLD expect st nostatus DISGUISED
 29: expect st status DISGUISED
 19: expect mt nostatus DISGUISED
-20: ifr4new GGC_RA3_DISGUISE_INSTANT_OLD expect mt status DISGUISED
-20: ifr4old GGC_RA3_DISGUISE_INSTANT_OLD expect mt nostatus DISGUISED
+20: ifr4new CSE_RA3_DISGUISE_INSTANT_OLD expect mt status DISGUISED
+20: ifr4old CSE_RA3_DISGUISE_INSTANT_OLD expect mt nostatus DISGUISED
 24: expect mt status DISGUISED
 130: expect sp status DISGUISED
 130: expect sp status STEALTHED
@@ -49,20 +49,20 @@ every 10: report sp st mt eb
 # a war bear finds the spy (and maybe the transport: not looked at): the disguise goes, the HEAD's reveal transition both ways (STAND-IN)
 140: spawn eb enemy SovietScoutInfantry near sp -120 -50 facing 0
 141: eb stance HOLD_FIRE
-148: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
-146: ifr4new GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD expect sp nostatus DISGUISED   # (E238 L5b: 753BB0, off in the frame it is found)
-146: ifr4new GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD expect sp nostatus STEALTHED
-147: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
-148: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp nostatus DISGUISED
-148: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
-148: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
+148: ifr4old CSE_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4old CSE_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
+146: ifr4new CSE_RA3_DISGUISE_REVEAL_INSTANT_OLD expect sp nostatus DISGUISED   # (E238 L5b: 753BB0, off in the frame it is found)
+146: ifr4new CSE_RA3_DISGUISE_REVEAL_INSTANT_OLD expect sp nostatus STEALTHED
+147: ifr4old CSE_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4new CSE_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
+148: ifr4new CSE_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp nostatus DISGUISED
+148: ifr4old CSE_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4new CSE_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
+148: ifr4old CSE_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4old CSE_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status DISGUISED
 149: expect sp nostatus DISGUISED
-149: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD expect sp status STEALTHED
-152: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
-151: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
-152: ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp nostatus STEALTHED
-152: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4new GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
-152: ifr4old GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4old GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
+149: ifr4old CSE_RA3_DISGUISE_REVEAL_INSTANT_OLD expect sp status STEALTHED
+152: ifr4old CSE_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4old CSE_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
+151: ifr4old CSE_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4new CSE_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
+152: ifr4new CSE_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp nostatus STEALTHED
+152: ifr4old CSE_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4new CSE_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4old CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
+152: ifr4old CSE_RA3_DISGUISE_REVEAL_INSTANT_OLD ifr4old CSE_RA3_TOGGLE_RELOAD_UNMADE_OLD ifr4new CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD expect sp status STEALTHED
 153: expect sp nostatus STEALTHED
 230: expect mt status DISGUISED
 231: quit

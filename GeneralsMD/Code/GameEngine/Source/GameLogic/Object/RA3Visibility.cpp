@@ -47,7 +47,7 @@ Bool testsOn()
 {
 	if (RA3InvisibilityManager::cc3On())
 		return TRUE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HIDDEN_TEST_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HIDDEN_TEST_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -85,12 +85,12 @@ Bool looksHarmless(const Object *obj, const Player *player)
 	return looks != nullptr && player->getRelationship(RA3Player::givenTeam(looks)) != ENEMIES;
 }
 
-/// 6FB880 (E1): one with the KindOf 275 ATTACH_ATTACK (the Terror Drone) that sits on it. GGC_RA3_ATTACH_SEES_OLD=1: not asked
+/// 6FB880 (E1): one with the KindOf 275 ATTACH_ATTACK (the Terror Drone) that sits on it. CSE_RA3_ATTACH_SEES_OLD=1: not asked
 Bool sitsOn(const Object *source, const Object *victim)
 {
 	static const Int attachAttack = RA3GameObjectTemplate::kindOfBit("ATTACH_ATTACK");
 	if (attachAttack < 0 || !RA3GameObjectTemplate::of(source->getTemplate()).hasKindOfBit(attachAttack) || Sage::tiberiumGame() ||
-		!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ATTACH_SEES_OLD")))
+		!RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_ATTACH_SEES_OLD")))
 		return FALSE;
 	const RA3AttachUpdate *its = RA3AttachUpdate::of(source);
 	return its != nullptr && its->getParentID() == victim->getID();
@@ -100,12 +100,12 @@ Bool sitsOn(const Object *source, const Object *victim)
 
 //-------------------------------------------------------------------------------------------------
 /// 6FB820 (E1): what hides does not matter to it, nor to its own looking for targets: among others to one in the AGGRESSIVE stance (its StancesBehavior,
-/// as 717540 asks it). GGC_RA3_AGGRESSIVE_SEES_OLD=1: the stance is not asked
+/// as 717540 asks it). CSE_RA3_AGGRESSIVE_SEES_OLD=1: the stance is not asked
 Bool RA3Visibility::ignoresStealth(const Object *obj)
 {
 	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
 	if (ai != nullptr && ai->getRA3Stance() == RA3AIUpdateInterface::RA3_STANCE_AGGRESSIVE && !Sage::tiberiumGame() &&
-		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AGGRESSIVE_SEES_OLD")))
+		RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_AGGRESSIVE_SEES_OLD")))
 		return TRUE;
 	const Drawable *draw = obj->getDrawable();
 	return obj->testStatus(OBJECT_STATUS_IGNORING_STEALTH) || RA3WeaponStatuses::isOn(obj, "INSIDE_GARRISON") ||
@@ -118,7 +118,7 @@ Bool RA3Visibility::ignoresStealth(const Object *obj)
 /// 7FE520 (E1; r35_result_B (a) B 7): an invisible one, a prop's disguise too, does not
 Bool RA3Visibility::looksForTargets(const Object *obj)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_INVIS_NOSCAN_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_INVIS_NOSCAN_OLD");
 	if ((!Sage::isRedAlert3Family() && !RA3InvisibilityManager::cc3On()) || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return TRUE;
 	return !isInvisible(obj) || ignoresStealth(obj);

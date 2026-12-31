@@ -1,4 +1,4 @@
--- tests/game/lookaim.lua -- OpenCNC (R10.15, the user's issue 19): the Cryo Satellite's radius cursor (game.aimCursor:
+-- tests/game/lookaim.lua -- CustomSageEngine (R10.15, the user's issue 19): the Cryo Satellite's radius cursor (game.aimCursor:
 -- its PlayerPowerButtonTemplate's RadiusCursor Target_Allied_CryoShot3, RadiusCursorRadius 75) on the ground under the
 -- mouse, over the Hammer tank h1 the scenario tools/ra3/scenarios/lookpowers.txt aims it at; the picture look_aim.
 

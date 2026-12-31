@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3EjectPassengersUpdate.h -- OpenCNC (Red Alert 3, R5.9): Red Alert 3's EjectPassengersSpecialAbilityUpdate. Its
+// RA3EjectPassengersUpdate.h -- CustomSageEngine (Red Alert 3, R5.9): Red Alert 3's EjectPassengersSpecialAbilityUpdate. Its
 // special power throws the passengers out one after another (TimePerPassenger): the Bullfrog's man-cannon at a place
 // (it first goes within StartAbilityRange of it; they fly there at Speed), the Century bomber's paratroopers below it
 // (they come down from Height). While they are in the air they are out of play (hidden, held, not to be targeted);
@@ -55,12 +55,12 @@ public:
 	Real m_speed = 10.0f;               ///< per Red Alert 3 frame
 	Real m_height = 100.0f;
 	Real m_apexHeight = 0.0f;           ///< (the man-cannon) how much higher it goes on its way up
-	Real m_radius = 0.0f;               ///< OpenCNC (0x7D3E80 md+248 Radius)
+	Real m_radius = 0.0f;               ///< CustomSageEngine (0x7D3E80 md+248 Radius)
 	const SageFXList *m_ejectionFX = nullptr;
-	AsciiString m_ejectionBoneName;     ///< OpenCNC (RAU +276 EjectionBoneName)
-	Coord3D m_ejectionBoneOffset = { 0.0f, 0.0f, 0.0f }; ///< OpenCNC (RAU +284 EjectionBoneOffset)
-	Bool m_runOffMapWhenDone = FALSE;   ///< OpenCNC (RAU +288 RunOffMapWhenDone)
-	Bool m_ignoreTargetLocation = FALSE; ///< OpenCNC (RAU +289 IgnoreTargetLocation)
+	AsciiString m_ejectionBoneName;     ///< CustomSageEngine (RAU +276 EjectionBoneName)
+	Coord3D m_ejectionBoneOffset = { 0.0f, 0.0f, 0.0f }; ///< CustomSageEngine (RAU +284 EjectionBoneOffset)
+	Bool m_runOffMapWhenDone = FALSE;   ///< CustomSageEngine (RAU +288 RunOffMapWhenDone)
+	Bool m_ignoreTargetLocation = FALSE; ///< CustomSageEngine (RAU +289 IgnoreTargetLocation)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -89,15 +89,15 @@ public:
 	{ return ownMachine() && m_flying.empty() ? RA3SpecialAbilityUpdate::getDisabledTypesToProcess() : DISABLEDMASK_ALL; }
 	virtual void onDelete() override;
 
-	static Bool hiddenFlight();   ///< (GGC_RA3_EJECT_HIDDEN=1: those in the air hidden, as before)
+	static Bool hiddenFlight();   ///< (CSE_RA3_EJECT_HIDDEN=1: those in the air hidden, as before)
 	static void updateOrphanedFlights(); ///< Continue mid-air trajectories if the launching transport died or was deleted
 	static void clearOrphanedFlights();  ///< Clear any orphaned flights on GameLogic::reset
 	/** FALL_TO_DEATH (7D2150, E1 + E2): one just killed in the air, LAUNCHED or PARACHUTING, with an AI and a physics of its own, is not dead yet:
 		it is let go, falls on as fast as it moved (3 a frame at most either way, not up or down), flailing, and dies as it lands, killed by nobody.
-		TRUE: it falls (its health is the caller's). GGC_RA3_FALL_TO_DEATH_OLD=1: it dies in the air */
+		TRUE: it falls (its health is the caller's). CSE_RA3_FALL_TO_DEATH_OLD=1: it dies in the air */
 	static Bool ra3FallToDeath( Object *obj );
 	static Bool ra3Falls( const Object *obj );
-	void callOffOnCommand();      ///< OpenCNC (0x773E10): cancel active/blocked eject sequence when unit receives a new command
+	void callOffOnCommand();      ///< CustomSageEngine (0x773E10): cancel active/blocked eject sequence when unit receives a new command
 
 protected:
 	virtual Bool ownMachine() const override { return kindsOn(); }
@@ -141,10 +141,10 @@ private:
 	UnsignedInt m_nextEject;
 	UnsignedInt m_ejected;        ///< this time
 	Bool m_moving;
-	Real m_ejectAngle = 0.0f;     ///< OpenCNC (0x753320 / 0x7D3E80 +188)
-	Real m_stepAngle = 0.0f;      ///< OpenCNC (0x753320 / 0x7D3E80 +192 = 2*pi / initialContainCount)
-	Bool m_cooldownTriggered = FALSE; ///< OpenCNC (0x7D3E80 markChannelC4)
+	Real m_ejectAngle = 0.0f;     ///< CustomSageEngine (0x753320 / 0x7D3E80 +188)
+	Real m_stepAngle = 0.0f;      ///< CustomSageEngine (0x753320 / 0x7D3E80 +192 = 2*pi / initialContainCount)
+	Bool m_cooldownTriggered = FALSE; ///< CustomSageEngine (0x7D3E80 markChannelC4)
 	UnsignedInt m_walkFrom = 0;	///< (rules 4, SM-17) when its walk into range was given (not saved: Red Alert 3 has no saves yet)
-	UnsignedInt m_faceUntil = 0;	///< OpenCNC (RA3 1.12 parity S3: 0x008107C0 state 87 SA_AIFaceTargetState before trigger)
+	UnsignedInt m_faceUntil = 0;	///< CustomSageEngine (RA3 1.12 parity S3: 0x008107C0 state 87 SA_AIFaceTargetState before trigger)
 	std::vector<Flying> m_flying;
 };

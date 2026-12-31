@@ -20,17 +20,17 @@
 // CC3KWBodyFilterExtensions.h -- Kane's Wrath 1.02 Section III Part B field
 // extensions and runtime helpers (E1 + E2 from kw_agent2.i64):
 //   1. ActiveBody / ShieldBody: SecondChanceUpgrade (+0x4C), SecondChanceHeal
-//      (+0x50), DamageTrigger (+0x60) [GGC_KW_BODY_SECOND_CHANCE_OLD]
+//      (+0x50), DamageTrigger (+0x60) [CSE_KW_BODY_SECOND_CHANCE_OLD]
 //   2. HordeDispatchSpecialPower: MaxMembersToDispatchTo (+0x424, default 99)
-//      [GGC_KW_HORDE_DISPATCH_MAX_OLD]
+//      [CSE_KW_HORDE_DISPATCH_MAX_OLD]
 //   3. ObjectFilter: StatusBitFlags (+0x58), RejectStatusBitFlags (+0x70),
 //      AcceptModelCondition (+0x88), RejectModelCondition (+0xDC)
-//      [GGC_KW_OBJECT_FILTER_EXT_OLD]
+//      [CSE_KW_OBJECT_FILTER_EXT_OLD]
 //   4. GameObject.@CaptureTime (+0x18C -> ThingTemplate +0x404) & ObjectStatus
-//      bit 151 CAPTURING [GGC_KW_CAPTURE_TIME_OLD]
+//      bit 151 CAPTURING [CSE_KW_CAPTURE_TIME_OLD]
 //   5. ProductionUpdate.@DoorOpeningTimeMetaUnit (+0x14) & MetaUnit model
 //      conditions, InvisibilityUpdate.<RequiresUpgrade> (+0x130 list), and
-//      DeployStyleAIUpdate.@CannotUndeploy (+0x6C) [GGC_KW_PROD_DRAW_EXT_OLD]
+//      DeployStyleAIUpdate.@CannotUndeploy (+0x6C) [CSE_KW_PROD_DRAW_EXT_OLD]
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -164,7 +164,7 @@ public:
 		std::vector<Int> &outAcceptConditionBits);
 
 	/// Evaluates model conditions on `victim`:
-	/// - `allRequiredConditions` (`+CONDITION:`): ALL bits required (existing OpenCNC rule)
+	/// - `allRequiredConditions` (`+CONDITION:`): ALL bits required (existing CustomSageEngine rule)
 	/// - `anyAcceptConditions` (`AcceptModelCondition` / `+ACC_COND:`): ANY bit overlap
 	///   required when non-empty (KW 1.02 0x004C2A2B -> 0x0049DBD8 -> 0x0047734E, E1 + E2)
 	/// - `anyRejectConditions` (`RejectModelCondition` / `-CONDITION:`): ANY bit overlap

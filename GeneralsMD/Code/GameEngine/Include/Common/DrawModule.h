@@ -157,7 +157,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC: the weapons' points of a draw module that has no ObjectDrawInterface (Red Alert 3 models,
+/** CustomSageEngine: the weapons' points of a draw module that has no ObjectDrawInterface (Red Alert 3 models,
 	* RA3ModelDraw): where the projectiles start, where the FireFX plays, how many barrels. The Drawable asks
 	* the ObjectDrawInterfaces first. */
 class WeaponBoneDrawInterface
@@ -171,12 +171,12 @@ public:
 	/// getPristineBonePositionsForConditionState: a garrison's or a transport's fire points
 	virtual Int getRestBonePositions(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
 		Coord3D* positions, Matrix3D* transforms, Int maxBones) const { return 0; }
-	/// OpenCNC (rules 4, E148 12-04, DRW-2: 8F40F0 / 8EE6F0) whether the module that gives engine slot wslot's launch bone for these
+	/// CustomSageEngine (rules 4, E148 12-04, DRW-2: 8F40F0 / 8EE6F0) whether the module that gives engine slot wslot's launch bone for these
 	/// conditions turns it with a turret: -1 it has no launch bone for that weapon (the next module is asked), 0 no (its state has no
 	/// Turret entry whose TurretID is the weapon's slot ID, or that slot is not a turret's), 1 yes: *turretPos is the entry's
 	/// TurretNameKey bone (object space, the logic's pose)
 	virtual Int getLaunchTurretPivot(const ModelConditionFlags& condition, WeaponSlotType wslot, Coord3D* turretPos) const { return -1; }
-	/// OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200 / 6E1E20, E1) its place in the GameObject's Draws (the module a
+	/// CustomSageEngine (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200 / 6E1E20, E1) its place in the GameObject's Draws (the module a
 	/// BuildingDestruction's AssociatedModule names; -1: not known)
 	virtual Int getDrawIndex() const { return -1; }
 	/// (A2) as getRestBonePositions, for the conditions exactly as given (all-zero: the default states; not the drawable's derived
@@ -184,12 +184,12 @@ public:
 	virtual Int getRestBonePositionsFor(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
 		Coord3D* positions, Matrix3D* transforms, Int maxBones) const { return 0; }
 	/// (rules 4, E154 12-05, the package 10 A3: DRW-4; 9000E0, E1) whether a <prefix>01... query joins every draw module's (the
-	/// original's) instead of the first module with them: GGC_RA3_PUBLIC_BONES_OLD not 1
+	/// original's) instead of the first module with them: CSE_RA3_PUBLIC_BONES_OLD not 1
 	virtual Bool chainsModules() const { return FALSE; }
 };
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC: Red Alert 3 beams. A weapon's ActivateLaserNugget (WeaponEffect Laser) lights the shooter's laser
+/** CustomSageEngine: Red Alert 3 beams. A weapon's ActivateLaserNugget (WeaponEffect Laser) lights the shooter's laser
 	* of that id (its LaserState and LaserDraw: RA3LaserDraw) for a number of logic frames, from the weapon's
 	* bone to the target. For the eye only: nothing comes back to the logic. */
 class LaserBeamDrawInterface

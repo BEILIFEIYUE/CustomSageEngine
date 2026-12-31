@@ -17,17 +17,17 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3GlobalSettings1C.h -- OpenCNC (rules 4, Phase 1C): Red Alert 3 (1.12)
+// RA3GlobalSettings1C.h -- CustomSageEngine (rules 4, Phase 1C): Red Alert 3 (1.12)
 // global gameplay settings and registries loaded from the binary asset database:
-//   1. RegisteredObjectSet (0x3090CD40, 53 sets 0..52)   [GGC_RA3_REGISTERED_OBJSET_OLD]
-//   2. ResourceSettings (0xC376BC30, Settings_Resource)  [GGC_RA3_GLOBAL_SETTINGS_1C_OLD]
-//   3. SkirmishSettings (0x17F749CF, Settings_Skirmish)  [GGC_RA3_GLOBAL_SETTINGS_1C_OLD]
-//   4. InvisibilityManagerSettings (0x0F2AEC14)          [GGC_RA3_GLOBAL_SETTINGS_1C_OLD]
-//   5. GiftManagerSettings (0x3E7426AC)                  [GGC_RA3_GLOBAL_SETTINGS_1C_OLD]
-//   6. OrdersManagerSettings (0xB29F0574)                [GGC_RA3_GLOBAL_SETTINGS_1C_OLD]
-//   7. NetworkSettings (0xFEA876AD, Settings_Network)    [GGC_RA3_GLOBAL_SETTINGS_1C_OLD]
-//   8. ProjectilePath (0x65EFB153, 5 splines)            [GGC_RA3_GLOBAL_SETTINGS_1C_OLD]
-//   9. EmotionTemplate (0xA9152D94, CheerIdle/CheerBusy) [GGC_RA3_EMOTION_TRACKER_OLD]
+//   1. RegisteredObjectSet (0x3090CD40, 53 sets 0..52)   [CSE_RA3_REGISTERED_OBJSET_OLD]
+//   2. ResourceSettings (0xC376BC30, Settings_Resource)  [CSE_RA3_GLOBAL_SETTINGS_1C_OLD]
+//   3. SkirmishSettings (0x17F749CF, Settings_Skirmish)  [CSE_RA3_GLOBAL_SETTINGS_1C_OLD]
+//   4. InvisibilityManagerSettings (0x0F2AEC14)          [CSE_RA3_GLOBAL_SETTINGS_1C_OLD]
+//   5. GiftManagerSettings (0x3E7426AC)                  [CSE_RA3_GLOBAL_SETTINGS_1C_OLD]
+//   6. OrdersManagerSettings (0xB29F0574)                [CSE_RA3_GLOBAL_SETTINGS_1C_OLD]
+//   7. NetworkSettings (0xFEA876AD, Settings_Network)    [CSE_RA3_GLOBAL_SETTINGS_1C_OLD]
+//   8. ProjectilePath (0x65EFB153, 5 splines)            [CSE_RA3_GLOBAL_SETTINGS_1C_OLD]
+//   9. EmotionTemplate (0xA9152D94, CheerIdle/CheerBusy) [CSE_RA3_EMOTION_TRACKER_OLD]
 // ---------------------------------------------------------------------------
 
 #pragma once

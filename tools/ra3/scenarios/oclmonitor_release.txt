@@ -1,5 +1,5 @@
 # oclmonitor_release (E219 12-08, the 10' leftovers package 10'-d: R47T-4, the two acceptance rows of the package 10D's OCLMONITOR
-# (GGC_RA3_OCLMONITOR_OLD); R47T-1: 771170 lets go when the master has no 14 IS_FIRING_WEAPON or (RELEASE_WHEN_MASTER_CHANGES_TARGET) no
+# (CSE_RA3_OCLMONITOR_OLD); R47T-1: 771170 lets go when the master has no 14 IS_FIRING_WEAPON or (RELEASE_WHEN_MASTER_CHANGES_TARGET) no
 # target / another one; t26 part N, E3: the move order f7784, 14 still on at f7786, f7787 (the last shot 7772 + FiringDuration 15) 14
 # off and the bomber let go that frame, it drops nothing; f7924 / f8024 14 still on, the target bombed dead by another and the bomber in
 # flight let go that frame). No code: the rows check ours (RA3WeaponStatuses::ra3MonitorStep, each frame in the module update).
@@ -13,15 +13,15 @@
 # its death inside the update; ours as the original's by the rule, the verb's frame aside). n1's IS_FIRING_WEAPON ends at t 97 (96 on),
 # but her bomber b1 was let go at the move order (t 91): our master target (the AI's, STAND-IN) is none after a move order, the
 # original's falls back to the weapon set's (771170, E2) and lets go only at 14's end (t26 part N, E3): fixed in the package,
-# GGC_RA3_MONITOR_WEAPON_TARGET_OLD (=1: t 91 as before). e219ck7: then let go at t 98, one frame after 14's end (our monitor ran
-# before the AI that takes 14 off): GGC_RA3_MONITOR_SAME_FRAME_OLD (its monitor looks as the AI takes 14 off: t 97; =1: t 98). The ids: both bombers come in at -200 -200 (n1's 984, n3's 985).
+# CSE_RA3_MONITOR_WEAPON_TARGET_OLD (=1: t 91 as before). e219ck7: then let go at t 98, one frame after 14's end (our monitor ran
+# before the AI that takes 14 off): CSE_RA3_MONITOR_SAME_FRAME_OLD (its monitor looks as the AI takes 14 off: t 97; =1: t 98). The ids: both bombers come in at -200 -200 (n1's 984, n3's 985).
 # (E219 12-11) e219ck9: the monitor looking at the fire round's step 1 let the bombers go mid-burst (4 bombers): it looks after the
 # round's shots now. e219ck10: b1 let go at 97, but her bomber has dropped by then: c1 dies (gone by 105) in d and with SAME_FRAME =1;
 # alive only with WEAPON_TARGET =1 (let go at 91). Whether the original's c1 lives hangs on our bomber's approach timing (E0): the
 # library's oclmonitor 39 (c1 alive) left red (the coordinator 12-09); line 240 here as d shows.
 # (E247 12-13, group 2 no. 18 (one) PP_CURVE_HAND: R50-02 = r50_result_A 2 / R50A-7, E3) rules 4: b1 handed c1 when within its
 # AttackRange in XY (centre to centre) and fired from its next update (+78): let go at 97 (+75) it has dropped nothing, c1 lives (the
-# original's 1033); GGC_RA3_PP_CURVE_HAND_OLD=1: dropped at +74 (handed less both radii, fired at once): c1 dies, as e219ck10.
+# original's 1033); CSE_RA3_PP_CURVE_HAND_OLD=1: dropped at +74 (handed less both radii, fired at once): c1 dies, as e219ck10.
 timebase: 15
 faction: Soviet Allies
 0: anchor at 1520 1980
@@ -37,36 +37,36 @@ faction: Soviet Allies
 # empties the record and leaves the clock as it is (787500 -> 717480 -> 835720), and the same frame's look (837E90) finds c1 again only when the clock is past
 # IdleScanDelay, 0.01 s (8264F0). At 12 it stood at 0, as the record was made (80E310: two frames before): a frame without a target, and 771170 lets the
 # bomber go at once, in 1.12 as in ours. The recording's Natasha had been there for 100 seconds: she had it again in the order's frame (t26 part N, E3).
-# (With GGC_RA3_MONITOR_WEAPON_TARGET_OLD=1 it stays 12: line 91 below asks what happens in that frame without a target.)
-12: ifr4old GGC_RA3_MONITOR_WEAPON_TARGET_OLD n1 attack c1
-12: ifr4old GGC_RA3_MONITOR_WEAPON_TARGET_OLD n3 attack c3
-13: ifr4new GGC_RA3_MONITOR_WEAPON_TARGET_OLD n1 attack c1
-13: ifr4new GGC_RA3_MONITOR_WEAPON_TARGET_OLD n3 attack c3
+# (With CSE_RA3_MONITOR_WEAPON_TARGET_OLD=1 it stays 12: line 91 below asks what happens in that frame without a target.)
+12: ifr4old CSE_RA3_MONITOR_WEAPON_TARGET_OLD n1 attack c1
+12: ifr4old CSE_RA3_MONITOR_WEAPON_TARGET_OLD n3 attack c3
+13: ifr4new CSE_RA3_MONITOR_WEAPON_TARGET_OLD n1 attack c1
+13: ifr4new CSE_RA3_MONITOR_WEAPON_TARGET_OLD n3 attack c3
 every 5: report n1 n3 c1 c3
-40: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect objects Soviet_BombingRun = 2
+40: ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect objects Soviet_BombingRun = 2
 # 2. c3 killed while b3 flies
 40: name b3 id 985   # (e219ck2: n3's bomber; both come in at -200 -200, n1's 984)
 40: name b1 id 984
-59: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect b3 nostatus OCLMONITOR_MONITOR_RELEASED
+59: ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect b3 nostatus OCLMONITOR_MONITOR_RELEASED
 59: expect c3 alive
 60: c3 kill
 60: expect c3 dead
-60: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect b3 nostatus OCLMONITOR_MONITOR_RELEASED
+60: ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect b3 nostatus OCLMONITOR_MONITOR_RELEASED
 61: expect c3 dead
-61: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect b3 status OCLMONITOR_MONITOR_RELEASED
+61: ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect b3 status OCLMONITOR_MONITOR_RELEASED
 # 1. n1 told to move: 14 off and b1 let go in the same frame
 90: n1 move near start 0 0
-96: ifr4new GGC_RA3_FIRING_STATUS_OLD expect n1 status IS_FIRING_WEAPON
-90: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect b1 nostatus OCLMONITOR_MONITOR_RELEASED
-91: ifr4old GGC_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect b1 status OCLMONITOR_MONITOR_RELEASED   # (=1: the move order's frame, e219ck5)
-96: ifr4new GGC_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect b1 nostatus OCLMONITOR_MONITOR_RELEASED
+96: ifr4new CSE_RA3_FIRING_STATUS_OLD expect n1 status IS_FIRING_WEAPON
+90: ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect b1 nostatus OCLMONITOR_MONITOR_RELEASED
+91: ifr4old CSE_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect b1 status OCLMONITOR_MONITOR_RELEASED   # (=1: the move order's frame, e219ck5)
+96: ifr4new CSE_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect b1 nostatus OCLMONITOR_MONITOR_RELEASED
 97: expect n1 nostatus IS_FIRING_WEAPON
-97: ifr4new GGC_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new GGC_RA3_MONITOR_SAME_FRAME_OLD ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect b1 status OCLMONITOR_MONITOR_RELEASED
-97: ifr4new GGC_RA3_MONITOR_WEAPON_TARGET_OLD ifr4old GGC_RA3_MONITOR_SAME_FRAME_OLD ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect b1 nostatus OCLMONITOR_MONITOR_RELEASED   # (=1: the next frame, e219ck7)
-98: ifr4new GGC_RA3_MONITOR_WEAPON_TARGET_OLD ifr4old GGC_RA3_MONITOR_SAME_FRAME_OLD ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect b1 status OCLMONITOR_MONITOR_RELEASED
+97: ifr4new CSE_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new CSE_RA3_MONITOR_SAME_FRAME_OLD ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect b1 status OCLMONITOR_MONITOR_RELEASED
+97: ifr4new CSE_RA3_MONITOR_WEAPON_TARGET_OLD ifr4old CSE_RA3_MONITOR_SAME_FRAME_OLD ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect b1 nostatus OCLMONITOR_MONITOR_RELEASED   # (=1: the next frame, e219ck7)
+98: ifr4new CSE_RA3_MONITOR_WEAPON_TARGET_OLD ifr4old CSE_RA3_MONITOR_SAME_FRAME_OLD ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect b1 status OCLMONITOR_MONITOR_RELEASED
 98: expect n1 nostatus IS_FIRING_WEAPON
-240: ifr4new GGC_RA3_PP_CURVE_HAND_OLD ifr4new GGC_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect c1 alive   # (E247: dropped at +78, after the release at 97 = +75; R50-02 E3)
-240: ifr4old GGC_RA3_PP_CURVE_HAND_OLD ifr4new GGC_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect c1 dead   # (e219ck10: let go at 97, its bombs already dropped: c1 gone by 105; E0, see the header)
-240: ifr4old GGC_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect c1 alive   # (=1: let go at the move order 91)
-240: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect d3 healthpct = 100
+240: ifr4new CSE_RA3_PP_CURVE_HAND_OLD ifr4new CSE_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect c1 alive   # (E247: dropped at +78, after the release at 97 = +75; R50-02 E3)
+240: ifr4old CSE_RA3_PP_CURVE_HAND_OLD ifr4new CSE_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect c1 dead   # (e219ck10: let go at 97, its bombs already dropped: c1 gone by 105; E0, see the header)
+240: ifr4old CSE_RA3_MONITOR_WEAPON_TARGET_OLD ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect c1 alive   # (=1: let go at the move order 91)
+240: ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect d3 healthpct = 100
 241: quit

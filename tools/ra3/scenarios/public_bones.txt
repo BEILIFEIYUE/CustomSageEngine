@@ -3,7 +3,7 @@
 # weapon bones, its Turret / TurretPitch, the draw module's ExtraPublicBone, each also with 01..99 after it); a building's debris
 # pieces are <prefix>01, 02 ... up to the first one not found. The Soviet refinery's model has BONE_CONTACT_POINT_01..09, its
 # ExtraPublicBone lists 01..07: 7 pieces (health / 8 each); the Japanese power plant's 01..09, listed 01..08: 8 pieces (health / 9).
-# HEAD (GGC_RA3_PUBLIC_BONES_OLD=1): any bone of the skeleton, 9 and 9. Both hurt in steps of 5 %, their debris counted
+# HEAD (CSE_RA3_PUBLIC_BONES_OLD=1): any bone of the skeleton, 9 and 9. Both hurt in steps of 5 %, their debris counted
 # (SovietBarracks_Debris / AlliedBarracks_Debris). Calibrated: e154calb (12-06). Map: -ra3skirmish map_mp_2_feasel1.
 timebase: 15
 faction: Soviet Allies
@@ -14,10 +14,10 @@ faction: Soviet Allies
 10: jp health 95
 20: sr health 90
 20: jp health 90
-24: ifr4new GGC_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 0
-24: ifr4new GGC_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 0
-24: ifr4old GGC_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 1
-24: ifr4old GGC_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 1
+24: ifr4new CSE_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 0
+24: ifr4new CSE_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 0
+24: ifr4old CSE_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 1
+24: ifr4old CSE_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 1
 30: sr health 85
 30: jp health 85
 40: sr health 80
@@ -34,10 +34,10 @@ faction: Soviet Allies
 90: jp health 55
 100: sr health 50
 100: jp health 50
-104: ifr4new GGC_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 4
-104: ifr4new GGC_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 4
-104: ifr4old GGC_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 5
-104: ifr4old GGC_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 5
+104: ifr4new CSE_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 4
+104: ifr4new CSE_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 4
+104: ifr4old CSE_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 5
+104: ifr4old CSE_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 5
 110: sr health 45
 110: jp health 45
 120: sr health 40
@@ -50,18 +50,18 @@ faction: Soviet Allies
 150: jp health 25
 160: sr health 20
 160: jp health 20
-164: ifr4new GGC_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 6
-164: ifr4new GGC_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 7
-164: ifr4old GGC_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 8
-164: ifr4old GGC_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 8
+164: ifr4new CSE_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 6
+164: ifr4new CSE_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 7
+164: ifr4old CSE_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 8
+164: ifr4old CSE_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 8
 170: sr health 15
 170: jp health 15
 180: sr health 10
 180: jp health 10
 190: sr health 5
 190: jp health 5
-194: ifr4new GGC_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 7
-194: ifr4new GGC_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 8
-194: ifr4old GGC_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 9
-194: ifr4old GGC_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 9
+194: ifr4new CSE_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 7
+194: ifr4new CSE_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 8
+194: ifr4old CSE_RA3_PUBLIC_BONES_OLD expect objects SovietBarracks_Debris = 9
+194: ifr4old CSE_RA3_PUBLIC_BONES_OLD expect objects AlliedBarracks_Debris = 9
 200: quit

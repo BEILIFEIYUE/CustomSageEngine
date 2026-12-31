@@ -1,11 +1,11 @@
-# Map: -ra3skirmish map_mp_2_feasel5. (2026-11-04) The bridges are in every Red Alert 3 game (GGC_RA3_BRIDGE_OFF=1: none;
-# before: GGC_RULES_ON=bridge, rules 4).
+# Map: -ra3skirmish map_mp_2_feasel5. (2026-11-04) The bridges are in every Red Alert 3 game (CSE_RA3_BRIDGE_OFF=1: none;
+# before: CSE_RULES_ON=bridge, rules 4).
 # (bridges, commit 2; claude_docs/bridge_design_draft.md, four 1) Red Alert 3's bridges built at the map's start: Snow
-# Plow (map_mp_2_feasel5), one Soviet player, GGC_RULES_ON=bridge. "report bridges" gives each bridge's shell and part
+# Plow (map_mp_2_feasel5), one Soviet player, CSE_RULES_ON=bridge. "report bridges" gives each bridge's shell and part
 # IDs, nA / nB, deck z, layer and quadrangle. Run it once per combination to find the one that gives the original's
 # ObjectIDs (test9: the map's objects 2-624, the construction yard 625; the Apocalypse force-fires at 19):
-#   GGC_RA3_BRIDGE_NSEG=orig|nearest|floor|ceil (default orig since 2026-11-04, before nearest), GGC_RA3_BRIDGE_AFTER=1
-#   (after the ordinary map objects), GGC_RA3_BRIDGE_DOUBLE_OFF=1 (no unused ID before parts 0-3).
+#   CSE_RA3_BRIDGE_NSEG=orig|nearest|floor|ceil (default orig since 2026-11-04, before nearest), CSE_RA3_BRIDGE_AFTER=1
+#   (after the ordinary map objects), CSE_RA3_BRIDGE_DOUBLE_OFF=1 (no unused ID before parts 0-3).
 # (2026-11-04) With the defaults (orig, and the map's start as the original's: IDA round 19 reader B 19.5.2,
 # claude_docs/test13_ids.md): the bridges 1-57, the spell book 58, the map objects 59-624, the construction yard 625 (the
 # original's, test9.2 and test13), with 4 bridges of 5 + 5 + 6 + 5 = 21 centre pieces (nearest: 5 + 4 + 6 + 5 = 20, 56

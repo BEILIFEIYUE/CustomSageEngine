@@ -179,7 +179,7 @@ class Team : public MemoryPoolObject,
 						 public Snapshot
 {
 
-	// OpenCNC: what a team is, whatever the game; how it goes on is its game's: ZHTeam (ZHTeam.h), RA3Team (RA3Team.h), SageTeam
+	// CustomSageEngine: what a team is, whatever the game; how it goes on is its game's: ZHTeam (ZHTeam.h), RA3Team (RA3Team.h), SageTeam
 	MEMORY_POOL_GLUE_ABC( Team )
 	friend class RA3Team;
 
@@ -296,7 +296,7 @@ public:
 		Set the team's AI recruitablity.
 	*/
 	void setRecruitable(Bool recruitable) {m_isRecruitablitySet = true; m_isRecruitable = recruitable;}
-	/// OpenCNC: other teams may take its units: its own setting, else unlessSet
+	/// CustomSageEngine: other teams may take its units: its own setting, else unlessSet
 	Bool letsRecruit(Bool unlessSet) const {return m_isRecruitablitySet ? m_isRecruitable : unlessSet;}
 
 	/**
@@ -340,13 +340,13 @@ public:
 	*/
 	virtual void updateState() = 0;
 
-	/// OpenCNC: FALSE: the walks over its prototype's teams pass it by (RA3Team)
+	/// CustomSageEngine: FALSE: the walks over its prototype's teams pass it by (RA3Team)
 	virtual Bool hasPlace() const { return TRUE; }
 
-	/// OpenCNC: it is not removed though nobody is in it: its player's default team
+	/// CustomSageEngine: it is not removed though nobody is in it: its player's default team
 	virtual Bool staysWhenEmpty() const;
 
-	/// OpenCNC: one of its scripts, by the script engine it belongs to
+	/// CustomSageEngine: one of its scripts, by the script engine it belongs to
 	virtual void runScript( const AsciiString &name ) = 0;
 
 	void notifyTeamOfObjectDeath();
@@ -400,7 +400,7 @@ public:
 	*/
 	Bool removeOverridePlayerRelationship( Int playerIndex );
 
-	/// OpenCNC: it has a relationship of its own with a team or a player
+	/// CustomSageEngine: it has a relationship of its own with a team or a player
 	Bool hasOverrideRelationship() const;
 
 	/**
@@ -548,7 +548,7 @@ public:
 	Bool getIsSingleton() const { return (m_flags & TEAM_SINGLETON) != 0; }
 	const TeamTemplateInfo *getTemplateInfo() const {return &m_teamTemplate;}
 
-	/// OpenCNC: the actions of the production condition's script, by the script engine the map's scripts belong to
+	/// CustomSageEngine: the actions of the production condition's script, by the script engine the map's scripts belong to
 	virtual Bool hasProductionActions() = 0;
 	virtual void runProductionActions(Team *team = nullptr) = 0;
 	/**
@@ -704,7 +704,7 @@ public:
 	TeamFactory();
 	virtual ~TeamFactory() override;
 
-	/// OpenCNC: the game's own, which makes its teams
+	/// CustomSageEngine: the game's own, which makes its teams
 	static TeamFactory *create();
 
 	// subsystem methods

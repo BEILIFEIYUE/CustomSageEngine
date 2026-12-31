@@ -1,7 +1,7 @@
 # Beams and tracers (R5.3): a Prism tank's beam, a Tankbuster's plasma, a King Oni's eye beams; a Conscript's
 # and a Sickle's tracers.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); screenshots with
-# VK8_DUMP_FRAMES (RA3_HOLD_CAMERA=1000,1180,0.6); GGC_RA3_BEAMS=1 logs what the beams and tracers read
+# VK8_DUMP_FRAMES (RA3_HOLD_CAMERA=1000,1180,0.6); CSE_RA3_BEAMS=1 logs what the beams and tracers read
 # and each beam lit.
 
 # (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on

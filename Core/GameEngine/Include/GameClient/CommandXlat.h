@@ -45,10 +45,10 @@ public:
 
 	GameMessage::Type evaluateForceAttack( Drawable *draw, const Coord3D *pos, CommandEvaluateType type );
 	GameMessage::Type evaluateContextCommand( Drawable *draw, const Coord3D *pos, CommandEvaluateType type );
-	/// OpenCNC (P-F PF-10, the scenario tool's "uimove"): the default move order on the ground at pos for the current
+	/// CustomSageEngine (P-F PF-10, the scenario tool's "uimove"): the default move order on the ground at pos for the current
 	/// selection (handleDefaultMoveCommand), as a click (DO_COMMAND) or its cursor (DO_HINT), the team taken as there
 	GameMessage::Type scenarioMoveOrder( const Coord3D *pos, CommandEvaluateType type );
-	/// OpenCNC (E272 12-18, the scenario tool's "uiclick"): a right-click context order on draw/pos for the current selection
+	/// CustomSageEngine (E272 12-18, the scenario tool's "uiclick"): a right-click context order on draw/pos for the current selection
 	GameMessage::Type scenarioContextOrder( Drawable *draw, const Coord3D *pos, CommandEvaluateType type );
 
 private:
@@ -155,7 +155,7 @@ public:
 	Drawable				*m_drawTarget;	//Do we have an override draw target?
 	WeaponSlotType	*m_weaponSlot;	//Are we forcing a specific weapon slot? nullptr if unspecified.
 	SpecialPowerType m_specialPowerType; //Which special power are use using? SPECIAL_INVALID if unspecified.
-	const Coord3D		*m_destination;	// OpenCNC (R5.12): where a move goes (nullptr if unspecified)
+	const Coord3D		*m_destination;	// CustomSageEngine (R5.12): where a move goes (nullptr if unspecified)
 	const SpecialPowerTemplate *m_specialPowerTemplate;	///< (nullptr if unspecified)
 };
 

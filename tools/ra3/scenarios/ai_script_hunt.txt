@@ -3,7 +3,7 @@
 # Going for it is command 69 (571F60, 76EE90, E2): an attack move to where it stands. On the way a unit takes no building by itself: base buildings are
 # NOT_AUTOACQUIRABLE, and AUTO_ACQUIRABLE_BY_AI counts only for one that is AGGRESSIVE, force attack-moving or let by a script (717540, E2), whoever
 # has it. A computer's tank begins at GUARD too (77D260, E2). So it goes there and does not shoot; made AGGRESSIVE (at 400) it does.
-# GGC_RA3_SCRIPT_OPS_OLD=1: the engine's own hunt order. GGC_RA3_AI_HUNT_OLD=1: an attack on the target itself, as this scenario once expected.
+# CSE_RA3_SCRIPT_OPS_OLD=1: the engine's own hunt order. CSE_RA3_AI_HUNT_OLD=1: an attack on the target itself, as this scenario once expected.
 # The frames after 60 are reckoned, not measured: to be checked in the first run.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -21,13 +21,13 @@ faction: Allies Soviet
 3: campaign5 act SKIRMISH_AI_TRANSFER_ALL @enemy 0
 4: expect tank still
 4: campaign5 act TEAM_HUNT @enemyteam
-5: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect tank condition MARKED_FOR_HUNT_TACTIC
-60: ifr4new GGC_RA3_SCRIPT_OPS_OLD ifr4old GGC_RA3_AI_HUNT_OLD expect tank attacking near
-60: ifr4new GGC_RA3_SCRIPT_OPS_OLD ifr4new GGC_RA3_AI_HUNT_OLD expect tank moving
-390: ifr4new GGC_RA3_SCRIPT_OPS_OLD ifr4old GGC_RA3_AI_HUNT_OLD expect near healthpct < 100
-390: ifr4new GGC_RA3_SCRIPT_OPS_OLD ifr4new GGC_RA3_AI_HUNT_OLD expect near healthpct = 100
-390: ifr4new GGC_RA3_SCRIPT_OPS_OLD ifr4new GGC_RA3_AI_HUNT_OLD expect tank distance at 1400 1960 < 250
+5: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect tank condition MARKED_FOR_HUNT_TACTIC
+60: ifr4new CSE_RA3_SCRIPT_OPS_OLD ifr4old CSE_RA3_AI_HUNT_OLD expect tank attacking near
+60: ifr4new CSE_RA3_SCRIPT_OPS_OLD ifr4new CSE_RA3_AI_HUNT_OLD expect tank moving
+390: ifr4new CSE_RA3_SCRIPT_OPS_OLD ifr4old CSE_RA3_AI_HUNT_OLD expect near healthpct < 100
+390: ifr4new CSE_RA3_SCRIPT_OPS_OLD ifr4new CSE_RA3_AI_HUNT_OLD expect near healthpct = 100
+390: ifr4new CSE_RA3_SCRIPT_OPS_OLD ifr4new CSE_RA3_AI_HUNT_OLD expect tank distance at 1400 1960 < 250
 390: expect far healthpct = 100
 400: tank stance AGGRESSIVE
-700: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect near healthpct < 100
+700: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect near healthpct < 100
 700: quit

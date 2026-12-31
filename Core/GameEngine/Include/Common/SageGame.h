@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// SageGame.h -- which SAGE game's data is loaded (OpenCNC).
+// SageGame.h -- which SAGE game's data is loaded (CustomSageEngine).
 //
 // The games share the asset stream format but not everything in it: Uprising (Red Alert 3's
 // stand-alone expansion) numbers some enumerations differently (values inserted in the middle:
@@ -116,7 +116,7 @@ inline bool sage2Game()
 }
 inline bool sage2PathsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_SAGE2_PATHS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_SAGE2_PATHS_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 inline bool cc3Sage2()
@@ -125,12 +125,12 @@ inline bool cc3Sage2()
 }
 inline bool cc3CampaignMissionsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_CAMPAIGN_MISSIONS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_CAMPAIGN_MISSIONS_OLD");
 	return currentGame() == Game::TiberiumWars && cc3Sage2() && !(old != nullptr && old[0] == '1');
 }
 inline bool kwCampaignMissionsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_KW_CAMPAIGN_MISSIONS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_KW_CAMPAIGN_MISSIONS_OLD");
 	return currentGame() == Game::KanesWrath && cc3Sage2() && !(old != nullptr && old[0] == '1');
 }
 inline bool tiberiumCampaignMissionsOn()
@@ -139,52 +139,52 @@ inline bool tiberiumCampaignMissionsOn()
 }
 inline bool kwMetaGameCoreOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_KW_METAGAME_CORE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_KW_METAGAME_CORE_OLD");
 	return currentGame() == Game::KanesWrath && cc3Sage2() && !(old != nullptr && old[0] == '1');
 }
 inline bool kwMetaGameWorldOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_KW_METAGAME_WORLD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_KW_METAGAME_WORLD_OLD");
 	return kwMetaGameCoreOn() && !(old != nullptr && old[0] == '1');
 }
 inline bool kwMetaGameOpsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_KW_METAGAME_OPS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_KW_METAGAME_OPS_OLD");
 	return kwMetaGameCoreOn() && !(old != nullptr && old[0] == '1');
 }
 inline bool kwMetaGameBattleOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_KW_METAGAME_BATTLE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_KW_METAGAME_BATTLE_OLD");
 	return kwMetaGameCoreOn() && !(old != nullptr && old[0] == '1');
 }
 inline bool kwMetaGameAIScriptOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_KW_METAGAME_AI_SCRIPT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_KW_METAGAME_AI_SCRIPT_OLD");
 	return kwMetaGameCoreOn() && !(old != nullptr && old[0] == '1');
 }
 inline bool kwMetaGameUIOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_KW_METAGAME_UI_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_KW_METAGAME_UI_OLD");
 	return kwMetaGameCoreOn() && !(old != nullptr && old[0] == '1');
 }
 inline bool cc3HordeMoveAnimOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_MOVE_ANIM_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_HORDE_MOVE_ANIM_OLD");
 	return cc3Sage2() && !(old != nullptr && old[0] == '1');
 }
 inline bool cc3AutoDepositOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_AUTODEPOSIT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_AUTODEPOSIT_OLD");
 	return cc3Sage2() && !(old != nullptr && old[0] == '1');
 }
 inline bool cc3UnitAbilityGateOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_UNIT_ABILITY_GATE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_UNIT_ABILITY_GATE_OLD");
 	return cc3Sage2() && !(old != nullptr && old[0] == '1');
 }
 inline bool cc3ExitContainerUIOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_EXIT_CONTAINER_UI_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_EXIT_CONTAINER_UI_OLD");
 	return cc3Sage2() && !(old != nullptr && old[0] == '1');
 }
 // Every game read here is a SAGE 2.0 game: Red Alert 3's rules, stores and modules, 15 logic frames a second.

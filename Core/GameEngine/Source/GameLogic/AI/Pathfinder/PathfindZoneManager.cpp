@@ -32,7 +32,7 @@ namespace
 {
 
 /**
- * OpenCNC: ZoneBlock::resolveZones / applyZone / flattenZones for calculateZones, with the same
+ * CustomSageEngine: ZoneBlock::resolveZones / applyZone / flattenZones for calculateZones, with the same
  * results, faster.
  *
  * ZoneBlock::resolveZones merges two zones by going through the whole equivalency array (every
@@ -318,7 +318,7 @@ void PathfindZoneManager::calculateZones( PathfindCell **map, PathfindLayer laye
 	Int xCount = (globalBounds.hi.x-globalBounds.lo.x+1+ZONE_BLOCK_SIZE-1)/ZONE_BLOCK_SIZE;
 	Int yCount = (globalBounds.hi.y-globalBounds.lo.y+1+ZONE_BLOCK_SIZE-1)/ZONE_BLOCK_SIZE;
 
-	// OpenCNC: ZoneRelabeler instead of ZoneBlock::applyZone, same results (see above)
+	// CustomSageEngine: ZoneRelabeler instead of ZoneBlock::applyZone, same results (see above)
 	ZoneRelabeler firstZones(zoneEquivalency, maxZones, m_maxZone);
 
 	Int xBlock, yBlock;
@@ -451,7 +451,7 @@ void PathfindZoneManager::calculateZones( PathfindCell **map, PathfindLayer laye
 		m_hierarchicalZones[i] = i;
 	}
 
-	// OpenCNC: ZoneRelabeler instead of ZoneBlock::resolveZones / applyZone, same results (see above)
+	// CustomSageEngine: ZoneRelabeler instead of ZoneBlock::resolveZones / applyZone, same results (see above)
 	ZoneRelabeler hierarchicalZones(m_hierarchicalZones, m_zonesAllocated, m_maxZone);
 	ZoneRelabeler groundCliffZones(m_groundCliffZones, m_zonesAllocated, m_maxZone);
 	ZoneRelabeler groundWaterZones(m_groundWaterZones, m_zonesAllocated, m_maxZone);
@@ -586,7 +586,7 @@ void PathfindZoneManager::calculateZones( PathfindCell **map, PathfindLayer laye
 	}
 
 	//THIS BLOCK IS 20%
-	// OpenCNC: flattenZonesFast instead of ZoneBlock::flattenZones, same results (see above)
+	// CustomSageEngine: flattenZonesFast instead of ZoneBlock::flattenZones, same results (see above)
 	flattenZonesFast(m_groundCliffZones, m_hierarchicalZones, m_maxZone, m_zonesAllocated);
 	flattenZonesFast(m_groundWaterZones, m_hierarchicalZones, m_maxZone, m_zonesAllocated);
 	flattenZonesFast(m_groundRubbleZones, m_hierarchicalZones, m_maxZone, m_zonesAllocated);

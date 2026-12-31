@@ -1,4 +1,4 @@
-# OpenCNC 碰撞 / 底层网格 / 障碍 / 寻路算法 完整调研报告
+# CustomSageEngine 碰撞 / 底层网格 / 障碍 / 寻路算法 完整调研报告
 
 > 调研范围：全仓通读，重点为 `Core\GameEngine\`（RA3 移植主代码）与 `GeneralsMD\Code\`（原版 Generals 代码，双树共存）。
 > 所有行号相对所引文件。本报告作为后续寻路/碰撞改进的基础调研文档。
@@ -34,7 +34,7 @@
 
 ### 1.2 高度图（WorldHeightMap）
 - 数据 `m_data[y*width+x]`（WorldHeightMap.h:279）；采样类型 `UnsignedShort`（:56）：Generals 地图字节 0..255，RA3 地图 16 位 0..4095（`K_MAX_HEIGHT_WIDE`）。
-- `MAP_HEIGHT_SCALE = 10/16 = 0.625` 世界单位/采样（MapObject.h:58）→ RA3 最高约 4095×0.625 ≈ 2559 世界单位——OpenCNC 为 RA3 高地形做的关键扩展。
+- `MAP_HEIGHT_SCALE = 10/16 = 0.625` 世界单位/采样（MapObject.h:58）→ RA3 最高约 4095×0.625 ≈ 2559 世界单位——CustomSageEngine 为 RA3 高地形做的关键扩展。
 - 地图含不可玩 border（`m_borderSize`）与多套 boundary（`getAllBoundaries`，WorldHeightMap.h:241）。
 - `W3DTerrainLogic::loadMap`（W3DTerrainLogic.cpp:113-174）用"仅逻辑数据"的 WorldHeightMap 读图 → 取边界、扫 min/max 高度（:155-156）→ 基类 loadMap 读 waypoint → `TheTerrainVisual->load`。
 
@@ -97,7 +97,7 @@ LAYER_INVALID=0, LAYER_GROUND=1, 桥层 2..14, LAYER_WALL=15, LAYER_LAST=15
 ### 2.2 PathfindCellInfo（搜索期数据，懒分配）
 - **全局固定池 30000 个**（PathfindCellInfo.cpp:21 `CELL_INFOS_TO_ALLOCATE`），空闲链表用 `m_pathParent` 指针串链（:42-53）。
 - 内容：open/closed 双向链指针、A* 父节点、格子坐标、**16 位** `m_totalCost/m_costSoFar`、goal/pos/aircraft/obstacle 四个 ObjectID、open/closed 位。
-- OpenCNC(R9.5) 新增：`m_lineStamp`（直线检查 memo）；retail 模式 `m_openBlock/m_openEpoch`。
+- CustomSageEngine(R9.5) 新增：`m_lineStamp`（直线检查 memo）；retail 模式 `m_openBlock/m_openEpoch`。
 
 ### 2.3 PathNode / Path
 - `PathNode`（PathNode.h）：双向链 + **优化链** `m_nextOpti`（预计算 `m_nextOptiDist2D/m_nextOptiDirNorm2D`，PathNode.cpp:41-61）；`m_canOptimize`（悬崖边节点禁平滑，AP:5384-5395）；`m_layer`。内存池分配（MemoryPoolObject）。
@@ -133,7 +133,7 @@ RA3 大图搜索规模：约 25000~29000 cells（PathfindCell.cpp:497 注释）�
 
 ### 3.2 开启列表：排序双向链表（非堆）
 `m_openList`（PathfindCellList），`putOnSortedOpenList`（PathfindCell.cpp:966-984）：
-- **retail 兼容路径**：`forwardInsertionSortRetailCompatible`（:793-862）——从头线性 walk 插入（与零售逐位一致，5000 步上限）；**OpenCNC R9.5 新增 `PathfindOpenIndex`**（:490-790）：链表切 ≤64 块、每块记 maxCost 上界整块跳过，结果与零售完全一致（RA3 大图 500 万步 → 块级）。
+- **retail 兼容路径**：`forwardInsertionSortRetailCompatible`（:793-862）——从头线性 walk 插入（与零售逐位一致，5000 步上限）；**CustomSageEngine R9.5 新增 `PathfindOpenIndex`**（:490-790）：链表切 ≤64 块、每块记 maxCost 上界整块跳过，结果与零售完全一致（RA3 大图 500 万步 → 块级）。
 - **修复路径**（`s_useFixedPathfinding`）：按 `canReverseSort`（PathfindCellList.cpp:31-37）选正/反向插入排序（长路径省 50-66%）。
 - closed 列表是普通头插链表（:1087-1121）。
 
@@ -146,7 +146,7 @@ RA3 大图搜索规模：约 25000~29000 cells（PathfindCell.cpp:497 注释）�
 取链头（最小 totalCost）→ 是 goal 则 `buildActualPath`；否则 putOnClosedList → `checkChangeLayers`（AP:2273-2303：本格 `m_connectsToLayer` 有效时把对应层同坐标格以相同代价推入 open——桥上下切换零成本）→ `examineNeighboringCells`。
 
 ### 3.5 节点展开（examineNeighboringCells，AP:2431-2701）
-- **直线拉直（goal 拉直加速）**：非攻击、非 tunneling 时先 `iterateCellsAlongLine(parent→goal)` 跑 `examineCellsCallback`（AP:2325-2428）：Bresenham 直线逐格检查可通行/非 pinch/无占位，全通过且每格仅 +5 代价直达目标。OpenCNC 加 `isLineChecked` memo（`s_lineStamp`，同一搜索中同格重复检查直接跳过；失效条件 AP:2441-2463）。
+- **直线拉直（goal 拉直加速）**：非攻击、非 tunneling 时先 `iterateCellsAlongLine(parent→goal)` 跑 `examineCellsCallback`（AP:2325-2428）：Bresenham 直线逐格检查可通行/非 pinch/无占位，全通过且每格仅 +5 代价直达目标。CustomSageEngine 加 `isLineChecked` memo（`s_lineStamp`，同一搜索中同格重复检查直接跳过；失效条件 AP:2441-2463）。
 - **8 邻居**：斜向必须两侧正交格至少一个开放（AP:2547-2552）；downhill-only 移动器做重力检查（:2555-2564）；dozer 可穿己方建筑（dozerHack :2567-2574）。
 - **动态附加代价**：盟军固定单位 +3×14 且 setBlockedByAlly（:2635-2643）；盟军移动 +3×14（:2617-2619）；**可爬矮崖（cliff 格高差 <10）+7×14=98**（:2621-2629）；pinched +10；块不可通行 +100×10；OBSTACLE +100×10（:2667-2673）；tunneling 非法格 +10×10（:2675-2679）。攻击搜索 costRemaining = 10×欧氏距离 − attackDistance/2（:2647-2655）。
 - 搜索信息生命周期：`startPathfind`（PathfindCell.cpp:82-104）初始化；分配 info 计入 cellCount（喂帧预算）；结束 `cleanOpenAndClosedLists`（AP:1106-1139）释放回池。
@@ -160,7 +160,7 @@ RA3 大图搜索规模：约 25000~29000 cells（PathfindCell.cpp:497 注释）�
 - **`findClosestPath`（AP:4941-5288）**：主搜到 goal 后若 goal 不可作为目的地，继续搜并维护 closestCell：评分 = 到 goal 的格距² + costSoFar²·COST_TO_DISTANCE_FACTOR_SQR·pathCostMultiplier（:5170-5183）；剪枝：比当前最近点远 2×（距离平方 4×）且无分层路径/超 2000 格/已在 10 格内则跳过（:5186-5204）；最终改写 `rawTo` 为最近格中心（:5240-5241）。
 - 起点卡死（validMovementPosition 失败或被敌占）→ `m_isTunneling=true` 放宽约束（:5031-5043）；tunneling 下 costRemaining=0 退化为 Dijkstra 式"找最近合法格"（:2684-2686）。
 - `findClosestHierarchicalPath`（closestOK=true）：块级搜索失败时返回 closestCell 粗路径（AP:4328-4349）。
-- `adjustDestination`（AP:1646-1732）：目标被占时逆时针方形螺旋（MAX 400 格）找空格；OpenCNC 修复：单人单编队保持精确落点不吸附格心（:1683-1692）。另有 `adjustToLandingDestination`（:1571-1639，禁 cliff/water）、`adjustTargetDestination`（:1753-1812，射程内落点）、`adjustToPossibleDestination`（:1839-1944，zone 等价螺旋找可达点）。
+- `adjustDestination`（AP:1646-1732）：目标被占时逆时针方形螺旋（MAX 400 格）找空格；CustomSageEngine 修复：单人单编队保持精确落点不吸附格心（:1683-1692）。另有 `adjustToLandingDestination`（:1571-1639，禁 cliff/water）、`adjustTargetDestination`（:1753-1812，射程内落点）、`adjustToPossibleDestination`（:1839-1944，zone 等价螺旋找可达点）。
 - `findAttackPath`（AP:6995-7352）：先直线试 10 步（:7007-7050），再以"射程圆"为启发搜可射击格，含 LOS 检查与载具倒退剥离（:7205-7261）。
 - 其它路径 API：`patchPath`（既有路径补段）、`findSafePath`（远离排斥源）、`getAircraftPath`（航空直线 + 绕高楼）、`findGroundPath`（指定宽度地面路径，供放置/建造用）、`getMoveAwayFromPath`。
 
@@ -253,7 +253,7 @@ RA3 大图搜索规模：约 25000~29000 cells（PathfindCell.cpp:497 注释）�
 
 ---
 
-## 6. OpenCNC / 移植层魔改汇总（相对原版 Generals/ZH）
+## 6. CustomSageEngine / 移植层魔改汇总（相对原版 Generals/ZH）
 
 1. **PathfindOpenIndex**（PathfindCell.cpp:490-790）：retail 兼容 open 列表的块索引（≤64/块按 maxCost 跳块），RA3 大图 100-200ms/帧 → 块级，结果与零售逐位一致（保联机 CRC）。
 2. **isLineChecked / s_lineStamp** 直线检查 memo（PathfindCell.h:127-132；AP:2441-2464）。

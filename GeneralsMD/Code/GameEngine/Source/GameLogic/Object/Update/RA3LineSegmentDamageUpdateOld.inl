@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3LineSegmentDamageUpdate as it was before 1.12's 7DF530, 7DEF20 and 770A50 were read: GGC_RA3_TRAIL_DAMAGE_OLD=1, Uprising and Command & Conquer 3.
+// RA3LineSegmentDamageUpdate as it was before 1.12's 7DF530, 7DEF20 and 770A50 were read: CSE_RA3_TRAIL_DAMAGE_OLD=1, Uprising and Command & Conquer 3.
 // Included by RA3LineSegmentDamageUpdate.cpp
 
 namespace
@@ -81,7 +81,7 @@ void RA3LineSegmentDamageUpdate::hurtOld()
 {
 	const RA3LineSegmentDamageUpdateModuleData *d = getRA3LineSegmentDamageUpdateModuleData();
 	Object *obj = getObject();
-	const Bool weaponOld = GGC_LOGIC_ENV("GGC_RAU_LINESEG_WEAPON_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RAU_LINESEG_WEAPON_OLD")[0] == '1';
+	const Bool weaponOld = CSE_LOGIC_ENV("CSE_RAU_LINESEG_WEAPON_OLD") != nullptr && CSE_LOGIC_ENV("CSE_RAU_LINESEG_WEAPON_OLD")[0] == '1';
 	const WeaponTemplate *wt = !weaponOld ? d->m_weapon : nullptr;
 	if (wt == nullptr && d->m_damage <= 0)
 		return;

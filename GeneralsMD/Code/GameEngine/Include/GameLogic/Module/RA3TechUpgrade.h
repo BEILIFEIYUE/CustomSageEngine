@@ -59,7 +59,7 @@ public:
 	const AsciiString &fxLineBoneName() const { return getRA3TechUpgradeModuleData()->m_fxLineBoneName; }
 	static const AsciiString &sourceBoneNameFor( const Object *sourceObj, const RA3UpgradeTemplate *u );
 
-	/// OpenCNC (rules 4, E91 11-29, GD-5 / R42C-11; 7ACFD0 / 7AD0D0, E1) `obj`'s disable of that type came on or went off
+	/// CustomSageEngine (rules 4, E91 11-29, GD-5 / R42C-11; 7ACFD0 / 7AD0D0, E1) `obj`'s disable of that type came on or went off
 	/// (Object::setDisabledUntil / clearDisabled): a tech source (one with this module) EMP'd or paralysed: the receivers whose
 	/// source it is look again (none found: the upgrade kept, the source broken); well again: those within its reach without the
 	/// upgrade or with a broken source look again. Only under RA3TechUpgradeReceiver::ra3TechSourceOn

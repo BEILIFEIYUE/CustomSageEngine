@@ -6,13 +6,13 @@
 # FOUND (e192ca1 / ca2): the angles are alike, but the first shot comes a frame LATER in d (t 16 against 15): a Hammer standing
 # still fires from its unit's machine in the AI update, which sees the turret on target only the frame after the round turned it;
 # left for the coordinator (the lines hold what we do now).
-# GGC_RA3_FIRE_ROUND_OLD=1 (as before): the turrets first in the AI update (S3-2).
+# CSE_RA3_FIRE_ROUND_OLD=1 (as before): the turrets first in the AI update (S3-2).
 # The frames and values: E192's calibrations e192ca1 / e192ca2 (d = the round, o = both switches =1, c = CLIPBACK_OLD=1 alone).
 # Logic frames (timebase 15).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making (WPN-3's own test: newunit_firstshot.txt)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making (WPN-3's own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -500 -300 facing 0
 0: spawn e1 enemy SovietAntiVehicleVehicleTech1 near h1 0 120 facing 0
@@ -22,21 +22,21 @@ timebase: 15
 8: measure h1 vs e1
 10: h1 attack e1
 every 1: within 10 40 report h1 e1
-12: ifr4new GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 24
-14: ifr4new GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 72
+12: ifr4new CSE_RA3_FIRE_ROUND_OLD expect h1 turret = 24
+14: ifr4new CSE_RA3_FIRE_ROUND_OLD expect h1 turret = 72
 # (172, 12-26: 831410 -> 6FEDD0, E1) at the point chosen on the tank, 120 off: up to 14 degrees beside its middle
-16: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_TURRET_AIMPOINT_OLD expect h1 turret > 76
-16: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_TURRET_AIMPOINT_OLD expect h1 turret < 104
-16: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4old GGC_RA3_TURRET_AIMPOINT_OLD expect h1 turret = 90
-12: ifr4old GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 24
-14: ifr4old GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 72
-16: ifr4old GGC_RA3_FIRE_ROUND_OLD expect h1 turret = 90
+16: ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_TURRET_AIMPOINT_OLD expect h1 turret > 76
+16: ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_TURRET_AIMPOINT_OLD expect h1 turret < 104
+16: ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4old CSE_RA3_TURRET_AIMPOINT_OLD expect h1 turret = 90
+12: ifr4old CSE_RA3_FIRE_ROUND_OLD expect h1 turret = 24
+14: ifr4old CSE_RA3_FIRE_ROUND_OLD expect h1 turret = 72
+16: ifr4old CSE_RA3_FIRE_ROUND_OLD expect h1 turret = 90
 60: expect h1 shots >= 1
-60: ifr4new GGC_RA3_FIRE_ROUND_OLD expect h1 shotframe >= 0
-17: ifr4new GGC_RA3_FIRE_ROUND_OLD expect h1 shots = 1   # (e192ca1..3: FIRING from t 16, counted at 17, the hit at 18; its turret on the target at 15)
-16: ifr4new GGC_RA3_FIRE_ROUND_OLD expect h1 shots = 0
-17: ifr4old GGC_RA3_FIRE_ROUND_OLD expect h1 shots = 1   # (e192ca1: FIRING from t 15, the hit at 17: a frame before d; the count shows at 17 in both)
-17: ifr4old GGC_RA3_FIRE_ROUND_OLD expect e1 health < 550
-17: ifr4new GGC_RA3_FIRE_ROUND_OLD expect e1 health = 550
-18: ifr4new GGC_RA3_FIRE_ROUND_OLD expect e1 health < 550
+60: ifr4new CSE_RA3_FIRE_ROUND_OLD expect h1 shotframe >= 0
+17: ifr4new CSE_RA3_FIRE_ROUND_OLD expect h1 shots = 1   # (e192ca1..3: FIRING from t 16, counted at 17, the hit at 18; its turret on the target at 15)
+16: ifr4new CSE_RA3_FIRE_ROUND_OLD expect h1 shots = 0
+17: ifr4old CSE_RA3_FIRE_ROUND_OLD expect h1 shots = 1   # (e192ca1: FIRING from t 15, the hit at 17: a frame before d; the count shows at 17 in both)
+17: ifr4old CSE_RA3_FIRE_ROUND_OLD expect e1 health < 550
+17: ifr4new CSE_RA3_FIRE_ROUND_OLD expect e1 health = 550
+18: ifr4new CSE_RA3_FIRE_ROUND_OLD expect e1 health < 550
 61: quit

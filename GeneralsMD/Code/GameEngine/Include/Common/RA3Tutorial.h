@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3Tutorial.h -- OpenCNC (Red Alert 3, Tutorial Module):
+// RA3Tutorial.h -- CustomSageEngine (Red Alert 3, Tutorial Module):
 //
 // Front-end lesson catalogue and completion persistence (TutorialMapData:TutorialMaps,
 // RA3Tutorial.ini in the user's data folder), plus the in-game tutorial / mission UI

@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Lan.cpp -- OpenCNC (Red Alert 3, R9.1): network games on the local network in Red Alert 3 mode (see RA3Lan.h).
+// RA3Lan.cpp -- CustomSageEngine (Red Alert 3, R9.1): network games on the local network in Red Alert 3 mode (see RA3Lan.h).
 // What Zero Hour's LAN screens did (LanLobbyMenu.cpp, LanGameOptionsMenu.cpp) is done here for Red Alert 3's front end.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
@@ -796,10 +796,10 @@ bool RA3Lan::setSlot(int index, const char *state, const char *personality, Asci
 
 namespace
 {
-/// GGC_RA3_LAN_RULES_OLD=1, and the other games: the setup's rules as Zero Hour's screens have them
+/// CSE_RA3_LAN_RULES_OLD=1, and the other games: the setup's rules as Zero Hour's screens have them
 bool ownRules()
 {
-	static const char *old = getenv("GGC_RA3_LAN_RULES_OLD");
+	static const char *old = getenv("CSE_RA3_LAN_RULES_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 

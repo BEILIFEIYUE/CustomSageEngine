@@ -30,7 +30,7 @@ public:
 	void applyToEngine() const;
 
 	/// Command & Conquer 3 has no such asset: the same values in the GameData block of its data\ini\gamedata.ini (1.9: parse
-	/// table A63D20..), into GlobalData too. GGC_CC3_GAMEDATA_OLD=1: the engine's, as before
+	/// table A63D20..), into GlobalData too. CSE_CC3_GAMEDATA_OLD=1: the engine's, as before
 	void setFromGameDataIni(const std::map<std::string, float> &values);
 	/// (Command & Conquer 3, 5DD99B) with a range multiplied by more than 1 inside a garrison: no farther than it sees, plus
 	/// its bounding circle (57AFA2)

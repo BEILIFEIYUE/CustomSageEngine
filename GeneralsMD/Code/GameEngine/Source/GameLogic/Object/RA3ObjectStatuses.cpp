@@ -178,14 +178,14 @@ Bool derivedOn(const Object *obj, Int kind)
 			if (!body)
 				return FALSE;
 			const BodyDamageType state = body->getDamageState();
-			if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DAMAGE_STATUS_OLD")))
+			if (!RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DAMAGE_STATUS_OLD")))
 				return kind == DERIVED_REALLYDAMAGED && state >= BODY_REALLYDAMAGED;
 			return state == (kind == DERIVED_DAMAGED ? BODY_DAMAGED : kind == DERIVED_RUBBLE ? BODY_RUBBLE : BODY_REALLYDAMAGED);
 		}
 		// (4D8AF0, E1) by an enemy; by a friend it is another status, 99. RA3InvisibilityManager sets the two as they are, and the engine's for both.
-		// GGC_RA3_SEEN_BY_FRIEND_OLD=1: the engine's is enough
+		// CSE_RA3_SEEN_BY_FRIEND_OLD=1: the engine's is enough
 		case DERIVED_INVISIBLE_DETECTED:
-			if (RA3InvisibilityManager::on() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SEEN_BY_FRIEND_OLD")))
+			if (RA3InvisibilityManager::on() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SEEN_BY_FRIEND_OLD")))
 				return FALSE;
 			return obj->testStatus(OBJECT_STATUS_DETECTED);
 		case DERIVED_SURFACED_IMMOBILE:
@@ -196,7 +196,7 @@ Bool derivedOn(const Object *obj, Int kind)
 			Real waterZ = 0.0f;
 			if (!TheTerrainLogic->isUnderwater(pos->x, pos->y, &waterZ))
 				return FALSE;
-			return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SURFACED_EXACT_OLD")) ? pos->z == waterZ : fabs(pos->z - waterZ) <= 1.0f;
+			return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SURFACED_EXACT_OLD")) ? pos->z == waterZ : fabs(pos->z - waterZ) <= 1.0f;
 		}
 		case DERIVED_GARRISONED:
 		{
@@ -211,7 +211,7 @@ static std::vector<ObjectID> s_activeObjectIds;
 
 static Bool abilityWeaponSetOn()
 {
-	return RA3Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ABILITY_WEAPONSET_OLD") && GGC_LOGIC_ENV("GGC_RA3_ABILITY_WEAPONSET_OLD")[0] == '1');
+	return RA3Pathfinder::ra3Rules4Game() && !(CSE_LOGIC_ENV("CSE_RA3_ABILITY_WEAPONSET_OLD") && CSE_LOGIC_ENV("CSE_RA3_ABILITY_WEAPONSET_OLD")[0] == '1');
 }
 
 static const char *statusNameOf(Int index)
@@ -407,8 +407,8 @@ Int RA3WeaponStatuses::statusIndex(const char *status)
 			if (stricmp(e->name, status) == 0)
 			{
 				if ((e->value == 223 || e->value == 224) &&
-				    ((GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') ||
-				     (GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1')))
+				    ((CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD") && CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD")[0] == '1') ||
+				     (CSE_LOGIC_ENV("CSE_RAU_STREAM_SLAVE_OLD") && CSE_LOGIC_ENV("CSE_RAU_STREAM_SLAVE_OLD")[0] == '1')))
 					return -1;
 				return e->value;
 			}
@@ -536,7 +536,7 @@ void RA3WeaponStatuses::ra3LeechDeliver(UnsignedInt now)
 
 void RA3WeaponStatuses::ra3LeechDeal(const DamageInfoInput &in, UnsignedInt now)
 {
-	static const bool log = getenv("GGC_RA3_ATTACH_LOG") && getenv("GGC_RA3_ATTACH_LOG")[0] == '1';
+	static const bool log = getenv("CSE_RA3_ATTACH_LOG") && getenv("CSE_RA3_ATTACH_LOG")[0] == '1';
 	{
 		if (!m_obj || m_obj->isDestroyed())
 			return;
@@ -571,11 +571,11 @@ ObjectID RA3WeaponStatuses::turnedTo(const Object *obj, UnsignedInt *frame)
 
 //-------------------------------------------------------------------------------------------------
 /** (7274C0, E1) one status, by its number in 1.12's own table (SageEnums; the SDK's ObjectStatus.xsd has one more, TAKEOFF_IN_PROGRESS, from 207 on) */
-/** 1.12 has one word for a status (727530, 7274C0: +128). GGC_RA3_STATUS_ONE_OLD=1: set only wrote this one, and what asks the engine
+/** 1.12 has one word for a status (727530, 7274C0: +128). CSE_RA3_STATUS_ONE_OLD=1: set only wrote this one, and what asks the engine
 	* (testStatus) did not see it; what the engine took off stayed on here */
 Int RA3WeaponStatuses::onlyInEngine(Int index)
 {
-	if (index < 0 || index >= MAX_STATUSES || !engineStatuses() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STATUS_ONE_OLD")))
+	if (index < 0 || index >= MAX_STATUSES || !engineStatuses() || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_STATUS_ONE_OLD")))
 		return -1;
 	const Int bit = tables().engineBit[index];
 	return mirrorsToEngine(bit) ? bit : -1;
@@ -634,13 +634,13 @@ Bool RA3WeaponStatuses::isRA3PowersOnlyLow(const Object *obj)
 
 Bool RA3WeaponStatuses::engineStatuses()
 {
-	const Bool on = !(GGC_LOGIC_ENV("GGC_RA3_ENGINESTATUS_OLD") && GGC_LOGIC_ENV("GGC_RA3_ENGINESTATUS_OLD")[0] == '1');
+	const Bool on = !(CSE_LOGIC_ENV("CSE_RA3_ENGINESTATUS_OLD") && CSE_LOGIC_ENV("CSE_RA3_ENGINESTATUS_OLD")[0] == '1');
 	return on;
 }
 
 Bool RA3WeaponStatuses::mirrorsToEngine(Int engineBit)
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MIRROR_OLD") && GGC_LOGIC_ENV("GGC_RA3_MIRROR_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_MIRROR_OLD") && CSE_LOGIC_ENV("CSE_RA3_MIRROR_OLD")[0] == '1';
 	if (engineBit < 0)
 		return FALSE;
 	if (old)
@@ -686,7 +686,7 @@ Bool RA3WeaponStatuses::has(const Object *obj, const char *status)
 
 Bool RA3WeaponStatuses::setsReactionStates()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_REACTION_STATES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_REACTION_STATES_OLD");
 	return TheGlobalData->m_ra3Only && !(old != nullptr && old[0] == '1');
 }
 
@@ -747,13 +747,13 @@ Bool RA3WeaponStatuses::isOn(const Object *obj, Int index)
 }
 
 /** (734FC0, E1) a model condition for a time; one that is timed already: the later end of the two, and it is not put on again, were it off by now.
-	* GGC_RA3_TIMED_CONDITION_OLD=1: it is */
+	* CSE_RA3_TIMED_CONDITION_OLD=1: it is */
 Bool RA3WeaponStatuses::setTimedCondition(Object *obj, Int condition, UnsignedInt until)
 {
 	RA3WeaponStatuses *ws = obj ? RA3ObjectExtension::weaponStatuses(obj) : nullptr;
 	if (!ws || condition < 0 || condition >= MODELCONDITION_COUNT)
 		return FALSE;
-	const Bool putAgain = !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TIMED_CONDITION_OLD"));
+	const Bool putAgain = !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_TIMED_CONDITION_OLD"));
 	if (putAgain)
 		obj->setModelConditionState((ModelConditionFlagType)condition);
 	Bool found = FALSE;
@@ -911,20 +911,20 @@ namespace
 
 Bool fieldReinvisRuleOn(const Object *obj)
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_REINVIS_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_REINVIS_OLD");
 	const Real delay = (obj && obj->getTemplate()) ? RA3GameObjectTemplate::of(obj->getTemplate()).getReinvisibilityDelay() : -1.0f;
 	return delay >= 0.0f && !(v != nullptr && v[0] == '1') && RA3Pathfinder::ra3Rules4Game();
 }
 
 Bool fieldFireStatusRuleOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_FIELD_FIRESTATUS_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_FIELD_FIRESTATUS_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 void fieldInvisLog(const Object *self, const char *what, UnsignedInt reinvisFrame)
 {
-	static const Bool s_log = getenv("GGC_RA3_FIELD_LOG") != nullptr && getenv("GGC_RA3_FIELD_LOG")[0] == '1';
+	static const Bool s_log = getenv("CSE_RA3_FIELD_LOG") != nullptr && getenv("CSE_RA3_FIELD_LOG")[0] == '1';
 	if (!s_log || !self)
 		return;
 	fprintf(stderr, "[ra3field] f%u %u %s %s; the weapon states at the frame's start %d %d %d, IS_FIRING_WEAPON %d, reinvisibility frame %u, %s\n",
@@ -1059,7 +1059,7 @@ Bool RA3WeaponStatuses::hasFieldInvisibilityGrant(const Object *obj)
 
 Real RA3WeaponStatuses::getFieldInvisibilityFriendlyOpacity(const Object * /*obj*/)
 {
-	const Bool fieldOpacityOld = GGC_LOGIC_ENV("GGC_RA3_FIELD_OPACITY_OLD") && GGC_LOGIC_ENV("GGC_RA3_FIELD_OPACITY_OLD")[0] == '1';
+	const Bool fieldOpacityOld = CSE_LOGIC_ENV("CSE_RA3_FIELD_OPACITY_OLD") && CSE_LOGIC_ENV("CSE_RA3_FIELD_OPACITY_OLD")[0] == '1';
 	return fieldOpacityOld ? 0.5f : 1.0f;
 }
 

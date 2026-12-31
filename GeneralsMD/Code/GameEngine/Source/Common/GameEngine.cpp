@@ -254,10 +254,8 @@ static void updateWindowTitle()
 		title.concat(productString);
 	}
 
-#if RTS_GENERALS
-	const WideChar* defaultGameTitle = L"Command and Conquer Generals";
-#elif RTS_ZEROHOUR
-	const WideChar* defaultGameTitle = L"Command and Conquer Generals Zero Hour";
+#if RTS_GENERALS || RTS_ZEROHOUR
+	const WideChar* defaultGameTitle = L"CustomSageEngine";
 #endif
 	UnicodeString gameTitle = TheGameText->FETCH_OR_SUBSTITUTE("GUI:Command&ConquerGenerals", defaultGameTitle);
 
@@ -516,7 +514,7 @@ void GameEngine::init()
 		DEBUG_ASSERTCRASH(TheWritableGlobalData,("TheWritableGlobalData expected to be created"));
 		initSubsystem(TheWritableGlobalData, "TheWritableGlobalData", TheWritableGlobalData, &xferCRC, "Data\\INI\\Default\\GameData", "Data\\INI\\GameData");
 		TheWritableGlobalData->parseCustomDefinition();
-		// OpenCNC (R11.5 (6)): Red Alert 3's logic runs at 15 frames a second: its frame rate limit, the game's speed, is
+		// CustomSageEngine (R11.5 (6)): Red Alert 3's logic runs at 15 frames a second: its frame rate limit, the game's speed, is
 		// that (GameData.ini's 30; -fps, -noFPSLimit still decide when given)
 		if (TheGlobalData->m_ra3Only && LOGICFRAMES_PER_SECOND != BaseFps && TheGlobalData->m_framesPerSecondLimit == BaseFps)
 			TheWritableGlobalData->m_framesPerSecondLimit = LOGICFRAMES_PER_SECOND;
@@ -631,7 +629,7 @@ void GameEngine::init()
 
 		initSubsystem(TheScienceStore,"TheScienceStore", MSGNEW("GameEngineSubsystem") ScienceStore(), &xferCRC, "Data\\INI\\Default\\Science", "Data\\INI\\Science");
 		initSubsystem(TheMultiplayerSettings,"TheMultiplayerSettings", MSGNEW("GameEngineSubsystem") MultiplayerSettings(), &xferCRC, "Data\\INI\\Default\\Multiplayer", "Data\\INI\\Multiplayer");
-		// OpenCNC: 12 playing slots need 12 colours (R7.7: Red Alert 3's come later, RA3Game::importGameData adds them then)
+		// CustomSageEngine: 12 playing slots need 12 colours (R7.7: Red Alert 3's come later, RA3Game::importGameData adds them then)
 		if (!TheGlobalData->m_ra3Only)
 			TheMultiplayerSettings->addExtraPlayerColors();
 		initSubsystem(TheTerrainTypes,"TheTerrainTypes", MSGNEW("GameEngineSubsystem") TerrainTypeCollection(), &xferCRC, "Data\\INI\\Default\\Terrain", "Data\\INI\\Terrain");
@@ -649,7 +647,7 @@ void GameEngine::init()
 #if RTS_ZEROHOUR && RETAIL_COMPATIBLE_CRC
 		TheNameKeyGenerator->syncNameKeyID();
 #endif
-		// OpenCNC: Red Alert 3's audio events, when its data is loaded (-ra3game)
+		// CustomSageEngine: Red Alert 3's audio events, when its data is loaded (-ra3game)
 		RA3Game::importAudio();
 
 	#ifdef DUMP_PERF_STATS///////////////////////////////////////////////////////////////////////////
@@ -667,7 +665,7 @@ void GameEngine::init()
 		initSubsystem(TheCaveSystem,"TheCaveSystem", MSGNEW("GameEngineSubsystem") CaveSystem(), nullptr);
 		initSubsystem(TheRankInfoStore,"TheRankInfoStore", MSGNEW("GameEngineSubsystem") RankInfoStore(), &xferCRC, nullptr, "Data\\INI\\Rank");
 		initSubsystem(ThePlayerTemplateStore,"ThePlayerTemplateStore", MSGNEW("GameEngineSubsystem") PlayerTemplateStore(), &xferCRC, "Data\\INI\\Default\\PlayerTemplate", "Data\\INI\\PlayerTemplate");
-		// OpenCNC: in Red Alert 3 mode its factions, colours and multiplayer settings
+		// CustomSageEngine: in Red Alert 3 mode its factions, colours and multiplayer settings
 		RA3Game::importGameData();
 		initSubsystem(TheParticleSystemManager,"TheParticleSystemManager", createParticleSystemManager(TheGlobalData->m_headless), nullptr);
 
@@ -680,7 +678,7 @@ void GameEngine::init()
 
 
 		initSubsystem(TheFXListStore,"TheFXListStore", MSGNEW("GameEngineSubsystem") FXListStore(), &xferCRC, "Data\\INI\\Default\\FXList", "Data\\INI\\FXList");
-		// OpenCNC: SAGE 2's store whenever its data is loaded (a Generals game beside it keeps its own weapons there too), else Zero Hour's
+		// CustomSageEngine: SAGE 2's store whenever its data is loaded (a Generals game beside it keeps its own weapons there too), else Zero Hour's
 		const Bool sageWeapons = TheGlobalData->m_ra3Only || TheGlobalData->m_ra3GameDir.isNotEmpty() || TheGlobalData->m_rauGameDir.isNotEmpty() ||
 			TheGlobalData->m_ra3ModSkuDef.isNotEmpty();
 		initSubsystem(TheWeaponStore,"TheWeaponStore", sageWeapons ? static_cast<WeaponStore *>(MSGNEW("GameEngineSubsystem") RA3WeaponTemplateStore()) :
@@ -789,7 +787,7 @@ void GameEngine::init()
 #endif
 
 		TheMetaMap->generateMetaMap();
-		RA3HotKeys::load();	// OpenCNC (R11.3): Red Alert 3 mode: its DefaultHotKeys
+		RA3HotKeys::load();	// CustomSageEngine (R11.3): Red Alert 3 mode: its DefaultHotKeys
 		TheMetaMap->verifyMetaMap();
 
 
@@ -873,10 +871,10 @@ void GameEngine::init()
 		if (RA3AI::runDump())
 			m_quitting = TRUE;
 
-		// -perfReport: OpenCNC performance statistics
+		// -perfReport: CustomSageEngine performance statistics
 		PerfStats::init();
 
-		// -skirmish: OpenCNC test launcher
+		// -skirmish: CustomSageEngine test launcher
 		TestSkirmish::start();
 
 		// This allows us to run a map from the command line
@@ -1089,7 +1087,7 @@ void GameEngine::update()
 			}
 		}
 
-		const Real e261AccumulatorBefore = m_logicTimeAccumulator;	// OpenCNC E261 (read only: the step decision is as it was)
+		const Real e261AccumulatorBefore = m_logicTimeAccumulator;	// CustomSageEngine E261 (read only: the step decision is as it was)
 		// TheSuperHackers @info Ignores frozen time because the script engine needs updating in the logic update regardless.
 		if (canUpdateGameLogic(FramePacer::IgnoreFrozenTime))
 		{
@@ -1104,7 +1102,7 @@ void GameEngine::update()
 				TheGameClient->step();
 			}
 		}
-		// OpenCNC E261: what the accumulator kept, for the render interpolation's phase (FramePacer::update); none when the
+		// CustomSageEngine E261: what the accumulator kept, for the render interpolation's phase (FramePacer::update); none when the
 		// accumulator did not run this update (the logic at the render rate, a network game)
 		TheFramePacer->setLogicStepRemainder(m_logicTimeAccumulator != e261AccumulatorBefore ? m_logicTimeAccumulator : -1.0f);
 	}
@@ -1158,8 +1156,8 @@ void GameEngine::execute()
 			}
 #endif
 
-			// OpenCNC: GGC_NO_UPDATE_CATCH=1 lets a crash in a frame through to the crash dump (its place in the code)
-			static const Bool noUpdateCatch = getenv("GGC_NO_UPDATE_CATCH") != nullptr;
+			// CustomSageEngine: CSE_NO_UPDATE_CATCH=1 lets a crash in a frame through to the crash dump (its place in the code)
+			static const Bool noUpdateCatch = getenv("CSE_NO_UPDATE_CATCH") != nullptr;
 			if (noUpdateCatch)
 				update();
 			else

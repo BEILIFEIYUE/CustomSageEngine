@@ -12,7 +12,7 @@
 #   g3 (T3b) the original's 1929 from the point it passed after the player's walls (3776 1656, frame 6609) -> the
 #            north shore; original: from there +882 to (3221, 6000). (T3a, from its real start (3261 541) round the
 #            walls, needs the walls' pieces: PENDING, see the end.)
-#   Compare with GGC_RA3_PATHCAP_OLD=1 too: both runs should pass; a pause or a late arrival only with the cap on
+#   Compare with CSE_RA3_PATHCAP_OLD=1 too: both runs should pass; a pause or a late arrival only with the cap on
 #   points at the extend's seam (RA3_PATH_EXTEND_DIST = 40 asks too late).
 # Map: -ra3skirmish map_mp_6_feasel1 (or map_mp_12_feasel1: the same ground); without graphics: -headless -noFPSLimit.
 timebase: 15

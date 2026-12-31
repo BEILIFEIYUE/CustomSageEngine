@@ -1,4 +1,4 @@
--- tests/shell/engagingload.lua -- OpenCNC: automated data, layout, progress-pip, live-load & screenshot verification
+-- tests/shell/engagingload.lua -- CustomSageEngine: automated data, layout, progress-pip, live-load & screenshot verification
 -- for feg_m_load + EngagingContent.xml & EngagingContentCommon.xml across:
 --   1. Skirmish (DefaultEngagingContentSequence -> BetaEngagingContentGroupPC, 81 items)
 --   2. Tutorial (T01..T06 -> EngagingContentGroupPCTips, 17 items + live tutorial map load)

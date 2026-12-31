@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OpenCNC (M1, the four-line plan): route the game logic's transcendental calls through DetMath.
+"""CustomSageEngine (M1, the four-line plan): route the game logic's transcendental calls through DetMath.
 
     convert_calls.py [--dry] <file or directory> ...
 
@@ -106,7 +106,7 @@ def add_include(text, path):
             if l.strip() == "#pragma once" or l.lstrip().startswith("#define"):
                 last = k
                 break
-    lines.insert(last + 1, INCLUDE + "\t// OpenCNC (M1): the logic's transcendental functions")
+    lines.insert(last + 1, INCLUDE + "\t// CustomSageEngine (M1): the logic's transcendental functions")
     return nl.join(lines)
 
 

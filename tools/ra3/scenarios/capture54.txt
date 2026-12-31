@@ -1,12 +1,12 @@
 # S-C1 (SM-07; IDA round 34 R34-41 / R34-36, E1 + E2): an enter order goes to 54 MoveToGoalAndEnter and its child
-# 803EC0 (rules 4 unless GGC_RA3_ENTER54_OLD=1). An engineer (CAN_CAPTURE) told to enter an enemy building waits once,
+# 803EC0 (rules 4 unless CSE_RA3_ENTER54_OLD=1). An engineer (CAN_CAPTURE) told to enter an enemy building waits once,
 # trunc(15 x CaptureWaitTime) frames (Red Alert 3's data 3 s: 45), when it is within CaptureWaitDistance (20) of it,
 # status DELAYED_ENTER_STRUCTURE on meanwhile (3000 UnitAICaptureOverTimeState), then goes in (3001 -> 15). e4 starts 6
 # from an enemy barracks (its box 45, the engineer's cylinder 7): its child starts at 3000 (6017E0) as the order comes;
 # e2 walks in from 170 and waits on the way (its frames recorded only: the report lines, the smoke's [fsm] log). One
 # told to enter a neutral oil derrick (e1) and one its own damaged barracks (e3) do not wait. A soldier told to enter a
 # Riptide that drives away (q1) follows it (7FDC60 -> 83 sets the point again; 15's 802190 had no such way).
-# GGC_RA3_CAPTURE_WAIT_OFF=1 or GGC_RA3_ENTER54_OLD=1: no wait (ifr4new / ifr4old).
+# CSE_RA3_CAPTURE_WAIT_OFF=1 or CSE_RA3_ENTER54_OLD=1: no wait (ifr4new / ifr4old).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as engineers.txt);
 # without graphics: -headless -noFPSLimit. q1 starts 200 south of the Riptide on its 210 ground (at rt -200 0 it stood on a 280 rise it could not come down from, e11sc1c).
 timebase: 15
@@ -39,13 +39,13 @@ timebase: 15
 14: rt move near rt 0 300
 every 15: report e2 e4 q1 rt
 # e4: the wait from the order on (45 frames: its status on, it stands, the barracks still the enemy's)
-14: ifr4new GGC_RA3_ENTER54_OLD ifr4new GGC_RA3_CAPTURE_WAIT_OFF expect e4 status DELAYED_ENTER_STRUCTURE
-50: ifr4new GGC_RA3_ENTER54_OLD ifr4new GGC_RA3_CAPTURE_WAIT_OFF expect e4 status DELAYED_ENTER_STRUCTURE
-50: ifr4new GGC_RA3_ENTER54_OLD ifr4new GGC_RA3_CAPTURE_WAIT_OFF expect e4 still
-50: ifr4new GGC_RA3_ENTER54_OLD ifr4new GGC_RA3_CAPTURE_WAIT_OFF expect eb2 owner enemy
+14: ifr4new CSE_RA3_ENTER54_OLD ifr4new CSE_RA3_CAPTURE_WAIT_OFF expect e4 status DELAYED_ENTER_STRUCTURE
+50: ifr4new CSE_RA3_ENTER54_OLD ifr4new CSE_RA3_CAPTURE_WAIT_OFF expect e4 status DELAYED_ENTER_STRUCTURE
+50: ifr4new CSE_RA3_ENTER54_OLD ifr4new CSE_RA3_CAPTURE_WAIT_OFF expect e4 still
+50: ifr4new CSE_RA3_ENTER54_OLD ifr4new CSE_RA3_CAPTURE_WAIT_OFF expect eb2 owner enemy
 # without the wait it is in long before
-50: ifr4old GGC_RA3_ENTER54_OLD expect eb2 owner me
-50: ifr4new GGC_RA3_ENTER54_OLD ifr4old GGC_RA3_CAPTURE_WAIT_OFF expect eb2 owner me
+50: ifr4old CSE_RA3_ENTER54_OLD expect eb2 owner me
+50: ifr4new CSE_RA3_ENTER54_OLD ifr4old CSE_RA3_CAPTURE_WAIT_OFF expect eb2 owner me
 14: expect e4 alive
 # the neutral derrick and its own barracks: no wait
 14: expect e1 nostatus DELAYED_ENTER_STRUCTURE
@@ -62,5 +62,5 @@ every 15: report e2 e4 q1 rt
 300: expect od owner me
 300: expect e1 dead
 300: expect mb health = 1000
-450: ifr4new GGC_RA3_ENTER54_OLD expect q1 inside rt
+450: ifr4new CSE_RA3_ENTER54_OLD expect q1 inside rt
 460: quit

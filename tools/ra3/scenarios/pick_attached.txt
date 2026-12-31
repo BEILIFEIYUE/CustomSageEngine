@@ -1,6 +1,6 @@
 # pick_attached: one with the KindOf ATTACH_ATTACK that sits on its target may attack it though it is hidden (7AC770: 7AC88D -> 6FB880, E1):
 # a Terror Drone on a Guardian that hides (status 154). One that does not sit on it may not.
-# GGC_RA3_ATTACH_SEES_OLD=1: it may not (one already at it goes on: GGC_RA3_ATTACH_HIDDEN_OLD).
+# CSE_RA3_ATTACH_SEES_OLD=1: it may not (one already at it goes on: CSE_RA3_ATTACH_HIDDEN_OLD).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -14,7 +14,7 @@ faction: Soviet Allies
 10: td attack gt
 90: expect td status ATTACHED
 95: gt setstatus CAN_STEALTH_FROM_PRODUCER
-103: ifr4new GGC_RA3_ATTACH_SEES_OLD expect td canhit gt
-103: ifr4old GGC_RA3_ATTACH_SEES_OLD expect td cannothit gt
+103: ifr4new CSE_RA3_ATTACH_SEES_OLD expect td canhit gt
+103: ifr4old CSE_RA3_ATTACH_SEES_OLD expect td cannothit gt
 103: expect ham cannothit gt
 104: quit

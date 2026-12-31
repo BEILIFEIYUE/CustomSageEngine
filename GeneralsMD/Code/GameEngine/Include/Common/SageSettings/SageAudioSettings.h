@@ -160,10 +160,10 @@ struct Bridge
 	void (*m_noteAnimCulled)(void *self) = nullptr;
 };
 
-/// Returns TRUE when SAGE 2.0 Red Alert 3 / Uprising should instantiate RA3AudioManager (GGC_RA3_AUDIO_ENGINE_OLD != 1).
+/// Returns TRUE when SAGE 2.0 Red Alert 3 / Uprising should instantiate RA3AudioManager (CSE_RA3_AUDIO_ENGINE_OLD != 1).
 Bool shouldUseDecoupledEngine();
 
-/// Returns TRUE when retail 1.12 submix ducking & exemption is active (shouldUseDecoupledEngine() && GGC_RA3_AUDIO_DUCKING_OLD != 1).
+/// Returns TRUE when retail 1.12 submix ducking & exemption is active (shouldUseDecoupledEngine() && CSE_RA3_AUDIO_DUCKING_OLD != 1).
 Bool duckingOn();
 
 /// Returns TRUE when TheAudio is currently an active RA3AudioManager / RA3AudioManagerDummy instance.

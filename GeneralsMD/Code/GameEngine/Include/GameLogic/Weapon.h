@@ -794,7 +794,7 @@ public:
 	const WeaponTemplate *findWeaponTemplate(const char* name) const;
 	const WeaponTemplate *findWeaponTemplateByNameKey( NameKeyType key ) const { return findWeaponTemplatePrivate( key ); }
 
-	/// OpenCNC (Red Alert 3) how many templates there are; those from the first-th on are found no more, kept till the end
+	/// CustomSageEngine (Red Alert 3) how many templates there are; those from the first-th on are found no more, kept till the end
 	/// (ThingFactory::retireTemplates: a map with other data)
 	size_t getWeaponTemplateCount() const { return m_weaponTemplateVector.size(); }
 	void retireWeaponTemplates(size_t first);

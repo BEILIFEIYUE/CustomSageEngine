@@ -49,7 +49,7 @@ public:
 	/// engine's of that name
 	static void setByData(Object *obj, const char *status, Bool on);
 	static Bool isOn(const Object *obj, const char *status);
-	/// the model states the original's modules set by themselves: ATTACHED, HIT_REACTION, REACT_1..3. GGC_RA3_REACTION_STATES_OLD=1: not
+	/// the model states the original's modules set by themselves: ATTACHED, HIT_REACTION, REACT_1..3. CSE_RA3_REACTION_STATES_OLD=1: not
 	static Bool setsReactionStates();
 	/// whether it has a status the data names: isOn, or for an object with no statuses of its own the engine's of that name
 	static Bool has(const Object *obj, const char *status);

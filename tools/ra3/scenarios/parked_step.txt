@@ -1,4 +1,4 @@
-# parked_step (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP; diag/e268/dl/s_e268.py; GGC_RA3_PARKED_STEP_OLD; R52TB-28 = R52-46:
+# parked_step (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP; diag/e268/dl/s_e268.py; CSE_RA3_PARKED_STEP_OLD; R52TB-28 = R52-46:
 # 7AD200 pushes every weapon of the slots each frame (7AD288-7AD2CB), the ones not chosen too, E2; t52f 999 / t52b 1109, E3: a weapon
 # out of use goes through its states on time).
 # weapon_cache's set-up (E253): the Multigunner IFV ifv (its ground launcher: clip 3, reload 0.5 s) attacks the Hammer tank e1 from 20;
@@ -12,7 +12,7 @@
 # parked with its Fire due 48); new: "parked, its Fire over: stepped" at 48 (its next shot 48); =1: none (its next shot 49 as it was
 # parked); pk out at 93: the launcher back, ready either way (45 frames on): the shots after are the same, the CRC too: the process
 # lines are the test.
-# The process (rule 11-3): GGC_RA3_WEAPON_CACHE_LOG=1's [wcache] "parked ... " at the entry, "parked, its Fire over: stepped" in d
+# The process (rule 11-3): CSE_RA3_WEAPON_CACHE_LOG=1's [wcache] "parked ... " at the entry, "parked, its Fire over: stepped" in d
 # (none in o), "kept in its slot" / "taken back" at the exit.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 faction: Allies Soviet

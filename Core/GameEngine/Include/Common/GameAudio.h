@@ -185,7 +185,7 @@ class AudioManager : public SubsystemInterface
 		virtual void setAudioEventEnabled( AsciiString eventToAffect, Bool enable );
 		virtual void setAudioEventVolumeOverride( AsciiString eventToAffect, Real newVolume );
 		virtual void removeAudioEvent( AsciiString eventToRemove );
-		void dropAudioEvent( const AsciiString &eventToDrop );	///< OpenCNC: those that play and those asked for and not started yet
+		void dropAudioEvent( const AsciiString &eventToDrop );	///< CustomSageEngine: those that play and those asked for and not started yet
 		virtual void removeDisabledEvents();
 
 		// Really meant for internal purposes only, but cannot be protected.
@@ -381,11 +381,11 @@ class AudioManager : public SubsystemInterface
 
 extern AudioManager *TheAudio;
 
-// OpenCNC (R5.12): told of every sound asked for, before anything decides whether it is heard (the Red Alert 3
-// scenarios' "expect <unit> sound", GGC_RA3_SOUNDS=1). Reads only.
+// CustomSageEngine (R5.12): told of every sound asked for, before anything decides whether it is heard (the Red Alert 3
+// scenarios' "expect <unit> sound", CSE_RA3_SOUNDS=1). Reads only.
 extern void (*TheAudioRequestObserver)(const AudioEventRTS *event);
-// OpenCNC: whether a sound of that name may start (the Red Alert 3 scripts turn them off); none: every one
+// CustomSageEngine: whether a sound of that name may start (the Red Alert 3 scripts turn them off); none: every one
 extern Bool (*TheAudioRequestFilter)(const AsciiString &eventName);
-// OpenCNC: how loud a sound of that name may be on top of everything else (the Red Alert 3 scripts' fade); none: 1. Whoever
+// CustomSageEngine: how loud a sound of that name may be on top of everything else (the Red Alert 3 scripts' fade); none: 1. Whoever
 // changes it calls refreshVolumes
 extern Real (*TheAudioLevel)(const AsciiString &eventName);

@@ -18,7 +18,7 @@
 
 // RA3AIUpdateOrdersOld.inl -- the orders' old ways, which only a switch at 1 reaches (included by RA3AIUpdateOrders.cpp)
 
-/// GGC_RA3_YIELD_OLD=1: a path out of its way for ten seconds
+/// CSE_RA3_YIELD_OLD=1: a path out of its way for ten seconds
 void RA3AIUpdateInterface::ra3OldMoveAway( Object *unit )
 {
 	const ObjectID id = unit->getID();
@@ -51,7 +51,7 @@ void RA3AIUpdateInterface::ra3OldMoveAway( Object *unit )
 		TheAI->pathfinder()->moveAllies(getObject(), m_path);
 }
 
-/// GGC_RA3_ATTACKSET_AIM_OLD=1: the ATTACKING set while it attacks, and for the locomotor's ResubmergeDelay after its last shot
+/// CSE_RA3_ATTACKSET_AIM_OLD=1: the ATTACKING set while it attacks, and for the locomotor's ResubmergeDelay after its last shot
 UpdateSleepTime RA3AIUpdateInterface::ra3OldAttackingSet()
 {
 	const Object *obj = getObject();
@@ -79,7 +79,7 @@ UpdateSleepTime RA3AIUpdateInterface::ra3OldAttackingSet()
 	return UPDATE_SLEEP(until - now);
 }
 
-/// GGC_RA3_TURRET_TIMER_OLD=1, GGC_RA3_MOOD_RESET_OLD=1, and Command & Conquer 3's: the first look ForceIdleFramesCount after it idles
+/// CSE_RA3_TURRET_TIMER_OLD=1, CSE_RA3_MOOD_RESET_OLD=1, and Command & Conquer 3's: the first look ForceIdleFramesCount after it idles
 void RA3AIUpdateInterface::ra3OldRestartLook()
 {
 	m_nextMoodCheckTime = TheGameLogic->getFrame() + TheAI->getAiData()->m_forceIdleFramesCount;
@@ -87,7 +87,7 @@ void RA3AIUpdateInterface::ra3OldRestartLook()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E254 12-14, TURRET_ARC_PICK: R51E-84, 80E250, E2) the look's candidates inside an arc of the object's turrets (a turret
+/// CustomSageEngine (rules 4, E254 12-14, TURRET_ARC_PICK: R51E-84, 80E250, E2) the look's candidates inside an arc of the object's turrets (a turret
 /// without a MaxDeflection takes all; AIUpdateInterface::ra3AnyTurretInArc), from the body's facing to the candidate's position
 class PartitionFilterRA3ArcAny : public PartitionFilter
 {
@@ -144,7 +144,7 @@ private:
 	PartitionFilter *m_inner;
 };
 
-/// GGC_RA3_CHOOSER_OLD=1, and Command & Conquer 3's games: the look of the unit, its turrets and its states in one
+/// CSE_RA3_CHOOSER_OLD=1, and Command & Conquer 3's games: the look of the unit, its turrets and its states in one
 Object* RA3AIUpdateInterface::ra3OldNextMoodTarget( Bool calledByAI, Bool calledDuringIdle, Real ra3ScanRadius, PartitionFilter *ra3Filter )
 {
 	Object *obj = getObject();
@@ -159,7 +159,7 @@ Object* RA3AIUpdateInterface::ra3OldNextMoodTarget( Bool calledByAI, Bool called
 		return nullptr;  // we are doing a special ability.  Shouldn't auto-acquire a target at this time.  jba.
 	}
 
-	// OpenCNC (IDA round 14, 14.2.1): Red Alert 3's timed NO_AUTO_ACQUIRE (ra3NoAutoAcquireFor)
+	// CustomSageEngine (IDA round 14, 14.2.1): Red Alert 3's timed NO_AUTO_ACQUIRE (ra3NoAutoAcquireFor)
 	if (ra3 != nullptr && TheGameLogic->getFrame() < ra3->m_ra3NoAutoAcquireUntil)
 		return nullptr;
 
@@ -219,10 +219,10 @@ Object* RA3AIUpdateInterface::ra3OldNextMoodTarget( Bool calledByAI, Bool called
 	}
 
 	// (7B71A0, E1) one whose AI has no TargetChooserData has no target record (AI+1156): it never looks for itself
-	// GGC_RA3_NO_CHOOSER_OLD=1: it looks at Zero Hour's rate, as before
-	if (calledByAI && !ra3ChooserData() && asRA3(GGC_LOGIC_ENV("GGC_RA3_NO_CHOOSER_OLD")))
+	// CSE_RA3_NO_CHOOSER_OLD=1: it looks at Zero Hour's rate, as before
+	if (calledByAI && !ra3ChooserData() && asRA3(CSE_LOGIC_ENV("CSE_RA3_NO_CHOOSER_OLD")))
 		return nullptr;
-	// OpenCNC (rules 4, S-C3) the target chooser's own look (calledByAI): with the timer on, 7FE520 first (ra3ScanFrozen:
+	// CustomSageEngine (rules 4, S-C3) the target chooser's own look (calledByAI): with the timer on, 7FE520 first (ra3ScanFrozen:
 	// no look, the timer stands still, R35-12), 7FE4C0 (ra3MayPickDynamic: no look), then 8264F0's timer
 	// (ra3ScanTimerOn: its frames, no random offset); a look made notes the scan
 	const Bool ra3Timer = calledByAI && ra3 != nullptr && ra3->ra3ScanTimerOn();
@@ -257,8 +257,8 @@ Object* RA3AIUpdateInterface::ra3OldNextMoodTarget( Bool calledByAI, Bool called
 	}
 
 	// Use Guard Outer, which typically corresponds to the total range
-	// (OpenCNC, rules 4, r27 D D4-1 (b): the caller's radius for Red Alert 3's second scan, RA3FsmTable.cpp guardVictim)
-	const char *aiFsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
+	// (CustomSageEngine, rules 4, r27 D D4-1 (b): the caller's radius for Red Alert 3's second scan, RA3FsmTable.cpp guardVictim)
+	const char *aiFsmOld = CSE_LOGIC_ENV("CSE_RAU_AI_FSM_OLD");
 	const Bool rauChooserNew = RA3Pathfinder::ra3Rules4Game() && !(aiFsmOld != nullptr && aiFsmOld[0] == '1');
 	const Real baseVision = RA3TargetScan::vision(obj, AI_VISIONFACTOR_OWNERTYPE | AI_VISIONFACTOR_MOOD);
 	const Real tplMult = rauChooserNew ? RA3VisionInfo::of(obj->getTemplate()).getScanMultiplier() : 1.0f;
@@ -280,7 +280,7 @@ Object* RA3AIUpdateInterface::ra3OldNextMoodTarget( Bool calledByAI, Bool called
 	UnsignedInt moodMatrixVal = getMoodMatrixValue();
 	if ((moodMatrixVal & MM_Controller_AI) && (moodMatrixVal & MM_Mood_Passive))
 	{
-		// (OpenCNC, Red Alert 3: HOLD_FIRE does not shoot back either)
+		// (CustomSageEngine, Red Alert 3: HOLD_FIRE does not shoot back either)
 		if (TheGlobalData->m_ra3Only)
 			return nullptr;
 		BodyModuleInterface *bmi = obj->getBodyModule();
@@ -309,7 +309,7 @@ Object* RA3AIUpdateInterface::ra3OldNextMoodTarget( Bool calledByAI, Bool called
 	{
 		flags |= AI::ATTACK_BUILDINGS;
 	}
-	// OpenCNC (rules 4, the auto-acquire KindOf package; 836A80, E2) its chooser's CanAutoAcquireNonAutoAcquirable: the scan adds
+	// CustomSageEngine (rules 4, the auto-acquire KindOf package; 836A80, E2) its chooser's CanAutoAcquireNonAutoAcquirable: the scan adds
 	// no NOT_AUTOACQUIRABLE filter at all (the hunts and the guard-retaliate's look do: 8361E0 / 8058D0 do not read it)
 	if( ra3Data != nullptr && ra3Data->m_ra3CanAutoAcquireNonAutoAcquirable && PartitionFilterRA3AutoAcquire::appliesTo( obj ) )
 		flags |= AI::ATTACK_BUILDINGS;
@@ -317,9 +317,9 @@ Object* RA3AIUpdateInterface::ra3OldNextMoodTarget( Bool calledByAI, Bool called
 	// if we're called by AI, and are human controlled, then our AI will not
 	// allow us to pursue the target. therefore, we should ensure that we only
 	// look for targets that are already within attack range (as opposed to vision range).
-	// (OpenCNC, Red Alert 3: by the stance, for every player's units: only HOLD_POSITION stays within its range;
+	// (CustomSageEngine, Red Alert 3: by the stance, for every player's units: only HOLD_POSITION stays within its range;
 	// GUARD and AGGRESSIVE go after what they see: setRA3Stance)
-	// (OpenCNC, rules 4, r27 D D4-1 (b): not with the second scan's radius: 80E700 tests no weapon range)
+	// (CustomSageEngine, rules 4, r27 D D4-1 (b): not with the second scan's radius: 80E700 tests no weapon range)
 	if (TheGlobalData->m_ra3Only ? (calledByAI && m_unitStance == UNIT_STANCE_HOLD_POSITION && ra3ScanRadius <= 0.0f && !(rauChooserNew && ra3Data != nullptr && ra3Data->m_ra3CheckVisionRange))
 			: (calledByAI && obj->getControllingPlayer()->getPlayerType() == PLAYER_HUMAN))
 	{
@@ -336,13 +336,13 @@ Object* RA3AIUpdateInterface::ra3OldNextMoodTarget( Bool calledByAI, Bool called
 		flags |= AI::UNFOGGED;
 	}
 
-	// OpenCNC (rules 4, E254 12-14, TURRET_ARC_PICK) the turret's arc as one more candidate filter (TurretAI's idle look; nullptr: none);
+	// CustomSageEngine (rules 4, E254 12-14, TURRET_ARC_PICK) the turret's arc as one more candidate filter (TurretAI's idle look; nullptr: none);
 	// and the AI's own look where it stands in for its turrets' choosers (its own CanPickDynamicTargets false: ra3MayPickDynamic lets it look
 	// only for a turret; the guard / stance roots' scans, e254rk1: the Athena took a target behind it there): inside a turret's arc too
-	// (80E250, E2). GGC_RA3_TURRET_ARC_PICK_OLD=1: none, as before
+	// (80E250, E2). CSE_RA3_TURRET_ARC_PICK_OLD=1: none, as before
 	PartitionFilterRA3ArcAny ra3ArcAny(obj);
 	if (ra3Filter == nullptr && calledByAI && ra3Data != nullptr && !ra3Data->m_ra3CanPickDynamicTargets && RA3Pathfinder::ra3Rules4Game() &&
-		!(GGC_LOGIC_ENV("GGC_RA3_TURRET_ARC_PICK_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_TURRET_ARC_PICK_OLD")[0] == '1'))
+		!(CSE_LOGIC_ENV("CSE_RA3_TURRET_ARC_PICK_OLD") != nullptr && CSE_LOGIC_ENV("CSE_RA3_TURRET_ARC_PICK_OLD")[0] == '1'))
 	{
 		Bool arcs = FALSE;
 		for (int t = 0; t < MAX_TURRETS; ++t)
@@ -392,7 +392,7 @@ setTmpValue(now);
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_ATTITUDE_OLD=1, and Command & Conquer 3's games: by Zero Hour's five moods
+/// CSE_RA3_ATTITUDE_OLD=1, and Command & Conquer 3's games: by Zero Hour's five moods
 UnsignedInt RA3AIUpdateInterface::ra3OldMoodAdjustment( MoodMatrixAction action ) const
 {
 	// (a squad's member not shown on its own goes by its squad)
@@ -431,13 +431,13 @@ UnsignedInt RA3AIUpdateInterface::ra3OldMoodAdjustment( MoodMatrixAction action 
 }
 
 //-------------------------------------------------------------------------------------------------
-/// what an order to hunt came to, for the switches that bring the computer's old ways back (GGC_RA3_AI_HUNT_OLD, GGC_RA3_AI_RED_ALERT_OLD): the
-/// nearest of what its player's enemies have (nearestHunted); GGC_RA3_HUNT_STATE_OLD=1: Zero Hour's AIHuntState
+/// what an order to hunt came to, for the switches that bring the computer's old ways back (CSE_RA3_AI_HUNT_OLD, CSE_RA3_AI_RED_ALERT_OLD): the
+/// nearest of what its player's enemies have (nearestHunted); CSE_RA3_HUNT_STATE_OLD=1: Zero Hour's AIHuntState
 void RA3AIUpdateInterface::ra3OldHunt( CommandSourceType cmdSource )
 {
 	if (!getObject()->isMobile() || getObject()->isKindOf( KINDOF_PROJECTILE ))
 		return;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HUNT_STATE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HUNT_STATE_OLD");
 	if (sageAIStates112() && !( old != nullptr && old[0] == '1' ))
 	{
 		const RA3AIPlayer *computer = RA3AIPlayer::of( getObject()->getControllingPlayer() );

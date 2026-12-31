@@ -213,28 +213,28 @@ void RA3CrateCollide::soundFor(const Object *other) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_CRATE_PICKUP_OLD=1: Generals' conditions; no clones, hordes or campaign computers kept out
+/// CSE_RA3_CRATE_PICKUP_OLD=1: Generals' conditions; no clones, hordes or campaign computers kept out
 /*static*/ Bool RA3CrateCollide::ownPickup()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRATE_PICKUP_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_CRATE_PICKUP_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_CRATE_EFFECT_OLD=1: Generals' crate effects and sounds, the crate joins the collector's team before it dies, and the
+/// CSE_RA3_CRATE_EFFECT_OLD=1: Generals' crate effects and sounds, the crate joins the collector's team before it dies, and the
 /// one a RandomCrate becomes is taken away without its death
 /*static*/ Bool RA3CrateCollide::ownEffect()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRATE_EFFECT_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_CRATE_EFFECT_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------
 /// (6E6ED0, 6E6F80 -> 84CA30, E1) as an income of the kind 10: by the player's scale, under his cap, what is below 1 kept for the next; what
-/// he got counts as earned. GGC_RA3_CRATE_INCOME_OLD=1: straight into his money, all of it counted
+/// he got counts as earned. CSE_RA3_CRATE_INCOME_OLD=1: straight into his money, all of it counted
 /*static*/ UnsignedInt RA3CrateCollide::payFor(Player *player, UnsignedInt money)
 {
 	const Int CRATE_INCOME = 10;
 	UnsignedInt got = money;
-	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRATE_INCOME_OLD")))
+	if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_CRATE_INCOME_OLD")))
 		got = RA3Player::of(player)->earn(money, CRATE_INCOME);
 	else
 		player->getMoney()->deposit(money);

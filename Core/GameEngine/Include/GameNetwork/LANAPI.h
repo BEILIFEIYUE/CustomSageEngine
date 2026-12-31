@@ -215,8 +215,8 @@ struct LANMessage
 			UnsignedInt exeCRC;
 			UnsignedInt iniCRC;
 			char serial[g_maxSerialLength];
-			UnsignedInt dataCRC;		///< OpenCNC (net0, P0-8): a SAGE game's data (LogicSwitch::dataFingerprint); 0 otherwise
-			UnsignedInt switchCRC;	///< OpenCNC (net0, P0-8): the logic switches used (LogicSwitch::fingerprint); 0 otherwise
+			UnsignedInt dataCRC;		///< CustomSageEngine (net0, P0-8): a SAGE game's data (LogicSwitch::dataFingerprint); 0 otherwise
+			UnsignedInt switchCRC;	///< CustomSageEngine (net0, P0-8): the logic switches used (LogicSwitch::fingerprint); 0 otherwise
 		} GameToJoin;
 
 		// GameJoined is sent with JOIN_ACCEPT
@@ -235,7 +235,7 @@ struct LANMessage
 			UnsignedInt gameIP;
 			UnsignedInt playerIP;
 			LANAPIInterface::ReturnType reason;
-			UnsignedInt exeCRC, iniCRC, dataCRC, switchCRC;	///< OpenCNC (net0, P0-8): the host's, with RET_CRC_MISMATCH (SAGE games)
+			UnsignedInt exeCRC, iniCRC, dataCRC, switchCRC;	///< CustomSageEngine (net0, P0-8): the host's, with RET_CRC_MISMATCH (SAGE games)
 		} GameNotJoined;
 
 		// Accept is sent with SET_ACCEPT
@@ -342,10 +342,10 @@ public:
 	virtual UnicodeString GetMyName() override { return m_name; }                 ///< What's my name?
 	virtual LANGameInfo* GetMyGame() override { return m_currentGame; }					      ///< What's my Game?
 	virtual UnsignedInt GetLocalIP() { return m_localIP; }								///< What's my IP?
-	LANPlayer *GetLobbyPlayers() { return m_lobbyPlayers; }						///< OpenCNC (R9.1): the players in the lobby (a list)
-	LANGameInfo *GetGames() { return m_games; }												///< OpenCNC (R9.1): the games we know about (a list)
-	Bool IsInLobby() const { return m_inLobby; }											///< OpenCNC (R9.1): in the lobby (not in a game's setup)
-	Bool IsStartTimerRunning() const { return m_gameStartTime != 0; }				///< OpenCNC (R9.1): the host's countdown to the start runs
+	LANPlayer *GetLobbyPlayers() { return m_lobbyPlayers; }						///< CustomSageEngine (R9.1): the players in the lobby (a list)
+	LANGameInfo *GetGames() { return m_games; }												///< CustomSageEngine (R9.1): the games we know about (a list)
+	Bool IsInLobby() const { return m_inLobby; }											///< CustomSageEngine (R9.1): in the lobby (not in a game's setup)
+	Bool IsStartTimerRunning() const { return m_gameStartTime != 0; }				///< CustomSageEngine (R9.1): the host's countdown to the start runs
 	virtual void fillInLANMessage( LANMessage *msg ) override;																	///< Fill in default params
 	virtual void checkMOTD() override;
 protected:
@@ -421,7 +421,7 @@ protected:
 };
 
 
-// OpenCNC (R9.1): a front end that is not Zero Hour's WND screens (Red Alert 3 mode's, GameClient/RA3Lan.h).  While
+// CustomSageEngine (R9.1): a front end that is not Zero Hour's WND screens (Red Alert 3 mode's, GameClient/RA3Lan.h).  While
 // TheLANFrontEnd is set, the callbacks (LANAPICallbacks.cpp) tell it what happened instead of updating those screens;
 // the protocol and the start of the game stay the same.  As with the screens, LANbuttonPushed is set when the front end
 // has to change what it shows (in a game's setup, back in the lobby): TheLAN reads no more messages until the front end

@@ -4,8 +4,8 @@
 # CHARGING_WEAPON (177) for 75 frames, then OVERCHARGING_WEAPON (178) 1 -> 1.4 over 30. An Apocalypse tank driven into its reach at
 # 150: the first shot without its PreAttackDelay (178: none) and 1.4 times its damage (875 -> 1225), the charge again from 0; the
 # second with the PreFire shortened by the little charge and 1 x. Its weapon's first reload (WPN-3: IS_RELOADING_WEAPON) holds the
-# charge's first look 15 frames (CHARGING from 16). GGC_RA3_CHARGE_WEAPON_OLD=1: no charge, the first shot after the full
-# PreAttackDelay (46 frames later); GGC_RA3_CHARGE_SCALAR_OLD=1: 875. The frames: E145's calibration w2c1 (d / o).
+# charge's first look 15 frames (CHARGING from 16). CSE_RA3_CHARGE_WEAPON_OLD=1: no charge, the first shot after the full
+# PreAttackDelay (46 frames later); CSE_RA3_CHARGE_SCALAR_OLD=1: 875. The frames: E145's calibration w2c1 (d / o).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 # -headless -noFPSLimit.
 timebase: 15
@@ -22,25 +22,25 @@ timebase: 15
 every 30: report wt tk
 # charging, then overcharging
 12: expect wt nostatus CHARGING_WEAPON
-20: ifr4new GGC_RA3_CHARGE_WEAPON_OLD expect wt status CHARGING_WEAPON
-20: ifr4old GGC_RA3_CHARGE_WEAPON_OLD expect wt nostatus CHARGING_WEAPON
-90: ifr4new GGC_RA3_CHARGE_WEAPON_OLD expect wt status CHARGING_WEAPON
-95: ifr4new GGC_RA3_CHARGE_WEAPON_OLD expect wt status OVERCHARGING_WEAPON
+20: ifr4new CSE_RA3_CHARGE_WEAPON_OLD expect wt status CHARGING_WEAPON
+20: ifr4old CSE_RA3_CHARGE_WEAPON_OLD expect wt nostatus CHARGING_WEAPON
+90: ifr4new CSE_RA3_CHARGE_WEAPON_OLD expect wt status CHARGING_WEAPON
+95: ifr4new CSE_RA3_CHARGE_WEAPON_OLD expect wt status OVERCHARGING_WEAPON
 95: expect wt nostatus CHARGING_WEAPON
-95: ifr4old GGC_RA3_CHARGE_WEAPON_OLD expect wt nostatus OVERCHARGING_WEAPON
+95: ifr4old CSE_RA3_CHARGE_WEAPON_OLD expect wt nostatus OVERCHARGING_WEAPON
 # the first shot: at once and 1.4 times
-470: ifr4new GGC_RA3_CHARGE_WEAPON_OLD expect wt shots = 1
-442: ifr4old GGC_RA3_CHARGE_WEAPON_OLD expect wt shots = 0
-470: ifr4new GGC_RA3_CHARGE_WEAPON_OLD expect wt nostatus OVERCHARGING_WEAPON
-470: ifr4new GGC_RA3_CHARGE_WEAPON_OLD ifr4new GGC_RA3_CHARGE_SCALAR_OLD expect tk health < 1800
-470: ifr4new GGC_RA3_CHARGE_WEAPON_OLD ifr4new GGC_RA3_CHARGE_SCALAR_OLD expect tk health > 1700
-470: ifr4new GGC_RA3_CHARGE_WEAPON_OLD ifr4old GGC_RA3_CHARGE_SCALAR_OLD expect tk health > 2100
+470: ifr4new CSE_RA3_CHARGE_WEAPON_OLD expect wt shots = 1
+442: ifr4old CSE_RA3_CHARGE_WEAPON_OLD expect wt shots = 0
+470: ifr4new CSE_RA3_CHARGE_WEAPON_OLD expect wt nostatus OVERCHARGING_WEAPON
+470: ifr4new CSE_RA3_CHARGE_WEAPON_OLD ifr4new CSE_RA3_CHARGE_SCALAR_OLD expect tk health < 1800
+470: ifr4new CSE_RA3_CHARGE_WEAPON_OLD ifr4new CSE_RA3_CHARGE_SCALAR_OLD expect tk health > 1700
+470: ifr4new CSE_RA3_CHARGE_WEAPON_OLD ifr4old CSE_RA3_CHARGE_SCALAR_OLD expect tk health > 2100
 # (the old way: the first after the PreAttackDelay, 875)
-505: ifr4old GGC_RA3_CHARGE_WEAPON_OLD expect wt shots = 1
-505: ifr4old GGC_RA3_CHARGE_WEAPON_OLD expect tk health > 2100
-505: ifr4old GGC_RA3_CHARGE_WEAPON_OLD expect tk health < 2200
+505: ifr4old CSE_RA3_CHARGE_WEAPON_OLD expect wt shots = 1
+505: ifr4old CSE_RA3_CHARGE_WEAPON_OLD expect tk health > 2100
+505: ifr4old CSE_RA3_CHARGE_WEAPON_OLD expect tk health < 2200
 # the second: 1 x (the new way)
-520: ifr4new GGC_RA3_CHARGE_WEAPON_OLD expect wt shots = 2
-520: ifr4new GGC_RA3_CHARGE_WEAPON_OLD ifr4new GGC_RA3_CHARGE_SCALAR_OLD expect tk health < 950
-520: ifr4new GGC_RA3_CHARGE_WEAPON_OLD ifr4new GGC_RA3_CHARGE_SCALAR_OLD expect tk health > 850
+520: ifr4new CSE_RA3_CHARGE_WEAPON_OLD expect wt shots = 2
+520: ifr4new CSE_RA3_CHARGE_WEAPON_OLD ifr4new CSE_RA3_CHARGE_SCALAR_OLD expect tk health < 950
+520: ifr4new CSE_RA3_CHARGE_WEAPON_OLD ifr4new CSE_RA3_CHARGE_SCALAR_OLD expect tk health > 850
 530: quit

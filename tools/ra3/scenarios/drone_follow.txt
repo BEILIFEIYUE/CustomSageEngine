@@ -1,5 +1,5 @@
 # Rules 4, the repair drones package (M-36 / V-03, E60 11-28; claude_docs/drone_1128.md): the follow and the detach out of
-# the factory's Range: GGC_RA3_ATTACH_SCAN_OLD, GGC_RA3_ATTACH_MOVEGATE_OLD (and the others for the frames). A war
+# the factory's Range: CSE_RA3_ATTACH_SCAN_OLD, CSE_RA3_ATTACH_MOVEGATE_OLD (and the others for the frames). A war
 # factory's three repair drones (as drone_repair.txt); a Guardian tank (40%: 192 / 480) comes in to 139 of the factory
 # (5.33 a frame) at 200, stands, and drives off west at 300.
 # The original (IDA round 39 B R39B-19 (5) / R39B-20 / R39B-35 / R39B-36, E1: 7A9D30 / 73B7F0; E3: the t22b-3 trace): on its
@@ -21,21 +21,21 @@ timebase: 15
 every 20: report dr t2
 200: t2 move near start -150 300
 # the scan (r 202.0 at 224, 196.7 at 225)
-224: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t2 nostatus TARGETED_FOR_REPAIR
+224: ifr4new CSE_RA3_ATTACH_SCAN_OLD expect t2 nostatus TARGETED_FOR_REPAIR
 230: expect t2 status TARGETED_FOR_REPAIR
 280: expect t2 status UNDERGOING_REPAIR
 300: t2 move near start -480 300
 # following it (the new way: by its own flight; the old one: put on it)
 # (7B1AC0, 77CC40, E1; test19, test18-1, E3) the drones come one after another, so another one of them is the first to look
-320: ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#1 distance t2 < 65
-320: ifr4old GGC_RA3_SPAWN_STEPS_OLD ifr4new GGC_RA3_ATTACH_SCAN_OLD ifr4new GGC_RA3_ATTACH_MOVEGATE_OLD ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#3 distance t2 < 65
-320: ifr4old GGC_RA3_ATTACH_SCAN_OLD ifr4old GGC_RA3_ATTACH_MOVEGATE_OLD ifr4old GGC_RA3_DRONE_WANDER_OLD expect dr#3 distance t2 < 6
+320: ifr4new CSE_RA3_SPAWN_STEPS_OLD ifr4new CSE_RA3_ATTACH_SCAN_OLD ifr4new CSE_RA3_ATTACH_MOVEGATE_OLD ifr4new CSE_RA3_DRONE_WANDER_OLD expect dr#1 distance t2 < 65
+320: ifr4old CSE_RA3_SPAWN_STEPS_OLD ifr4new CSE_RA3_ATTACH_SCAN_OLD ifr4new CSE_RA3_ATTACH_MOVEGATE_OLD ifr4new CSE_RA3_DRONE_WANDER_OLD expect dr#3 distance t2 < 65
+320: ifr4old CSE_RA3_ATTACH_SCAN_OLD ifr4old CSE_RA3_ATTACH_MOVEGATE_OLD ifr4old CSE_RA3_DRONE_WANDER_OLD expect dr#3 distance t2 < 6
 # out of the factory's Range (3D less its radius 23.3, more than 200: r 224.3 at 324), whatever its health
 # (r 219.0 at 323; past 223.3 at 324: let go in that frame or in the next)
-323: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t2 status UNDERGOING_REPAIR
-325: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t2 nostatus UNDERGOING_REPAIR
-325: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t2 nostatus TARGETED_FOR_REPAIR
-340: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t2 health < 480
-340: ifr4old GGC_RA3_ATTACH_SCAN_OLD expect t2 status UNDERGOING_REPAIR
+323: ifr4new CSE_RA3_ATTACH_SCAN_OLD expect t2 status UNDERGOING_REPAIR
+325: ifr4new CSE_RA3_ATTACH_SCAN_OLD expect t2 nostatus UNDERGOING_REPAIR
+325: ifr4new CSE_RA3_ATTACH_SCAN_OLD expect t2 nostatus TARGETED_FOR_REPAIR
+340: ifr4new CSE_RA3_ATTACH_SCAN_OLD expect t2 health < 480
+340: ifr4old CSE_RA3_ATTACH_SCAN_OLD expect t2 status UNDERGOING_REPAIR
 480: expect t2 nostatus UNDERGOING_REPAIR
 520: quit

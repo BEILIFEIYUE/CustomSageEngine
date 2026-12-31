@@ -54,7 +54,7 @@ extern "C" {
 #include "OpenALAudioDevice/OpenALAudioStream.h"
 #endif
 
-#ifdef GGC_MILES_EMULATION
+#ifdef CSE_MILES_EMULATION
 #include "MilesAudioDevice/RA3AudioManager.h"
 #include "MilesEmulation.h"
 #endif
@@ -213,7 +213,7 @@ VideoStreamInterface* FFmpegVideoPlayer::createStream( File* file, File* soundtr
 		return nullptr;
 	}
 
-	// OpenCNC: a soundtrack in a file of its own
+	// CustomSageEngine: a soundtrack in a file of its own
 	FFmpegFile* soundtrackHandle = nullptr;
 	if ( soundtrack )
 	{
@@ -380,7 +380,7 @@ FFmpegVideoStream::FFmpegVideoStream(FFmpegFile* file, FFmpegFile* soundtrack)
 
 FFmpegVideoStream::~FFmpegVideoStream()
 {
-#ifdef GGC_MILES_EMULATION
+#ifdef CSE_MILES_EMULATION
 	if (m_notifiedMovieDucking) {
 		RA3AudioEngine::notifyMovieAudioStopped();
 		m_notifiedMovieDucking = false;
@@ -396,11 +396,11 @@ FFmpegVideoStream::~FFmpegVideoStream()
 }
 
 //============================================================================
-// FFmpegVideoStream::pumpSoundtrack -- OpenCNC: keeps the separate soundtrack
+// FFmpegVideoStream::pumpSoundtrack -- CustomSageEngine: keeps the separate soundtrack
 // about half a second ahead of the picture
 //============================================================================
 
-#ifdef GGC_MILES_EMULATION
+#ifdef CSE_MILES_EMULATION
 namespace
 {
 bool cc3SixChannelDownmixActive()
@@ -434,7 +434,7 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 		videoStream->m_frame = av_frame_clone(frame);
 		videoStream->m_gotFrame = true;
 	}
-#ifdef GGC_MILES_EMULATION
+#ifdef CSE_MILES_EMULATION
 	else if (stream_type == AVMEDIA_TYPE_AUDIO) {
 		// x64: convert to interleaved float and feed the miniaudio soundtrack sink.
 		const int channels = frame->ch_layout.nb_channels;
@@ -548,7 +548,7 @@ void FFmpegVideoStream::onFrame(AVFrame *frame, int stream_idx, int stream_type,
 
 void FFmpegVideoStream::update()
 {
-#ifdef GGC_MILES_EMULATION
+#ifdef CSE_MILES_EMULATION
 	if (m_audioSink != nullptr)
 		MilesEmu::videoAudioSetVolume(static_cast<MilesEmu::VideoAudio *>(m_audioSink), currentMovieAudioVolume());
 #endif

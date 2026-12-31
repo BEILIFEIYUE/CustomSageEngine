@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3SetLocomotorSpeedUpdateOld.inl -- its update as before (GGC_RA3_SCARED_CAR_OLD=1). Included by RA3SetLocomotorSpeedUpdate.cpp
+// RA3SetLocomotorSpeedUpdateOld.inl -- its update as before (CSE_RA3_SCARED_CAR_OLD=1). Included by RA3SetLocomotorSpeedUpdate.cpp
 
 UpdateSleepTime RA3SetLocomotorSpeedUpdate::ra3OldUpdate()
 {
@@ -24,7 +24,7 @@ UpdateSleepTime RA3SetLocomotorSpeedUpdate::ra3OldUpdate()
 	const RA3SetLocomotorSpeedUpdateModuleData *d = getRA3SetLocomotorSpeedUpdateModuleData();
 	if (obj == nullptr || obj->isEffectivelyDead() || d->m_type != 1 || d->m_range <= 0.0f)
 		return UPDATE_SLEEP_FOREVER;
-	if (!RA3Pathfinder::ra3Rules4Game() || (GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1'))
+	if (!RA3Pathfinder::ra3Rules4Game() || (CSE_LOGIC_ENV("CSE_RAU_AI_FSM_OLD") && CSE_LOGIC_ENV("CSE_RAU_AI_FSM_OLD")[0] == '1'))
 		return UPDATE_SLEEP_FOREVER;
 
 	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);

@@ -406,7 +406,7 @@ void W3DGhostObject::snapShot(int playerIndex)
 		}
 	}
 
-	// OpenCNC (R11.4): what is no render object: what the player sees of it now, drawn in its place while it is in the fog
+	// CustomSageEngine (R11.4): what is no render object: what the player sees of it now, drawn in its place while it is in the fog
 	delete m_clientSnapshots[playerIndex];
 	m_clientSnapshots[playerIndex] = W3DWorldExtension::get().captureGhost(draw, playerIndex);
 	const Bool captured = m_clientSnapshots[playerIndex] != nullptr;
@@ -606,7 +606,7 @@ Bool W3DGhostObject::removeFromScene(int playerIndex)
 		snap = snap->m_next;
 	}
 
-	// OpenCNC (R11.4)
+	// CustomSageEngine (R11.4)
 	if (m_clientSnapshots[playerIndex] && m_clientSnapshots[playerIndex]->isShown())
 	{
 		m_clientSnapshots[playerIndex]->setShown(FALSE);
@@ -631,7 +631,7 @@ Bool W3DGhostObject::addToScene(int playerIndex)
 		snap = snap->m_next;
 	}
 
-	// OpenCNC (R11.4)
+	// CustomSageEngine (R11.4)
 	if (m_clientSnapshots[playerIndex] && !m_clientSnapshots[playerIndex]->isShown())
 	{
 		m_clientSnapshots[playerIndex]->setShown(TRUE);

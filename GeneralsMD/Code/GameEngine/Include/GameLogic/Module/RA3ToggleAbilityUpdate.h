@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3ToggleAbilityUpdate.h -- OpenCNC (Red Alert 3, R5.9): Red Alert 3's ToggleStatusSpecialAbilityUpdate. Its
+// RA3ToggleAbilityUpdate.h -- CustomSageEngine (Red Alert 3, R5.9): Red Alert 3's ToggleStatusSpecialAbilityUpdate. Its
 // special power (a SpecialPowerModule with UpdateModuleStartsAttack) switches the object to its next state; it starts
 // in the first. A state: statuses (Red Alert 3's names: for its weapons, RA3WeaponStatuses, and the engine's status of
 // that name, if any), model conditions, an armor set flag, an attribute modifier (SageAttributeModifierPool), a locomotor
@@ -88,7 +88,7 @@ public:
 	Bool m_forceIdleAfterToggle = FALSE; ///< Uprising ForceIdleAfterToggle (0x7D4590): active AI forced idle on switch
 	Bool m_ra3ReloadAll = TRUE;       ///< (rules 4, E145 12-04, BHR-1) ReloadAllWeaponsOnToggle (RA3ReloadAllOnToggle): a switch reloads its weapons
 	Int m_ra3TriggerModFrames = -1;  ///< (rules 4, E188 / E194 12-07, R48B-8) RA3TriggerModifierFrames: the trigger modifier's frames (-1: its own)
-	/// OpenCNC (rules 4, E228 12-11, the third cycle's L3 TOGGLE_RELOAD_UNMADE / TOGGLE_BIRTH_UNMADE: R49-25 (4), 78B830 / 79A980) RA3ReloadEntry
+	/// CustomSageEngine (rules 4, E228 12-11, the third cycle's L3 TOGGLE_RELOAD_UNMADE / TOGGLE_BIRTH_UNMADE: R49-25 (4), 78B830 / 79A980) RA3ReloadEntry
 	/// (one a line): every weapon of its object's weapon slots in the original's order (the importer's ra3ReloadEntryLines)
 	std::vector<AsciiString> m_ra3ReloadEntries;
 
@@ -124,24 +124,24 @@ public:
 	static Int stateOf( const Object *obj, const RA3SpecialPowerTemplate *sp );
 	/// (R10.10) the scripts' events of the states an object's toggle abilities are in (LUA:)
 	static void luaEventsOf( const Object *obj, std::vector<AsciiString> &out );
-	/// OpenCNC (rules 4, R40D-5 / R40D-17; GGC_RA3_TOGGLE_FLOW_OLD) a toggle of that power unpacking or packing up: its unit stays
+	/// CustomSageEngine (rules 4, R40D-5 / R40D-17; CSE_RA3_TOGGLE_FLOW_OLD) a toggle of that power unpacking or packing up: its unit stays
 	/// in 96 meanwhile (RA3FsmTable's 96 goes on, as 7EEA00 for a running ability)
 	static Bool ra3FlowActiveFor( const Object *obj, UnsignedInt powerID );
 	/// (rules 4, R40D-5) its unit taken out of 96 by a command: that toggle's sequence called off (7EEA40 -> 773E10's abort)
 	static void ra3FlowCallOffFor( Object *obj, UnsignedInt powerID );
-	/// OpenCNC (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 727AC0 -> 6F6040, E1 + E2: ToggleStatusSpecialAbilityUpdate
+	/// CustomSageEngine (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 727AC0 -> 6F6040, E1 + E2: ToggleStatusSpecialAbilityUpdate
 	/// shares the family's 758730 / 758550 / 774230 and 773E10) a cold level with OnEnterCancelSpecialAbilities entered: each of obj's
 	/// toggles unpacking called off (ra3FlowEnd: 773E10's abort, no switch); one packing up only when its power has a reload (the data's
 	/// toggles have none: they pack up on). TRUE if one was
 	static Bool ra3FlowCancelForFreeze( Object *obj );
-	/// OpenCNC (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD: R47T-18 / R47T3-11, E3: 742470 then 7CB660 (state 0, caller 4D84AB) -> 7A8420,
+	/// CustomSageEngine (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD: R47T-18 / R47T3-11, E3: 742470 then 7CB660 (state 0, caller 4D84AB) -> 7A8420,
 	/// two reloads at birth, the second's time kept; the Conscript's 4 draws in its frame) the state 0's reload (ra3ReloadAll) once its
-	/// weapons are made (Object::initObject), not at onObjectCreated. Not with "loadclips" (TEST-ONLY). GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD=1:
+	/// weapons are made (Object::initObject), not at onObjectCreated. Not with "loadclips" (TEST-ONLY). CSE_RA3_TOGGLE_BIRTH_RELOAD_OLD=1:
 	/// nothing here (onObjectCreated's, before the weapons), as before
 	static void ra3BirthReload( Object *obj );
 	/// (745030) put into a container: its toggle is back in its first state at once
 	static void entered( Object *obj );
-	static Bool ra3BirthReloadOn();	///< (E203) rules 4 unless GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD=1
+	static Bool ra3BirthReloadOn();	///< (E203) rules 4 unless CSE_RA3_TOGGLE_BIRTH_RELOAD_OLD=1
 
 	virtual void trigger() override;
 
@@ -162,15 +162,15 @@ private:
 	AIUpdateInterface *ra3StateAI( Int state );
 	void switchToOld( Int next );
 	void giveToggleBackOld();	///< (test11b T3 / T4) RECONSTITUTE_STORED_COMMAND: the unit's command again
-	/// (rules 4, R40D-5 / R40D-17; GGC_RA3_TOGGLE_FLOW_OLD) the ability machine's steps: a press, the switch, the end, the call-off
+	/// (rules 4, R40D-5 / R40D-17; CSE_RA3_TOGGLE_FLOW_OLD) the ability machine's steps: a press, the switch, the end, the call-off
 	Bool ra3FlowPressOld( const RA3SpecialPowerTemplate *sp );
 	void ra3FlowSwitchOld( Int next, Bool handOver, Bool atPress );
 	void ra3FlowDoneOld( Bool handOver, Bool atPress );
 	void ra3FlowEndOld();
 	void ra3TriggeredOld();	///< the button's time and the TriggerModifier (7BBFD0's trigger)
-	/// OpenCNC (rules 4, E145 12-04, the weapon package one: BHR-1) 7CB660's end, 7A8420: every weapon of its unit reloaded
+	/// CustomSageEngine (rules 4, E145 12-04, the weapon package one: BHR-1) 7CB660's end, 7A8420: every weapon of its unit reloaded
 	void ra3ReloadAll();
-	/// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-4 / BHR-5 / R45C-6; 70B170 E1) a state's Module list woken (entering it:
+	/// CustomSageEngine (rules 4, E153 12-05, package 9 Kirov: BHR-4 / BHR-5 / R45C-6; 70B170 E1) a state's Module list woken (entering it:
 	/// the next frame) or put to sleep for good (leaving it)
 	void ra3ListWake( Int state, Bool on );
 	UpdateSleepTime stepOld();	///< (R5.13 / R40D-5) the update before package 9 (unpacked, packed up)

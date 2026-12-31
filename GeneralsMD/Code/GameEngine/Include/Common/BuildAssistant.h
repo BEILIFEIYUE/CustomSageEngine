@@ -118,7 +118,7 @@ public:
 		NO_ENEMY_OBJECT_OVERLAP	= 0x00000020,	///< Can't overlap enemy objects only.
 		IGNORE_STEALTHED				= 0x00000040, ///< Units that we can't see are legal to "build" on. (when moving mouse around)
 		FAIL_STEALTHED_WITHOUT_FEEDBACK = 0x00000080, ///< USE WITH IGNORE_STEALTHED except it will fail without BIB feedback (when clicking to place).
-		IGNORE_BUILDER					= 0x00000100  ///< (OpenCNC) the builder is not in its own way: it becomes the building
+		IGNORE_BUILDER					= 0x00000100  ///< (CustomSageEngine) the builder is not in its own way: it becomes the building
 	};
 
 public:

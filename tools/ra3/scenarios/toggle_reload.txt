@@ -5,7 +5,7 @@
 # command frame. test26 (E3): the Guardian's cannon 27-28 after its painter is off, the painter at once; the Peacekeeper's first
 # shot 15-16 after its shield is down; the Tank Bounty Hunter reloads digging in and coming out, its first shot +12..+18 out; the
 # Tesla trooper (ReloadAllWeaponsOnToggle false) does not reload. Dug in, NO_COLLISIONS the frame after (B-2, ours already); out, off
-# at the switch (GGC_RA3_SPIDER_NOCOLL_OLD=1: the frame after). GGC_RA3_TOGGLE_RELOAD_OLD=1 (the package's o run, and the HEAD): no
+# at the switch (CSE_RA3_SPIDER_NOCOLL_OLD=1: the frame after). CSE_RA3_TOGGLE_RELOAD_OLD=1 (the package's o run, and the HEAD): no
 # reload, the painter after the cannon's reload. The frames: E145's calibrations wpc2 / wpc3 (d / o). Recorded: ours aims 2 frames
 # later than the original after a switch (the painter +4, not +2); the Tank Bounty Hunter fires from its hole (NO_ATTACK not
 # kept: WP-row, not this package).
@@ -32,26 +32,26 @@ timebase: 15
 100: gd ability RA3_SpecialPower_ToggleTargetPainter
 100: measure gd
 # (E192 12-07, the fire round package; e192dg2) the request judged after phase 2: the first shot after the painter's switch at +3
-# (before +4); toward the original's +2 (test26, E3, above). GGC_RA3_FIRE_ROUND_OLD=1: as before
-104: ifr4old GGC_RA3_FIRE_ROUND_OLD expect gd shots = 0
-104: ifr4new GGC_RA3_FIRE_ROUND_OLD expect gd shots = 1
-105: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gd shots = 1
+# (before +4); toward the original's +2 (test26, E3, above). CSE_RA3_FIRE_ROUND_OLD=1: as before
+104: ifr4old CSE_RA3_FIRE_ROUND_OLD expect gd shots = 0
+104: ifr4new CSE_RA3_FIRE_ROUND_OLD expect gd shots = 1
+105: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD expect gd shots = 1
 148: gd ability RA3_SpecialPower_ToggleTargetPainter
 148: measure gd
-148: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gd status IS_RELOADING_WEAPON
-174: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gd status IS_RELOADING_WEAPON
-175: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gd shots = 0
-176: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gd shots = 1
-153: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect gd shots = 1
+148: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD expect gd status IS_RELOADING_WEAPON
+174: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD expect gd status IS_RELOADING_WEAPON
+175: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD expect gd shots = 0
+176: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD expect gd shots = 1
+153: ifr4old CSE_RA3_TOGGLE_RELOAD_OLD expect gd shots = 1
 # the Peacekeeper: its shield up at 100 (no weapon), down at 139: its shotgun reloaded from 139
 100: pk ability RA3_SpecialPower_ToggleRiotShield
 139: pk ability RA3_SpecialPower_ToggleRiotShield
 139: measure pk
-139: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect pk status IS_RELOADING_WEAPON
-153: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect pk status IS_RELOADING_WEAPON
-154: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect pk shots = 0
-155: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect pk shots = 1
-142: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect pk shots = 1
+139: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD expect pk status IS_RELOADING_WEAPON
+153: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD expect pk status IS_RELOADING_WEAPON
+154: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD expect pk shots = 0
+155: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD expect pk shots = 1
+142: ifr4old CSE_RA3_TOGGLE_RELOAD_OLD expect pk shots = 1
 # the Tank Bounty Hunter: dug in at 100, out at 160 (its bazooka reloaded from 160)
 100: tk ability RA3_SpecialPower_ToggleSpiderHole
 100: expect tk status IN_SPIDER_HOLE
@@ -60,8 +60,8 @@ timebase: 15
 160: tk ability RA3_SpecialPower_ToggleSpiderHole
 160: measure tk
 160: expect tk nostatus IN_SPIDER_HOLE
-160: ifr4new GGC_RA3_SPIDER_NOCOLL_OLD expect tk nostatus NO_COLLISIONS
-160: ifr4old GGC_RA3_SPIDER_NOCOLL_OLD expect tk status NO_COLLISIONS
+160: ifr4new CSE_RA3_SPIDER_NOCOLL_OLD expect tk nostatus NO_COLLISIONS
+160: ifr4old CSE_RA3_SPIDER_NOCOLL_OLD expect tk status NO_COLLISIONS
 161: expect tk nostatus NO_COLLISIONS
 172: expect tk shots = 0
 179: expect tk shots >= 1

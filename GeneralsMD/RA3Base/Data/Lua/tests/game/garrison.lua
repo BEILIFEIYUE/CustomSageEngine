@@ -1,4 +1,4 @@
--- tests/game/garrison.lua -- OpenCNC (R10.11): a civilian house garrisoned with the real mouse (ui.input.win32, as
+-- tests/game/garrison.lua -- CustomSageEngine (R10.11): a civilian house garrisoned with the real mouse (ui.input.win32, as
 -- tests/game/mouse.lua clicks), as the scenario tools/ra3/scenarios/garrisonmouse.txt sets it up (windowed, the frame
 -- rate limited): a peacekeeper by the map's bungalow.
 --   1. a left click on the peacekeeper selects it;

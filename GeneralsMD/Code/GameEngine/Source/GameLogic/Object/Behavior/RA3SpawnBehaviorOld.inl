@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3SpawnBehaviorOld.inl -- RA3SpawnBehavior before its steps were Red Alert 3's own (GGC_RA3_SPAWN_STEPS_OLD=1), and Command & Conquer 3's and Kane's
+// RA3SpawnBehaviorOld.inl -- RA3SpawnBehavior before its steps were Red Alert 3's own (CSE_RA3_SPAWN_STEPS_OLD=1), and Command & Conquer 3's and Kane's
 // Wrath's. Part of RA3SpawnBehavior.cpp; to go with the switch
 
 //-------------------------------------------------------------------------------------------------
@@ -28,8 +28,8 @@ UpdateSleepTime RA3SpawnBehavior::updateOld()
 		killSlaves( "EMPed or underpowered" );
 		return UPDATE_SLEEP_NONE;
 	}
-	const Bool rauStreamSlave = !( GGC_LOGIC_ENV( "GGC_RAU_COMPAT_OLD" ) && GGC_LOGIC_ENV( "GGC_RAU_COMPAT_OLD" )[0] == '1' ) &&
-		!( GGC_LOGIC_ENV( "GGC_RAU_STREAM_SLAVE_OLD" ) && GGC_LOGIC_ENV( "GGC_RAU_STREAM_SLAVE_OLD" )[0] == '1' );
+	const Bool rauStreamSlave = !( CSE_LOGIC_ENV( "CSE_RAU_COMPAT_OLD" ) && CSE_LOGIC_ENV( "CSE_RAU_COMPAT_OLD" )[0] == '1' ) &&
+		!( CSE_LOGIC_ENV( "CSE_RAU_STREAM_SLAVE_OLD" ) && CSE_LOGIC_ENV( "CSE_RAU_STREAM_SLAVE_OLD" )[0] == '1' );
 	if ( getRA3SpawnBehaviorModuleData()->m_killWhenInvalid && rauStreamSlave )
 	{
 		Bool statusValid = TRUE;
@@ -176,7 +176,7 @@ Bool RA3SpawnBehavior::createSpawnOld()
 	if ( exitInterface == nullptr )
 	{
 		const Bool ra3AllowNoExit = ( TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-			!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD" )[0] == '1' ) ) ||
+			!( CSE_LOGIC_ENV( "CSE_RA3_SPAWN_NOEXIT_INSIDE_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_SPAWN_NOEXIT_INSIDE_OLD" )[0] == '1' ) ) ||
 			( RA3CombinedInfoModule::combinedInfoOn() && ( Sage::tiberiumGame() || md->m_combineOnCreate ) );
 		if ( !ra3AllowNoExit && ( !TheGlobalData->m_ra3Only ||
 			SageAssetManager::gameForEngineName( parent->getTemplate()->getName().str() ) != Sage::Game::Uprising ) )
@@ -210,7 +210,7 @@ Bool RA3SpawnBehavior::createSpawnOld()
 			if ( RA3ObjectExtension::purchasePriceOn() && md->m_setPurchasePrice && parent->getControllingPlayer() != nullptr )
 				RA3ObjectExtension::setPurchasePrice(newSpawn, (Real)m_spawnTemplate->calcCostToBuild( parent->getControllingPlayer() ) );
 			if ( TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-				!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_PRODUCE_FADE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_PRODUCE_FADE_OLD" )[0] == '1' ) &&
+				!( CSE_LOGIC_ENV( "CSE_RA3_SPAWN_PRODUCE_FADE_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_SPAWN_PRODUCE_FADE_OLD" )[0] == '1' ) &&
 				md->m_fadeInFrames > 0 )
 			{
 				if ( Drawable *dr = newSpawn->getDrawable() )
@@ -297,12 +297,12 @@ Bool RA3SpawnBehavior::createSpawnOld()
 		{
 			exitInterface->exitObjectViaDoor( newSpawn, exitDoor );
 			if ( md->m_spawnInsideBuilding && RA3Pathfinder::ra3Rules4Game() &&
-				!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_INSIDE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_INSIDE_OLD" )[0] == '1' ) )
+				!( CSE_LOGIC_ENV( "CSE_RA3_SPAWN_INSIDE_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_SPAWN_INSIDE_OLD" )[0] == '1' ) )
 			{
 				Coord3D at = *parent->getPosition();
 				newSpawn->setPosition( &at );
 				if ( TheGlobalData != nullptr && TheGlobalData->m_ra3Only &&
-					!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_NOEXIT_INSIDE_OLD" )[0] == '1' ) )
+					!( CSE_LOGIC_ENV( "CSE_RA3_SPAWN_NOEXIT_INSIDE_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_SPAWN_NOEXIT_INSIDE_OLD" )[0] == '1' ) )
 				{
 					newSpawn->setOrientation( parent->getOrientation() );
 				}

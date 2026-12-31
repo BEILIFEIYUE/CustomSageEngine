@@ -94,13 +94,13 @@ Bool ra3DamageStatePctOn()
 {
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DAMAGE_STATE_PCT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_DAMAGE_STATE_PCT_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3RubbleResetOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_VET_RUBBLE_RESET_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_VET_RUBBLE_RESET_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -112,7 +112,7 @@ Bool ra3ArmorPkgPart(const char *old)
 Bool ra3AirSource(const Object *source)
 {
 	static const Int s_airborne = RA3WeaponStatuses::statusIndex("AIRBORNE_TARGET");
-	return ra3ArmorPkgPart(GGC_LOGIC_ENV("GGC_RA3_ARMOR_AIRSRC_OLD")) &&
+	return ra3ArmorPkgPart(CSE_LOGIC_ENV("CSE_RA3_ARMOR_AIRSRC_OLD")) &&
 	       (source->isAirborneTarget() || RA3WeaponStatuses::isOn(source, s_airborne));
 }
 
@@ -120,7 +120,7 @@ Bool ra3RetaliateOn()
 {
 	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_RETALIATE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_RETALIATE_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
@@ -140,7 +140,7 @@ void ra3Retaliate(Object *obj, Object *damager)
 		case ATTACKRESULT_POSSIBLE:
 		case ATTACKRESULT_POSSIBLE_AFTER_MOVING:
 		{
-			const char *old = GGC_LOGIC_ENV("GGC_RA3_DUPCMD_MOD_RETAL_OLD");
+			const char *old = CSE_LOGIC_ENV("CSE_RA3_DUPCMD_MOD_RETAL_OLD");
 			RA3AIUpdateInterface::Ra3DupOrderScope once(!(old && old[0] == '1'));
 			ai->aiAttackObject(damager, NO_MAX_SHOTS_LIMIT, CMD_FROM_PLAYER);
 			break;
@@ -202,7 +202,7 @@ void RA3ActiveBodyModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 Bool RA3ActiveBody::healNoArmorOn()
 {
-	return ra3ArmorPkgPart(GGC_LOGIC_ENV("GGC_RA3_HEAL_NOARMOR_OLD"));
+	return ra3ArmorPkgPart(CSE_LOGIC_ENV("CSE_RA3_HEAL_NOARMOR_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -221,8 +221,8 @@ Real RA3ActiveBody::computeArmorStep(const Object *obj, const RA3Armor &curArmor
 		static const Int s_ironCurtain = RA3WeaponStatuses::statusIndex("UNDER_IRON_CURTAIN");
 		if (pool && pool->has(SageAttributeModifierPool::INVULNERABLE) && RA3WeaponStatuses::isOn(obj, s_ironCurtain))
 			x = 0.0001f;
-		const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-		const char *rauRadOld = GGC_LOGIC_ENV("GGC_RAU_RADIATION_ARMOR_OLD");
+		const char *rauCompatOld = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
+		const char *rauRadOld = CSE_LOGIC_ENV("CSE_RAU_RADIATION_ARMOR_OLD");
 		Real radArmor = 1.0f;
 		if (in.m_damageType == DAMAGE_RADIATION && !(rauCompatOld && rauCompatOld[0] == '1') && !(rauRadOld && rauRadOld[0] == '1')
 		    && pool && pool->fold(SageAttributeModifierPool::RADIATION_ARMOR, radArmor))
@@ -347,7 +347,7 @@ void RA3ActiveBody::playObjectDamageFX(UnsignedInt damageFX, Int fxType, Real am
 		which = amount >= group.real("Amount") ? "MajorFX" : "MinorFX";
 		id = pick(which);
 	}
-	static const Bool log = getenv("GGC_RA3_DAMAGEFX") != nullptr;
+	static const Bool log = getenv("CSE_RA3_DAMAGEFX") != nullptr;
 	if (log)
 	{
 		const Sage::Asset *list = TheSageAssetManager->find(Sage::hash("FXList"), id);
@@ -360,7 +360,7 @@ void RA3ActiveBody::playObjectDamageFX(UnsignedInt damageFX, Int fxType, Real am
 	const GeometryInfo &geom = victim->getGeometryInfo();
 	Coord3D pos = *at;
 	Real angle = victim->getOrientation();
-	const char *hammerMgOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_MG_HITFX_OLD");
+	const char *hammerMgOld = CSE_LOGIC_ENV("CSE_RA3_HAMMER_MG_HITFX_OLD");
 	const Bool exactSurface = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(hammerMgOld != nullptr && hammerMgOld[0] == '1');
 	if (exactSurface)
@@ -405,16 +405,16 @@ void RA3ActiveBody::playObjectDamageFX(UnsignedInt damageFX, Int fxType, Real am
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (6024E0, E1) the number of DamageFXType DEFAULT. GGC_RA3_HURT_DEFAULT_OLD=1, and the other games: 0
+/// (6024E0, E1) the number of DamageFXType DEFAULT. CSE_RA3_HURT_DEFAULT_OLD=1, and the other games: 0
 static Int defaultHurtType()
 {
-	static const char *const old = getenv("GGC_RA3_HURT_DEFAULT_OLD");
+	static const char *const old = getenv("CSE_RA3_HURT_DEFAULT_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? -1 : 0;
 }
 
 Bool RA3ActiveBody::ownHurtFX()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HURT_FX_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HURT_FX_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -509,7 +509,7 @@ void RA3ActiveBody::playHurtFX(UnsignedInt damageFX, Real dealt, const Object *a
 	}
 	else
 		SageFXListStore::playFXListById(list, victim->getPosition(), victim->getTransformMatrix(), victim, nullptr, attacker);
-	static const Bool log = getenv("GGC_RA3_DAMAGEFX") != nullptr;
+	static const Bool log = getenv("CSE_RA3_DAMAGEFX") != nullptr;
 	if (log)
 	{
 		const Sage::Asset *its = TheSageAssetManager->find(Sage::hash("FXList"), list);
@@ -521,12 +521,12 @@ void RA3ActiveBody::playHurtFX(UnsignedInt damageFX, Real dealt, const Object *a
 //-------------------------------------------------------------------------------------------------
 /** (6F98D0 is told by RA3DamageNugget::showBlast) the DamageFX that DamageFXSettings names (CE2F68, type 04878391, E2: VehicleDamageFX in Red Alert
 	* 3's data, GroundDamageFX in Uprising's) counts as a hit that dealt 1, at the hit's point, facing from the shooter to it, each time: it has no
-	* throttle. GGC_RA3_HURT_FX_OLD=1: by the nugget's Damage, turned back to the shooter, throttled */
+	* throttle. CSE_RA3_HURT_FX_OLD=1: by the nugget's Damage, turned back to the shooter, throttled */
 void RA3ActiveBody::playGroundDamageFX(Int fxType, Real amount, const Object *source, const Coord3D &pos)
 {
 	if (CC3ActiveBody::tryPlayGroundDamageFX(fxType, amount, source, pos))
 		return;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_GROUND_DAMAGE_FX_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_GROUND_DAMAGE_FX_OLD");
 	if (old != nullptr && old[0] == '1')
 		return;
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
@@ -545,7 +545,7 @@ void RA3ActiveBody::playGroundDamageFX(Int fxType, Real amount, const Object *so
 		return;
 	const UnsignedInt named = own && RA3VisualSettings6::visualSettingsOn() ? RA3VisualSettings6::damageFXSettings().groundDamageFXId : 0;
 	const Sage::Asset *dfxAsset = mgr->find(Sage::hash("DamageFX"), named != 0 ? named : Sage::hash("GroundDamageFX"));
-	const char *hammerMgOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_MG_HITFX_OLD");
+	const char *hammerMgOld = CSE_LOGIC_ENV("CSE_RA3_HAMMER_MG_HITFX_OLD");
 	if (!dfxAsset && !(hammerMgOld != nullptr && hammerMgOld[0] == '1'))
 		dfxAsset = mgr->find(Sage::hash("DamageFX"), Sage::hash("VehicleDamageFX"));
 	const Sage::XmlView fx = Sage::XmlView::of(dfxAsset, *layout);
@@ -678,7 +678,7 @@ BodyDamageType RA3ActiveBody::calcBodyDamageState(Real health, Real maxHealth) c
 /** (77DE00, E1) a building that has health again: its own height, its place on the path grid, and things collide with it */
 static void backFromRubble(Object *obj)
 {
-	if (!obj->isKindOf(KINDOF_STRUCTURE) || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RUBBLE_BACK_OLD")))
+	if (!obj->isKindOf(KINDOF_STRUCTURE) || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_RUBBLE_BACK_OLD")))
 		return;
 	obj->setGeometryInfoZ(obj->getTemplate()->getTemplateGeometryInfo().getMaxHeightAbovePosition());
 	TheAI->pathfinder()->addObjectToPathfindMap(obj);
@@ -691,7 +691,7 @@ void RA3ActiveBody::setCorrectDamageState()
 {
 	const BodyDamageType before = m_curDamageState;
 	m_curDamageState = calcBodyDamageState(m_currentHealth, m_maxHealth);
-	if (m_curDamageState == BODY_RUBBLE && before == BODY_RUBBLE && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RUBBLE_ONCE_OLD")))
+	if (m_curDamageState == BODY_RUBBLE && before == BODY_RUBBLE && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_RUBBLE_ONCE_OLD")))
 		lowerToRubble(getObject());		// (the rest of it was done as it became rubble)
 	else if (m_curDamageState == BODY_RUBBLE)
 		applyStructureRubbleTransition(getObject());	// (a building only)
@@ -704,7 +704,7 @@ void RA3ActiveBody::setCorrectDamageState()
 void RA3ActiveBody::setDamageState(BodyDamageType newState)
 {
 	const RA3ActiveBodyModuleData *d = getRA3ActiveBodyModuleData();
-	const Bool own = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SET_DAMAGE_STATE_OLD"));
+	const Bool own = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SET_DAMAGE_STATE_OLD"));
 	Real part = 1.0f;
 	switch (newState)
 	{
@@ -750,7 +750,7 @@ Real RA3ActiveBody::estimateDamage(DamageInfoInput &damageInfo) const
 	validateArmorAndDamageFX();
 	if (RA3BridgeBuilderBehavior::takesNoDamage(getObject()))
 		return 0.0f;	// (a bridge's parts: ManagerBody's)
-	if (damageInfo.m_damageType == DAMAGE_SNIPER && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_EST_SNIPER_OLD")) &&
+	if (damageInfo.m_damageType == DAMAGE_SNIPER && !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_EST_SNIPER_OLD")) &&
 	    getObject()->isKindOf(KINDOF_STRUCTURE) && getObject()->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION))
 		return 0.0f;
 	if (!healNoArmorOn())
@@ -774,7 +774,7 @@ void RA3ActiveBody::doDamageFX(const DamageInfo *damageInfo)
 		playHurtFX(effects, damageInfo->out.m_actualDamageDealt, source, getObject(), m_nextRA3DamageFXFrame, m_lastRA3DamageFXType);
 		return;
 	}
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 	Coord3D where;
 	const Bool placed = !source && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1') &&
 		RA3BuildingDestruction::HitScope::hitPointFor(damageInfo, where);
@@ -807,7 +807,7 @@ void RA3ActiveBody::noteHit(const DamageInfo &hit)
 	* his radius wide */
 static void showAttacker(const Object *source, const Player *to)
 {
-	if (!source || !to || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HIT_REVEAL_OLD")))
+	if (!source || !to || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HIT_REVEAL_OLD")))
 		return;
 	switch (source->getShroudedStatus(to->getPlayerIndex()))
 	{
@@ -849,7 +849,7 @@ static void soundOfState(const Object *obj, BodyDamageType state)
 /** (7D2310, 87C1D0's 20, E1) VoiceFear when a hit takes it below 35% of its health and leaves it alive */
 void RA3ActiveBody::voiceOfFear() const
 {
-	const Bool always = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_FEAR_VOICE_OLD"));
+	const Bool always = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_FEAR_VOICE_OLD"));
 	if (m_currentHealth <= 0.0f || m_maxHealth <= 0.0f)
 		return;
 	const Real before = m_prevHealth / m_maxHealth, after = m_currentHealth / m_maxHealth;
@@ -874,8 +874,8 @@ static Bool ra3OwnRule(const char *old)
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
-Bool RA3ActiveBody::ra3VirtualDamageOn() { return ra3OwnRule(GGC_LOGIC_ENV("GGC_RA3_VIRTUAL_DAMAGE_OLD")); }
-Bool RA3ActiveBody::ra3KillNoticeOn() { return ra3OwnRule(GGC_LOGIC_ENV("GGC_RA3_KILL_NOTICE_OLD")); }
+Bool RA3ActiveBody::ra3VirtualDamageOn() { return ra3OwnRule(CSE_LOGIC_ENV("CSE_RA3_VIRTUAL_DAMAGE_OLD")); }
+Bool RA3ActiveBody::ra3KillNoticeOn() { return ra3OwnRule(CSE_LOGIC_ENV("CSE_RA3_KILL_NOTICE_OLD")); }
 
 RA3ActiveBody *RA3ActiveBody::ra3Of(const Object *obj)
 {
@@ -940,7 +940,7 @@ void RA3ActiveBody::ra3SettleHit(Real delta)
 	* fog around the attacker; the health; who did it; the modules; the state; the voice; the kill and the death; the effect; the attacker answered.
 	* FLAME's burning death (BurningDeathBehavior) and the two transition times have no data. One that is dead is not hit at all: whoever deals a hit
 	* goes through 78E2F0 (or 78E360 for one kept), which asks its body only while it lives (E1; the callers of the body's +16 are those two, the
-	* bridge's 7D3170, which asks too, 756E70 and 6F36D0). GGC_RA3_DEAD_NO_BODY_OLD=1: a dead one shows the effect */
+	* bridge's 7D3170, which asks too, 756E70 and 6F36D0). CSE_RA3_DEAD_NO_BODY_OLD=1: a dead one shows the effect */
 void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 {
 	if (damageInfo == nullptr)
@@ -948,13 +948,13 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 	Object *obj = getObject();
 	const DamageType type = damageInfo->in.m_damageType;
 	const Bool kill = damageInfo->in.m_kill;
-	if (obj->isEffectivelyDead() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DEAD_NO_BODY_OLD")))
+	if (obj->isEffectivelyDead() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DEAD_NO_BODY_OLD")))
 	{
 		damageInfo->out.m_actualDamageDealt = 0.0f;
 		damageInfo->out.m_actualDamageClipped = 0.0f;
 		return;
 	}
-	const Bool effectOnTheDead = type != DAMAGE_UNRESISTABLE && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DEAD_HIT_FX_OLD"));
+	const Bool effectOnTheDead = type != DAMAGE_UNRESISTABLE && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DEAD_HIT_FX_OLD"));
 
 	validateArmorAndDamageFX();
 	// UNRESISTABLE hurts what the scripts made indestructible, too
@@ -995,9 +995,9 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 	showAttacker(source, obj->getControllingPlayer());
 
 	const BodyDamageType oldState = m_curDamageState;
-	const Bool counts = kill || amount > 0.0f || RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ZERO_HIT_OLD"));
-	const char *lifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
-	const Bool effectFirst = counts && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HIT_FX_LAST_OLD")) &&
+	const Bool counts = kill || amount > 0.0f || RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_ZERO_HIT_OLD"));
+	const char *lifeOld = CSE_LOGIC_ENV("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
+	const Bool effectFirst = counts && !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HIT_FX_LAST_OLD")) &&
 		TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(lifeOld && lifeOld[0] == '1');
 	if (counts)
 	{
@@ -1051,7 +1051,7 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 		{
 			if (source)
 				source->scoreTheKill(obj);	// (75D230)
-			else if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LOSS_UNSCORED_OLD")))
+			else if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_LOSS_UNSCORED_OLD")))
 				obj->getControllingPlayer()->getScoreKeeper()->addObjectLost(obj);	// (84DF90)
 			Object *told = m_ra3TellDeathTo != INVALID_ID ? TheGameLogic->findObjectByID(m_ra3TellDeathTo) : nullptr;
 			if (told != nullptr && !told->isEffectivelyDead())
@@ -1078,7 +1078,7 @@ void RA3ActiveBody::attemptDamage(DamageInfo *damageInfo)
 //-------------------------------------------------------------------------------------------------
 /** (764E20, E1) health back, no armor in between: the frame it was healed, the damage modules, the damage over time that
 	* healing ends, a new state. Not written down as a hit, and without a hit effect. HealingBuffFX has no data. The hits on their way to it count no
-	* more (its +44, 74DAF0): it is shot at again. GGC_RA3_HEAL_HITS_OLD=1: they do */
+	* more (its +44, 74DAF0): it is shot at again. CSE_RA3_HEAL_HITS_OLD=1: they do */
 void RA3ActiveBody::attemptHealing(DamageInfo *damageInfo)
 {
 	validateArmorAndDamageFX();
@@ -1095,7 +1095,7 @@ void RA3ActiveBody::attemptHealing(DamageInfo *damageInfo)
 	if (obj->isEffectivelyDead() && !obj->isKindOf(KINDOF_BRIDGE) && !obj->isKindOf(KINDOF_BRIDGE_TOWER))
 		return;
 
-	const Bool record = !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_RECORD_OLD"));
+	const Bool record = !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HEAL_RECORD_OLD"));
 	const Real amount = healNoArmorOn() ? damageInfo->in.m_amount : m_curArmor.adjustDamage(DAMAGE_HEALING, damageInfo->in.m_amount);
 	damageInfo->out.m_actualDamageDealt = 0.0f;
 	damageInfo->out.m_actualDamageClipped = 0.0f;
@@ -1120,10 +1120,10 @@ void RA3ActiveBody::attemptHealing(DamageInfo *damageInfo)
 				if (DamageModuleInterface *d = (*m)->getDamage())
 					d->onHealing(damageInfo);
 			// (764E20, 75B330, E1) only healing by a nugget with NotifyOwnerOnVictimDeath ends the damage over time that has RemoveIfHealed: no
-			// data has such a one (the original's own). GGC_RA3_DOT_HEAL_OLD=1: any healing does
-			if (TheRA3DOTManager && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DOT_HEAL_OLD")))
+			// data has such a one (the original's own). CSE_RA3_DOT_HEAL_OLD=1: any healing does
+			if (TheRA3DOTManager && !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DOT_HEAL_OLD")))
 				TheRA3DOTManager->onHealed(obj);
-			if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_HITS_OLD")))
+			if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HEAL_HITS_OLD")))
 				ra3ForgetAllHits();
 		}
 		if (m_curDamageState != oldState)
@@ -1138,7 +1138,7 @@ void RA3ActiveBody::attemptHealing(DamageInfo *damageInfo)
 void RA3ActiveBody::setInitialHealth(Int initialPercent)
 {
 	const Real share = initialPercent / 100.0f;
-	if (share > 1.0f && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_INIT_HEALTH_MAX_OLD")))
+	if (share > 1.0f && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_INIT_HEALTH_MAX_OLD")))
 		m_maxHealth *= share;
 	internalChangeHealth(share * m_initialHealth - m_currentHealth);
 }
@@ -1172,7 +1172,7 @@ void RA3ActiveBody::evaluateVisualCondition()
 	if (!draw)
 		return;
 	draw->reactToBodyDamageStateChange(m_curDamageState);
-	if (m_curDamageState != BODY_RUBBLE || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HALFBUILT_LOOK_OLD")))
+	if (m_curDamageState != BODY_RUBBLE || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HALFBUILT_LOOK_OLD")))
 		return;
 	static const Int fallen = ModelConditionFlags::getSingleBitFromName("DESTROYED_WHILST_BEING_CONSTRUCTED");
 	if (fallen >= 0 && draw->getModelConditionFlags().test(MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED))
@@ -1184,7 +1184,7 @@ void RA3ActiveBody::evaluateVisualCondition()
 	* it is not being built (or is dead); whether it is dead */
 void RA3ActiveBody::internalChangeHealth(Real delta)
 {
-	const Real least = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEALTH_DUST_OLD")) ? kLeastHealth : 0.0f;
+	const Real least = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HEALTH_DUST_OLD")) ? kLeastHealth : 0.0f;
 	m_prevHealth = m_currentHealth;
 	m_currentHealth = m_prevHealth + delta;
 	ra3SettleHit(delta);
@@ -1199,7 +1199,7 @@ void RA3ActiveBody::internalChangeHealth(Real delta)
 	CC3KWBodyFilterExtensions::evaluateDamageTriggers(
 		getObject(), m_prevHealth, m_currentHealth, m_maxHealth, getRA3ActiveBodyModuleData()->m_kwDamageTriggers);
 	if (m_curDamageState != oldState && (!getObject()->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) ||
-	    (dead && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RUBBLE_LOOK_OLD")))))
+	    (dead && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_RUBBLE_LOOK_OLD")))))
 		evaluateVisualCondition();
 	getObject()->setEffectivelyDead(dead);
 }
@@ -1259,7 +1259,7 @@ void RA3ActiveBody::onVeterancyLevelChanged(VeterancyLevel oldLevel, VeterancyLe
 {
 	// (75C270, 7437E0, E1) 1.12's level change asks nothing of the body: no armor of a level, no sound of one, no health; no
 	// data for them either. The rest is Command & Conquer 3's
-	if (oldLevel == newLevel || RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LEVEL_BODY_OLD")))
+	if (oldLevel == newLevel || RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_LEVEL_BODY_OLD")))
 		return;
 
 	if (oldLevel < newLevel)

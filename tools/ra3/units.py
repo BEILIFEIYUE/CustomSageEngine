@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""units.py -- OpenCNC R5: Red Alert 3 units, what the data says against what the game does.
+"""units.py -- CustomSageEngine R5: Red Alert 3 units, what the data says against what the game does.
 
 The game writes what Red Alert 3's data says about every multiplayer unit and building
 (RA3_UNIT_REPORT=1 or =exit: "[ra3unit] <JSON>" and "[ra3armor] <JSON>" lines on stderr), and

@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3TacticalUIData.cpp -- OpenCNC (Red Alert 3, Phase 3 Tactical UI Parity):
+// RA3TacticalUIData.cpp -- CustomSageEngine (Red Alert 3, Phase 3 Tactical UI Parity):
 // Client-only loader and IDA-verified runtime dispatch for all 77+ Phase 3
 // tactical UI, cursor, hotkey, quick-chat, decal, display, and font assets.
 // ---------------------------------------------------------------------------
@@ -391,14 +391,14 @@ int factionIndexOfName(const char *faction)
 //-------------------------------------------------------------------------------------------------
 Bool tacticalUIDataOn()
 {
-	const char *v = getenv("GGC_RA3_TACTICAL_UI_DATA_OLD");
+	const char *v = getenv("CSE_RA3_TACTICAL_UI_DATA_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool tacticalCursorsOn()
 {
-	const char *v = getenv("GGC_RA3_TACTICAL_CURSORS_OLD");
+	const char *v = getenv("CSE_RA3_TACTICAL_CURSORS_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -1673,11 +1673,11 @@ bool unitUsesAirLocomotor(const Object *obj)
 	return obj->isKindOf(KINDOF_AIRCRAFT) != FALSE;
 }
 
-/// GGC_RA3_ORDER_CURSOR_OLD=1, Command & Conquer 3, Kane's Wrath: whether a unit can attack what is there is not asked for its cursor, and any unit's
+/// CSE_RA3_ORDER_CURSOR_OLD=1, Command & Conquer 3, Kane's Wrath: whether a unit can attack what is there is not asked for its cursor, and any unit's
 /// is shown
 bool orderCursorsAsOriginal()
 {
-	return RA3ObjectExtension::isNew(getenv("GGC_RA3_ORDER_CURSOR_OLD")) != FALSE;
+	return RA3ObjectExtension::isNew(getenv("CSE_RA3_ORDER_CURSOR_OLD")) != FALSE;
 }
 
 /// (6FBA30) a unit of the local player's that can attack target (83AEE0)
@@ -1957,7 +1957,7 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 	// 4. Crate pickup (0xB110B0) & ForceMove / Harvester over OreNode on MSG_DO_MOVETO_HINT / MSG_DO_SALVAGE_HINT
 	if (hintType == GameMessage::MSG_DO_MOVETO_HINT || hintType == GameMessage::MSG_DO_SALVAGE_HINT)
 	{
-		const char *tactModesOld = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+		const char *tactModesOld = CSE_LOGIC_ENV("CSE_RA3_TACTICAL_CMD_MODES_OLD");
 		const bool modalGroundFirst = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		                              !(tactModesOld != nullptr && tactModesOld[0] == '1');
 		if (modalGroundFirst)
@@ -2007,7 +2007,7 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 			outCursor = cursorOf(g_ui.cmdForceMoveCursor, (Mouse::MouseCursor)RA3Cursor::FORCE_MOVETO);
 			return true;
 		}
-		const char *selCurOld = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
+		const char *selCurOld = CSE_LOGIC_ENV("CSE_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
 		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(selCurOld != nullptr && selCurOld[0] == '1'))
 		{
@@ -2024,7 +2024,7 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 		return true;
 	}
 
-	const char *selCurOld = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
+	const char *selCurOld = CSE_LOGIC_ENV("CSE_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
 	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	    !(selCurOld != nullptr && selCurOld[0] == '1'))
 	{
@@ -2035,7 +2035,7 @@ bool resolveTacticalHintCursor(GameMessage::Type hintType, const Object *targetO
 		}
 		if (hintType == GameMessage::MSG_SET_RALLY_POINT_HINT)
 		{
-			const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+			const char *hudResetOld = CSE_LOGIC_ENV("CSE_RA3_HUD_CURSOR_RESET_OLD");
 			if (!(hudResetOld != nullptr && hudResetOld[0] == '1'))
 			{
 				outCursor = cursorOf(g_ui.cmdSetRallyCursor, Mouse::SET_RALLY_POINT);

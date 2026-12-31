@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Formation.h -- OpenCNC: Red Alert 3's formation for the move dragged to face (the original's 556; IDA round 13,
+// RA3Formation.h -- CustomSageEngine: Red Alert 3's formation for the move dragged to face (the original's 556; IDA round 13,
 // 13.3.2: 554A40, 550C00, 54CDE0, 554D40).
 //
 // The data (GlobalData/FormationAssistant.xml): unit definitions (object filters: Armor, Infantry, Support, Artillery,
@@ -32,7 +32,7 @@
 // it. Then within each definition two units swap places when that makes the sum of their squared distances to go
 // strictly smaller, at most n^2 times (so the start positions decide who goes where). Each place is as high as the place clicked (832680, E2).
 //
-// That is layout, for GGC_RA3_DRAGFORM_OLD=1. layoutDragged is 1.12's all the way: a unit no row takes gets no place (553FD0), a
+// That is layout, for CSE_RA3_DRAGFORM_OLD=1. layoutDragged is 1.12's all the way: a unit no row takes gets no place (553FD0), a
 // LARGE_RECTANGLE_PATHFIND's cell by its two extents (546890), TRANSFORMATION_TOGGLE_STATE splits who changes places (54E640), each has its row's
 // priority (550C00); the attack move is RA3GroupOrders::drag's.
 
@@ -49,7 +49,7 @@ class Object;
 namespace RA3Formation
 {
 
-/// Red Alert 3, Uprising, and not GGC_RA3_FORMATION_OLD=1
+/// Red Alert 3, Uprising, and not CSE_RA3_FORMATION_OLD=1
 Bool on();
 
 /// where each object goes for a move dragged to face: the formation of the selection template at templateIndex (by
@@ -74,7 +74,7 @@ Int draggedTemplate(Real length, size_t units);
 /// pi for a reverse move) by angle + pi/2 (54CDE0); then units swap places when that makes the two's squared
 /// distances strictly smaller, up to 4 passes of at most n^2 swaps (553990, 54E810). An object no cell takes (more of
 /// them than the largest template holds) goes to the place itself (8272B0). FALSE: fewer than two, no data, or
-/// GGC_RA3_AUTOFORM_OLD=1 (the group move as before). slotPriority (if given): as layout's (an object no cell takes: 0). facing (if
+/// CSE_RA3_AUTOFORM_OLD=1 (the group move as before). slotPriority (if given): as layout's (an object no cell takes: 0). facing (if
 /// given): the way the formation faces
 Bool layoutMove(const std::vector<Object *> &objs, const Coord3D &at, Bool reverse, std::vector<Coord3D> &out,
 	std::vector<Int> *slotPriority = nullptr, Real *facing = nullptr);

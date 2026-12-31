@@ -60,14 +60,14 @@ Bool ra3ScanOn()
 {
 	if (RA3InvisibilityManager::cc3On())
 		return TRUE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DETECTOR_SCAN_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_DETECTOR_SCAN_OLD");
 	return Sage::isRedAlert3Family() && RA3InvisibilityManager::on() && !(old != nullptr && old[0] == '1');
 }
 
-/// (774B20's first filter, BE8FCC) the dying are not found. GGC_RA3_DETECT_DEAD_OLD=1: they are, and keep it awake
+/// (774B20's first filter, BE8FCC) the dying are not found. CSE_RA3_DETECT_DEAD_OLD=1: they are, and keep it awake
 Bool asksAlive()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DETECT_DEAD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_DETECT_DEAD_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -176,8 +176,8 @@ UpdateSleepTime RA3StealthDetectorUpdate::scan()
 	const RA3StealthDetectorUpdateModuleData *data = getRA3StealthDetectorUpdateModuleData();
 	Object *self = getObject();
 	// (in 774B20's order) a clone finds nothing, ever; a phantom building waits, though it counts as dead; the dead stop; one that is being
-	// built waits, though it is sold; the sold stop. GGC_RA3_DETECT_ORDER_OLD=1: the dead and the sold first
-	const char *orderOld = GGC_LOGIC_ENV("GGC_RA3_DETECT_ORDER_OLD");
+	// built waits, though it is sold; the sold stop. CSE_RA3_DETECT_ORDER_OLD=1: the dead and the sold first
+	const char *orderOld = CSE_LOGIC_ENV("CSE_RA3_DETECT_ORDER_OLD");
 	const Bool endedFirst = orderOld != nullptr && orderOld[0] == '1';
 	const Bool dead = self->isEffectivelyDead(), sold = self->testStatus(OBJECT_STATUS_SOLD);
 	if (RA3WeaponStatuses::isOn(self, "CLONED") || (endedFirst && (dead || sold)))
@@ -245,7 +245,7 @@ UpdateSleepTime RA3StealthDetectorUpdate::scan()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_DETECTOR_SCAN_OLD=1, and Command & Conquer 3: Generals' scan
+/// CSE_RA3_DETECTOR_SCAN_OLD=1, and Command & Conquer 3: Generals' scan
 UpdateSleepTime RA3StealthDetectorUpdate::update()
 {
 	return ra3ScanOn() ? scan() : updateOld();

@@ -1,4 +1,4 @@
--- tests/tutorial/load.lua -- OpenCNC (Tutorial Module, T1): automated load verification of all 6 official tutorial maps
+-- tests/tutorial/load.lua -- CustomSageEngine (Tutorial Module, T1): automated load verification of all 6 official tutorial maps
 -- and their referenced Libraries.big scripts, trigger areas, mission objectives, mission hotspots, cameras, and audio.
 
 local ui = require("ui")

@@ -1,4 +1,4 @@
--- tests/game/evacuate.lua -- OpenCNC (R11.1): a transport's evacuate button and its name (the user's issue 30), as the
+-- tests/game/evacuate.lua -- CustomSageEngine (R11.1): a transport's evacuate button and its name (the user's issue 30), as the
 -- scenario tools/ra3/scenarios/evacuate.txt sets it up (windowed): the war factory's Riptide ACV
 -- (AlliedAntiInfantryVehicle_Ground) on land with two peacekeepers in it, selected with the real mouse.
 --   its panel's name is its DisplayName's text (Name:AlliedAntiInfantryVehicle), not MISSING;

@@ -40,20 +40,20 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include <cmath>
-#include <cstdio>	// OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW) its [drawenter] log
+#include <cstdio>	// CustomSageEngine (rules 4, E203 12-07, 8c BOMBARD_DRAW) its [drawenter] log
 #include <set>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
-#include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the curve's switch
+#include "Common/GlobalData.h"	// CustomSageEngine (rules 4, E146 12-04) the curve's switch
 #include "GameLogic/RA3Pathfinder.h"
-#include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
-#include "Common/StateMachine.h"	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
+#include "GameLogic/RA3ShapeTest.h"	// CustomSageEngine (rules 4, E212 12-08, 9-5) the chooser's SPHERE
+#include "Common/StateMachine.h"	// CustomSageEngine (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
 #include "Common/ThingFactory.h"	// (E224) the arm objects
 #include "GameLogic/RA3Locomotor.h"	// (E224) the pull's speed factor
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include <algorithm>	// (E224) the waiting list's sort
-#include "Common/Player.h"	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
-#include "Common/GameState.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
+#include "Common/Player.h"	// CustomSageEngine (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
+#include "Common/GameState.h"	// CustomSageEngine (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
 #include "GameLogic/Module/RA3AttachUpdate.h"	// (E257, SUCK_DESTROY) what is attached to a lifted object goes with it
 
 namespace
@@ -68,11 +68,11 @@ Real groundUnder(const Coord3D &p)
 	return TheTerrainLogic->getGroundHeight(p.x, p.y);
 }
 
-/// (85B9D0, E1) the ground, or the sea where that is higher. GGC_RA3_SQUEEZE_SEA_OLD=1: the ground, the sea's floor too
+/// (85B9D0, E1) the ground, or the sea where that is higher. CSE_RA3_SQUEEZE_SEA_OLD=1: the ground, the sea's floor too
 Real floorUnder(const Coord3D &p)
 {
 	const Real ground = groundUnder(p);
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_SEA_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SQUEEZE_SEA_OLD");
 	Real sea = 0.0f;
 	return !(old != nullptr && old[0] == '1') && TheTerrainLogic->isUnderwater(p.x, p.y, &sea) && sea > ground ? sea : ground;
 }
@@ -109,7 +109,7 @@ void RA3SqueezeFlingUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "GatherAcceleration", INI::parseReal, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_gatherAcceleration) },
 		{ "HeightOffGround", INI::parseReal, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_heightOffGround) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_filter) },
-		// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the importer's keys, read under rules 4 only (ra3SqueezeOn)
+		// CustomSageEngine (rules 4, E224 12-11, L1 SQUEEZE_KILL) the importer's keys, read under rules 4 only (ra3SqueezeOn)
 		{ "RA3ScanTime", INI::parseReal, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_ra3ScanTime) },
 		{ "RA3DelayTime", INI::parseReal, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_ra3DelayTime) },
 		{ "RA3KillFilter", parseFilter, nullptr, offsetof(RA3SqueezeFlingUpdateModuleData, m_ra3KillFilter) },
@@ -137,7 +137,7 @@ RA3SqueezeFlingUpdate::~RA3SqueezeFlingUpdate()
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SqueezeFlingUpdate::update()
 {
-	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL: R49-08) the original's way (ra3Update, below); =1 and rules 3: as before
+	// CustomSageEngine (rules 4, E224 12-11, L1 SQUEEZE_KILL: R49-08) the original's way (ra3Update, below); =1 and rules 3: as before
 	if (ra3SqueezeOn())
 		return ra3Update();
 	const RA3SqueezeFlingUpdateModuleData *d = getRA3SqueezeFlingUpdateModuleData();
@@ -229,7 +229,7 @@ UpdateSleepTime RA3SqueezeFlingUpdate::update()
 //-------------------------------------------------------------------------------------------------
 void RA3SqueezeFlingUpdate::onDelete()
 {
-	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL: R49-08, R49A-31; 7DDDE0 -> 7BC460 -> 758E60, E2) the effect gone: each record let go
+	// CustomSageEngine (rules 4, E224 12-11, L1 SQUEEZE_KILL: R49-08, R49A-31; 7DDDE0 -> 7BC460 -> 758E60, E2) the effect gone: each record let go
 	if (ra3SqueezeOn())
 	{
 		ra3ReleaseAll();
@@ -265,7 +265,7 @@ void RA3SqueezeFlingUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3SqueezeFlingUpdate::xfer( Xfer *xfer )
 {
-	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) 2: the original's records, its waiting list, interval and next scan (below)
+	// CustomSageEngine (rules 4, E224 12-11, L1 SQUEEZE_KILL) 2: the original's records, its waiting list, interval and next scan (below)
 	XferVersion currentVersion = 2;
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
@@ -280,7 +280,7 @@ void RA3SqueezeFlingUpdate::xfer( Xfer *xfer )
 		xfer->xferObjectID( &v.id );
 		xfer->xferReal( &v.speed );
 	}
-	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) version 2: the rules-4 way's state (empty under =1 and rules 3)
+	// CustomSageEngine (rules 4, E224 12-11, L1 SQUEEZE_KILL) version 2: the rules-4 way's state (empty under =1 and rules 3)
 	if (version >= 2)
 	{
 		xfer->xferInt( &m_ra3Interval );
@@ -314,19 +314,19 @@ void RA3SqueezeFlingUpdate::loadPostProcess()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E224 12-11, the third cycle's L1 SQUEEZE_KILL = the 12-07 order's 9-7: R49-08, claude_docs/r49_result_A-cont 7-2 /
+/** CustomSageEngine (rules 4, E224 12-11, the third cycle's L1 SQUEEZE_KILL = the 12-07 order's 9-7: R49-08, claude_docs/r49_result_A-cont 7-2 /
 	7-5, DEFERRED R49A-26..33) the magnetic singularity as the original's SqueezeFlingUpdate. Rules 4, a Red Alert 3 game;
-	GGC_RA3_SQUEEZE_KILL_OLD=1: the HEAD's (update / onDelete above). Prints (GGC_RA3_SQUEEZE_LOG=1): [ra3squeeze] */
+	CSE_RA3_SQUEEZE_KILL_OLD=1: the HEAD's (update / onDelete above). Prints (CSE_RA3_SQUEEZE_LOG=1): [ra3squeeze] */
 //-------------------------------------------------------------------------------------------------
 Bool RA3SqueezeFlingUpdate::ra3SqueezeOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_KILL_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SQUEEZE_KILL_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 static Bool ra3SqueezeLog()
 {
-	static const Bool on = getenv("GGC_RA3_SQUEEZE_LOG") != nullptr && getenv("GGC_RA3_SQUEEZE_LOG")[0] == '1';
+	static const Bool on = getenv("CSE_RA3_SQUEEZE_LOG") != nullptr && getenv("CSE_RA3_SQUEEZE_LOG")[0] == '1';
 	return on;
 }
 
@@ -337,51 +337,51 @@ static Int ra3Frames15(Real seconds)
 	return n > 0 ? n : 0;
 }
 
-/// OpenCNC (rules 4, E238 12-12, the third cycle's group 2 no. 11 L5b SQUEEZE_SCAN: t50a s2 = r50_t50a_result_C 5-3 / 5-4 (R50TC-13), E3:
+/// CustomSageEngine (rules 4, E238 12-12, the third cycle's group 2 no. 11 L5b SQUEEZE_SCAN: t50a s2 = r50_t50a_result_C 5-3 / 5-4 (R50TC-13), E3:
 /// each of 14 dead infantrymen let go in the next frame, frames 50319 / 50320 / 50321 in a row; E2: 7DAA2E-7DAAB6, fld ScanTime, fistp
 /// (truncating), imul [CAF9D0] = 15, x G, fistp, + now -> +0x48) the next scan = now + trunc(trunc(ScanTime) x 15 x G): the seconds cut
 /// FIRST, so the singularity's 0.2 s gives 0, a scan every frame (the original's quirk, rule 10: kept; r49's "every 3 frames" a misreading).
-/// Asked only under SQUEEZE_KILL's way (ra3Update). GGC_RA3_SQUEEZE_SCAN_OLD=1: trunc(15 x ScanTime) (3 frames), as before
+/// Asked only under SQUEEZE_KILL's way (ra3Update). CSE_RA3_SQUEEZE_SCAN_OLD=1: trunc(15 x ScanTime) (3 frames), as before
 static Bool ra3SqueezeScanOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_SCAN_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SQUEEZE_SCAN_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
-/// OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7: R51-13 / -14 / -15 / -44, E2) the four parts of SQUEEZE_KILL's way the 51st round
+/// CustomSageEngine (rules 4, E257 12-14, the fourth cycle's no. 7: R51-13 / -14 / -15 / -44, E2) the four parts of SQUEEZE_KILL's way the 51st round
 /// settled, each a switch of its own, asked under SQUEEZE_KILL's way only (ra3Update / ra3ReleaseAll: rules 4); =1: E224's stand-in, as before.
 /// SQUEEZE_RELEASE_RESET (R51-13 = R51B-44 / -45: 758E60 resets the machine of any victim found, 823630 then 6EF560): ra3Release
 static Bool ra3SqueezeReleaseResetOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_RELEASE_RESET_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SQUEEZE_RELEASE_RESET_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
 /// (E257) SQUEEZE_BASESPEED (R51-14 = R51B-46 / -47: 758AE0's v = the current locomotor's +8 = the LocomotorSet's Speed, a second): ra3Pull
 static Bool ra3SqueezeBaseSpeedOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_BASESPEED_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SQUEEZE_BASESPEED_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
 /// (E257) SQUEEZE_STEP_TEST (R51-15 = R51B-49 / -50: 740A10 = 690C20 and 6A7380): ra3Pull (RA3Pathfinder::ra3SqueezeStepFits)
 static Bool ra3SqueezeStepTestOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_STEP_TEST_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SQUEEZE_STEP_TEST_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
 /// (E257) SQUEEZE_QUERY (R51-44 = R51D-12: 7DAA10's Query_arg0 kind 0, Span_sort28's 7408E0: the plane distance of the centres): ra3Scan
 static Bool ra3SqueezeQueryOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_QUERY_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SQUEEZE_QUERY_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
-/// how it looks (not a loaded game's own: looked at each frame, so it has it back). GGC_RA3_SQUEEZE_LOOK_OLD=1: neither
+/// how it looks (not a loaded game's own: looked at each frame, so it has it back). CSE_RA3_SQUEEZE_LOOK_OLD=1: neither
 static Bool ra3SqueezeLooks()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_LOOK_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SQUEEZE_LOOK_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
@@ -473,19 +473,19 @@ UpdateSleepTime RA3SqueezeFlingUpdate::ra3Update()
 /// Span_sort28: the list by the distance from the effect's place. How far: E257 below
 /// (E257 12-14, SQUEEZE_QUERY: R51-44 = R51D-9 / -10 / -12, E2) the original's: kind 0 = 994690, the plane distance of the centres, within
 /// EffectDistance; 7AFA80 with 7408E0, the plane distance of the centres from the effect's place: up to 28 an insertion sort, which keeps the order
-/// of those as far as each other, as here (of more, two exactly as far could change places: not done). GGC_RA3_SQUEEZE_QUERY_OLD=1:
+/// of those as far as each other, as here (of more, two exactly as far could change places: not done). CSE_RA3_SQUEEZE_QUERY_OLD=1:
 /// by the bounding circles, sorted in 3D
 void RA3SqueezeFlingUpdate::ra3Scan(const RA3SqueezeFlingUpdateModuleData *d, UnsignedInt now)
 {
 	Object *obj = getObject();
 	m_ra3NextScan = now + (UnsignedInt)ra3Frames15(d->m_ra3ScanTime);
-	// OpenCNC (rules 4, E238 12-12, L5b SQUEEZE_SCAN: R50TC-13) the seconds cut first (0.2 s: the next scan this frame's next)
+	// CustomSageEngine (rules 4, E238 12-12, L5b SQUEEZE_SCAN: R50TC-13) the seconds cut first (0.2 s: the next scan this frame's next)
 	if (ra3SqueezeScanOn())
 		m_ra3NextScan = now + (UnsignedInt)ra3Frames15((Real)(Int)d->m_ra3ScanTime);
 	std::vector<ObjectID> found;
 	{
-		// OpenCNC (rules 4, E257 12-14, SQUEEZE_QUERY: 7DAA10's Query_arg0(.., kind 0, .., sorted 1), E2) by the centre's plane distance;
-		// GGC_RA3_SQUEEZE_QUERY_OLD=1: the bounding circles (E224's)
+		// CustomSageEngine (rules 4, E257 12-14, SQUEEZE_QUERY: 7DAA10's Query_arg0(.., kind 0, .., sorted 1), E2) by the centre's plane distance;
+		// CSE_RA3_SQUEEZE_QUERY_OLD=1: the bounding circles (E224's)
 		const DistanceCalculationType ra3Kind = ra3SqueezeQueryOn() ? FROM_CENTER_2D : FROM_BOUNDINGSPHERE_2D;
 		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_effectDistance, ra3Kind,
 																			   nullptr, ITER_SORTED_NEAR_TO_FAR);
@@ -666,7 +666,7 @@ void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra
 	if (loco != nullptr)
 		v = loco->getMaxSpeedForCondition(victim->getBodyModule() ? victim->getBodyModule()->getDamageState() : BODY_PRISTINE) *
 			LOGICFRAMES_PER_SECOND;
-	// OpenCNC (rules 4, E257 12-14, SQUEEZE_BASESPEED: 758AE0's +8, R51-14, E2) the template's undamaged Speed a second (no modifier, no cap)
+	// CustomSageEngine (rules 4, E257 12-14, SQUEEZE_BASESPEED: 758AE0's +8, R51-14, E2) the template's undamaged Speed a second (no modifier, no cap)
 	if (ra3SqueezeBaseSpeedOn() && loco != nullptr)
 		v = loco->ra3BaseSpeed() * LOGICFRAMES_PER_SECOND;
 	Real k = v * 0.01f;
@@ -684,7 +684,7 @@ void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra
 	{
 		if (ai == nullptr || TheAI == nullptr || TheAI->pathfinder() == nullptr)
 			return TRUE;
-		// OpenCNC (rules 4, E257 12-14, SQUEEZE_STEP_TEST: 740A10 = 690C20 && 6A7380(0x3E), R51-15, E2 + E1) the footprint and the line
+		// CustomSageEngine (rules 4, E257 12-14, SQUEEZE_STEP_TEST: 740A10 = 690C20 && 6A7380(0x3E), R51-15, E2 + E1) the footprint and the line
 		if (ra3SqueezeStepTestOn())
 			return RA3Pathfinder::get()->ra3SqueezeStepFits(victim, at);
 		return TheAI->pathfinder()->validMovementPosition(victim->getCrusherLevel() > 0, victim->getLayer(), ai->getPathfindLocoProps(), &at);
@@ -704,7 +704,7 @@ void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra
 	Coord3D put = *to;
 	put.z = floorUnder(put);
 	victim->setPosition(&put);
-	// OpenCNC (rules 4, E257 12-14, SQUEEZE_STEP_TEST: 6B1B40 after 758B60's step, R49-08 E1) its goal claim where it is now, so that the next
+	// CustomSageEngine (rules 4, E257 12-14, SQUEEZE_STEP_TEST: 6B1B40 after 758B60's step, R49-08 E1) its goal claim where it is now, so that the next
 	// one's footprint test meets it (its place's claim: setPosition's Pathfinder::updatePos)
 	if (ra3SqueezeStepTestOn() && TheAI != nullptr && TheAI->pathfinder() != nullptr)
 		TheAI->pathfinder()->updateGoal(victim, &put, victim->getLayer());
@@ -712,7 +712,7 @@ void RA3SqueezeFlingUpdate::ra3Pull(const RA3SqueezeFlingUpdateModuleData *d, Ra
 
 /// (E224) 7BC230 (E1): the arm at the effect's place, pointing at its victim's last place, down to it too (999A80), as long as that is far (distance /
 /// ModelLength; nearer than a ten-thousandth of that it stays as it points), with ParticleData's lightnings between its bones (7248E0).
-/// GGC_RA3_SQUEEZE_ARM_OLD=1: level
+/// CSE_RA3_SQUEEZE_ARM_OLD=1: level
 void RA3SqueezeFlingUpdate::ra3ArmStep(size_t i)
 {
 	const Ra3Record &r = m_ra3Records[i];
@@ -729,7 +729,7 @@ void RA3SqueezeFlingUpdate::ra3ArmStep(size_t i)
 			arcs.push_back({ pair.srcBone, pair.dstBone, pair.particleSys });
 		RA3DrawableExtension::setBoneArcs(look, arcs);
 	}
-	const char *armOld = GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_ARM_OLD");
+	const char *armOld = CSE_LOGIC_ENV("CSE_RA3_SQUEEZE_ARM_OLD");
 	if (armOld != nullptr && armOld[0] == '1')
 	{
 		arm->setPosition(&at);
@@ -747,7 +747,7 @@ void RA3SqueezeFlingUpdate::ra3ArmStep(size_t i)
 			arm->setTransformMatrix(&m);
 		}
 	}
-	const char *visOld = GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD");
+	const char *visOld = CSE_LOGIC_ENV("CSE_RA3_CLIENT_VISUAL_1B2_OLD");
 	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(visOld && visOld[0] == '1'))
 	{
 		const RA3SqueezeFlingUpdateModuleData *d = getRA3SqueezeFlingUpdateModuleData();
@@ -764,7 +764,7 @@ void RA3SqueezeFlingUpdate::ra3ArmStep(size_t i)
 }
 
 /// (E224) 7BC460 -> 758E60 (E2): its victim still there: 745A50(it, 2) (EMP cleared, whatever its mode), the shader off, its
-/// machine's vt+0x1C (E257 below; GGC_RA3_SQUEEZE_RELEASE_RESET_OLD=1: a mode-2 victim's machine, in AI_BUSY, reset to its default state: not a command, so a command kept while
+/// machine's vt+0x1C (E257 below; CSE_RA3_SQUEEZE_RELEASE_RESET_OLD=1: a mode-2 victim's machine, in AI_BUSY, reset to its default state: not a command, so a command kept while
 /// it was EMPed is given back as after any EMP); its arm killed (79EA50(arm, 6 UNRESISTABLE, 1 NORMAL)), its lightnings gone with its drawable
 /// (E257 12-14, the 51st round: R51-13 = R51B-43 / -44, E2) the EMP cleared whatever its mode is the original's, not a reading (758E65 push 2,
 /// call 745A50 with no read of the mode; 7DA8B0 / 7BC460 read none either: E224-EMP-MODE0). The machine: 758EA3 calls vt+0x1C = 823630,
@@ -779,7 +779,7 @@ void RA3SqueezeFlingUpdate::ra3Release(const Ra3Record &r)
 	{
 		v->clearDisabled(DISABLED_EMP);
 		ra3SqueezeShader(getRA3SqueezeFlingUpdateModuleData(), v, FALSE);
-		// OpenCNC (rules 4, E257 12-14, SQUEEZE_RELEASE_RESET: 758E60 -> 823630 -> 6EF560, R51-13, E2) any victim found
+		// CustomSageEngine (rules 4, E257 12-14, SQUEEZE_RELEASE_RESET: 758E60 -> 823630 -> 6EF560, R51-13, E2) any victim found
 		if (ra3SqueezeReleaseResetOn())
 		{
 			if (!v->isEffectivelyDead())

@@ -646,18 +646,18 @@ class RVO_EXPORT RVOSimulator {
    */
   void setTimeStep(float timeStep) { timeStep_ = timeStep; }
 
-  /* OpenCNC local change (README.pathfinding.md): a parallel-for for the two
+  /* CustomSageEngine local change (README.pathfinding.md): a parallel-for for the two
    * per-agent loops of doStep (each agent's work reads the others' state from
    * before the step and writes only its own: the results do not depend on how
    * the agents are split); none: one thread. */
   typedef std::function<void(std::size_t, const std::function<void(std::size_t, std::size_t)> &)> ParallelFor;
   void setParallelFor(const ParallelFor &parallelFor) { parallelFor_ = parallelFor; }
 
-  /* OpenCNC local change: an inactive agent is only a neighbour for the
+  /* CustomSageEngine local change: an inactive agent is only a neighbour for the
    * others; doStep computes no new velocity for it (it keeps its velocity). */
   void setAgentActive(std::size_t agentNo, bool active);
 
-  /* OpenCNC local change: the agent ignores this other agent (not one of its
+  /* CustomSageEngine local change: the agent ignores this other agent (not one of its
    * neighbours: the object it goes to enter, dock with or attack);
    * RVO_ERROR: none. */
   void setAgentIgnore(std::size_t agentNo, std::size_t otherNo);

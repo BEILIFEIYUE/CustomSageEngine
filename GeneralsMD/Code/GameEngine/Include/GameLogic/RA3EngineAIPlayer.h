@@ -17,7 +17,7 @@
 */
 
 // RA3EngineAIPlayer.h ////////////////////////////////////////////////////////////////////////////
-// OpenCNC: the engine's computer players as SAGE 2.0 / Red Alert 3 1.12 has them (AIPlayer: 815790, vtable C5A048; AISkirmishPlayer:
+// CustomSageEngine: the engine's computer players as SAGE 2.0 / Red Alert 3 1.12 has them (AIPlayer: 815790, vtable C5A048; AISkirmishPlayer:
 // 815F30, vtable C5A0C0), on the neutral AIPlayer. Every computer player has one of them, also beside the game's own skirmish AI
 // (RA3AIPlayer), which is another object (SkirmishAI.h).
 //
@@ -30,7 +30,7 @@
 //   the map's teams 834530 choice, 807360 whether, 7F8470 / 7F8300 with what, 8280A0 queued, 82F5A0 manned, 8229F0 trained,
 //                   82E310 a unit comes, 828560 complete or given up, 822B90 started
 //
-// GGC_RA3_ENGINE_AI_OLD=1 or GGC_RA3_TEAM_BUILD_OLD=1 (or GGC_CC3_ENGINE_AI_OLD=1 on non-RA3 SAGE 2.0 games):
+// CSE_RA3_ENGINE_AI_OLD=1 or CSE_RA3_TEAM_BUILD_OLD=1 (or CSE_CC3_ENGINE_AI_OLD=1 on non-RA3 SAGE 2.0 games):
 // the classes of RA3EngineAIPlayerOld.h instead (SkirmishAI::createEngineAI)
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -89,7 +89,7 @@ public:
 	virtual void buildSpecificAITeam( TeamPrototype *teamProto, Bool priorityBuild ) override;
 	virtual Bool isSkirmishAI() override { return TRUE; }
 	virtual Bool isMakingTeam( const Team *team ) const override;
-	/// (75D6A0, 790A90) a unit made for a team has its upgrades and its rank as the team begins. GGC_RA3_TEAM_GIFTS_OLD=1: none
+	/// (75D6A0, 790A90) a unit made for a team has its upgrades and its rank as the team begins. CSE_RA3_TEAM_GIFTS_OLD=1: none
 	virtual void giveOrdered( Object *unit ) override;
 	virtual void xferOrdered( Xfer *xfer, XferVersion version ) override;
 	virtual Bool getBaseCenter( Coord3D *pos ) const override { *pos = m_baseCenter; return m_baseCenterSet; }
@@ -132,7 +132,7 @@ protected:
 	Lack lackFor( TeamPrototype *proto, Bool idleFactory ) const;
 	Bool canRecruit( TeamPrototype *proto ) const;		///< the least it needs is there already, or an idle factory and the money for the rest
 	Int countRecruits( const ThingTemplate *thing ) const;
-	/// the nearest one a team may take over, no farther than reach from there. GGC_RA3_TEAM_RECRUIT_OLD=1: Team::tryToRecruit
+	/// the nearest one a team may take over, no farther than reach from there. CSE_RA3_TEAM_RECRUIT_OLD=1: Team::tryToRecruit
 	Object *recruitNear( Team *team, const ThingTemplate *thing, const Coord3D &from, Real reach ) const;
 	Object *factoryFor( const ThingTemplate *thing, Bool busyOK ) const;	///< any of the player's, an idle one first
 	void manTeams();									///< recruits and trains for all that are queued
@@ -143,7 +143,7 @@ protected:
 	Bool starts( QueuedTeam *team );				///< (822B90) ... the same, of those that gather
 	void toReady( QueuedTeam *team );
 	/// the map gives it something to do: a team with a production condition or that is kept filled, or one being made.
-	/// GGC_RA3_ENGINE_AI_IDLE_OLD=1: always
+	/// CSE_RA3_ENGINE_AI_IDLE_OLD=1: always
 	Bool hasWork() const;
 };
 

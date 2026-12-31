@@ -6,9 +6,9 @@
 # the middle, hurt it too, about 267: the r47 trace t47q-b, E3, BOMB-12 closed; the 1st, 100 off, hurt nothing).
 # The Kirov flies at an enemy Soviet power plant (1000; 500 a bomb) from 330 off once it is up: its
 # first bomb at 100 (its turret's BlindFireDistance), then one every 14-17 frames.
-# GGC_RA3_BOMB_FALL_OLD=1 (as before: the bombs home on their target): the plant dies when the 2nd bomb lands.
-# Lines marked (cal): the frames of the calibration run (E169 e169cal, 12-06; the bombs' drops: GGC_RA3_EFFECTS=2's "falls from").
-# (E232 12-12, L6 BLINDFIRE_NORANGE: R49-05 / R49T-1 / R49T-4, R50-31 / R50A-18, E3; r27 D S-5b (b), E1) with GGC_RA3_BLINDFIRE_NORANGE_OLD
+# CSE_RA3_BOMB_FALL_OLD=1 (as before: the bombs home on their target): the plant dies when the 2nd bomb lands.
+# Lines marked (cal): the frames of the calibration run (E169 e169cal, 12-06; the bombs' drops: CSE_RA3_EFFECTS=2's "falls from").
+# (E232 12-12, L6 BLINDFIRE_NORANGE: R49-05 / R49T-1 / R49T-4, R50-31 / R50A-18, E3; r27 D S-5b (b), E1) with CSE_RA3_BLINDFIRE_NORANGE_OLD
 # unset the Kirov's BlindFire shot is not range tested: its first bomb in the frame it comes within 100 (logic 254, 98.2 off the plant's
 # middle; it hurts nothing), then logic 269 / 285 / 301 / 316 (e232kk1); the plant dead 22 frames after the 4th (t 321), as t24's
 # (6297 / 6314 / 6329 / 6344 / 6358, dead 6366 = the 4th + 22). Line 32 (t 320 alive, red since E169) is now green; its other values
@@ -33,17 +33,17 @@ every 3: report kv pp
 # drop 301 + 22; t24: the 4th's + 22); the lines below off that edge: alive at t 320, dead at t 323.
 # =1: the bombs home on
 # it, dead when the second lands (logic 304 = t 302).
-303: ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive
-303: ifr4old GGC_RA3_BOMB_FALL_OLD expect pp dead
-320: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive   # (E232: the 4th bomb (logic 301) + 22 = t 321, as t24's 4th + 22)
-322: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD report pp
+303: ifr4new CSE_RA3_BOMB_FALL_OLD expect pp alive
+303: ifr4old CSE_RA3_BOMB_FALL_OLD expect pp dead
+320: ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect pp alive   # (E232: the 4th bomb (logic 301) + 22 = t 321, as t24's 4th + 22)
+322: ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD report pp
 # (164, 12-26) (t24: dead 22 frames after the 4th bomb; which frame that is hangs on the 14 to 17 frames drawn between two: 321 with the draws of 12-12, 322 or
 # 323 with those of 12-26; asked at 323)
-321: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive
-322: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp dead
-318: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive   # (E232, =1 as before: the 3rd real bomb (logic 299) + 22 = t 319)
-319: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp dead
-319: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive
-320: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4old GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp dead
+321: ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4old CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect pp alive
+322: ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4old CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect pp dead
+318: ifr4old CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect pp alive   # (E232, =1 as before: the 3rd real bomb (logic 299) + 22 = t 319)
+319: ifr4old CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect pp dead
+319: ifr4old CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4old CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect pp alive
+320: ifr4old CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4old CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect pp dead
 323: expect pp dead
 451: quit

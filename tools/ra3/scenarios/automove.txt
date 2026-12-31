@@ -3,7 +3,7 @@
 # one. The selection template for three is 2Wide (MaxUnitsSelected 4); cells as big as the biggest unit in 20-unit
 # steps (a Guardian: 40) with ColumnPadding / RowPadding 20; facing from their centre to the place (east): the front
 # row two abreast across the way, 60 apart, the third 60 behind. The units swap to make the ways shorter: the middle
-# one goes behind. Before (GGC_RA3_AUTOFORM_OLD=1): the engine's group move.
+# one goes behind. Before (CSE_RA3_AUTOFORM_OLD=1): the engine's group move.
 # Map: -ra3skirmish map_mp_2_feasel1 (anchor: the flat grass north of the first start position's bay, as stances.txt);
 # without graphics: -headless -noFPSLimit.
 

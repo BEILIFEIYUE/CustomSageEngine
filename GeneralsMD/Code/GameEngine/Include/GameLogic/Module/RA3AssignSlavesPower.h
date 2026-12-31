@@ -22,7 +22,7 @@ class Waypoint;
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E215 12-08, the 12-07 order's 9-2b ASSIGN_SLAVES: R48B-1 asl48 1 / 5; the module C3B298, its doSpecialPowerAtObject
+/** CustomSageEngine (rules 4, E215 12-08, the 12-07 order's 9-2b ASSIGN_SLAVES: R48B-1 asl48 1 / 5; the module C3B298, its doSpecialPowerAtObject
 	7C6920, E1) Red Alert 3's AssignSlavesTargetObjectSpecialPower: the factories' Repair Vehicle button (SpecialPower_TargetedRepairVehicle).
 	At a vehicle: the power as any (its recharge; the original goes on whether it went off or not), then each living slave of its
 	object's first SpawnBehavior (in its list's order) with an RA3AttachUpdate is told to take that one (RA3AttachUpdate::ra3Assign, 73B5E0:
@@ -30,7 +30,7 @@ class Waypoint;
 	assigned way, and that update no look of its own). The
 	original's bugs, copied (R48B-1a): one turned down (whole, out of range) leaves TARGETED_FOR_REPAIR on it (B-ASL-1); one its Filter
 	turns down (an enemy's) is kept and the slave looks for no other while it is there (B-ASL-2); one attached to A told to take B keeps
-	A's statuses and B gets no ParentStatusAttached (B-ASL-3). Imported only with GGC_RA3_ASSIGN_SLAVES_OLD unset; not rules 4: nothing at
+	A's statuses and B gets no ParentStatusAttached (B-ASL-3). Imported only with CSE_RA3_ASSIGN_SLAVES_OLD unset; not rules 4: nothing at
 	all (the HEAD's: no module) */
 //-------------------------------------------------------------------------------------------------
 class RA3AssignSlavesPower : public RA3SpecialPowerModule
@@ -42,7 +42,7 @@ public:
 	RA3AssignSlavesPower( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	/// a Red Alert 3 game of rules 4 and GGC_RA3_ASSIGN_SLAVES_OLD not 1
+	/// a Red Alert 3 game of rules 4 and CSE_RA3_ASSIGN_SLAVES_OLD not 1
 	static Bool ra3On();
 
 	virtual void doSpecialPowerAtObject( Object *obj, UnsignedInt commandOptions ) override;

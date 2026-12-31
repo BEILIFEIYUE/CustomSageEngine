@@ -18,7 +18,7 @@
 # (ModelConditionAudioLoopClientBehavior: RA3AudioLoopClientUpdate).
 # expect <unit> sound|nosound <kind>: the unit asked for it since the start (one of its sounds by kind, or an audio
 # event); expect sounds valid: every sound of every object is an audio event the engine has, with something to play.
-# GGC_RA3_SOUNDS=1: every sound asked for, in the log.
+# CSE_RA3_SOUNDS=1: every sound asked for, in the log.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 
@@ -51,8 +51,8 @@ every 60: report rt h1 na rt2 gd c1 c2 rw cc c3 c4
 # attacking: in battle (while still speaking the t=10 VoiceSelect ~0.67s ago, 0x87C1D0 -> 0x5045E0 suppresses re-select voice)
 15: rt attack h1
 30: rt voice select
-32: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect rt nosound VoiceSelectBattle
-32: ifr4old GGC_RA3_AUDIO_ENGINE_OLD expect rt sound VoiceSelectBattle
+32: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect rt nosound VoiceSelectBattle
+32: ifr4old CSE_RA3_AUDIO_ENGINE_OLD expect rt sound VoiceSelectBattle
 32: expect rt nosound VoiceSelectUnderFire
 35: rt stop
 # hurt by the Hammer tank: under fire; told to move away with it near: retreating
@@ -63,8 +63,8 @@ every 60: report rt h1 na rt2 gd c1 c2 rw cc c3 c4
 92: expect rt sound VoiceSelectUnderFire
 95: rt voice move near rt -100 0
 # (174) only back to the base (87AA70 -> 87A8F0: the CampnessValue of his buildings about where it stands and where it goes; E1): there is none
-97: ifr4new GGC_RA3_VOICE_PICK_OLD expect rt nosound VoiceRetreat
-97: ifr4old GGC_RA3_VOICE_PICK_OLD expect rt sound VoiceRetreat
+97: ifr4new CSE_RA3_VOICE_PICK_OLD expect rt nosound VoiceRetreat
+97: ifr4old CSE_RA3_VOICE_PICK_OLD expect rt sound VoiceRetreat
 100: h1 stop
 # on the water: the Riptide's other voices and sounds (its start sound at 160, by rules 4 at 178: the native move turns in place first, 37, and 86 plays it as it sets off)
 20: rw move at 330 2250
@@ -77,30 +77,30 @@ every 60: report rt h1 na rt2 gd c1 c2 rw cc c3 c4
 # later: attack-move; to the sea (west of the bay)
 260: rt voice attackmove near rt 100 0
 # (174) only with an enemy in sight, or near the place, that is out of its reach from here (87C1D0, 821240, 878E60 -> 7AE610; E1)
-262: ifr4new GGC_RA3_VOICE_PICK_OLD expect rt nosound VoiceAttackAfterMoving
-262: ifr4old GGC_RA3_VOICE_PICK_OLD expect rt sound VoiceAttackAfterMoving
+262: ifr4new CSE_RA3_VOICE_PICK_OLD expect rt nosound VoiceAttackAfterMoving
+262: ifr4old CSE_RA3_VOICE_PICK_OLD expect rt sound VoiceAttackAfterMoving
 265: rt voice move at 350 2000
 # while still speaking the t=260 order response (~0.20s ago), 0x87C1D0 -> 0x5045E0 suppresses new order voice
-267: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect rt nosound VoiceMoveLandToWater
-267: ifr4old GGC_RA3_AUDIO_ENGINE_OLD expect rt sound VoiceMoveLandToWater
+267: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect rt nosound VoiceMoveLandToWater
+267: ifr4old CSE_RA3_AUDIO_ENGINE_OLD expect rt sound VoiceMoveLandToWater
 # Natasha at a Riptide
 270: na voice attack rt2
 272: expect na sound VoiceAttackUnit_AlliedAntiInfantryVehicle
 273: na voice ability RA3_SpecialPower_PilotSnipe
-274: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect na nosound SOV_Natasha_VoiceAttackPilotSnipe
-274: ifr4old GGC_RA3_AUDIO_ENGINE_OLD expect na sound SOV_Natasha_VoiceAttackPilotSnipe
+274: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect na nosound SOV_Natasha_VoiceAttackPilotSnipe
+274: ifr4old CSE_RA3_AUDIO_ENGINE_OLD expect na sound SOV_Natasha_VoiceAttackPilotSnipe
 # once both finish speaking (~3s later), both order voices play normally
-358: ifr4new GGC_RA3_AUDIO_ENGINE_OLD rt voice move at 350 2000
-358: ifr4new GGC_RA3_AUDIO_ENGINE_OLD na voice ability RA3_SpecialPower_PilotSnipe
-362: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect rt sound VoiceMoveLandToWater
-362: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect na sound SOV_Natasha_VoiceAttackPilotSnipe
+358: ifr4new CSE_RA3_AUDIO_ENGINE_OLD rt voice move at 350 2000
+358: ifr4new CSE_RA3_AUDIO_ENGINE_OLD na voice ability RA3_SpecialPower_PilotSnipe
+362: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect rt sound VoiceMoveLandToWater
+362: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect na sound SOV_Natasha_VoiceAttackPilotSnipe
 273: sr ability RA3_SpecialPower_TeslaNova
 330: expect sr sound SOV_Stingray_TeslaSurge
 # weapons' sounds (and c4 selected in battle while not already speaking plays VoiceSelectBattle)
 300: c4 attack c3
 280: cc attack c3
-320: ifr4new GGC_RA3_AUDIO_ENGINE_OLD c4 voice select
-322: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect c4 sound VoiceSelectBattle
+320: ifr4new CSE_RA3_AUDIO_ENGINE_OLD c4 voice select
+322: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect c4 sound VoiceSelectBattle
 360: expect c4 sound SOV_Conscript_GunFireMS
 360: expect cc sound ALL_Cryocopter_CryobeamFire
 # a conscript dies

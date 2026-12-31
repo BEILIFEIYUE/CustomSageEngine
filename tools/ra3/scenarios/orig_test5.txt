@@ -5,7 +5,7 @@
 # superweapons (f9085, f9314), ships from f10136. His commands from the replay (tools/ra3/ra3orig.py:
 # tools/ra3/ref/test5_orders.txt) at their original frames; the ids: tools/ra3/ref/test5_ids.txt, the map's:
 # tools/ra3/ref/feasel1_mapids_1p.txt. Start money 40000.
-# Map: -ra3skirmish map_mp_2_feasel1, windowed; GGC_RA3_ORIG_SHOTS=<n>: a picture every n logic frames.
+# Map: -ra3skirmish map_mp_2_feasel1, windowed; CSE_RA3_ORIG_SHOTS=<n>: a picture every n logic frames.
 timebase: 15
 messages: on
 faction: Japan

@@ -36,8 +36,8 @@ RA3UnitUnpackUpdate::~RA3UnitUnpackUpdate() {}
 
 Bool RA3UnitUnpackUpdate::isUnitUnpack() const
 {
-	return !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
-	       !(GGC_LOGIC_ENV("GGC_RAU_UNIT_UNPACK_OLD") && GGC_LOGIC_ENV("GGC_RAU_UNIT_UNPACK_OLD")[0] == '1');
+	return !(CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD") && CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD")[0] == '1') &&
+	       !(CSE_LOGIC_ENV("CSE_RAU_UNIT_UNPACK_OLD") && CSE_LOGIC_ENV("CSE_RAU_UNIT_UNPACK_OLD")[0] == '1');
 }
 
 void RA3UnitUnpackUpdate::crc( Xfer *xfer ) { RA3StructureUnpackUpdate::crc( xfer ); }

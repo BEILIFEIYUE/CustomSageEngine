@@ -24,7 +24,7 @@
 #include "Common/CRCDebug.h"
 #include "Common/GameState.h"
 #include "Common/GameUtility.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/Player.h"
 #include "Common/RA3Player.h"
 #include "Common/Radar.h"
@@ -70,11 +70,11 @@
 #include "GameLogic/RA3Scripts.h"
 
 //-------------------------------------------------------------------------------------------------
-/// Red Alert 3's own steps (7BA770, 723F50, 7898A0, 7993D0, 6F48F0 and what they call); GGC_RA3_PRODUCTION_STEPS_OLD=1, Command &
+/// Red Alert 3's own steps (7BA770, 723F50, 7898A0, 7993D0, 6F48F0 and what they call); CSE_RA3_PRODUCTION_STEPS_OLD=1, Command &
 /// Conquer 3 and Kane's Wrath: RA3ProductionUpdateOld.inl
 static Bool ownStepsOn()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PRODUCTION_STEPS_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_PRODUCTION_STEPS_OLD" );
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -83,10 +83,10 @@ static Bool hasKind( const ThingTemplate *what, const char *kind )
 	return RA3GameObjectTemplate::isNamedKindOf( what, kind );
 }
 
-/// (723F50, 7898A0, E1: 6DA710) "productionStarted" is said for the first one of an empty queue only. GGC_RA3_PRODUCTION_VOICE_OLD=1: for each
+/// (723F50, 7898A0, E1: 6DA710) "productionStarted" is said for the first one of an empty queue only. CSE_RA3_PRODUCTION_VOICE_OLD=1: for each
 static Bool saysStarted( Bool queueEmpty )
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PRODUCTION_VOICE_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_PRODUCTION_VOICE_OLD" );
 	return queueEmpty || ( old != nullptr && old[0] == '1' );
 }
 
@@ -234,7 +234,7 @@ std::vector<RA3ProductionUpdate *> RA3ProductionUpdate::queuesOf( const Object *
 	RA3ProductionUpdate *first = of( const_cast<Object *>( obj ) );
 	if ( first == nullptr )
 		return all;
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_QUEUE_BY_TYPE_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_QUEUE_BY_TYPE_OLD" );
 	if ( !Sage::isRedAlert3Family() || ( old != nullptr && old[0] == '1' ) )
 	{
 		all.push_back( first );
@@ -340,26 +340,26 @@ RA3ConstructionQueue *RA3ProductionUpdate::constructionQueueOf( const Object *ob
 
 Bool RA3ProductionUpdate::paysAsBuilt( const Object *factory )
 {
-	const Bool payOld = GGC_LOGIC_ENV( "GGC_RA3_PAY_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_PAY_OLD" )[0] == '1';
-	return !payOld && factory && OpenCNCRules::ruleSetOf( factory ) == OpenCNCRules::RULESET_RA3;
+	const Bool payOld = CSE_LOGIC_ENV( "CSE_RA3_PAY_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_PAY_OLD" )[0] == '1';
+	return !payOld && factory && CustomSageRules::ruleSetOf( factory ) == CustomSageRules::RULESET_RA3;
 }
 
 Bool RA3ProductionUpdate::upgradePaysAsBuilt( const Object *factory )
 {
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_UPGRADE_PAY_OLD" );
+	const char *v = CSE_LOGIC_ENV( "CSE_RA3_UPGRADE_PAY_OLD" );
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' ) && factory &&
-		OpenCNCRules::ruleSetOf( factory ) == OpenCNCRules::RULESET_RA3;
+		CustomSageRules::ruleSetOf( factory ) == CustomSageRules::RULESET_RA3;
 }
 
 Bool RA3ProductionUpdate::holdByType()
 {
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_PROD_HOLD_SKIP_OLD" );
+	const char *v = CSE_LOGIC_ENV( "CSE_RA3_PROD_HOLD_SKIP_OLD" );
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 static Bool ra3JustBuiltHeldOn()
 {
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_JUSTBUILT_HELD_OLD" );
+	const char *v = CSE_LOGIC_ENV( "CSE_RA3_JUSTBUILT_HELD_OLD" );
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
@@ -367,13 +367,13 @@ static Bool ra3SpawnProduceFadeOn()
 {
 	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
 		return FALSE;
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_SPAWN_PRODUCE_FADE_OLD" );
+	const char *v = CSE_LOGIC_ENV( "CSE_RA3_SPAWN_PRODUCE_FADE_OLD" );
 	return !( v != nullptr && v[0] == '1' );
 }
 
 static void ra3GiveProduceXP( const RA3ProductionUpdateModuleData *d, Object *factory, Int amount )
 {
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_VET_PRODUCE_XP_OLD" );
+	const char *v = CSE_LOGIC_ENV( "CSE_RA3_VET_PRODUCE_XP_OLD" );
 	if ( !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
 		return;
 	if ( d == nullptr || d->m_giveNoXP || factory == nullptr || amount <= 0 )
@@ -400,10 +400,10 @@ RA3ProductionUpdate::RA3ProductionUpdate( Thing *thing, const ModuleData *module
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_QUEUE_LEAVE_OLD=1 (and with the older steps): what leaves a queue is gone at once, and the computer player is not told of it
+/// CSE_RA3_QUEUE_LEAVE_OLD=1 (and with the older steps): what leaves a queue is gone at once, and the computer player is not told of it
 Bool RA3ProductionUpdate::leavesLate()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_QUEUE_LEAVE_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_QUEUE_LEAVE_OLD" );
 	return ownStepsOn() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -785,7 +785,7 @@ void RA3ProductionUpdate::cancelAllUnitsOfType( const ThingTemplate *unitType )
 //-------------------------------------------------------------------------------------------------
 static Bool ra3DoorTruncOn()
 {
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_DOOR_TRUNC_OLD" );
+	const char *v = CSE_LOGIC_ENV( "CSE_RA3_DOOR_TRUNC_OLD" );
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
@@ -871,31 +871,31 @@ Bool RA3ProductionUpdate::doorStandsOpenFor( Int exitDoor, UnsignedInt now )
 //-------------------------------------------------------------------------------------------------
 static Bool ra3DepQueueCancelOn()
 {
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_DEP_QUEUE_CANCEL_OLD" );
+	const char *v = CSE_LOGIC_ENV( "CSE_RA3_DEP_QUEUE_CANCEL_OLD" );
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 static Bool ra3UpgradeFloatSumOn()
 {
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_PROD_FLOATSUM_OLD" );
+	const char *v = CSE_LOGIC_ENV( "CSE_RA3_PROD_FLOATSUM_OLD" );
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 static Bool ra3UnitFloatSumOn()
 {
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_UNIT_FLOATSUM_OLD" );
+	const char *v = CSE_LOGIC_ENV( "CSE_RA3_UNIT_FLOATSUM_OLD" );
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 static Bool ra3AttrModProductionOn()
 {
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_ATTRMOD_PRODUCTION_OLD" );
+	const char *v = CSE_LOGIC_ENV( "CSE_RA3_ATTRMOD_PRODUCTION_OLD" );
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 static Bool ra3DepQueueTailOn()
 {
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_DEP_QUEUE_TAIL_OLD" );
+	const char *v = CSE_LOGIC_ENV( "CSE_RA3_DEP_QUEUE_TAIL_OLD" );
 	return ra3DepQueueCancelOn() && !( v != nullptr && v[0] == '1' );
 }
 
@@ -905,8 +905,8 @@ static Int ra3UnitDepCode( const Player *player, const Object *factory, const Th
 	if ( dep == nullptr || dep->isEmpty() )
 		return 0;
 	// (4E2C10, 4DEA60, E1) what it needs of upgrades before its buildings: one whose tech building is out of work waits (6), whatever else is missing.
-	// GGC_RA3_DEP_CODE_ORDER_OLD=1: the buildings first, as before
-	const char *orderOld = GGC_LOGIC_ENV( "GGC_RA3_DEP_CODE_ORDER_OLD" );
+	// CSE_RA3_DEP_CODE_ORDER_OLD=1: the buildings first, as before
+	const char *orderOld = CSE_LOGIC_ENV( "CSE_RA3_DEP_CODE_ORDER_OLD" );
 	if ( Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( orderOld != nullptr && orderOld[0] == '1' ) )
 		return dep->evaluate( factory, player );
 	for ( const AsciiString &reqName : dep->getRequiredObjects() )
@@ -1000,7 +1000,7 @@ Int RA3ProductionUpdate::conditionCodeOf( const Object *factory, const ThingTemp
 	return ra3UnitDepCode( factory->getControllingPlayer(), factory, what );
 }
 
-/// 8451F0 (E1): allowed by the scripts, and of a UNIQUE_UNIT there is none yet (844DF0 with 1 and 0: whatever lives counts). GGC_RA3_UNIQUE_COUNT_OLD=1:
+/// 8451F0 (E1): allowed by the scripts, and of a UNIQUE_UNIT there is none yet (844DF0 with 1 and 0: whatever lives counts). CSE_RA3_UNIQUE_COUNT_OLD=1:
 /// only a building, and one that works
 Bool RA3ProductionUpdate::mayBuildNow( const Object *factory, const ThingTemplate *what )
 {
@@ -1010,7 +1010,7 @@ Bool RA3ProductionUpdate::mayBuildNow( const Object *factory, const ThingTemplat
 	if ( !player->allowedToBuild( what ) )
 		return FALSE;
 	Int there = 0;
-	const char *countOld = GGC_LOGIC_ENV( "GGC_RA3_UNIQUE_COUNT_OLD" );
+	const char *countOld = CSE_LOGIC_ENV( "CSE_RA3_UNIQUE_COUNT_OLD" );
 	if ( Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( countOld != nullptr && countOld[0] == '1' ) )
 		return !hasKind( what, "UNIQUE_UNIT" ) || !RA3Player::of( player )->ownsAny( what );
 	if ( hasKind( what, "UNIQUE_UNIT" ) )
@@ -1038,10 +1038,10 @@ Int RA3ProductionUpdate::framesFor( const RA3ProductionEntry *entry ) const
 		: framesAt( getObject(), entry->m_ra3UpgradeToResearch->calcTimeToBuild( getObject()->getControllingPlayer() ) );
 }
 
-/// 70F440 (E1): MiscEvaEvents' BuildQueuePausedDueToFunds, to the player who watches. GGC_RA3_EVA_FUNDS_OLD=1: nothing said, as before
+/// 70F440 (E1): MiscEvaEvents' BuildQueuePausedDueToFunds, to the player who watches. CSE_RA3_EVA_FUNDS_OLD=1: nothing said, as before
 void RA3ProductionUpdate::sayNoMoney( const Player *player )
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_EVA_FUNDS_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_EVA_FUNDS_OLD" );
 	if ( !Sage::tiberiumGame() && RA3Eva::get() != nullptr && player == rts::getObservedOrLocalPlayer() && !( old != nullptr && old[0] == '1' ) )
 		RA3Eva::get()->playRA3Misc( "BuildQueuePausedDueToFunds" );
 }
@@ -1178,11 +1178,11 @@ void RA3ProductionUpdate::tellFinished( const RA3ProductionEntry *entry )
 }
 
 /// (86BE10: the command bar and the radar hear of an upgrade that is done, A8B430 and B18A90, E1) one of the local player's: its message, its
-/// announcement, its two sounds, a point on the radar. Then its UpgradeFX. GGC_RA3_UPGRADE_SHOWN_OLD=1: the announcement only, and only for a
+/// announcement, its two sounds, a point on the radar. Then its UpgradeFX. CSE_RA3_UPGRADE_SHOWN_OLD=1: the announcement only, and only for a
 /// PLAYER upgrade
 static Bool showsResearched()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_UPGRADE_SHOWN_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_UPGRADE_SHOWN_OLD" );
 	return !( old != nullptr && old[0] == '1' );
 }
 
@@ -1273,8 +1273,8 @@ void RA3ProductionUpdate::makeUnit( RA3ProductionEntry *entry, ExitInterface *ex
 	}
 	if ( placed && RA3Pathfinder::get() != nullptr )
 		RA3Pathfinder::get()->ra3ClaimBirthPlace( unit, at );		// (7BAFF9: 73E390 is given the place)
-	// (7BA770, E1) made with status 149: on till it is out on its path (7F5C30) or takes off (8006A0). GGC_RA3_MADE149_OLD=1: not, as before
-	const char *no149 = GGC_LOGIC_ENV("GGC_RA3_MADE149_OLD");
+	// (7BA770, E1) made with status 149: on till it is out on its path (7F5C30) or takes off (8006A0). CSE_RA3_MADE149_OLD=1: not, as before
+	const char *no149 = CSE_LOGIC_ENV("CSE_RA3_MADE149_OLD");
 	if ( Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( no149 != nullptr && no149[0] == '1' ) )
 		RA3WeaponStatuses::set( unit, "IS_MOVING_TO_RALLY_POINT", TRUE );
 	if ( RA3ObjectExtension::purchasePriceOn() )
@@ -1406,7 +1406,7 @@ void RA3ProductionUpdate::addToProductionQueue( RA3ProductionEntry *production )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 7243D0 at once (GGC_RA3_QUEUE_LEAVE_OLD=1, the older steps, and as the building goes)
+/// 7243D0 at once (CSE_RA3_QUEUE_LEAVE_OLD=1, the older steps, and as the building goes)
 void RA3ProductionUpdate::removeFromProductionQueue( RA3ProductionEntry *production )
 {
 	countLeft( production );
@@ -1681,5 +1681,5 @@ void RA3ProductionUpdate::loadPostProcess()
 }
 
 //-------------------------------------------------------------------------------------------------
-// GGC_RA3_PRODUCTION_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+// CSE_RA3_PRODUCTION_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
 #include "RA3ProductionUpdateOld.inl"

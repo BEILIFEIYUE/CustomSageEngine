@@ -15,11 +15,11 @@ faction: Soviet Allies
 3: protocol PlayerTech_Soviet_DesolatorBomb_Rank1
 8: expect spellbook canuse RA3_SpecialPower_DesolatorBomb_Level1
 20: spellbook ability RA3_SpecialPower_DesolatorBomb_Level1 near start 600 300 facing 0
-21: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber = 1
-198: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber = 1
-198: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber_Dying = 0
-199: ifr4new GGC_RA3_PP_CURVE_OLD ifr4old GGC_RA3_OCL_POWER_OLD expect objects SovietSupportBomber = 0
-200: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber = 0
-199: ifr4new GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber_Dying = 0
-199: ifr4old GGC_RA3_PP_CURVE_OLD expect objects SovietSupportBomber_Dying = 0
+21: ifr4new CSE_RA3_PP_CURVE_OLD expect objects SovietSupportBomber = 1
+198: ifr4new CSE_RA3_PP_CURVE_OLD expect objects SovietSupportBomber = 1
+198: ifr4new CSE_RA3_PP_CURVE_OLD expect objects SovietSupportBomber_Dying = 0
+199: ifr4new CSE_RA3_PP_CURVE_OLD ifr4old CSE_RA3_OCL_POWER_OLD expect objects SovietSupportBomber = 0
+200: ifr4new CSE_RA3_PP_CURVE_OLD expect objects SovietSupportBomber = 0
+199: ifr4new CSE_RA3_PP_CURVE_OLD expect objects SovietSupportBomber_Dying = 0
+199: ifr4old CSE_RA3_PP_CURVE_OLD expect objects SovietSupportBomber_Dying = 0
 210: quit

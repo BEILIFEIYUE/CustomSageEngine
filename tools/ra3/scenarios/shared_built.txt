@@ -1,5 +1,5 @@
 # shared_built (rules 4, E271 12-16, the fifth cycle's no. 7: SHARED_SYNC_BUILT / PP_SHAREDPAUSE; diag/e271/dl/s_e271.py;
-# GGC_RA3_SHARED_SYNC_BUILT_OLD, GGC_RA3_PP_SHAREDPAUSE_OLD; R52-38 = R52B-12 / -13 / -14, ppm52 + pp45, E2 + E1: a SHARED_SYNC power's
+# CSE_RA3_SHARED_SYNC_BUILT_OLD, CSE_RA3_PP_SHAREDPAUSE_OLD; R52-38 = R52B-12 / -13 / -14, ppm52 + pp45, E2 + E1: a SHARED_SYNC power's
 # entry is made by 720300 only (737EA0 a SPELL_BOOK's making, 737EC0 the waking of one with 134, 737EE0 the finish of one without); the
 # spell book's PlayerPowerManager makes none, holds the entry while it has sources of which none is usable (6E40E0 -> 83EBB0: + 1 a
 # frame), and takes it out when the last source leaves (74C990 -> 841F60)).
@@ -30,20 +30,20 @@ every 75: report pd pd2 pd3
 100: expect pd status UNDER_CONSTRUCTION
 100: expect pd notready RA3_SpecialPowerTelekineticProjectorDevice
 400: expect pd status UNDER_CONSTRUCTION
-400: ifr4new GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice = 0
-400: ifr4old GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice > 5
+400: ifr4new CSE_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice = 0
+400: ifr4old CSE_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice > 5
 470: expect pd nostatus UNDER_CONSTRUCTION
 470: expect power enough
 470: expect pd notready RA3_SpecialPowerTelekineticProjectorDevice
-470: ifr4new GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice < 1
-470: ifr4old GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice > 5
+470: ifr4new CSE_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice < 1
+470: ifr4old CSE_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice > 5
 # 2. held while its only source is underpowered (1300..1600, 299 held frames)
-1299: ifr4new GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice > 15
+1299: ifr4new CSE_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice > 15
 1300: pd disable UNDERPOWERED 300
 1301: expect pd disabled UNDERPOWERED
 1605: expect pd enabled UNDERPOWERED
-1605: ifr4new GGC_RA3_PP_SHAREDPAUSE_OLD ifr4new GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice < 17
-1605: ifr4old GGC_RA3_PP_SHAREDPAUSE_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice > 20
+1605: ifr4new CSE_RA3_PP_SHAREDPAUSE_OLD ifr4new CSE_RA3_SHARED_SYNC_BUILT_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice < 17
+1605: ifr4old CSE_RA3_PP_SHAREDPAUSE_OLD expect pd charged RA3_SpecialPowerTelekineticProjectorDevice > 20
 # 3. killed: the entry gone; built again: the countdown anew (TF2 = 2165)
 1700: pd kill
 # (174) the killed building leaves a soldier where it stood. With a friend there the core's way is not a straight line at once; clearing its place
@@ -56,8 +56,8 @@ every 75: report pd pd2 pd3
 1800: find pd2 JapanSuperWeaponAdvanced at 1295 2454
 1800: expect pd2 notready RA3_SpecialPowerTelekineticProjectorDevice
 2170: expect pd2 nostatus UNDER_CONSTRUCTION
-2170: ifr4new GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd2 charged RA3_SpecialPowerTelekineticProjectorDevice < 1
-2170: ifr4old GGC_RA3_SHARED_SYNC_BUILT_OLD expect pd2 charged RA3_SpecialPowerTelekineticProjectorDevice > 30
+2170: ifr4new CSE_RA3_SHARED_SYNC_BUILT_OLD expect pd2 charged RA3_SpecialPowerTelekineticProjectorDevice < 1
+2170: ifr4old CSE_RA3_SHARED_SYNC_BUILT_OLD expect pd2 charged RA3_SpecialPowerTelekineticProjectorDevice > 30
 # 4. two sources (pd2 + spawned pd3), one killed: the entry stays
 2500: spawn pd3 me JapanSuperWeaponAdvanced near start -300 1200 facing 0
 2510: expect power enough

@@ -82,7 +82,7 @@
 #include "GameLogic/TerrainLogic.h"
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (Red Alert 3, R5.12): the voice of a unit that answers an order by Red Alert 3's voice types (its data's
+// CustomSageEngine (Red Alert 3, R5.12): the voice of a unit that answers an order by Red Alert 3's voice types (its data's
 // AudioArrayVoice: the unit's named sounds, by type: VoiceSelect, VoiceSelectUnderFire...), the ones for the model's
 // conditions now where it has others for them (RA3SoundSelectorClientUpdate: the Riptide's on the water); nullptr to
 // keep the engine's choice. Under fire: hurt by an enemy within the last 3 s; retreating: told to move while under fire
@@ -198,8 +198,8 @@ private:
 
 static Bool ra3EnemyNear( const Object *obj, Real range )
 {
-	// (the original measures from the place it stands at to the edge of the other. GGC_RA3_VOICE_ENEMY_OLD=1: any enemy alive, from its own edge)
-	if( RA3SpecialPowerModule::ra3VoiceSwitch( GGC_LOGIC_ENV("GGC_RA3_VOICE_ENEMY_OLD") ) && !Sage::tiberiumGame() && obj->getControllingPlayer() != nullptr )
+	// (the original measures from the place it stands at to the edge of the other. CSE_RA3_VOICE_ENEMY_OLD=1: any enemy alive, from its own edge)
+	if( RA3SpecialPowerModule::ra3VoiceSwitch( CSE_LOGIC_ENV("CSE_RA3_VOICE_ENEMY_OLD") ) && !Sage::tiberiumGame() && obj->getControllingPlayer() != nullptr )
 	{
 		PartitionFilterVoiceEnemy enemy( obj );
 		PartitionFilter *one[] = { &enemy, nullptr };
@@ -294,8 +294,8 @@ static const AudioEventRTS *ra3SelectVoice( const Object *obj )
 	}
 	const AudioEventRTS *v = nullptr;
 	static const Int s_engaged = ModelConditionFlags::getSingleBitFromName( "ENGAGED" );
-	// (878BD0: 46, where drawing back asks with 44.) GGC_RA3_VOICE_BATTLE_OLD=1: any enemy in sight
-	static const char *const s_anyEnemy = getenv("GGC_RA3_VOICE_BATTLE_OLD");
+	// (878BD0: 46, where drawing back asks with 44.) CSE_RA3_VOICE_BATTLE_OLD=1: any enemy in sight
+	static const char *const s_anyEnemy = getenv("CSE_RA3_VOICE_BATTLE_OLD");
 	const Bool mayAttack = !Sage::tiberiumGame() && !( s_anyEnemy != nullptr && s_anyEnemy[0] == '1' );
 	if( draw != nullptr && s_engaged >= 0 && draw->getModelConditionFlags().test( (ModelConditionFlagType)s_engaged ) && ra3EnemyAt( obj, *obj->getPosition(), obj->getVisionRange(), mayAttack ) != nullptr )
 		v = ra3NamedVoice( obj, "VoiceSelectBattle" );
@@ -434,10 +434,10 @@ static const AudioEventRTS *ra3VoiceAsOriginal( const Object *obj, GameMessage::
 	}
 }
 
-/// GGC_RA3_VOICE_PICK_OLD=1 (and Command & Conquer 3, Kane's Wrath): as before
+/// CSE_RA3_VOICE_PICK_OLD=1 (and Command & Conquer 3, Kane's Wrath): as before
 static Bool ra3PicksVoiceAsOriginal()
 {
-	return RA3ObjectExtension::isNew( getenv("GGC_RA3_VOICE_PICK_OLD") );
+	return RA3ObjectExtension::isNew( getenv("CSE_RA3_VOICE_PICK_OLD") );
 }
 
 static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgType, const PickAndPlayInfo *info, const Object *target )
@@ -459,7 +459,7 @@ static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgTy
 		case GameMessage::MSG_SELECT_TEAM9:
 		case GameMessage::MSG_CREATE_SELECTED_GROUP:
 		{
-			const char *visOld = GGC_LOGIC_ENV( "GGC_RA3_CLIENT_VISUAL_1B2_OLD" );
+			const char *visOld = CSE_LOGIC_ENV( "CSE_RA3_CLIENT_VISUAL_1B2_OLD" );
 			const Bool useTimeout = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!( visOld && visOld[0] == '1' );
 			Drawable *draw = obj ? obj->getDrawable() : nullptr;
@@ -482,8 +482,8 @@ static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgTy
 		case GameMessage::MSG_DO_MOVETO:
 		case GameMessage::MSG_DO_FORCEMOVETO:
 		case GameMessage::MSG_RA3_REVERSE_MOVE:
-			// (877870 reads the range from the data; GGC_RA3_VOICE_RETREAT_OLD=1: 500)
-			if( ra3UnderFire( obj ) && ra3EnemyNear( obj, RA3SpecialPowerModule::ra3VoiceSwitch( GGC_LOGIC_ENV("GGC_RA3_VOICE_RETREAT_OLD") )
+			// (877870 reads the range from the data; CSE_RA3_VOICE_RETREAT_OLD=1: 500)
+			if( ra3UnderFire( obj ) && ra3EnemyNear( obj, RA3SpecialPowerModule::ra3VoiceSwitch( CSE_LOGIC_ENV("CSE_RA3_VOICE_RETREAT_OLD") )
 					? RA3AudioSettings4::voiceEnemyRange() : 500.0f ) )
 				v = ra3NamedVoice( obj, "VoiceRetreat" );
 			// (an amphibious unit) from land into the water, or out of it
@@ -568,27 +568,27 @@ static const AudioEventRTS *ra3Voice( const Object *obj, GameMessage::Type msgTy
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (rules 4, P-F PF-10 UI-1; IDA round 33 R33-09, r33_results_B.md 2-1 .. 2-5, E1 + E2 + E3; round 34 D_p3 4): Red
+// CustomSageEngine (rules 4, P-F PF-10 UI-1; IDA round 33 R33-09, r33_results_B.md 2-1 .. 2-5, E1 + E2 + E3; round 34 D_p3 4): Red
 // Alert 3's move, attack move and force move on the ground go only if a selected unit can reach the point. A87170 asks the
 // selected drawables in turn (A9A710) and stops at the first that can; none can: no order at all -- the forbidden cursor,
 // no message, no voice (r31 T1: 6670 times, E3; the user's test19-2: the room closed by 22 power plants, F1). A9A710:
 // no object, a STRUCTURE, not mobile (717410) or no AI: skipped; the point not seen by the local player (our shroud not
 // CLEAR, off the map too): the owner of the point's cell of type 4 (690B30) is ignored when live and registered in partition
-// (E1 + E2: *(obj+248) != 0 in A9A710 / 735C90, GGC_RA3_UI_PLACE_QUEUE_R3_OLD); 7D1670's enclose veto (ra3UiEncloseVetoed,
-// GGC_RA3_UI_ENCLOSE_REACH_OLD); 796D50 -> 6AF940 = RA3Pathfinder::ra3QuickReach (6AF3A0 on the level-1 zones, which keep the
+// (E1 + E2: *(obj+248) != 0 in A9A710 / 735C90, CSE_RA3_UI_PLACE_QUEUE_R3_OLD); 7D1670's enclose veto (ra3UiEncloseVetoed,
+// CSE_RA3_UI_ENCLOSE_REACH_OLD); 796D50 -> 6AF940 = RA3Pathfinder::ra3QuickReach (6AF3A0 on the level-1 zones, which keep the
 // structures: what the hierarchical search asks too), with TransportShipLocomotorForUnitInteraction for ship garrisons.
-// Rules 4 (RA3Pathfinder::ra3Rules4Game); GGC_RA3_UI_REACH_OLD=1:
+// Rules 4 (RA3Pathfinder::ra3Rules4Game); CSE_RA3_UI_REACH_OLD=1:
 // Generals' test (the shroud passes; isQuickPathAvailable without the structures) for the cursor only and the order always
 // given, as before. Client only (no CRC); but an order refused is not in the replay
 static Bool ra3UiReachOn()
 {
-	static const Bool old = getenv("GGC_RA3_UI_REACH_OLD") && getenv("GGC_RA3_UI_REACH_OLD")[0] == '1';
+	static const Bool old = getenv("CSE_RA3_UI_REACH_OLD") && getenv("CSE_RA3_UI_REACH_OLD")[0] == '1';
 	return !old && TheGlobalData->m_ra3Only && TheAI != nullptr && TheAI->pathfinder() != nullptr && RA3Pathfinder::ra3Rules4Game();
 }
 
 static Bool ra3UiEncloseReachOn()
 {
-	const char *v = getenv("GGC_RA3_UI_ENCLOSE_REACH_OLD");
+	const char *v = getenv("CSE_RA3_UI_ENCLOSE_REACH_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -641,12 +641,12 @@ static Bool ra3SelectionHasGroundOrNavalNonCloned()
 static Bool ra3SelectionCanReach( const Coord3D *pos )
 {
 	RA3Pathfinder *pf = RA3Pathfinder::get();
-	// OpenCNC (rules 4, E161 12-06, the playtest's issue 1: PT6-1; the user's 12-06 leave to lift the coordinator's 11-15 "the
+	// CustomSageEngine (rules 4, E161 12-06, the playtest's issue 1: PT6-1; the user's 12-06 leave to lift the coordinator's 11-15 "the
 	// interface makes no zone table") asked outside the logic's update, a level-1 table part the last zone rebuild left dirty (a
 	// structure put down or gone the frame before) is made now, the one the logic would make (RA3Pathfinder::RA3UiZoneScope). Before,
 	// the zone itself was compared: a point in another 16-cell block "not reached", the forbidden cursor and the order not sent,
-	// till a unit of the player's asked in the logic. GGC_RA3_UI_ZONEBUILD_OLD=1: as before
-	static const Bool zoneBuildOld = getenv("GGC_RA3_UI_ZONEBUILD_OLD") && getenv("GGC_RA3_UI_ZONEBUILD_OLD")[0] == '1';
+	// till a unit of the player's asked in the logic. CSE_RA3_UI_ZONEBUILD_OLD=1: as before
+	static const Bool zoneBuildOld = getenv("CSE_RA3_UI_ZONEBUILD_OLD") && getenv("CSE_RA3_UI_ZONEBUILD_OLD")[0] == '1';
 	RA3Pathfinder::RA3UiZoneScope zoneScope( !zoneBuildOld );
 	ObjectID ignore = INVALID_ID;
 	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
@@ -655,7 +655,7 @@ static Bool ra3SelectionCanReach( const Coord3D *pos )
 		const RA3Pathfinder::RA3Cell *c = pf->ra3Cell( (Int)( pos->x * 0.05f ), (Int)( pos->y * 0.05f ) );
 		if( c != nullptr && c->type == 4 && c->owner != INVALID_ID )
 		{
-			const char *uiR3Env = getenv("GGC_RA3_UI_PLACE_QUEUE_R3_OLD");
+			const char *uiR3Env = getenv("CSE_RA3_UI_PLACE_QUEUE_R3_OLD");
 			const Bool uiR3On = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(uiR3Env != nullptr && uiR3Env[0] == '1');
 			if( uiR3On )
 			{
@@ -700,14 +700,14 @@ static Bool ra3SelectionCanReach( const Coord3D *pos )
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (Red Alert 3, test10 T1): every selected unit dug in (Red Alert 3's IMMOBILE or IMMOBILE_ALLOW_ROTATE: the tank
+// CustomSageEngine (Red Alert 3, test10 T1): every selected unit dug in (Red Alert 3's IMMOBILE or IMMOBILE_ALLOW_ROTATE: the tank
 // busters in their holes). The original gives them no order on the ground (move, attack move, force attack or force move
 // there): the forbidden cursor, and no message (test10: the cursor was the forbidden one, the replay has no command); out
-// of the hole only by its toggle. GGC_RA3_IMMOBILE_CURSOR_OLD=1: given, as before (the move fails in the logic:
+// of the hole only by its toggle. CSE_RA3_IMMOBILE_CURSOR_OLD=1: given, as before (the move fails in the logic:
 // AIInternalMoveToState)
 static Bool ra3SelectionDugIn()
 {
-	static const Bool old = getenv("GGC_RA3_IMMOBILE_CURSOR_OLD") && getenv("GGC_RA3_IMMOBILE_CURSOR_OLD")[0] == '1';
+	static const Bool old = getenv("CSE_RA3_IMMOBILE_CURSOR_OLD") && getenv("CSE_RA3_IMMOBILE_CURSOR_OLD")[0] == '1';
 	if( old || !TheGlobalData->m_ra3Only )
 		return FALSE;
 	static const Int immobile = RA3WeaponStatuses::statusIndex( "IMMOBILE" );
@@ -741,7 +741,7 @@ static GameMessage::Type ra3DugInGroundOrder( const Coord3D *pos, CommandTransla
 //-------------------------------------------------------------------------------------------------
 static bool uiInputCamLetterboxOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(v != nullptr && v[0] == '1');
 }
@@ -816,7 +816,7 @@ public:
 	virtual void endWeighing() override { Object::setSeenTeam( nullptr, nullptr ); }
 	virtual Bool ignoresWorldClicks() const override
 	{
-		return rules4Switch( GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD") ) && RA3UI::worldCaptured();
+		return rules4Switch( CSE_LOGIC_ENV("CSE_RA3_UI_INPUT_CAM_LETTERBOX_OLD") ) && RA3UI::worldCaptured();
 	}
 	virtual Bool changeVeterancy( Object *obj, Bool up ) const override;
 
@@ -825,7 +825,7 @@ public:
 		return RA3InGameUI::cursorChainOn() &&
 			(TheInGameUI->isInForceAttackMode() || TheInGameUI->isInAttackMoveToMode() ||
 			 TheInGameUI->isInForceMoveToMode() || RA3InGameUI::get()->isInReverseMoveMode() ||
-			 (rules4Switch( GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD") ) && RA3InGameUI::get()->isInPlaceRallyPointMode()));
+			 (rules4Switch( CSE_LOGIC_ENV("CSE_RA3_TACTICAL_CMD_MODES_OLD") ) && RA3InGameUI::get()->isInPlaceRallyPointMode()));
 	}
 	virtual void setCursor( Mouse::MouseCursor cursor ) const override
 	{
@@ -840,13 +840,13 @@ public:
 		if (RA3InGameUI::cursorChainOn())
 			RA3InGameUI::get()->refreshWorldCursor();
 	}
-	/// OpenCNC (E262 12-14: the tester's report 8; the calibration e262c1: with the real mouse over a building or a unit the selection's
+	/// CustomSageEngine (E262 12-14: the tester's report 8; the calibration e262c1: with the real mouse over a building or a unit the selection's
 	/// hint's "Select" / arrow came after InGameUI's each-frame hook, the cursor was drawn) while a building is being placed (Red Alert
-	/// 3's ghost: RA3AimCursor::placing, never under GGC_RA3_PLACE_HIDE_POINTER_OLD=1) and the mouse is over the world: none here too
+	/// 3's ghost: RA3AimCursor::placing, never under CSE_RA3_PLACE_HIDE_POINTER_OLD=1) and the mouse is over the world: none here too
 	virtual Bool hidesPointer() const override { return RA3AimCursor::placing() && !RA3UI::mouseOverInterface(); }
 	virtual void onSelectionChanged() const override
 	{
-		if (rules4Switch( GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD") ))
+		if (rules4Switch( CSE_LOGIC_ENV("CSE_RA3_UI_SEL_CURSOR_OVERLAY_OLD") ))
 			RA3InGameUI::get()->refreshWorldCursor();
 	}
 
@@ -898,12 +898,12 @@ CommandXlatExtension &CommandXlatExtension::get()
 
 //-------------------------------------------------------------------------------------------------
 /// the one with the highest VoicePriority first; of several, the one nearest the listener (87C1D0, E1;
-/// GGC_RA3_VOICE_NEAREST_OLD=1: the first of them)
+/// CSE_RA3_VOICE_NEAREST_OLD=1: the first of them)
 const DrawableList *RA3CommandXlat::voiceOrder( const DrawableList *list, DrawableList &reordered ) const
 {
-	// (87C1D0 asks 5045E0 for each, E1) no answer at all while one of them is still speaking (GGC_RA3_VOICE_BUSY_OLD=1: only
+	// (87C1D0 asks 5045E0 for each, E1) no answer at all while one of them is still speaking (CSE_RA3_VOICE_BUSY_OLD=1: only
 	// the one that would answer counts)
-	if( rules4Switch( GGC_LOGIC_ENV("GGC_RA3_VOICE_BUSY_OLD") ) && !Sage::tiberiumGame() && TheAudio )
+	if( rules4Switch( CSE_LOGIC_ENV("CSE_RA3_VOICE_BUSY_OLD") ) && !Sage::tiberiumGame() && TheAudio )
 		for( DrawableListCIt it = list->begin(); it != list->end(); ++it )
 		{
 			const Object *one = (*it) ? (*it)->getObject() : nullptr;
@@ -914,7 +914,7 @@ const DrawableList *RA3CommandXlat::voiceOrder( const DrawableList *list, Drawab
 		return list;
 	Drawable *bestDraw = nullptr;
 	Int bestPri = -0x7fffffff;
-	const Coord3D *ear = rules4Switch( GGC_LOGIC_ENV("GGC_RA3_VOICE_NEAREST_OLD") ) && !Sage::tiberiumGame() && TheAudio ? TheAudio->getListenerPosition() : nullptr;
+	const Coord3D *ear = rules4Switch( CSE_LOGIC_ENV("CSE_RA3_VOICE_NEAREST_OLD") ) && !Sage::tiberiumGame() && TheAudio ? TheAudio->getListenerPosition() : nullptr;
 	Real bestDistSqr = 0.0f;
 	for( DrawableListCIt it = list->begin(); it != list->end(); ++it )
 	{
@@ -951,7 +951,7 @@ const DrawableList *RA3CommandXlat::voiceOrder( const DrawableList *list, Drawab
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad answers with a member's voice (its voices are its members': the
+/// CustomSageEngine (multi-game 1.3.4): a Command & Conquer 3 squad answers with a member's voice (its voices are its members': the
 /// squad has none), from where that member is
 Object *RA3CommandXlat::speakerOf( Object *obj ) const
 {
@@ -962,7 +962,7 @@ Object *RA3CommandXlat::speakerOf( Object *obj ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (multi-game 1.3.4): another player's Command & Conquer 3 squad (its box under the mouse): its member nearest
+/// CustomSageEngine (multi-game 1.3.4): another player's Command & Conquer 3 squad (its box under the mouse): its member nearest
 /// the point stands for it (the orders go to members: a unit shoots that one; a squad told to attack a member attacks
 /// the whole squad, RA3HordeContain)
 Bool RA3CommandXlat::refineTarget( const Coord3D *pos, Drawable *&draw, Object *&obj ) const
@@ -980,7 +980,7 @@ Bool RA3CommandXlat::refineTarget( const Coord3D *pos, Drawable *&draw, Object *
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, R5.12): by the special power itself
+/// CustomSageEngine (Red Alert 3, R5.12): by the special power itself
 Bool RA3CommandXlat::specialPowerVoice( Object *obj, const PickAndPlayInfo *info, const AudioEventRTS *&sound ) const
 {
 	const RA3PickAndPlayInfo *ra3Info = dynamic_cast<const RA3PickAndPlayInfo *>( info );
@@ -990,11 +990,11 @@ Bool RA3CommandXlat::specialPowerVoice( Object *obj, const PickAndPlayInfo *info
 		{
 			sound = &module->getInitiateSound();
 			// (87AFF0, E1) the unit's own line for the power, the one for being under attack first. The importer writes the ordinary one into the module as well:
-			// GGC_RA3_ABILITY_VOICE_HURRY_OLD=1: that one whenever there is one, so an Apollo called home under fire answered as at any time
+			// CSE_RA3_ABILITY_VOICE_HURRY_OLD=1: that one whenever there is one, so an Apollo called home under fire answered as at any time
 			if( RA3SpecialPowerModule::ra3ClickVoiceOn() )
 			{
 				const Bool none = sound->getEventName().isEmpty();
-				const AudioEventRTS *named = none || RA3SpecialPowerModule::ra3VoiceSwitch( GGC_LOGIC_ENV( "GGC_RA3_ABILITY_VOICE_HURRY_OLD" ) ) ? module->getNamedVoice( 0 ) : nullptr;
+				const AudioEventRTS *named = none || RA3SpecialPowerModule::ra3VoiceSwitch( CSE_LOGIC_ENV( "CSE_RA3_ABILITY_VOICE_HURRY_OLD" ) ) ? module->getNamedVoice( 0 ) : nullptr;
 				if( none || named != nullptr )
 					sound = named;
 			}
@@ -1011,7 +1011,7 @@ Bool RA3CommandXlat::specialPowerVoice( Object *obj, const PickAndPlayInfo *info
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, P-F PF-10 UI-1): a move, attack move or force move nobody selected can reach: no order, no voice
+/// CustomSageEngine (rules 4, P-F PF-10 UI-1): a move, attack move or force move nobody selected can reach: no order, no voice
 /// (A81EA0 not called: the click handler returns 1). The waypoint mode as before (the original's not read)
 Bool RA3CommandXlat::refusesMove( GameMessage::Type msgType, const Coord3D *pos ) const
 {
@@ -1021,7 +1021,7 @@ Bool RA3CommandXlat::refusesMove( GameMessage::Type msgType, const Coord3D *pos 
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, test10 T1): no order on the ground with all of them dug in
+/// CustomSageEngine (Red Alert 3, test10 T1): no order on the ground with all of them dug in
 Bool RA3CommandXlat::refusesGroundOrder( const Coord3D *pos, CommandTranslator::CommandEvaluateType type, GameMessage::Type &result ) const
 {
 	if( !ra3SelectionDugIn() )
@@ -1031,7 +1031,7 @@ Bool RA3CommandXlat::refusesGroundOrder( const Coord3D *pos, CommandTranslator::
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, P-F PF-10 UI-1): Red Alert 3's test (ra3SelectionCanReach): no pass for the shroud, the structures
+/// CustomSageEngine (rules 4, P-F PF-10 UI-1): Red Alert 3's test (ra3SelectionCanReach): no pass for the shroud, the structures
 /// in, no CLIFF locomotor case (6AF3A0 asks the surfaces); on an object taken as a move at its position
 Bool RA3CommandXlat::canReach( const Drawable *draw, const Coord3D *pos, Bool &reaches ) const
 {
@@ -1045,7 +1045,7 @@ Bool RA3CommandXlat::canReach( const Drawable *draw, const Coord3D *pos, Bool &r
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, P-F PF-10; Phase 3, 0xA8CF20): on such an object the reach is to its position, and at least one
+/// CustomSageEngine (rules 4, P-F PF-10; Phase 3, 0xA8CF20): on such an object the reach is to its position, and at least one
 /// selected local unit must not be AIR and must not have CLONED status
 Bool RA3CommandXlat::beginMoveToObject( const Drawable *draw )
 {
@@ -1059,10 +1059,10 @@ Bool RA3CommandXlat::beginMoveToObject( const Drawable *draw )
 //-------------------------------------------------------------------------------------------------
 /// (A827B0, A82720; 7776A0, E1) what he sees in the fog is a picture of the building as he last saw it, and the order says so: 1.12's holds the
 /// picture's number, which is the building's own, as an argument of another kind (5, an object's is 4). Its logic has every player's pictures and
-/// finds the place by it; ours has only the local player's, so the place goes with the order. GGC_RA3_FOG_ORDER_OLD=1: the number alone
+/// finds the place by it; ours has only the local player's, so the place goes with the order. CSE_RA3_FOG_ORDER_OLD=1: the number alone
 void RA3CommandXlat::noteTarget( GameMessage *msg, const Object *target ) const
 {
-	if( Sage::tiberiumGame() || !rules4Switch( GGC_LOGIC_ENV("GGC_RA3_FOG_ORDER_OLD") ) || msg == nullptr || target == nullptr )
+	if( Sage::tiberiumGame() || !rules4Switch( CSE_LOGIC_ENV("CSE_RA3_FOG_ORDER_OLD") ) || msg == nullptr || target == nullptr )
 		return;
 	const Player *me = ThePlayerList != nullptr ? ThePlayerList->getLocalPlayer() : nullptr;
 	const PartitionData *pd = target->friend_getConstPartitionData();
@@ -1073,13 +1073,13 @@ void RA3CommandXlat::noteTarget( GameMessage *msg, const Object *target ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (R11.4): while an order on an object the local player sees only in the fog is weighed (its cursor, the order it
+/// CustomSageEngine (R11.4): while an order on an object the local player sees only in the fog is weighed (its cursor, the order it
 /// makes), the object counts as being of the team it was when he last saw it (Red Alert 3's pictures of what he saw:
 /// GhostClientInfo; Object::setSeenTeam): a neutral building taken by an enemy in the fog is still taken for a neutral
-/// one. GGC_RA3_SEEN_OLD=1: as it is now, as before
+/// one. CSE_RA3_SEEN_OLD=1: as it is now, as before
 Bool RA3CommandXlat::beginWeighing( const Object *obj )
 {
-	static const bool old = getenv("GGC_RA3_SEEN_OLD") && getenv("GGC_RA3_SEEN_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_SEEN_OLD") && getenv("CSE_RA3_SEEN_OLD")[0] == '1';
 	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 	if (old || !obj || !me || !TheTeamFactory || obj->getShroudedStatus(me->getPlayerIndex()) < OBJECTSHROUD_FOGGED)
 		return FALSE;
@@ -1122,7 +1122,7 @@ Bool RA3CommandXlat::changeVeterancy( Object *obj, Bool up ) const
 //-------------------------------------------------------------------------------------------------
 static Bool ra3RalliesAll()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RALLY_ALL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RALLY_ALL_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && TheKeyboard != nullptr && TheKeyboard->isShift();
 }
 
@@ -1158,7 +1158,7 @@ Bool RA3CommandXlat::postRallyPointForSelection( const Coord3D *pos ) const
 
 Bool RA3CommandXlat::tryRallyOnSelectedFactory( const Object *under, CommandTranslator::CommandEvaluateType type, GameMessage::Type &result ) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RALLY_CANCEL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RALLY_CANCEL_OLD");
 	if (under == nullptr || !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1') || under->getDrawable() == nullptr
 		|| !under->getDrawable()->isSelected()
 		|| !TheInGameUI->canSelectedObjectsDoAction( InGameUI::ACTIONTYPE_SET_RALLY_POINT, nullptr, InGameUI::SELECTION_ALL, FALSE ))
@@ -1180,7 +1180,7 @@ Bool RA3CommandXlat::tryRallyOnSelectedFactory( const Object *under, CommandTran
 
 void RA3CommandXlat::appendExitContainerArg( GameMessage *exitMsg, const Object *objWantingExit ) const
 {
-	const char *exitOld = GGC_LOGIC_ENV("GGC_RA3_EXIT_ONE_OLD");
+	const char *exitOld = CSE_LOGIC_ENV("CSE_RA3_EXIT_ONE_OLD");
 	if (Sage::isRedAlert3Family() && !(exitOld != nullptr && exitOld[0] == '1') && objWantingExit->getContainedBy() != nullptr)
 		exitMsg->appendObjectIDArgument( objWantingExit->getContainedBy()->getID() );
 }

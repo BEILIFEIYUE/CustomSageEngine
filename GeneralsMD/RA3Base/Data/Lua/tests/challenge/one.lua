@@ -1,7 +1,7 @@
 -- tests/challenge/one.lua -- one of Uprising's 50 Commander's Challenges, started as its setup starts it (game.startChallenge) and left
 -- alone for CAMPAIGN_FRAMES (default 900); then the enemies are destroyed (game.testDefeatEnemies): it is won. CAMPAIGN_MISSION=1..50, so
 -- that several can run at once. The computers of number 15 wait first: 1500 frames for it.
---   generalszh.exe ... -raugame <Uprising dir> -win -ra3ui tests/challenge/one
+--   customsageengine.exe ... -raugame <Uprising dir> -win -ra3ui tests/challenge/one
 
 local ui = require("ui")
 require("main")

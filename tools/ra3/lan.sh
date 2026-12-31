@@ -2,7 +2,7 @@
 # lan.sh N <map> <seconds> ["host args"] ["all args"]: on the device (R9.1), a network game on the local network of N
 # instances of the game in Red Alert 3 mode on this machine (-multiInstance: addresses 127.0.0.1..N), set up by
 # -lanTest (Common/TestSkirmish.h): the first hosts on <map> (a file, a name, or a number of players) and starts once the
-# others have joined and accepted. Without graphics unless LAN_WINDOWED=1; muted; GGC_CRC_LOG=1. Each instance is
+# others have joined and accepted. Without graphics unless LAN_WINDOWED=1; muted; CSE_CRC_LOG=1. Each instance is
 # killed after <seconds>. Run on Windows through ~/runwin.sh; LAN_WAIT: how long to wait for it (default 172 s; for
 # longer runs ~/tools/longwait.sh, then "lan.sh report N").
 # Output: build/multirun/{out,err}<i>.txt (and the pictures scripts take); prints each instance's slot, its logic CRC checkpoints and whether they are
@@ -11,15 +11,15 @@
 #   (4 players and 4 computers in two teams on the 12 players' map, 6000 frames)
 # LAN_UI=1 (R9.2): set up with the interface instead: in windows, the first instance runs -ra3ui tests/shell/lanhost,
 # the others -ra3ui tests/shell/lanjoin (the map is the scripts'); e.g. LAN_UI=1 lan.sh 2 - 150 "" "-testQuitAtFrame 900"
-# LAN_ENV: more environment for all (e.g. LAN_ENV="GGC_HANG_DUMP=60": a hung instance dumps its threads' stacks).
+# LAN_ENV: more environment for all (e.g. LAN_ENV="CSE_HANG_DUMP=60": a hung instance dumps its threads' stacks).
 # LAN_EXTRA_<i>: more arguments for instance i (e.g. LAN_EXTRA_3="-testHangAtFrame 600": it stops answering then).
 # LAN_PLAY=1 (R9.3): tests/shell/lanplay.lua, three instances in windows: LAN_PLAY=1 LAN_WAIT=60 lan.sh 3 map_mp_4_feasel2
 #   400 "-lanTestAI 1" "" (then ~/tools/longwait.sh and lan.sh report 3)
 # LAN_12=1 (R9.6, the acceptance): tests/shell/lan12.lua: the first instance in a window sets up the twelve players' game
 #   with the interface, the eleven others without graphics join (-lanTest join); the second team gives up at frame 900
-#   (GGC_LAN_TEST_QUIT_TEAM, LAN_QUIT_TEAM to change it), the first wins; e.g. LAN_12=1 LAN_WAIT=60 lan.sh 12 - 900 ""
+#   (CSE_LAN_TEST_QUIT_TEAM, LAN_QUIT_TEAM to change it), the first wins; e.g. LAN_12=1 LAN_WAIT=60 lan.sh 12 - 900 ""
 #   "-skirmishTeams 2" (then ~/tools/longwait.sh and lan.sh report 12)
-# (R9.6) an instance that left the network game ("leaving the game at frame F": GGC_LAN_TEST_QUIT_TEAM) is compared up
+# (R9.6) an instance that left the network game ("leaving the game at frame F": CSE_LAN_TEST_QUIT_TEAM) is compared up
 # to that frame (what it ran after leaving, by itself, is not the game's)
 crcs()
 {
@@ -49,7 +49,7 @@ HOSTVIEW=""; QUIT=""
 if [ -n "$LAN_12" ]; then
   VIEW="-headless"; HOSTVIEW="-win -xres 1280 -yres 720"
   HOSTROLE="-ra3ui tests/shell/lan12 $HOST"; JOINROLE="-lanTest join -testQuitAtFrame ${LAN_12_LAST:-2700}"
-  QUIT="export GGC_LAN_TEST_QUIT_TEAM=${LAN_QUIT_TEAM:-1:900}"
+  QUIT="export CSE_LAN_TEST_QUIT_TEAM=${LAN_QUIT_TEAM:-1:900}"
 fi
 if [ -n "$LAN_PLAY" ]; then
   VIEW="-win -xres 1280 -yres 720"
@@ -61,9 +61,9 @@ for i in $(seq 1 $N); do v="LAN_EXTRA_$i"; EXTRAS="$EXTRAS EXTRA_$i='${!v}'"; do
 JOB=$HOME/tools/lan_job.sh
 cat > $JOB <<EOS
 REPO="\$(cd "\$(dirname "\$0")/.." && pwd)"
-EXE="\$REPO/build/xmake/GeneralsMD/generalszh.exe"
+EXE="\$REPO/build/xmake/GeneralsMD/customsageengine.exe"
 OUT="\$REPO/build/multirun"; rm -rf "\$OUT"; mkdir -p "\$OUT"
-export GGC_CRC_LOG=1 MILES_EMU_MUTE=1 VK8_DUMP_DIR="\$(cygpath -w "\$OUT")" $LAN_ENV
+export CSE_CRC_LOG=1 MILES_EMU_MUTE=1 VK8_DUMP_DIR="\$(cygpath -w "\$OUT")" $LAN_ENV
 $QUIT
 start=\$(date +%s)
 $EXTRAS

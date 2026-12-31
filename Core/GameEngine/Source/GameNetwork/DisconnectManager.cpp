@@ -35,7 +35,7 @@
 #include "GameNetwork/GameSpy/PingThread.h"
 #include "GameNetwork/GameSpy/GSConfig.h"
 
-// OpenCNC: DisconnectScreen.wnd has a row for each other player: 7 in the layout, MAX_SLOTS - 1 with
+// CustomSageEngine: DisconnectScreen.wnd has a row for each other player: 7 in the layout, MAX_SLOTS - 1 with
 // the rows added when it is read (GameClient/WindowSlotRows.h).
 static Bool hasDisconnectMenuRow(Int translatedSlot)
 {
@@ -374,7 +374,7 @@ void DisconnectManager::processDisconnectVote(NetCommandMsg *msg, ConnectionMana
 		return;
 	}
 
-	// OpenCNC: the slot voted for comes off the wire (one byte); don't index past the slots.
+	// CustomSageEngine: the slot voted for comes off the wire (one byte); don't index past the slots.
 	if (cmdMsg->getSlot() >= MAX_SLOTS) {
 		return;
 	}

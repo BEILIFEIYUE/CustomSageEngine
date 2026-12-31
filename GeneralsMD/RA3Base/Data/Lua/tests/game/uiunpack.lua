@@ -1,4 +1,4 @@
--- tests/game/uiunpack.lua -- OpenCNC (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12): an Unpack /
+-- tests/game/uiunpack.lua -- CustomSageEngine (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12): an Unpack /
 -- AssembleStructure button places its building, as the scenario tools/ra3/scenarios/ui_unpack.txt sets it up (without
 -- graphics): the tactical interface shown; the Allied MCV "mc" alone selected (the scenario), its ability clicked
 -- (selection.useAbility): the build bar places its construction yard (bar.placing: the unit, the building); put down on the

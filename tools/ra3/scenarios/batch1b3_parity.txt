@@ -1,18 +1,18 @@
 # Phase 1B-3 positive/negative matrix scenario (rules 4, map_mp_2_feasel1)
 # Tests:
-#   1. GGC_RA3_UNPACK_LOWPOWER_OLD (0x841E40 / 0x6F6E80 / 0x6F6F20 / 0x83B0C0):
+#   1. CSE_RA3_UNPACK_LOWPOWER_OLD (0x841E40 / 0x6F6E80 / 0x6F6F20 / 0x83B0C0):
 #      ACTIVATE_AFTER_UNPACK Soviet structure on-site unpack scales total frames by 1 + (1 - ra3PowerRate())
 #      during brownout (SovietBarracks 10s = 150 base frames -> >220 frames in brownout), vs 150 frames when powered.
-#   2. GGC_RA3_INFILTRATE_HELPER_OLD (0x8503C0 / 0x849150):
+#   2. CSE_RA3_INFILTRATE_HELPER_OLD (0x8503C0 / 0x849150):
 #      Energy::m_ra3EnergyDisablers multi-instance ID list keeps player in hacked brownout when 1 of 2 active
 #      EnergyDisabler helper objects dies, restoring power only after the second EnergyDisabler also dies.
-#   3. GGC_RA3_HEIGHTDIE_WATER_OLD (0x7AAAE0):
+#   3. CSE_RA3_HEIGHTDIE_WATER_OLD (0x7AAAE0):
 #      HeightDieUpdate / RA3HeightDie uses waterZ via isUnderwater over deep water so JapanBalloonBomb detonates
 #      at waterZ + 2 over deep water.
-#   4. GGC_RA3_CRATE_PARITY_OLD (0x6E7010 / 0x7B20C0 / 0x6D5D80):
+#   4. CSE_RA3_CRATE_PARITY_OLD (0x6E7010 / 0x7B20C0 / 0x6D5D80):
 #      UnitCrate (UnitType="") clones the picker's template at +(0, 20, 0), and RandomCrate (all weights 0)
 #      defaults to UnitCrate via ra3ExecuteDirect and cleans up its temporary helper crate.
-#   5. GGC_RA3_ATTACH_PARITY_1B3_OLD (0x7A9BE0):
+#   5. CSE_RA3_ATTACH_PARITY_1B3_OLD (0x7A9BE0):
 #      AttachUpdate::detach sends aiIdle only when m_ra3ParentAirborne && ATTACH_ATTACK, so a Burst Drone
 #      (JapanScoutInfantry, MOVE_ORDER_FORCES_DETACH) ordered off a ground vehicle keeps moving to its goal.
 # Map: -ra3skirmish map_mp_2_feasel1
@@ -79,23 +79,23 @@ faction: Soviet Japan
 # - Under =1: UnitCrate (UnitType="") fails executeCrateBehavior (uc1 stays unpicked, objects UnitCrate = 1) and
 #             RandomCrate falls back to MoneyCrate (0 extra Hammer Tanks -> 3 total)
 95: expect objects RandomCrate = 0
-95: ifr4new GGC_RA3_CRATE_PARITY_OLD expect objects UnitCrate = 0
-95: ifr4new GGC_RA3_CRATE_PARITY_OLD expect objects SovietAntiVehicleVehicleTech1 = 5
-95: ifr4old GGC_RA3_CRATE_PARITY_OLD expect objects UnitCrate = 1
-95: ifr4old GGC_RA3_CRATE_PARITY_OLD expect objects SovietAntiVehicleVehicleTech1 = 3
+95: ifr4new CSE_RA3_CRATE_PARITY_OLD expect objects UnitCrate = 0
+95: ifr4new CSE_RA3_CRATE_PARITY_OLD expect objects SovietAntiVehicleVehicleTech1 = 5
+95: ifr4old CSE_RA3_CRATE_PARITY_OLD expect objects UnitCrate = 1
+95: ifr4old CSE_RA3_CRATE_PARITY_OLD expect objects SovietAntiVehicleVehicleTech1 = 3
 
 # Check Burst Drone move-after-detach at t=140:
 # - Under new: kept move order to (1500, 1810), now > 180 away from eht (1500, 1550)
 # - Under =1: detach() sent aiIdle, wiping out move order -> idling beside eht (< 60 away)
 140: expect eht nostatus VEHICLE_ATTACHED
-140: ifr4new GGC_RA3_ATTACH_PARITY_1B3_OLD expect bd distance eht > 180
-140: ifr4old GGC_RA3_ATTACH_PARITY_1B3_OLD expect bd distance eht < 60
+140: ifr4new CSE_RA3_ATTACH_PARITY_1B3_OLD expect bd distance eht > 180
+140: ifr4old CSE_RA3_ATTACH_PARITY_1B3_OLD expect bd distance eht < 60
 
 # Check sb1 brownout unpack at t=190 (180 frames after placement at t=10):
 # - Under new (>= 225 frames -> finishes around t=245..265): still UNDER_CONSTRUCTION at t=190!
 # - Under =1 (150 frames -> finished at t=160): already finished (nostatus UNDER_CONSTRUCTION) at t=190!
-190: ifr4new GGC_RA3_UNPACK_LOWPOWER_OLD expect sb1 status UNDER_CONSTRUCTION
-190: ifr4old GGC_RA3_UNPACK_LOWPOWER_OLD expect sb1 nostatus UNDER_CONSTRUCTION
+190: ifr4new CSE_RA3_UNPACK_LOWPOWER_OLD expect sb1 status UNDER_CONSTRUCTION
+190: ifr4old CSE_RA3_UNPACK_LOWPOWER_OLD expect sb1 nostatus UNDER_CONSTRUCTION
 
 # 3) Check JapanBalloonBomb over deep water at t=195 (detonated at waterZ 200 + 2):
 195: expect wb dead
@@ -114,7 +114,7 @@ faction: Soviet Japan
 420: expect sb2 status UNDER_CONSTRUCTION
 445: expect sb2 nostatus UNDER_CONSTRUCTION
 
-# 2) GGC_RA3_INFILTRATE_HELPER_OLD multi-EnergyDisabler positive/negative matrix:
+# 2) CSE_RA3_INFILTRATE_HELPER_OLD multi-EnergyDisabler positive/negative matrix:
 # Spawn two EnergyDisabler helpers for me at t=450 -> td1 becomes UNDERPOWERED
 450: spawn ed1 me EnergyDisabler at 2900 1600 facing 0
 450: spawn ed2 me EnergyDisabler at 2950 1600 facing 0
@@ -124,8 +124,8 @@ faction: Soviet Japan
 # At t=460:
 # - Under new: ed2 is still in m_ra3EnergyDisablers -> td1 stays disabled UNDERPOWERED!
 # - Under =1: ed1::onDelete cleared m_ra3EnergyDisabled prematurely -> td1 erroneously enabled!
-460: ifr4new GGC_RA3_INFILTRATE_HELPER_OLD expect td1 disabled UNDERPOWERED
-460: ifr4old GGC_RA3_INFILTRATE_HELPER_OLD expect td1 enabled
+460: ifr4new CSE_RA3_INFILTRATE_HELPER_OLD expect td1 disabled UNDERPOWERED
+460: ifr4old CSE_RA3_INFILTRATE_HELPER_OLD expect td1 enabled
 # Negative control: kill ed2 at t=465 -> m_ra3EnergyDisablers becomes empty -> td1 becomes enabled in BOTH modes!
 465: ed2 kill
 470: expect td1 enabled

@@ -1,4 +1,4 @@
--- tests/game/uisubpage.lua -- OpenCNC (E121 11-30, the interface package; r41_result_C-cont2 package D, R41C-3): the build
+-- tests/game/uisubpage.lua -- CustomSageEngine (E121 11-30, the interface package; r41_result_C-cont2 package D, R41C-3): the build
 -- bar's sub-pages in the order their producers were registered, as the scenario tools/ra3/scenarios/ui_subpage.txt sets it up
 -- (without graphics): the start yard "cy" and a second yard "cy2" (made after it: a higher number) on the main page, cy first;
 -- the scenario packs cy (its MCV); 300 frames on the MCV unpacks where it stands (game.power, as the interface sends it): the

@@ -41,20 +41,20 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include <cmath>
-#include <cstdio>	// OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW) its [drawenter] log
+#include <cstdio>	// CustomSageEngine (rules 4, E203 12-07, 8c BOMBARD_DRAW) its [drawenter] log
 #include <set>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
-#include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the curve's switch
+#include "Common/GlobalData.h"	// CustomSageEngine (rules 4, E146 12-04) the curve's switch
 #include "GameLogic/RA3Pathfinder.h"
-#include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
-#include "Common/StateMachine.h"	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
+#include "GameLogic/RA3ShapeTest.h"	// CustomSageEngine (rules 4, E212 12-08, 9-5) the chooser's SPHERE
+#include "Common/StateMachine.h"	// CustomSageEngine (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
 #include "Common/ThingFactory.h"	// (E224) the arm objects
 #include "GameLogic/Locomotor.h"	// (E224) the pull's speed factor
 #include <algorithm>	// (E224) the waiting list's sort
-#include "Common/Player.h"	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
+#include "Common/Player.h"	// CustomSageEngine (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
 #include "Common/RA3Player.h"
-#include "Common/GameState.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
+#include "Common/GameState.h"	// CustomSageEngine (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
 #include "GameLogic/Module/RA3AttachUpdate.h"
 
 namespace
@@ -77,40 +77,40 @@ Bool hasHeld(const std::vector<ObjectID> &v, ObjectID id)
 	return FALSE;
 }
 
-/// OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-4 HEIGHT_DIE_AFTER_STEP: t50e G / BB = R50T-8 / R50T-9, E3) rules 4 and
-/// GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD not 1 (asked only under HEIGHT_DIE's descent)
+/// CustomSageEngine (rules 4, E236 12-12, the third cycle's L5 9-4 HEIGHT_DIE_AFTER_STEP: t50e G / BB = R50T-8 / R50T-9, E3) rules 4 and
+/// CSE_RA3_HEIGHT_DIE_AFTER_STEP_OLD not 1 (asked only under HEIGHT_DIE's descent)
 Bool ra3HdAfterStepOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
-/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_TOP: R50-20 (1) = R50D-45, 985C70 E1) rules 4 and GGC_RA3_HEIGHT_DIE_TOP_OLD not 1 (asked
+/// CustomSageEngine (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_TOP: R50-20 (1) = R50D-45, 985C70 E1) rules 4 and CSE_RA3_HEIGHT_DIE_TOP_OLD not 1 (asked
 /// only under HEIGHT_DIE)
 Bool ra3HdTopOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_TOP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HEIGHT_DIE_TOP_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
-/// OpenCNC (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_CIRCLE: R50-20 (1) = R50D-45, E2) rules 4 and GGC_RA3_HEIGHT_DIE_CIRCLE_OLD not 1 (asked
+/// CustomSageEngine (rules 4, E236 12-12, L5 9-4 HEIGHT_DIE_CIRCLE: R50-20 (1) = R50D-45, E2) rules 4 and CSE_RA3_HEIGHT_DIE_CIRCLE_OLD not 1 (asked
 /// only under HEIGHT_DIE)
 Bool ra3HdCircleOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_CIRCLE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HEIGHT_DIE_CIRCLE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 } // namespace
 
 static Bool ra3PlayerStoreOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_BOMBARD_PLAYER_STORE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_BOMBARD_PLAYER_STORE_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -132,17 +132,17 @@ static void ra3StoreSucked(const Object *satellite, const Object *victim)
 	if (p == nullptr)
 		return;
 	RA3Player::of(p)->ra3StorePush(victim->getTemplate()->getName());
-	if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+	if (getenv("CSE_RA3_DRAW_ENTER_LOG") != nullptr && getenv("CSE_RA3_DRAW_ENTER_LOG")[0] == '1')
 		fprintf(stderr, "[drawenter] f%u %u %s: store of player %d takes %s (%u now)\n", TheGameLogic->getFrame(), (unsigned)satellite->getID(),
 			satellite->getTemplate()->getName().str(), (int)p->getPlayerIndex(), victim->getTemplate()->getName().str(), RA3Player::of(p)->ra3StoreCount());
 }
 
-/// OpenCNC (rules 4, E257 12-14, the fourth cycle's no. 7 SUCK_DESTROY: R51-83 = R51E-70, 759260 75931F..75934A call 4EE150, E2 + E1;
-/// DEFERRED E241-D5) a Red Alert 3 game of rules 4 with GGC_RA3_SUCK_DESTROY_OLD not 1: what the magnetic satellite lifts to DeathHeight is
+/// CustomSageEngine (rules 4, E257 12-14, the fourth cycle's no. 7 SUCK_DESTROY: R51-83 = R51E-70, 759260 75931F..75934A call 4EE150, E2 + E1;
+/// DEFERRED E241-D5) a Red Alert 3 game of rules 4 with CSE_RA3_SUCK_DESTROY_OLD not 1: what the magnetic satellite lifts to DeathHeight is
 /// destroyed (ra3SuckDone), not killed. =1: kill(), as before
 static Bool ra3SuckDestroyOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SUCK_DESTROY_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SUCK_DESTROY_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -163,7 +163,7 @@ static void ra3SuckDone(Object *o)
 		if (const RA3AttachUpdate *at = RA3AttachUpdate::of(a))
 			if (a != o && at->getParentID() == o->getID())
 				attached.push_back(a);
-	if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+	if (getenv("CSE_RA3_DRAW_ENTER_LOG") != nullptr && getenv("CSE_RA3_DRAW_ENTER_LOG")[0] == '1')
 		fprintf(stderr, "[drawenter] f%u %u %s: lifted to its death height: destroyed (759260), %u attached with it\n", TheGameLogic->getFrame(),
 			(unsigned)o->getID(), o->getTemplate()->getName().str(), (unsigned)attached.size());
 	for (Object *a : attached)
@@ -202,7 +202,7 @@ RA3SuckUpObjectsUpdate::RA3SuckUpObjectsUpdate( Thing *thing, const ModuleData *
 	m_start = TheGameLogic->getFrame() + d->m_initialDelay;
 	m_end = m_start + d->m_duration;
 	// (711190: +56 is this frame; 7D7450: Duration cut to whole seconds, counted from there, E1 + E2) it takes for InitialDelay less than Duration
-	if (ra3SuckStepsOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SUCK_WINDOW_OLD")))
+	if (ra3SuckStepsOn() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SUCK_WINDOW_OLD")))
 		m_end = TheGameLogic->getFrame() + d->m_duration / LOGICFRAMES_PER_SECOND * LOGICFRAMES_PER_SECOND;
 	setWakeFrame(getObject(), d->m_initialDelay ? UPDATE_SLEEP(d->m_initialDelay) : UPDATE_SLEEP_NONE);
 }
@@ -257,10 +257,10 @@ void RA3SuckUpObjectsUpdate::release()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_SUCK_STEPS_OLD=1: all let go when its time is over, taken by their bounding circles, as before
+/// CSE_RA3_SUCK_STEPS_OLD=1: all let go when its time is over, taken by their bounding circles, as before
 static Bool ra3SuckStepsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SUCK_STEPS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SUCK_STEPS_OLD");
 	return RA3PhysicsBehavior::ra3NewUpdate() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
@@ -273,7 +273,7 @@ static Real highestUnder(const Coord3D &p)
 }
 
 /** (7CF340 E2, 759360 E1) whatever it was disabled by is over; it is SUCKED_UP_HIGH, an AIRBORNE_TARGET and falls freely, and its physics takes it,
-	tumbling, along a curve to the satellite's place with its top 1.25 DeathHeight up. GGC_RA3_SUCK_STATUS_OLD=1: LIFTED_INTO_AIR, which only
+	tumbling, along a curve to the satellite's place with its top 1.25 DeathHeight up. CSE_RA3_SUCK_STATUS_OLD=1: LIFTED_INTO_AIR, which only
 	what Yuriko holds is (7CD840) */
 void RA3SuckUpObjectsUpdate::take(Object *victim)
 {
@@ -282,7 +282,7 @@ void RA3SuckUpObjectsUpdate::take(Object *victim)
 	for (Int type = 0; type < DISABLED_COUNT; ++type)
 		if (victim->isDisabledByType((DisabledType)type))
 			victim->clearDisabled((DisabledType)type);
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SUCK_STATUS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SUCK_STATUS_OLD");
 	if (old != nullptr && old[0] == '1')
 		RA3WeaponStatuses::set(victim, "LIFTED_INTO_AIR", TRUE);
 	else
@@ -295,7 +295,7 @@ void RA3SuckUpObjectsUpdate::take(Object *victim)
 	if (RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(victim))
 	{
 		const Coord3D to = *getObject()->getPosition();
-		if (RA3PhysicsBehavior::ra3Own(GGC_LOGIC_ENV("GGC_RA3_THROWN_STUNNED_OLD")))	// (757950: it lies where it comes down) =1: not stunned
+		if (RA3PhysicsBehavior::ra3Own(CSE_LOGIC_ENV("CSE_RA3_THROWN_STUNNED_OLD")))	// (757950: it lies where it comes down) =1: not stunned
 			physics->setStunned(TRUE);
 		physics->ra3SetTumble(TRUE);
 		physics->ra3LaunchCurve(to, highestUnder(to) + 1.25f * d->m_deathHeight, d->m_liftVelocity);
@@ -312,7 +312,7 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::liftStep()
 	{
 		// (7D753A: the nearest first)
 		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_radius, FROM_CENTER_2D, nullptr,
-			RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SUCK_WINDOW_OLD")) ? ITER_SORTED_NEAR_TO_FAR : ITER_FASTEST);
+			RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SUCK_WINDOW_OLD")) ? ITER_SORTED_NEAR_TO_FAR : ITER_FASTEST);
 		MemoryPoolObjectHolder hold(iter);
 		for (Object *close = iter->first(); close != nullptr; close = iter->next())
 			if (close != obj && !close->isEffectivelyDead() && close->isOffMap() == obj->isOffMap() && d->m_filter.matches(close, obj) &&
@@ -400,8 +400,8 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::update()
 			// (P2) its physics flies it; at DeathHeight it dies. Landed (the satellite's place reached): let go
 			if (pos.z >= top)
 			{
-				ra3StoreSucked(obj, o);	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE: 759260, E2) into its player's store
-				ra3SuckDone(o);	// OpenCNC (rules 4, E257 12-14, SUCK_DESTROY: 759260, E2) destroyed, not killed; =1: o->kill()
+				ra3StoreSucked(obj, o);	// CustomSageEngine (rules 4, E241 12-13, BOMBARD_PLAYER_STORE: 759260, E2) into its player's store
+				ra3SuckDone(o);	// CustomSageEngine (rules 4, E257 12-14, SUCK_DESTROY: 759260, E2) destroyed, not killed; =1: o->kill()
 				m_held.erase(m_held.begin() + i);
 				continue;
 			}
@@ -419,8 +419,8 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::update()
 		o->setPosition(&pos);
 		if (pos.z >= top - 1.0f)
 		{
-			ra3StoreSucked(obj, o);	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE: 759260, E2) into its player's store
-			ra3SuckDone(o);	// OpenCNC (rules 4, E257 12-14, SUCK_DESTROY: 759260, E2) destroyed, not killed; =1: o->kill()
+			ra3StoreSucked(obj, o);	// CustomSageEngine (rules 4, E241 12-13, BOMBARD_PLAYER_STORE: 759260, E2) into its player's store
+			ra3SuckDone(o);	// CustomSageEngine (rules 4, E257 12-14, SUCK_DESTROY: 759260, E2) destroyed, not killed; =1: o->kill()
 			m_held.erase(m_held.begin() + i);
 			continue;
 		}
@@ -431,10 +431,10 @@ UpdateSleepTime RA3SuckUpObjectsUpdate::update()
 
 //-------------------------------------------------------------------------------------------------
 /** (7753E0, 759260, E1 + E2) its destructor: each living one it still has is destroyed with what is attached to it, as one that is high enough, but goes
-	* into no store (+36 is none by then). GGC_RA3_SUCK_END_OLD=1: they fly on and are let go as they land, as before */
+	* into no store (+36 is none by then). CSE_RA3_SUCK_END_OLD=1: they fly on and are let go as they land, as before */
 void RA3SuckUpObjectsUpdate::onDelete()
 {
-	if (ra3SuckStepsOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SUCK_END_OLD")))
+	if (ra3SuckStepsOn() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SUCK_END_OLD")))
 	{
 		std::vector<ObjectID> held;
 		held.swap(m_held);

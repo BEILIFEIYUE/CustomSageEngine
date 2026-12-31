@@ -380,7 +380,7 @@ bool vk8::SlStartup()
     pref.featuresToLoad    = kFeatures;
     pref.numFeaturesToLoad = (uint32_t)(sizeof(kFeatures) / sizeof(kFeatures[0]));
     pref.engine            = sl::EngineType::eCustom;
-    pref.engineVersion     = "OpenCNC vk8";
+    pref.engineVersion     = "CustomSageEngine vk8";
     pref.projectId         = "6f1c3a2e-8b4d-4e59-9a7c-2d0e5b8f41c3";
     pref.renderAPI         = sl::RenderAPI::eVulkan;
 

@@ -16,13 +16,13 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3ActionManagerOld.inl -- RA3ActionManager before its steps were Red Alert 3's own (GGC_RA3_ACTION_STEPS_OLD=1, GGC_RA3_ACTION_RULES_OLD=1), and Command &
+// RA3ActionManagerOld.inl -- RA3ActionManager before its steps were Red Alert 3's own (CSE_RA3_ACTION_STEPS_OLD=1, CSE_RA3_ACTION_RULES_OLD=1), and Command &
 // Conquer 3's and Kane's Wrath's. Part of RA3ActionManager.cpp; to go with the switches
 
 //-------------------------------------------------------------------------------------------------
 ObjectShroudStatus RA3ActionManager::getShroudOutOfReach() const
 {
-	const Bool fogActions = !GGC_LOGIC_ENV("GGC_RA3_FOGACTIONS") || GGC_LOGIC_ENV("GGC_RA3_FOGACTIONS")[0] != '0';
+	const Bool fogActions = !CSE_LOGIC_ENV("CSE_RA3_FOGACTIONS") || CSE_LOGIC_ENV("CSE_RA3_FOGACTIONS")[0] != '0';
 	return fogActions ? OBJECTSHROUD_SHROUDED : OBJECTSHROUD_FOGGED;
 }
 
@@ -111,7 +111,7 @@ Bool RA3ActionManager::judgesAttack( const Object *obj, const Object *target, Co
 		return FALSE;
 	if( const RA3HordeContain *enemy = RA3HordeContain::of( target ) )
 		target = enemy->getNearestMember( obj );
-	// (645BDF, 615F9D, 5FA46E) one of its members speaks for it. GGC_CC3_HORDE_ATTACK_OLD=1: any of them, as before
+	// (645BDF, 615F9D, 5FA46E) one of its members speaks for it. CSE_CC3_HORDE_ATTACK_OLD=1: any of them, as before
 	if( RA3HordeContain::attackOn() )
 	{
 		result = TheActionManager->getCanAttackObject( horde->getSpeaker(), target, commandSource, type );

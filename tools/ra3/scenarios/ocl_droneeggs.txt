@@ -1,5 +1,5 @@
 # ocl_droneeggs (rules 4, the OCL package 1, E128 12-01; claude_docs/oclpkg1_1201.md; OC-1 / OC-2 / OC-4 / NBM-15;
-# GGC_RA3_OCL_MOVE_OLD, GGC_RA3_OCL_BUSY_OLD, GGC_RA3_OCL_ANGLE_OLD, GGC_RA3_DEATHWEAPON_CHANCE_OLD): the Soviet Terror Drone
+# CSE_RA3_OCL_MOVE_OLD, CSE_RA3_OCL_BUSY_OLD, CSE_RA3_OCL_ANGLE_OLD, CSE_RA3_DEATHWEAPON_CHANCE_OLD): the Soviet Terror Drone
 # Eggs protocol (Upgrade_SovietTerrorDroneEggs). Eight Soviet vehicles' FireWeaponWhenDead (DeathTypes ALL but KNOCKBACK,
 # DETONATED) fires TerrorDroneEggsPlayerPowerWeapon, whose WeaponOCLNugget needs the upgrade: OCL_SovietTerrorDroneEggs makes a
 # SovietScoutVehicle (ON_GROUND_ALIGNED; TempModelCondition UNPACKING 2 s; ISSUE_MOVE_AFTER_CREATION). The importer dropped
@@ -9,9 +9,9 @@
 #   734FC0), facing 0 (ON_GROUND_ALIGNED draws no facing; none of Red Alert 3's facings: not set, 7BF320), told to move to
 #   where the shot went (command 0: there, where it is).
 # B twenty Hammer tanks killed: WeaponFireProbability 20 % (7A0C90: one draw 1..100 a death, fired when at most 20): some
-#   drones, not twenty (e128oclc3: GGC_RANDOM_LOG shows the twenty draws, FireWeaponWhenDeadBehavior, in the deaths' frame;
-#   none when GGC_RA3_DEATHWEAPON_CHANCE_OLD=1).
-# GGC_RA3_OCL_MOVE_OLD=1 (the package's o run, all its switches 1): no drone (the nugget dropped, as before).
+#   drones, not twenty (e128oclc3: CSE_RANDOM_LOG shows the twenty draws, FireWeaponWhenDeadBehavior, in the deaths' frame;
+#   none when CSE_RA3_DEATHWEAPON_CHANCE_OLD=1).
+# CSE_RA3_OCL_MOVE_OLD=1 (the package's o run, all its switches 1): no drone (the nugget dropped, as before).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 faction: Soviet Allies
@@ -24,20 +24,20 @@ faction: Soviet Allies
 # A
 10: v1 fire RA3_TerrorDroneEggsPlayerPowerWeapon v1
 11: report v1
-11: ifr4new GGC_RA3_OCL_MOVE_OLD expect objects SovietScoutVehicle = 1
-11: ifr4old GGC_RA3_OCL_MOVE_OLD expect objects SovietScoutVehicle = 0
-11: ifr4new GGC_RA3_OCL_MOVE_OLD find d1 SovietScoutVehicle near v1 0 0
-12: ifr4new GGC_RA3_OCL_MOVE_OLD report d1
-12: ifr4new GGC_RA3_OCL_MOVE_OLD expect d1 distance near v1 0 0 < 40
-12: ifr4new GGC_RA3_OCL_MOVE_OLD expect d1 condition UNPACKING
-11: ifr4new GGC_RA3_OCL_MOVE_OLD expect d1 facing < 45   # (164, 12-26: made facing 0 it goes to the nearest free place at once, command 0; not v1's 90)
-20: ifr4new GGC_RA3_OCL_MOVE_OLD report d1
-40: ifr4new GGC_RA3_OCL_MOVE_OLD report d1
-60: ifr4new GGC_RA3_OCL_MOVE_OLD report d1
-60: ifr4new GGC_RA3_OCL_MOVE_OLD expect d1 condition UNPACKING
-80: ifr4new GGC_RA3_OCL_MOVE_OLD report d1
-80: ifr4new GGC_RA3_OCL_MOVE_OLD expect d1 nocondition UNPACKING
-80: ifr4new GGC_RA3_OCL_MOVE_OLD d1 kill
+11: ifr4new CSE_RA3_OCL_MOVE_OLD expect objects SovietScoutVehicle = 1
+11: ifr4old CSE_RA3_OCL_MOVE_OLD expect objects SovietScoutVehicle = 0
+11: ifr4new CSE_RA3_OCL_MOVE_OLD find d1 SovietScoutVehicle near v1 0 0
+12: ifr4new CSE_RA3_OCL_MOVE_OLD report d1
+12: ifr4new CSE_RA3_OCL_MOVE_OLD expect d1 distance near v1 0 0 < 40
+12: ifr4new CSE_RA3_OCL_MOVE_OLD expect d1 condition UNPACKING
+11: ifr4new CSE_RA3_OCL_MOVE_OLD expect d1 facing < 45   # (164, 12-26: made facing 0 it goes to the nearest free place at once, command 0; not v1's 90)
+20: ifr4new CSE_RA3_OCL_MOVE_OLD report d1
+40: ifr4new CSE_RA3_OCL_MOVE_OLD report d1
+60: ifr4new CSE_RA3_OCL_MOVE_OLD report d1
+60: ifr4new CSE_RA3_OCL_MOVE_OLD expect d1 condition UNPACKING
+80: ifr4new CSE_RA3_OCL_MOVE_OLD report d1
+80: ifr4new CSE_RA3_OCL_MOVE_OLD expect d1 nocondition UNPACKING
+80: ifr4new CSE_RA3_OCL_MOVE_OLD d1 kill
 # B
 90: spawn t01 me SovietAntiVehicleVehicleTech1 near start -900 -200 facing 0
 90: spawn t02 me SovietAntiVehicleVehicleTech1 near start -840 -200 facing 0
@@ -80,7 +80,7 @@ faction: Soviet Allies
 100: t18 kill
 100: t19 kill
 100: t20 kill
-102: ifr4new GGC_RA3_OCL_MOVE_OLD ifr4new GGC_RA3_DEATHWEAPON_CHANCE_OLD expect objects SovietScoutVehicle >= 1
-102: ifr4new GGC_RA3_OCL_MOVE_OLD ifr4new GGC_RA3_DEATHWEAPON_CHANCE_OLD expect objects SovietScoutVehicle <= 12
-102: ifr4old GGC_RA3_OCL_MOVE_OLD expect objects SovietScoutVehicle = 0
+102: ifr4new CSE_RA3_OCL_MOVE_OLD ifr4new CSE_RA3_DEATHWEAPON_CHANCE_OLD expect objects SovietScoutVehicle >= 1
+102: ifr4new CSE_RA3_OCL_MOVE_OLD ifr4new CSE_RA3_DEATHWEAPON_CHANCE_OLD expect objects SovietScoutVehicle <= 12
+102: ifr4old CSE_RA3_OCL_MOVE_OLD expect objects SovietScoutVehicle = 0
 110: quit

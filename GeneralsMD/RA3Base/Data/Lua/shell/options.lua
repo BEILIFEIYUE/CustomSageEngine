@@ -1,4 +1,4 @@
--- shell/options.lua -- OpenCNC (R7.7): the settings (feg_m_optionsSettings, Red Alert 3's options screen: SETTINGS), the
+-- shell/options.lua -- CustomSageEngine (R7.7): the settings (feg_m_optionsSettings, Red Alert 3's options screen: SETTINGS), the
 -- controller of the screen "options" (the main menu's OPTIONS > Settings).
 --
 -- The screen, and what its class (feg_m_optionsSettings) did, done here with the game's settings (game.options(): the

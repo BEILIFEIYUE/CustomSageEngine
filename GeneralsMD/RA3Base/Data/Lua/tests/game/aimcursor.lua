@@ -1,4 +1,4 @@
--- tests/game/aimcursor.lua -- OpenCNC (2026-10-29, the user's issue 2): the mouse cursor while a power is aimed: its
+-- tests/game/aimcursor.lua -- CustomSageEngine (2026-10-29, the user's issue 2): the mouse cursor while a power is aimed: its
 -- button's ValidTargetCursor over what it can be aimed at, its InvalidTargetCursor elsewhere (game.aimCursor,
 -- RA3UIData::powerAimCursors). The engine's names of the cursors (game.cursor): Red Alert 3's TargetAbility is "Target",
 -- Invalid (the stop sign) "GenericInvalid", Arrow "Arrow". With the window's mouse over no unit:

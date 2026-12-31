@@ -1,4 +1,4 @@
--- tests/shell/lanplay.lua -- OpenCNC (R9.3): a network game being played, by three instances of the game on one machine
+-- tests/shell/lanplay.lua -- CustomSageEngine (R9.3): a network game being played, by three instances of the game on one machine
 -- (tools/ra3/lan.sh's LAN_PLAY=1): set up by -lanTest (map_mp_4_feasel2, a computer in slot 2), then
 --   the first instance (tests/shell/lanplayhost.lua): its interface (hud/tactical.lua); ENTER, typed "hello in the
 --     game", ENTER: said to everyone, the line among the game's messages; the second instance's reply too;

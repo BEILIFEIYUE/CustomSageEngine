@@ -1,5 +1,5 @@
 #version 450
-// The scene's grade (OpenCNC, R10.5): bloom, downsampling -- Red Alert 3's PostFX_Bloom
+// The scene's grade (CustomSageEngine, R10.5): bloom, downsampling -- Red Alert 3's PostFX_Bloom
 // behaviour, written for this backend.  A box filter of bilinear samples two source
 // pixels apart (halfKernel x halfKernel of them, covering 2 halfKernel source pixels
 // each way).  The first step (from the scene) also keeps only the bright parts: with

@@ -3,11 +3,11 @@
 # 7B61A0 sends nothing, E1); diag/e219/dl/s_e219.py). Rules 4. A hard Allied computer (1AlliedBalanced) with the rift (rank 1) bought,
 # six Guardian tanks of its fighting six Hammer tanks of mine before its yard (PLAYER_AOE_DEBUFF: MinTargetsHit 3, SearchRadius 150, its
 # units in a fight: as ai_kickbacks_seen). When it uses the rift (T_AI: its message; RA3_AI_REPORT "uses", the [ra3chrono] line): new:
-# the pick only ("the rift's store picks at ... nothing sent"), none of mine leaves, its recharge starts; GGC_RA3_PP_RIFT_TELEPORT_OLD=1
+# the pick only ("the rift's store picks at ... nothing sent"), none of mine leaves, its recharge starts; CSE_RA3_PP_RIFT_TELEPORT_OLD=1
 # (the HEAD's): the whole rift ("first wake: n gone" 15 frames after its use, back 150 frames after that). When it uses it is its
 # own choice (any change to it may move it): the lines below are e219ck1's.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit; RA3_AI_POWERS=1
-# RA3_AI_REPORT=10 GGC_RA3_ABILITY=1.
+# RA3_AI_REPORT=10 CSE_RA3_ABILITY=1.
 # (162_9, 12-26) The two squads put down at 895 only: 1.12's computer fights from its first frame on (8CC130, E1), and mine were dead by 929.
 timebase: 15
 players: 2
@@ -35,16 +35,16 @@ faction: Soviet Allies
 929: expect hm#4 nostatus MASKED
 929: expect hm#5 nostatus MASKED
 929: expect hm#6 nostatus MASKED
-930: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#1 nostatus MASKED
-930: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#1 status MASKED
-930: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#2 nostatus MASKED
-930: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#2 status MASKED
-930: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#3 nostatus MASKED
-930: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#3 status MASKED
-930: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#4 nostatus MASKED
-930: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#4 status MASKED
-930: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#5 nostatus MASKED
-930: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#5 status MASKED
-930: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#6 nostatus MASKED
-930: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect hm#6 status MASKED
+930: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect hm#1 nostatus MASKED
+930: ifr4old CSE_RA3_PP_RIFT_TELEPORT_OLD expect hm#1 status MASKED
+930: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect hm#2 nostatus MASKED
+930: ifr4old CSE_RA3_PP_RIFT_TELEPORT_OLD expect hm#2 status MASKED
+930: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect hm#3 nostatus MASKED
+930: ifr4old CSE_RA3_PP_RIFT_TELEPORT_OLD expect hm#3 status MASKED
+930: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect hm#4 nostatus MASKED
+930: ifr4old CSE_RA3_PP_RIFT_TELEPORT_OLD expect hm#4 status MASKED
+930: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect hm#5 nostatus MASKED
+930: ifr4old CSE_RA3_PP_RIFT_TELEPORT_OLD expect hm#5 status MASKED
+930: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect hm#6 nostatus MASKED
+930: ifr4old CSE_RA3_PP_RIFT_TELEPORT_OLD expect hm#6 status MASKED
 1100: quit

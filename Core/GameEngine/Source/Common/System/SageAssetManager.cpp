@@ -416,10 +416,10 @@ Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSk
 	(Core13.big, not named by 1.12's skudefs: "patchfinal", nine AI personalities, UnitAISettings, the health bars, the
 	targeting comparisons, the credits). They are meant to replace the global stream's assets of the same names: loaded
 	after them here, the newest of a name being the one found. A mod's archives come first, so its own
-	mapmetadata_mod.manifest stands in for another's. GGC_RA3_ADDMAPS_OLD=1: not loaded (as before). */
+	mapmetadata_mod.manifest stands in for another's. CSE_RA3_ADDMAPS_OLD=1: not loaded (as before). */
 void SageAssetManager::loadAdditionalMaps()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ADDMAPS_OLD") && GGC_LOGIC_ENV("GGC_RA3_ADDMAPS_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_ADDMAPS_OLD") && CSE_LOGIC_ENV("CSE_RA3_ADDMAPS_OLD")[0] == '1';
 	if (old || !TheFileSystem)
 		return;
 	// (the archives' search takes "*.<extension>" patterns only)

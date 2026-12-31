@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3AIPlayer.cpp -- OpenCNC (R8): Red Alert 3's skirmish AI. See RA3AIPlayer.h.
+// RA3AIPlayer.cpp -- CustomSageEngine (R8): Red Alert 3's skirmish AI. See RA3AIPlayer.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
@@ -27,7 +27,7 @@
 #include "GameLogic/RA3ConquerMetrics.h"
 #include "GameLogic/RA3Visibility.h"
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/PerfStats.h"
 
 #include "Common/Energy.h"
@@ -81,7 +81,7 @@
 #include <cstring>
 #include <map>
 #include <string>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
 namespace RA3AI
 {
@@ -396,7 +396,7 @@ Bool RA3AIPlayer::wantedFor( const Player *p )
 	const GameSlot *gs = TheGameInfo && slot >= 0 && slot < MAX_SLOTS ? TheGameInfo->getConstSlot(slot) : nullptr;
 	if (gs && gs->isAI() && gs->getAILevel() >= 0 && gs->getAILevel() < RA3AI::DIFFICULTY_COUNT)
 		return TRUE;
-	// OpenCNC (rules 4, Phase 2: 0x00844850 / 0x008D5650) Single-player / campaign computer sides with an ArmyDefinition
+	// CustomSageEngine (rules 4, Phase 2: 0x00844850 / 0x008D5650) Single-player / campaign computer sides with an ArmyDefinition
 	if (!RA3AI::mapAIOn() || !p || slot >= 0)
 		return FALSE;
 	if (!TheGameLogic || TheGameLogic->isInShellGame() || TheGameLogic->getGameMode() != GAME_SINGLE_PLAYER)
@@ -484,7 +484,7 @@ std::vector<RA3AIPlayer *> &RA3AIPlayer::livePlayers()
 void RA3AIPlayer::onUnitProduced( Object *factory, Object *unit )
 {
 	// (84D460 -> 890BF0 -> 88E8B0, E1) paused AI ignores production callbacks, and does not write AIUpdate::m_isRecruitable
-	const char *prodOld = GGC_LOGIC_ENV("GGC_RA3_AI_UNIT_PRODUCED_OLD");
+	const char *prodOld = CSE_LOGIC_ENV("CSE_RA3_AI_UNIT_PRODUCED_OLD");
 	const Bool prod112 = Sage::isRedAlert3Family() && !(prodOld != nullptr && prodOld[0] == '1');
 	if (prod112 && m_paused)
 		return;
@@ -521,7 +521,7 @@ void RA3AIPlayer::onProductionLeft( Object *factory, const AsciiString &queueTyp
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::yardPaysByAccount()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_YARD_PAID_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_YARD_PAID_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
@@ -552,7 +552,7 @@ void RA3AIPlayer::noteKill( const Object *killer, const Object *victim )
 //-------------------------------------------------------------------------------------------------
 void RA3AIPlayer::onStructureProduced( Object *factory, Object *structure )
 {
-	const char *rebOld = GGC_LOGIC_ENV("GGC_RA3_AI_REBUILD_SCAN_OLD");
+	const char *rebOld = CSE_LOGIC_ENV("CSE_RA3_AI_REBUILD_SCAN_OLD");
 	const Bool reb112 = Sage::isRedAlert3Family() && !(rebOld != nullptr && rebOld[0] == '1');
 	if ((!reb112 || !m_paused) && m_build && structure)	// (890C20, E1: m_paused gates BuildManager notice only)
 		m_build->noteBuilt(structure->getTemplate());
@@ -578,24 +578,24 @@ void RA3AIPlayer::onStructureProduced( Object *factory, Object *structure )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_AI_HEURISTIC_OLD=1, and the other games (not read): the conditions below as before, and the states looked at twice a second
+/// CSE_RA3_AI_HEURISTIC_OLD=1, and the other games (not read): the conditions below as before, and the states looked at twice a second
 static Bool heuristicsAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_HEURISTIC_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_HEURISTIC_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 /** (859D50, E1) all of 8CC130 first: the tactics, the emergencies, the powers; then his teams, one by one (852FD0), each one's micromanager (8D98D0).
-	* That one asks for no manager's switch, but only the tactics make such teams. GGC_RA3_AI_MICRO_ORDER_OLD=1, and with the old micromanagers:
+	* That one asks for no manager's switch, but only the tactics make such teams. CSE_RA3_AI_MICRO_ORDER_OLD=1, and with the old micromanagers:
 	* right after the tactics, as before */
 static Bool microComesLast()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_ORDER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_MICRO_ORDER_OLD");
 	return !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
-/// GGC_RA3_AI_<name>_OLD=1, and the other games: as before
+/// CSE_RA3_AI_<name>_OLD=1, and the other games: as before
 static Bool as112( const char *old )
 {
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
@@ -627,8 +627,8 @@ void RA3AIPlayer::update()
 		return;
 	}
 	// (8CC130, E1) its states come before the co-commander's two looks, its emergencies and whom to help before its powers.
-	// GGC_RA3_AI_PART_ORDER_OLD=1: the other way round
-	const Bool ordered = as112(GGC_LOGIC_ENV("GGC_RA3_AI_PART_ORDER_OLD"));
+	// CSE_RA3_AI_PART_ORDER_OLD=1: the other way round
+	const Bool ordered = as112(CSE_LOGIC_ENV("CSE_RA3_AI_PART_ORDER_OLD"));
 	if (campNew && !ordered)
 	{
 		updateCoopMonitor();
@@ -638,7 +638,7 @@ void RA3AIPlayer::update()
 	if (TheGameLogic->getFrame() - m_startFrame == static_cast<UnsignedInt>(m_personality->view.real("SkirmishTimeTillGreeting", 1.5f) * LOGICFRAMES_PER_SECOND))
 		RA3Commander::say(m_player, RA3Commander::START_GAME);
 	const Bool hunts = !m_scriptHunts.empty();
-	ra3EnemyTable(FALSE);	// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: 8BD910 from 8C9F80, each update) its target players' table kept
+	ra3EnemyTable(FALSE);	// CustomSageEngine (rules 4, E259 12-14, AI_PAIR_ORDER: 8BD910 from 8C9F80, each update) its target players' table kept
 	if (hunts)
 		updateScriptHunts();
 	if (!m_build)
@@ -743,10 +743,10 @@ void RA3AIPlayer::update()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_AI_BANK_OLD=1, and the other games (not read): the shares are made up to the whole, the slush fund's like the others'
+/// CSE_RA3_AI_BANK_OLD=1, and the other games (not read): the shares are made up to the whole, the slush fund's like the others'
 static Bool banksAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_BANK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_BANK_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -837,7 +837,7 @@ void RA3AIPlayer::start()
 		m_build->start();
 	else if (!(m_campaignMode && RA3AI::campaignSkirmishAINew() && !m_mgrEnabled[MGR_OPENING_MOVER]))
 		chooseOpening();
-	ra3EnemyTable(TRUE);	// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: 8C9F10 makes it at once) its target players' table
+	ra3EnemyTable(TRUE);	// CustomSageEngine (rules 4, E259 12-14, AI_PAIR_ORDER: 8C9F10 makes it at once) its target players' table
 	m_nextStates = m_startFrame;
 	if (reportFrames())
 	{
@@ -910,8 +910,8 @@ void RA3AIPlayer::choosePersonality()
 			{
 				// one of the side's, at random (the logic's random numbers: the same on every machine)
 				std::vector<const Sage::Asset *> mine = RA3AI::skirmishPersonalities(side.str());
-				// (8CBDE0, 880C80, E1) one no computer has yet, and none is to have by its slot, when there is one. GGC_RA3_AI_PERSONALITY_FREE_OLD=1: any
-				if (as112(GGC_LOGIC_ENV("GGC_RA3_AI_PERSONALITY_FREE_OLD")))
+				// (8CBDE0, 880C80, E1) one no computer has yet, and none is to have by its slot, when there is one. CSE_RA3_AI_PERSONALITY_FREE_OLD=1: any
+				if (as112(CSE_LOGIC_ENV("CSE_RA3_AI_PERSONALITY_FREE_OLD")))
 				{
 					const auto taken = [this](const Sage::Asset *a) {
 						for (const RA3AIPlayer *other : livePlayers())
@@ -1058,11 +1058,11 @@ void RA3AIPlayer::updateBank()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (889960, E1) a state nothing speaks for has no score. GGC_RA3_AI_STATE_SCORE_OLD=1, and the other games: it has 1, and without any score there is
+/// (889960, E1) a state nothing speaks for has no score. CSE_RA3_AI_STATE_SCORE_OLD=1, and the other games: it has 1, and without any score there is
 /// no budget
 static Bool scoresAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_STATE_SCORE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_STATE_SCORE_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -1254,20 +1254,20 @@ Real RA3AIPlayer::power( Bool own, const RA3AI::Heuristic &h ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, e12_ai; the coordinator 11-14; ours, not Red Alert 3's: only the switches' old ways ask it) the AIs' periodic parts staggered by their player's index, as
+/** CustomSageEngine (rules 4, e12_ai; the coordinator 11-14; ours, not Red Alert 3's: only the switches' old ways ask it) the AIs' periodic parts staggered by their player's index, as
 	updatePlacement's (frame + index) % PLACE_FRAMES: the states (every STATE_FRAMES), the strategy, the unit builder and
 	the build manager (each every second). The AIs all start in one frame, so each of them did each of those in the same
 	frame as the others, and where they met (every 105 frames) the players' update of the 12-player game took 15-19 ms
 	(e12_ai: the strategy 7-11 ms, the states 3.3 ms; the path requests the strategy's orders make came to the pathfinding
 	in one batch too). These cadences are our own (R8); how the original schedules its AI players is not known (a round
 	32 question). The first look as before; then the first frame after now with (frame + index) % every == 0. Rules 4
-	only (Red Alert 3's data, with the physics or the state machine; rules 3 as before); GGC_RA3_AI_STAGGER_OLD=1: now +
+	only (Red Alert 3's data, with the physics or the state machine; rules 3 as before); CSE_RA3_AI_STAGGER_OLD=1: now +
 	every, all in the same frame, as before */
 UnsignedInt RA3AIPlayer::nextTick( UnsignedInt now, UnsignedInt every ) const
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_STAGGER_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_STAGGER_OLD");
 	const Bool old = v != nullptr && v[0] == '1';
-	const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+	const Bool rules4 = CustomSageRules::has(CustomSageRules::FEATURE_NEW_PHYSICS) || CustomSageRules::has(CustomSageRules::FEATURE_RA3_STATE_MACHINE);
 	if (old || !rules4 || every <= 1)
 		return now + every;
 	const UnsignedInt f = now + 1;
@@ -1280,7 +1280,7 @@ UnsignedInt RA3AIPlayer::nextTick( UnsignedInt now, UnsignedInt every ) const
 static const Object *baseToAskFrom( Int player )
 {
 	const Int yard = RA3GameObjectTemplate::kindOfBit("CONSTRUCTION_YARD");
-	const char *offOld = GGC_LOGIC_ENV("GGC_RA3_AI_MAIN_BLDG_OFFMAP_OLD");
+	const char *offOld = CSE_LOGIC_ENV("CSE_RA3_AI_MAIN_BLDG_OFFMAP_OLD");
 	const Bool skipOffMap = Sage::isRedAlert3Family() && !(offOld != nullptr && offOld[0] == '1');
 	const Object *best = nullptr;
 	for (const ObjectID id : RA3GlobalSettings1C::playerObjectSet(player, 10))		// (STRUCTURES)
@@ -1348,8 +1348,8 @@ Bool RA3AIPlayer::wayToTarget( const ThingTemplate *tester, Bool water ) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::pathExists( const ThingTemplate *tester, Bool water )
 {
-	// (89BC10) asked anew each time. GGC_RA3_AI_WAY_OLD=1: ours below, held for a while, as before
-	if (RA3Pathfinder::get() != nullptr && RA3Pathfinder::get()->ra3Spot20Cells() && RA3Pathfinder::ra3Search23(GGC_LOGIC_ENV("GGC_RA3_AI_WAY_OLD")))
+	// (89BC10) asked anew each time. CSE_RA3_AI_WAY_OLD=1: ours below, held for a while, as before
+	if (RA3Pathfinder::get() != nullptr && RA3Pathfinder::get()->ra3Spot20Cells() && RA3Pathfinder::ra3Search23(CSE_LOGIC_ENV("CSE_RA3_AI_WAY_OLD")))
 		return wayToTarget(tester, water);
 	// from near its base to near an enemy's (any of them); the pathfinder's zones (as for a unit of that kind: its
 	// normal locomotors); held for a while
@@ -1418,7 +1418,7 @@ Bool RA3AIPlayer::findPath( const ThingTemplate *tester ) const
 					continue;
 				tried.push_back(p);
 				Coord3D to;
-				// (GZ5 A, rules 4) on Red Alert 3's zones: RA3Pathfinder::ra3AIReach (GGC_RA3_AI_REACH_OLD=1: Generals' zones)
+				// (GZ5 A, rules 4) on Red Alert 3's zones: RA3Pathfinder::ra3AIReach (CSE_RA3_AI_REACH_OLD=1: Generals' zones)
 				if (nearestValid(set, *s.obj->getPosition(), 1500.0f, to))
 				{
 					if (RA3Pathfinder::ra3AIReachNew())
@@ -1461,8 +1461,8 @@ static Bool anyHit( Int player, Int set, Int seconds )
 		const UnsignedInt *hit = body ? body->getLastDamageTimestamp() : nullptr;
 		if (hit == nullptr || *hit == 0xffffffff || *hit + (UnsignedInt)(seconds * LOGICFRAMES_PER_SECOND) < now)
 			continue;
-		// (8B2A40, 8B2BB0, E1) the first one hit in that time decides: whoever hit it must still be there. GGC_RA3_AI_HIT_BY_OLD=1: hit is enough
-		const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_HIT_BY_OLD");
+		// (8B2A40, 8B2BB0, E1) the first one hit in that time decides: whoever hit it must still be there. CSE_RA3_AI_HIT_BY_OLD=1: hit is enough
+		const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_HIT_BY_OLD");
 		if (Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
 			return TRUE;
 		const DamageInfo *last = body->getLastDamageInfo();
@@ -1710,10 +1710,10 @@ Bool RA3AIPlayer::originalValue( const RA3AI::Heuristic &h, Real &out ) const
 			return TRUE;
 		}
 		// (880290, E1) more than that, or not: all he has (the account's +4 and +20), what his queues still owe not taken off it.
-		// GGC_RA3_AI_MONEY_OWED_OLD=1: taken off
+		// CSE_RA3_AI_MONEY_OWED_OLD=1: taken off
 		case RA3AI::H_MONEY:
 		{
-			const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_MONEY_OWED_OLD");
+			const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_MONEY_OWED_OLD");
 			const Real has = Sage::tiberiumGame() || (old != nullptr && old[0] == '1') ? cash() : (Real)m_player->getMoney()->countMoney();
 			out = (has > (Real)d.integer("Money", 1000)) == (d.boolean("Above", TRUE) != FALSE) ? 1.0f : 0.0f;
 			return TRUE;
@@ -2633,7 +2633,7 @@ void RA3AIPlayer::loadPostProcess()
 }
 
 // =================================================================================================
-// OpenCNC (rules 4, Phase 2: IDA-backed Campaign & Co-Commander SkirmishAI Methods)
+// CustomSageEngine (rules 4, Phase 2: IDA-backed Campaign & Co-Commander SkirmishAI Methods)
 // =================================================================================================
 
 void RA3AIPlayer::setCampaignModeForTest( Bool enable, Int level, const char *personality )
@@ -2751,8 +2751,8 @@ Bool RA3AIPlayer::isUnitRecruitable( const Object *unit ) const
 {
 	if (!unit)
 		return FALSE;
-	// (8B0550, E1: no word of a mission in it) in a skirmish too only those of the AI's own team. GGC_RA3_AI_RECRUIT_TEAM_OLD=1: all
-	if (!m_campaignMode && m_player && Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_RECRUIT_TEAM_OLD")))
+	// (8B0550, E1: no word of a mission in it) in a skirmish too only those of the AI's own team. CSE_RA3_AI_RECRUIT_TEAM_OLD=1: all
+	if (!m_campaignMode && m_player && Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_AI_RECRUIT_TEAM_OLD")))
 		return unit->getTeam() == m_player->getDefaultTeam();
 	if ((!m_campaignMode && !RA3Scripts::uprisingRules()) || !RA3AI::campaignSkirmishAINew())
 		return TRUE;
@@ -2806,7 +2806,7 @@ Object *RA3AIPlayer::nearestHunted( const Object *unit ) const
 	const Int ignored = RA3GameObjectTemplate::kindOfBit("IGNORE_IN_AI_HUNT_TACTIC");
 	Object *best = nullptr;
 	Real nearest = 0.0f;
-	// (7FE650) what the unit's own record takes. GGC_RA3_CHOOSER_OLD=1: what it can attack, as before
+	// (7FE650) what the unit's own record takes. CSE_RA3_CHOOSER_OLD=1: what it can attack, as before
 	const RA3AIUpdateInterface *ai = RA3TargetRecord::on() ? RA3AIUpdateInterface::of( const_cast<Object *>( unit ) ) : nullptr;
 	const RA3TargetRecord *record = ai != nullptr ? ai->ra3TargetRecord() : nullptr;
 	if (RA3TargetRecord::on() && record == nullptr)
@@ -2978,7 +2978,7 @@ void RA3AIPlayer::transferAll( Bool toAI, Bool alsoStart )
 				&& !RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(RA3GameObjectTemplate::kindOfBit("MOVE_ONLY"))))
 				things.push_back(o);
 		}
-		const char *queueOld = GGC_LOGIC_ENV("GGC_RA3_TRANSFER_QUEUE_OLD");
+		const char *queueOld = CSE_LOGIC_ENV("CSE_RA3_TRANSFER_QUEUE_OLD");
 		const Bool queuesStop = Sage::isRedAlert3Family() && !(queueOld != nullptr && queueOld[0] == '1');
 		std::vector<Object *> lured;
 		for (const Bool ofTheMap : { FALSE, TRUE })
@@ -3061,11 +3061,11 @@ static void syncScriptedEnemyLists( RA3AIPlayer *self, const Player *me, Bool &o
 	}
 }
 
-/** (GGC_RA3_AI_ENEMY_PRIO_OLD) the scripts change the table of the target players and leave the rest of it alone (8BDB50), only a
+/** (CSE_RA3_AI_ENEMY_PRIO_OLD) the scripts change the table of the target players and leave the rest of it alone (8BDB50), only a
 	* player hostile at that moment comes in (88FDE0); a campaign's table starts with all the enemies alike (880720) */
 Bool RA3AI::enemyPrioNew()
 {
-	static const char *s_old = getenv("GGC_RA3_AI_ENEMY_PRIO_OLD");
+	static const char *s_old = getenv("CSE_RA3_AI_ENEMY_PRIO_OLD");
 	return campaignSkirmishAINew() && !(s_old != nullptr && s_old[0] == '1');
 }
 
@@ -3407,7 +3407,7 @@ void RA3AIPlayer::scanRebuildSystem()
 {
 	if (!RA3AI::campaignSkirmishAINew() || !TheGameLogic || !m_player)
 		return;
-	const char *rebOld = GGC_LOGIC_ENV("GGC_RA3_AI_REBUILD_SCAN_OLD");
+	const char *rebOld = CSE_LOGIC_ENV("CSE_RA3_AI_REBUILD_SCAN_OLD");
 	const Bool reb112 = Sage::isRedAlert3Family() && !(rebOld != nullptr && rebOld[0] == '1');
 	if (reb112)
 	{
@@ -3666,20 +3666,20 @@ void RA3AIPlayer::updateMonitorStatus()
 
 /** 8A0940 (E1): the beacon of the order before (DIR_HELP has none) is taken from each human whose partner he is; he says what belongs to the
 	* new order's beginning, whichever it is (923A20 looks it up); what he is doing is looked at at once (+2300), and nothing else is hurried.
-	* GGC_RA3_COOP_BEACON_GONE_OLD=1: the scripts go on counting that beacon. GGC_RA3_COOP_NORMAL_SAID_OLD=1: nothing said for DIR_NORMAL.
-	* GGC_RA3_COOP_NO_HURRY_OLD=1: his states and his strategy are looked at at once instead */
+	* CSE_RA3_COOP_BEACON_GONE_OLD=1: the scripts go on counting that beacon. CSE_RA3_COOP_NORMAL_SAID_OLD=1: nothing said for DIR_NORMAL.
+	* CSE_RA3_COOP_NO_HURRY_OLD=1: his states and his strategy are looked at at once instead */
 void RA3AIPlayer::setStrategicDirective( Int directive, Int beaconType, const Coord3D *pos, ObjectID targetId )
 {
 	if (!RA3AI::campaignSkirmishAINew())
 		return;
 	if (m_strategicDirective != DIR_NORMAL && m_strategicDirective != DIR_HELP && ThePlayerList &&
-	    RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_BEACON_GONE_OLD")))
+	    RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_COOP_BEACON_GONE_OLD")))
 		for (Int i = 0; i < ThePlayerList->getPlayerCount(); ++i)
 			if (RA3Scripts::coopPartnerOf(ThePlayerList->getNthPlayer(i)) == this)
 				RA3Scripts::forgetBeacon(ThePlayerList->getNthPlayer(i));
-	// (8A0940) the beacon is an object there and the target of who was sent to it. GGC_RA3_COOP_BEACON_SLOT_OLD=1: they stay where it was for good
+	// (8A0940) the beacon is an object there and the target of who was sent to it. CSE_RA3_COOP_BEACON_SLOT_OLD=1: they stay where it was for good
 	if (m_strategicDirective != DIR_NORMAL && m_strategicDirective != DIR_HELP &&
-	    RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_BEACON_SLOT_OLD")))
+	    RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_COOP_BEACON_SLOT_OLD")))
 		loseBeaconSlots();
 	if (directive <= DIR_NORMAL || directive > DIR_HELP)
 	{
@@ -3688,7 +3688,7 @@ void RA3AIPlayer::setStrategicDirective( Int directive, Int beaconType, const Co
 		m_beaconType = BEACON_INVALID;
 		m_beaconTarget = INVALID_ID;
 		m_coopClearSince = 0;
-		if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_NORMAL_SAID_OLD")))
+		if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_COOP_NORMAL_SAID_OLD")))
 			sayOfDirective(DIRECTIVE_BEGIN);
 	}
 	else
@@ -3708,7 +3708,7 @@ void RA3AIPlayer::setStrategicDirective( Int directive, Int beaconType, const Co
 	if (TheGameLogic)
 	{
 		const UnsignedInt now = TheGameLogic->getFrame();
-		if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_NO_HURRY_OLD")))
+		if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_COOP_NO_HURRY_OLD")))
 		{
 			m_nextMonitor = now;
 			return;
@@ -3767,19 +3767,19 @@ private:
 /** 8A9A00 (E1), each update: the order ends, and he says so, when its beacon is gone (cancelled, the thing it follows dead: DIE_WHEN_DETACH_ALWAYS;
 	* or an order without one, DIR_HELP), when the thing it follows is no enemy of his (any beacon's: so a neutral one ends it at once), and an
 	* ASSAULT's or a HOLD_POSITION's when no enemy has been within its radius of it (996960 with 1: on the flat, to its bounding circle) for 30
-	* seconds. GGC_RA3_COOP_DONE_OLD=1: updateCoopMonitorOld.
+	* seconds. CSE_RA3_COOP_DONE_OLD=1: updateCoopMonitorOld.
 	* 6FB960 (E2): the thing's own side is asked what he is to it, not he what it is to him (a map's scripts may set the two apart).
-	* GGC_RA3_COOP_DONE_SIDES_OLD=1: he is asked, and his own units within the radius keep the order going */
+	* CSE_RA3_COOP_DONE_SIDES_OLD=1: he is asked, and his own units within the radius keep the order going */
 void RA3AIPlayer::updateCoopMonitor()
 {
-	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_DONE_OLD")))
+	if (!RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_COOP_DONE_OLD")))
 	{
 		updateCoopMonitorOld();
 		return;
 	}
 	if (m_strategicDirective == DIR_NORMAL || !m_personality)
 		return;
-	const Bool sidesNew = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_COOP_DONE_SIDES_OLD"));
+	const Bool sidesNew = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_COOP_DONE_SIDES_OLD"));
 	const Object *followed = m_beaconTarget != INVALID_ID ? TheGameLogic->findObjectByID(m_beaconTarget) : nullptr;
 	Bool done = !m_hasBeacon || (m_beaconTarget != INVALID_ID && (followed == nullptr || followed->isEffectivelyDead()));
 	if (!done && followed != nullptr)
@@ -3825,8 +3825,8 @@ void RA3AIPlayer::updateCoopMonitorOld()
 	if (now < m_nextCoopMonitor)
 		return;
 	// (8A9A00, E1) each frame; what the beacon is on becomes his or a friend's: done, whatever the order; an area: any enemy thing whose edge is in it.
-	// GGC_RA3_AI_COOP_LOOK_OLD=1: every CoopMonitorUpdateTime; to hold an object only; what can be selected or fights, its middle in it
-	const Bool look = as112(GGC_LOGIC_ENV("GGC_RA3_AI_COOP_LOOK_OLD"));
+	// CSE_RA3_AI_COOP_LOOK_OLD=1: every CoopMonitorUpdateTime; to hold an object only; what can be selected or fights, its middle in it
+	const Bool look = as112(CSE_LOGIC_ENV("CSE_RA3_AI_COOP_LOOK_OLD"));
 	const UnsignedInt step = std::max(1u, static_cast<UnsignedInt>(m_personality->coopMonitorUpdateTime * LOGICFRAMES_PER_SECOND));
 	m_nextCoopMonitor = look ? now : now + step;
 

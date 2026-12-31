@@ -1,4 +1,4 @@
--- shell/skirmish.lua -- OpenCNC (R7.7): the skirmish's setup (fes_m_skirmishGameSetup), the controller of the screen
+-- shell/skirmish.lua -- CustomSageEngine (R7.7): the skirmish's setup (fes_m_skirmishGameSetup), the controller of the screen
 -- "fes_m_skirmishgamesetup".
 --
 -- The screen, and what its classes (GameSetupBase, fes_m_skirmishGameSetup) did, done here: the original kept the setup
@@ -12,7 +12,7 @@
 --     flags; the local player may watch: Observer), "personalityOptions" (the computer's commander: Random or the
 --     faction's), "teamOptions" (-, 1 .. 4), "colorOptions" (Random and the colours no other slot has).
 --   A start position's button gives it to the next slot (CycleStartPositionOwner).
---   OpenCNC (ours, not the original's: for watching the computers play): a seventh row, and a local player who watches
+--   CustomSageEngine (ours, not the original's: for watching the computers play): a seventh row, and a local player who watches
 --   (Observer) is not one of the map's players: a map for six takes him and six computers.
 --   "backButton" (the main menu), "playButton" (the game starts), "loadButton" (saved games: not there, disabled); the
 --     title bar (SKIRMISH).
@@ -108,9 +108,9 @@ local function slotCapacity()
   return math.min((m and m.players or 2) + (first and first.faction == -2 and 1 or 0), SLOTS)
 end
 
--- OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 SKIRMISH_REMEMBER: the playtest 12-09 issue 1) the last skirmish's setup, kept
+-- CustomSageEngine (E243 12-13, the third cycle's group 2 no. 16 V1 SKIRMISH_REMEMBER: the playtest 12-09 issue 1) the last skirmish's setup, kept
 -- between games as the original keeps it: game.saveSkirmish when a game starts, game.skirmishSaved when the screen first shows (the
--- user's data folder, RA3Skirmish.ini; nil with GGC_RA3_SKIRMISH_REMEMBER_OLD=1 or while a test script runs: the default, as before).
+-- user's data folder, RA3Skirmish.ini; nil with CSE_RA3_SKIRMISH_REMEMBER_OLD=1 or while a test script runs: the default, as before).
 -- What the game no longer has (a map, money, faction, colour, team, start position) falls back to the default's; the map, the
 -- positions past it and the commanders are checked as a choice is (onShow, fitToMap, personalityFits).
 local function remembered()

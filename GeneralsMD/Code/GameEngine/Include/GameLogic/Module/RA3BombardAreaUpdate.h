@@ -38,9 +38,9 @@ public:
 	UnsignedInt m_delayMax = 0;
 	Real m_spreadMin = 0.0f;
 	Real m_spreadMax = 0.0f;
-	Int m_ra3DelayLo = -1;	///< OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW) RA3DelayFramesMin: trunc(15 x TimeDelayRange Low) (-1: none)
+	Int m_ra3DelayLo = -1;	///< CustomSageEngine (rules 4, E203 12-07, 8c BOMBARD_DRAW) RA3DelayFramesMin: trunc(15 x TimeDelayRange Low) (-1: none)
 	Int m_ra3DelayHi = -1;	///< (E203) RA3DelayFramesMax: trunc(15 x High)
-	Bool m_ra3UsePlayerStore = FALSE;	///< OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE: R50-39) RA3UsePlayerStore (UsePlayerStore)
+	Bool m_ra3UsePlayerStore = FALSE;	///< CustomSageEngine (rules 4, E241 12-13, BOMBARD_PLAYER_STORE: R50-39) RA3UsePlayerStore (UsePlayerStore)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };
@@ -60,8 +60,8 @@ public:
 private:
 	UnsignedInt nextDelay() const;
 	UnsignedInt ra3NextDelay() const;	///< (E203, BOMBARD_DRAW) one logic draw in RA3DelayFramesMin..Max (lo >= hi: lo, no draw)
-	static Bool ra3BombardDrawOn();	///< (E203) a Red Alert 3 game of rules 4 unless GGC_RA3_BOMBARD_DRAW_OLD=1
-	static Bool ra3BombardOffsetsOn();	///< (E228 12-11, L3) a Red Alert 3 game of rules 4 unless GGC_RA3_BOMBARD_OFFSETS_OLD=1
+	static Bool ra3BombardDrawOn();	///< (E203) a Red Alert 3 game of rules 4 unless CSE_RA3_BOMBARD_DRAW_OLD=1
+	static Bool ra3BombardOffsetsOn();	///< (E228 12-11, L3) a Red Alert 3 game of rules 4 unless CSE_RA3_BOMBARD_OFFSETS_OLD=1
 	ICoord2D ra3DrawOffset() const;	///< (E228, BOMBARD_OFFSETS) two logic draws, x then y, each in [-trunc(SpreadMax), trunc(SpreadMax)]
 
 	Int m_shots;

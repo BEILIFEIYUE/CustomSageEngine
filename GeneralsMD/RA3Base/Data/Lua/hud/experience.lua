@@ -1,4 +1,4 @@
--- hud/experience.lua -- OpenCNC (R7.6): the experience panel of the in-game interface, TacticalHUDExperiencePanel,
+-- hud/experience.lua -- CustomSageEngine (R7.6): the experience panel of the in-game interface, TacticalHUDExperiencePanel,
 -- which hud/tactical.lua loads into main.expPanel: the player's rank meter, the threat meter, and the button of the
 -- protocol store with the protocol points to spend.
 --
@@ -22,7 +22,7 @@ local s = nil
 
 local helpbox = require("hud.helpbox")   -- (E225 12-11, UI-1) the store button's help box
 
--- OpenCNC (E225 12-11, UI-1: the playtest 12-09 issue 38) the store button's SetFlashing (TacticalHUDExperiencePanel's clip 140, E2):
+-- CustomSageEngine (E225 12-11, UI-1: the playtest 12-09 issue 38) the store button's SetFlashing (TacticalHUDExperiencePanel's clip 140, E2):
 -- on: its flashyThingy at "_on" (it pulses: its frames go round to "_on" again) and the arrows above it ("ugly", clip 159) started;
 -- off: flashyThingy at "_off", the arrows stopped. The arrows' Start: the five ("0" .. "4") each at "_flash" in turn, the next at
 -- the arrow's frame 20 (its script's NextFlash; done here by the arrow's frame), five rounds, the sunburst at "_flash" after each
@@ -142,7 +142,7 @@ function experience.attach(stage, onStore)
       if tut and tut.isElementDisabled and tut.isElementDisabled("OpenPlayerTechStoreButton") then
         return
       end
-      if not game.ruleSwitch or game.ruleSwitch("GGC_RA3_STORE_FLASH_OLD") then
+      if not game.ruleSwitch or game.ruleSwitch("CSE_RA3_STORE_FLASH_OLD") then
         setFlashing(false)
       end
       if onStore then
@@ -175,7 +175,7 @@ function experience.attach(stage, onStore)
       helpbox.leave(store)
     end)
   end
-  if s.threat and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_UI_DATA_OLD")) then
+  if s.threat and (not game.ruleSwitch or game.ruleSwitch("CSE_RA3_TACTICAL_UI_DATA_OLD")) then
     local threatClip = s.threat
     threatClip:on("enter", function()
       helpbox.enter(threatClip, function()
@@ -271,8 +271,8 @@ function experience.update()
     end
   end
   -- (E273 12-18, STORE_FLASH: R52-51 = R52C-20, ABD860 / ABD920, E2) flash starts only when protocol points increase, and stops
-  -- when opening the tech store; GGC_RA3_STORE_FLASH_OLD=1: flash while points > 0 and canBuy(), as before
-  if not game.ruleSwitch or game.ruleSwitch("GGC_RA3_STORE_FLASH_OLD") then
+  -- when opening the tech store; CSE_RA3_STORE_FLASH_OLD=1: flash while points > 0 and canBuy(), as before
+  if not game.ruleSwitch or game.ruleSwitch("CSE_RA3_STORE_FLASH_OLD") then
     if s.prevPoints == nil then
       s.prevPoints = points
     elseif points > s.prevPoints then
@@ -282,7 +282,7 @@ function experience.update()
       local ui = require("ui")
       if ui and ui.sound then
         local snd = "GuiPlayerTechPointEarned"
-        if game.tacticalUI and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_UI_DATA_OLD")) then
+        if game.tacticalUI and (not game.ruleSwitch or game.ruleSwitch("CSE_RA3_TACTICAL_UI_DATA_OLD")) then
           local tui = game.tacticalUI()
           if tui and tui.techPointSound and tui.techPointSound ~= "" then
             snd = tui.techPointSound

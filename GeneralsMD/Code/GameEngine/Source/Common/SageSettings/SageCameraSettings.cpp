@@ -18,7 +18,7 @@ Bool shouldUseDecoupledCamera()
 		return FALSE;
 	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMERA_ENGINE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CAMERA_ENGINE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 }
@@ -49,8 +49,8 @@ void SageCameraSettings::load(SageAssetManager *mgr)
 	m_maxHeight = s.real("DefaultMaxHeight", 0.0f);
 	// (V2 of the comparison with the original) the pitch (52.5) is the view's angle down from the horizon, as the engine's: the
 	// original's test2 replay keeps its camera, and the pictures of our view from there are the original's video's.
-	// GGC_RA3_CAMERA_OLD=1: from straight down (R10.2)
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMERA_OLD");
+	// CSE_RA3_CAMERA_OLD=1: from straight down (R10.2)
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CAMERA_OLD");
 	const Real pitch = s.real("DefaultPitchAngle", 0.0f);
 	m_pitchAngle = old != nullptr && old[0] == '1' ? 90.0f - pitch : pitch;
 	m_yawAngle = s.real("DefaultYawAngle", 0.0f);

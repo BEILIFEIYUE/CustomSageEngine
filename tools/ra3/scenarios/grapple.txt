@@ -24,8 +24,8 @@ every 30: report ya hm ap gt h1 e1 c1
 10: measure hm
 10: ya attack hm
 # (12-25, 7CD840, 7D6100; E1) what she lifts is paralyzed; only an MCV or a construction yard is HELD
-30: ifr4old GGC_RA3_LIFT_RECORDS_OLD expect hm disabled HELD
-30: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect hm disabled PARALYZED
+30: ifr4old CSE_RA3_LIFT_RECORDS_OLD expect hm disabled HELD
+30: ifr4new CSE_RA3_LIFT_RECORDS_OLD expect hm disabled PARALYZED
 40: expect hm height > 10
 40: expect hm health < 550
 220: expect hm dead
@@ -34,15 +34,15 @@ every 30: report ya hm ap gt h1 e1 c1
 12: expect ap status GENERIC_TOGGLE_STATE
 12: ap attack gt
 12: measure gt
-# (E145 12-04, BHR-1: a toggle's switch reloads every weapon of its unit, ReloadAllWeaponsOnToggle (the original's 7A8420, E1 + E2; test26 E3): the harpoon reloaded at its toggle (10): gt held from 70 (checked at 80), pulled 40 by 104 (checked at 110); the ifr4old lines: the values before, GGC_RA3_TOGGLE_RELOAD_OLD=1)
-60: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect gt disabled HELD
+# (E145 12-04, BHR-1: a toggle's switch reloads every weapon of its unit, ReloadAllWeaponsOnToggle (the original's 7A8420, E1 + E2; test26 E3): the harpoon reloaded at its toggle (10): gt held from 70 (checked at 80), pulled 40 by 104 (checked at 110); the ifr4old lines: the values before, CSE_RA3_TOGGLE_RELOAD_OLD=1)
+60: ifr4old CSE_RA3_TOGGLE_RELOAD_OLD expect gt disabled HELD
 # (174) the harpooned one gets IS_BEING_DRAGGED and IMMOBILE, no HELD (7CCEA0, E1)
-80: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifr4new GGC_RA3_GRAPPLE_HELD_OLD expect gt enabled HELD
-80: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifr4new GGC_RA3_GRAPPLE_HELD_OLD expect gt status IS_BEING_DRAGGED
-80: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifr4new GGC_RA3_GRAPPLE_HELD_OLD expect gt status IMMOBILE
-80: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifr4old GGC_RA3_GRAPPLE_HELD_OLD expect gt disabled HELD
-100: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect gt moved > 40
-110: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gt moved > 40
+80: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD ifr4new CSE_RA3_GRAPPLE_HELD_OLD expect gt enabled HELD
+80: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD ifr4new CSE_RA3_GRAPPLE_HELD_OLD expect gt status IS_BEING_DRAGGED
+80: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD ifr4new CSE_RA3_GRAPPLE_HELD_OLD expect gt status IMMOBILE
+80: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD ifr4old CSE_RA3_GRAPPLE_HELD_OLD expect gt disabled HELD
+100: ifr4old CSE_RA3_TOGGLE_RELOAD_OLD expect gt moved > 40
+110: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD expect gt moved > 40
 330: expect gt dead
 # the molotovs
 # (the Peacekeeper walks round to the door: inside by frame 90)

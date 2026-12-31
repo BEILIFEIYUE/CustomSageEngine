@@ -1,5 +1,5 @@
 #!/bin/sh
-# OpenCNC (M1): checks the CORE-MATH port on Linux (gcc, clang++): the original sources built with GCC and the port
+# CustomSageEngine (M1): checks the CORE-MATH port on Linux (gcc, clang++): the original sources built with GCC and the port
 # (Dependencies/core-math) built with clang++ in MSVC emulation must give the same outputs.
 #   check_linux.sh <core-math checkout> [threads]
 # About 15 minutes with 2 threads. Writes ref_hash.txt and port_hash.txt in the current directory and compares them

@@ -1,4 +1,4 @@
--- shell/comlink.lua -- OpenCNC (R10.7): the ComLink's button (feg_m_comLink), the controller of the screen
+-- shell/comlink.lua -- CustomSageEngine (R10.7): the ComLink's button (feg_m_comLink), the controller of the screen
 -- "feg_m_comlink", which the front end shows over its screens (shell/shell.lua): the star at the top right of the main
 -- menu, the skirmish's setup and the settings, as in Red Alert 3.
 --

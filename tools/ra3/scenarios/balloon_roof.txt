@@ -1,5 +1,5 @@
 # balloon_roof (rules 4, E236 12-12, the third cycle's L5 9-4 HEIGHT_DIE_AFTER_STEP / HEIGHT_DIE_CIRCLE; diag/e236; under
-# GGC_RA3_HEIGHT_DIE_OLD's new way). The original (t50e G / BB = R50T-8 / R50T-9 / R50T-11, E3, 26 balloons: the look at its birth's frame
+# CSE_RA3_HEIGHT_DIE_OLD's new way). The original (t50e G / BB = R50T-8 / R50T-9 / R50T-11, E3, 26 balloons: the look at its birth's frame
 # sees its birth's z, then -2.000 a frame; killed in the frame its z goes under the threshold; 13 over roofs all by HeightDie, the
 # collision's callback 7A3350 never called; each HeightDie death in the air: the falling bomb JapanFallingBalloonBomb and the rising
 # balloon; R50-20 (1) = R50D-45, E2: the structures within the balloon's bounding CIRCLE's radius (6) of its position, to their 3D
@@ -13,9 +13,9 @@
 #  C: a bomb dropped on a man standing 72 from a power plant's middle (beside it, 27 off its long side): with the circle (6) the plant's
 #     sphere is out of reach: down to the ground (z under ground + 2); =1 CIRCLE (its sphere ~16, both radii taken off): it finds the
 #     plant from about 258 down and dies in the air at the plant's top (25.6 over the ground), 12 frames sooner.
-#  (phase B, GGC_RA3_HEIGHT_DIE_TOP_OLD: the roof's height is the highest of the plant's shapes, 43 (e236lk3); our GeometryInfo's is
+#  (phase B, CSE_RA3_HEIGHT_DIE_TOP_OLD: the roof's height is the highest of the plant's shapes, 43 (e236lk3); our GeometryInfo's is
 #  its first shape's, the 5-high base: =1 lets A down into the tower (25.65), the collision, as e236lk2 showed in every variant.)
-# The process (rule 11-3): GGC_RA3_BALLOON_LOG=1's [ra3balloon] lines (diag/e213/tools/chkballoon.py): each descend step -2.0000; each
+# The process (rule 11-3): CSE_RA3_BALLOON_LOG=1's [ra3balloon] lines (diag/e213/tools/chkballoon.py): each descend step -2.0000; each
 # heightdie line's z = that frame's step's z (d), its threshold and tallest (A: tallest = the plant's; C: tallest 0 in d, the plant's
 # with CIRCLE=1); no collide line for A (d); the falling bomb's object the same frame. The frames from e236lk2 (scenario t = logic - 2) and its rerun (their
 # predictions in decisions_phaseA 3).
@@ -36,31 +36,31 @@ every 15: report ba bb bc tb tc
 10: find bb JapanBalloonBomb near tb 0 0
 10: report bb
 174: expect bb alive
-175: ifr4new GGC_RA3_HEIGHT_DIE_TOP_OLD ifr4new GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect bb dead   # (e236lk3: HeightDie at the plant's top, 43 (its highest shape), logic 177)
-175: ifr4new GGC_RA3_HEIGHT_DIE_TOP_OLD ifr4new GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect objects JapanFallingBalloonBomb >= 1   # (HeightDie in the air: the falling bomb)
-175: ifr4new GGC_RA3_HEIGHT_DIE_TOP_OLD ifr4old GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect bb alive   # (=1: the look before the step, logic 178)
-176: ifr4new GGC_RA3_HEIGHT_DIE_TOP_OLD ifr4old GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect objects JapanFallingBalloonBomb >= 1
-182: ifr4old GGC_RA3_HEIGHT_DIE_TOP_OLD expect bb alive
+175: ifr4new CSE_RA3_HEIGHT_DIE_TOP_OLD ifr4new CSE_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect bb dead   # (e236lk3: HeightDie at the plant's top, 43 (its highest shape), logic 177)
+175: ifr4new CSE_RA3_HEIGHT_DIE_TOP_OLD ifr4new CSE_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect objects JapanFallingBalloonBomb >= 1   # (HeightDie in the air: the falling bomb)
+175: ifr4new CSE_RA3_HEIGHT_DIE_TOP_OLD ifr4old CSE_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect bb alive   # (=1: the look before the step, logic 178)
+176: ifr4new CSE_RA3_HEIGHT_DIE_TOP_OLD ifr4old CSE_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect objects JapanFallingBalloonBomb >= 1
+182: ifr4old CSE_RA3_HEIGHT_DIE_TOP_OLD expect bb alive
 183: expect bb dead
-183: ifr4old GGC_RA3_HEIGHT_DIE_TOP_OLD expect objects JapanFallingBalloonBomb = 0   # (=1: the base's 5 as its height: the roof's collision at logic 185, the warhead)
+183: ifr4old CSE_RA3_HEIGHT_DIE_TOP_OLD expect objects JapanFallingBalloonBomb = 0   # (=1: the base's 5 as its height: the roof's collision at logic 185, the warhead)
 # B: flat ground (the man walks off first)
 40: s fire RA3_JapanBalloonBombDropWeapon ta
 40: find ba JapanBalloonBomb near ta 0 0
 40: report ba
 41: ta move near start -650 -170
 217: expect ba alive
-218: ifr4new GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect ba dead   # (e236lk2: logic 220)
-218: ifr4old GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect ba alive
-219: ifr4old GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect ba dead   # (e236lk2 o: logic 221)
+218: ifr4new CSE_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect ba dead   # (e236lk2: logic 220)
+218: ifr4old CSE_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect ba alive
+219: ifr4old CSE_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect ba dead   # (e236lk2 o: logic 221)
 # C: beside a building (the man walks off along the plant's side first)
 70: s fire RA3_JapanBalloonBombDropWeapon mc
 70: find bc JapanBalloonBomb near mc 0 0
 70: report bc
 71: mc move near tc 72 -200
-240: ifr4new GGC_RA3_HEIGHT_DIE_CIRCLE_OLD expect bc alive
-240: ifr4old GGC_RA3_HEIGHT_DIE_CIRCLE_OLD ifr4new GGC_RA3_HEIGHT_DIE_TOP_OLD expect bc dead   # (=1: the plant within its sphere's reach: dead at the tower's top)
-242: ifr4new GGC_RA3_HEIGHT_DIE_CIRCLE_OLD expect bc height < 25
-248: ifr4new GGC_RA3_HEIGHT_DIE_CIRCLE_OLD ifr4new GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect bc dead   # (e236lk2 / lk3: logic 250, on the ground)
-249: ifr4new GGC_RA3_HEIGHT_DIE_CIRCLE_OLD ifr4old GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect bc dead   # (=1: logic 251)
+240: ifr4new CSE_RA3_HEIGHT_DIE_CIRCLE_OLD expect bc alive
+240: ifr4old CSE_RA3_HEIGHT_DIE_CIRCLE_OLD ifr4new CSE_RA3_HEIGHT_DIE_TOP_OLD expect bc dead   # (=1: the plant within its sphere's reach: dead at the tower's top)
+242: ifr4new CSE_RA3_HEIGHT_DIE_CIRCLE_OLD expect bc height < 25
+248: ifr4new CSE_RA3_HEIGHT_DIE_CIRCLE_OLD ifr4new CSE_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect bc dead   # (e236lk2 / lk3: logic 250, on the ground)
+249: ifr4new CSE_RA3_HEIGHT_DIE_CIRCLE_OLD ifr4old CSE_RA3_HEIGHT_DIE_AFTER_STEP_OLD expect bc dead   # (=1: logic 251)
 400: expect objects JapanBalloonBomb = 0
 410: quit

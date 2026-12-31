@@ -1,7 +1,7 @@
 # coil_durations (E202 12-07, the 12-07 order's 8b-3, the durations: PREATTACK_ROF + PREFIRE_STATUS; diag/e202/tc/s_coil8b3.py;
 # r47_result_A-cont 5-1 / 5-2 / 5-6 W-a / W-b (R47A-14: 7132E0 -> 6F8FE0, the PreFire divided by the rate of fire as the other three
 # times, E1 + E2; R47A-15: 727740 puts 14 on as a PreFire of more than 0 frames begins, 7424D0 takes it off, 7AD5F0 on again at the shot,
-# E1; R47T3-10 61 / 61 PreFires with 14, E3); GGC_RA3_PREATTACK_ROF_OLD, GGC_RA3_PREFIRE_STATUS_OLD). Rules 4.
+# E1; R47T3-10 61 / 61 PreFires with 14, E3); CSE_RA3_PREATTACK_ROF_OLD, CSE_RA3_PREFIRE_STATUS_OLD). Rules 4.
 # Two coils (SovietBaseDefenseAdvanced: PreAttackDelay 2.5 s = 38 frames, t26a T E3), each at its own Guardian (HOLD_FIRE) 250 away:
 #  cr with AttributeModifer_CryoBeam_04 (RATE_OF_FIRE 60 %, no Duration: kept): new: its PreFire trunc(38 / 0.6) = 63 frames (the first
 #     shot about 25 frames after ck's); =1: 38 x the PRE_ATTACK bonus (1): as ck's. No sample of a rate of fire other than 1 in the
@@ -9,7 +9,7 @@
 #  ck plain: IS_FIRING_WEAPON over its PreFire (new) / not before the shot (=1); after the shot both (10D's FiringDuration).
 # TURRET_RELOAD_PREFIRE (R47A-17 / R47T3-13): no line (not built: the turret's fire state asks ra3WantsPreFire after a reload as the
 # body's; no sample of a turret weapon with a PreAttackDelay).
-# Values from the calibration e202ca1 (GGC_RA3_FIRING_LOG=1: the [ra3firing] lines).
+# Values from the calibration e202ca1 (CSE_RA3_FIRING_LOG=1: the [ra3firing] lines).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit; RA3_REPORT_AI=1.
 timebase: 15
 0: anchor at 1520 1980
@@ -31,16 +31,16 @@ every 1: within 28 110 report cr ck
 36: expect ck attacking ek
 36: expect cr attacking er
 # PREFIRE_STATUS: ck in its PreFire (t 35..72 by cmdkeep_coil's c1)
-50: ifr4new GGC_RA3_PREFIRE_STATUS_OLD expect ck status IS_FIRING_WEAPON
-50: ifr4old GGC_RA3_PREFIRE_STATUS_OLD expect ck nostatus IS_FIRING_WEAPON
-50: ifr4new GGC_RA3_PREFIRE_STATUS_OLD expect cr status IS_FIRING_WEAPON
-30: ifr4new GGC_RA3_PREFIRE_STATUS_OLD expect ck status IS_FIRING_WEAPON   # (from its PreFire's first frame)
+50: ifr4new CSE_RA3_PREFIRE_STATUS_OLD expect ck status IS_FIRING_WEAPON
+50: ifr4old CSE_RA3_PREFIRE_STATUS_OLD expect ck nostatus IS_FIRING_WEAPON
+50: ifr4new CSE_RA3_PREFIRE_STATUS_OLD expect cr status IS_FIRING_WEAPON
+30: ifr4new CSE_RA3_PREFIRE_STATUS_OLD expect ck status IS_FIRING_WEAPON   # (from its PreFire's first frame)
 29: expect ck nostatus IS_FIRING_WEAPON   # (the frame before its PreFire)
 # PREATTACK_ROF: the first shots
 80: expect ck shots = 1
 80: expect ck shotframe = 68   # (the same new and old)
-80: ifr4old GGC_RA3_PREATTACK_ROF_OLD expect cr shotframe = 69   # (=1: as ck's PreFire)
-80: ifr4new GGC_RA3_PREATTACK_ROF_OLD expect cr shots = 0   # (its PreFire 63 frames: not yet)
-105: ifr4new GGC_RA3_PREATTACK_ROF_OLD expect cr shotframe = 94   # (e202ca1: its PreFire t 31..94 = 63 frames; ck t 30..68 = 38)
-105: ifr4new GGC_RA3_PREATTACK_ROF_OLD expect cr shots = 1
+80: ifr4old CSE_RA3_PREATTACK_ROF_OLD expect cr shotframe = 69   # (=1: as ck's PreFire)
+80: ifr4new CSE_RA3_PREATTACK_ROF_OLD expect cr shots = 0   # (its PreFire 63 frames: not yet)
+105: ifr4new CSE_RA3_PREATTACK_ROF_OLD expect cr shotframe = 94   # (e202ca1: its PreFire t 31..94 = 63 frames; ck t 30..68 = 38)
+105: ifr4new CSE_RA3_PREATTACK_ROF_OLD expect cr shots = 1
 150: quit

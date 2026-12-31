@@ -99,7 +99,7 @@ for the bibs. */
 //=============================================================================
 W3DWaypointBuffer::W3DWaypointBuffer()
 {
-	// OpenCNC (R10.11): Red Alert 3's data has no SCMNode (its rally point's line is drawn without the pucks: the user's
+	// CustomSageEngine (R10.11): Red Alert 3's data has no SCMNode (its rally point's line is drawn without the pucks: the user's
 	// issue 14, the game crashed drawing a rally point)
 	WW3DAssetManager *am = WW3DAssetManager::Get_Instance();
 	m_waypointNodeRobj = am ? am->Create_Render_Obj( "SCMNode" ) : nullptr;
@@ -149,7 +149,7 @@ void W3DWaypointBuffer::setDefaultLineStyle()
 
 
 //=============================================================================
-/** OpenCNC (Red Alert 3, R11.3): a building's rally point line as Red Alert 3's, in dashes of the local player's colour
+/** CustomSageEngine (Red Alert 3, R11.3): a building's rally point line as Red Alert 3's, in dashes of the local player's colour
 	(its flag at the end: the RallyPointMarker object, hud/selection.lua); not Red Alert 3: one line */
 //=============================================================================
 static void renderDashedLine(SegmentedLineClass *line, Vector3 *points, Int numPoints, RenderInfoClass &rinfo, UnsignedInt c);
@@ -167,7 +167,7 @@ static void renderRallyLine(SegmentedLineClass *line, Vector3 *points, Int numPo
 }
 
 //=============================================================================
-/** OpenCNC (Red Alert 3, R11.3): a line in dashes of a colour (0xAARRGGBB), without the waypoints' texture
+/** CustomSageEngine (Red Alert 3, R11.3): a line in dashes of a colour (0xAARRGGBB), without the waypoints' texture
 	(EXLaser.tga: with Red Alert 3's data the line came out in another colour, pink, whatever it was given) */
 //=============================================================================
 static void renderDashedLine(SegmentedLineClass *line, Vector3 *points, Int numPoints, RenderInfoClass &rinfo, UnsignedInt c)
@@ -599,7 +599,7 @@ void W3DWaypointBuffer::drawWaypoints(RenderInfoClass &rinfo)
 
 	}
 
-	// OpenCNC (R11.3): the units' planned orders: each one's line, from it through its steps' places, in light yellow dashes
+	// CustomSageEngine (R11.3): the units' planned orders: each one's line, from it through its steps' places, in light yellow dashes
 	{
 		std::vector<std::vector<Coord3D> > lines;
 		W3DWorldExtension::get().getPlannedLines( lines );

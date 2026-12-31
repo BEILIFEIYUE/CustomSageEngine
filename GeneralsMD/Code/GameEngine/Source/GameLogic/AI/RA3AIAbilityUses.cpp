@@ -25,7 +25,7 @@
 //   ATTACHED_BOMB 8976E0                         INSTAKILL 883860, 883770  SPEED_BOOST 8839D0
 //   DISCHARGE 897C70    DISGUISE 8A6230          INVULNERABILITY 897E90    TIME_WARP 8993D0    DOMINATE 8892C0
 //
-// GGC_RA3_AI_ABILITY_USES_OLD=1: powerSays (RA3AIMicro.cpp).
+// CSE_RA3_AI_ABILITY_USES_OLD=1: powerSays (RA3AIMicro.cpp).
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
@@ -118,7 +118,7 @@ Bool hurtWithin( const Object *o, Int seconds )
 /// (813A40) one of its weapons reaches that one
 Bool inReach( const Object *unit, const Object *target )
 {
-	if (abilityStep112(GGC_LOGIC_ENV("GGC_RA3_AI_REACH_LEGAL_OLD")))
+	if (abilityStep112(CSE_LOGIC_ENV("CSE_RA3_AI_REACH_LEGAL_OLD")))
 		return RA3WeaponReach::ofAny(unit, target, TRUE);
 	for (Int slot = 0; slot < unit->getWeaponSlotCount(); ++slot)
 		if (const Weapon *w = unit->getWeaponInWeaponSlot(static_cast<WeaponSlotType>(slot)))
@@ -140,7 +140,7 @@ Real hitOn( const WeaponTemplate *weapon, const Object *source, const Object *ta
 	if (t == nullptr)
 		return 0.0f;
 	WeaponBonus bonus;
-	if (abilityStep112(GGC_LOGIC_ENV("GGC_RA3_AI_HIT_BONUS_OLD")))
+	if (abilityStep112(CSE_LOGIC_ENV("CSE_RA3_AI_HIT_BONUS_OLD")))
 		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(source))
 			bonus.setField(WeaponBonus::DAMAGE, bonus.getField(WeaponBonus::DAMAGE) * pool->multiplier(SageAttributeModifierPool::DAMAGE_MULT));
 	return t->ra3EstimateNuggets(source, target, bonus);
@@ -198,7 +198,7 @@ public:
 	Bool pays( const Coord3D &place ) const { return worthAt(place) > static_cast<Real>(m_use.totalValue); }
 
 private:
-	/// (8834E0) GGC_RA3_AI_TAKES_OLD=1: only what its RadiusDamageAffects names, and of whatever class
+	/// (8834E0) CSE_RA3_AI_TAKES_OLD=1: only what its RadiusDamageAffects names, and of whatever class
 	Real valueOf( const Object *o, const Coord3D &place ) const
 	{
 		static const Int wall = RA3GameObjectTemplate::kindOfBit("WALL_SEGMENT");
@@ -206,7 +206,7 @@ private:
 			return 0.0f;
 		if (m_use.disabling && (o->isDisabled() || RA3GameObjectTemplate::of(o->getTemplate()).hasKindOfBit(wall)))
 			return 0.0f;
-		if (m_weapon != nullptr && (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_TAKES_OLD")) ? !m_weapon->ra3WouldDo(o, m_unit) :
+		if (m_weapon != nullptr && (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_AI_TAKES_OLD")) ? !m_weapon->ra3WouldDo(o, m_unit) :
 				m_weapon->ra3EffectsRefuse(o, m_unit)))
 			return 0.0f;
 		return m_use.disabling ? costOf(o) : 1.0f;
@@ -224,7 +224,7 @@ private:
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::abilityUsesAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_ABILITY_USES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_ABILITY_USES_OLD");
 	return togglesAsOriginal() && !(old != nullptr && old[0] == '1');
 }
 
@@ -237,7 +237,7 @@ Int RA3AIPlayer::saysArea( const Team &team, Object *unit, const RA3AI::AbilityD
 	Units friends;
 	if (use.affectsFriendlies)
 	{
-		const Bool friends112 = abilityStep112(GGC_LOGIC_ENV("GGC_RA3_AI_AREA_FRIENDS_OLD"));
+		const Bool friends112 = abilityStep112(CSE_LOGIC_ENV("CSE_RA3_AI_AREA_FRIENDS_OLD"));
 		for (const Seen &s : m_seen)
 			if ((s.relation == 8 || s.relation == 1) &&
 			    (friends112 ? (!s.obj->isOffMap() && RA3AI::isAbout(s.obj) && !RA3GameObjectTemplate::of(s.obj->getTemplate()).hasKindOfBit(husk))
@@ -302,7 +302,7 @@ Int RA3AIPlayer::saysRush( const Team &team, const Object *unit, const RA3AI::Ab
 		const Real away = flat2(*unit->getPosition(), *target->getPosition());
 		const Weapon *its = target->getCurrentWeapon();
 		const Real itsReach = its == nullptr ? 0.0f
-			: abilityStep112(GGC_LOGIC_ENV("GGC_RA3_AI_OWNER_REACH_OLD")) ? RA3Weapon::orNone(its).getReachOfOwner(target) : its->getAttackRange(target);
+			: abilityStep112(CSE_LOGIC_ENV("CSE_RA3_AI_OWNER_REACH_OLD")) ? RA3Weapon::orNone(its).getReachOfOwner(target) : its->getAttackRange(target);
 		if (!(hurtWithin(unit, 4) && use.healthFraction > healthPart(unit)) &&
 		    !(its != nullptr && away <= square(itsReach) && square(use.distance) > away))
 			return SAYS_NO;
@@ -403,7 +403,7 @@ Int RA3AIPlayer::saysDumbFire( const Object *unit, const RA3AI::AbilityDef &use,
 {
 	if (hostiles.empty())
 		return SAYS_NO;
-	const Bool vis112 = abilityStep112(GGC_LOGIC_ENV("GGC_RA3_AI_DUMBFIRE_VIS_OLD"));
+	const Bool vis112 = abilityStep112(CSE_LOGIC_ENV("CSE_RA3_AI_DUMBFIRE_VIS_OLD"));
 	static const Real narrow = square(DETMATH_cosf(0.8f));
 	const Coord3D &at = *unit->getPosition(), *ahead = unit->getUnitDirectionVector2D();
 	const Real half = use.distance * 0.5f;
@@ -461,7 +461,7 @@ static Int saysDominate( const Object *unit, const RA3AI::AbilityDef &use, const
 		if (flat2(*h->getPosition(), *unit->getPosition()) < square(module->radius()) && (filter == nullptr || filter->matches(h, unit)))
 			worth += costOf(h);
 	return worth > static_cast<Real>(-use.power->getRA3Money()) * 0.5f
-		? (abilityStep112(GGC_LOGIC_ENV("GGC_RA3_AI_DOMINATE_ONCE_OLD")) ? SAYS_ONCE : SAYS_YES) : SAYS_NO;	// (8892C0, E1: returns 1)
+		? (abilityStep112(CSE_LOGIC_ENV("CSE_RA3_AI_DOMINATE_ONCE_OLD")) ? SAYS_ONCE : SAYS_YES) : SAYS_NO;	// (8892C0, E1: returns 1)
 }
 
 /// (weapon +100 -> +136) how much of its aiming is done

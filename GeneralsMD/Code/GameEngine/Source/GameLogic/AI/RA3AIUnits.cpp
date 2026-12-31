@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3AIUnits.cpp -- OpenCNC (R8.4): Red Alert 3's skirmish AI, its unit builder: the units (and base defenses) the
+// RA3AIUnits.cpp -- CustomSageEngine (R8.4): Red Alert 3's skirmish AI, its unit builder: the units (and base defenses) the
 // build states ask for.
 //
 //   - Every second, once the opening is done: it chooses what to make next, a unit and a base defense (a construction
@@ -86,7 +86,7 @@
 #include <cstring>
 #include <map>
 #include <string>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 #include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
@@ -130,7 +130,7 @@ const ThingTemplate *fighterTemplate(const ThingTemplate *t)
 /// ships on the water)
 Int victimMaskOf(const ThingTemplate *t)
 {
-	// (R11.2 (3)) a building on land as well, infantry and vehicles in the air as well, unless GGC_RA3_ANTI_OLD=1
+	// (R11.2 (3)) a building on land as well, infantry and vehicles in the air as well, unless CSE_RA3_ANTI_OLD=1
 	const Bool old = RA3WeaponSet::ra3AntiOld();
 	if (t->isKindOf(KINDOF_AIRCRAFT))
 	{

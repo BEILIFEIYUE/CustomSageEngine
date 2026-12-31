@@ -1,6 +1,6 @@
--- tests/shell/loop.lua -- OpenCNC (R7.8 (5)): a long run of the front end and games, in a window, that nothing grows:
+-- tests/shell/loop.lua -- CustomSageEngine (R7.8 (5)): a long run of the front end and games, in a window, that nothing grows:
 --
---   generalszh.exe ... -win -xres 1280 -yres 720 -noFPSLimit -ra3ui tests/shell/loop
+--   customsageengine.exe ... -win -xres 1280 -yres 720 -noFPSLimit -ra3ui tests/shell/loop
 --
 -- CYCLES times, with the mouse: VERSUS > Skirmish, map_mp_2_feasel1, the player's faction by turns (Allies, Soviet,
 -- Japan: each one's art read once in the first three), the other slot a computer; BEGIN; in the game a power plant built

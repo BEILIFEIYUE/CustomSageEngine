@@ -114,8 +114,8 @@ void RA3PlayerTechManager::init(const RA3PlayerTemplate *tmpl)
 		return;
 	}
 	// (8550F0, E1) the first rank, his DefaultTech, and then his points are InitialTechPoints, whatever the rank gave: they count as given (854850's
-	// maximum). GGC_RA3_TECH_START_OLD=1, and the other games: the points and the technology first, and the rank's points on top
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TECH_START_OLD");
+	// maximum). CSE_RA3_TECH_START_OLD=1, and the other games: the points and the technology first, and the rank's points on top
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TECH_START_OLD");
 	const Bool rankFirst = Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 	const Int points = (Int)tmpl->getInitialTechPoints();
 	const auto firstRank = [this, tmpl]()
@@ -135,7 +135,7 @@ void RA3PlayerTechManager::init(const RA3PlayerTemplate *tmpl)
 		m_techPoints = m_rankTechPointsGiven = points;
 	else
 		firstRank();
-	if (getenv("GGC_RA3_MAP_DATA_LOG"))
+	if (getenv("CSE_RA3_MAP_DATA_LOG"))
 		fprintf(stderr, "[ra3mapdata] player of %s: %d protocol points, %u per second\n", tmpl->getEngineName().str(), m_techPoints,
 		        tmpl->getTechRankPointsPerSecond());
 }
@@ -143,15 +143,15 @@ void RA3PlayerTechManager::init(const RA3PlayerTemplate *tmpl)
 //-------------------------------------------------------------------------------------------------
 /** 8557A0 (E1 + E2: 855EC5-855EED), the player's own beginning, before his technologies (8550F0): each InitialUpgrade of his template (+124) that
 	* there is is given to him, done (84D7C0 with 2), whatever its Type. He has no objects yet; the three the data have (Upgrade_AlliesFaction,
-	* _SovietFaction, _JapanFaction) have no announcement. GGC_RA3_FACTION_UPGRADE_OLD=1: none */
+	* _SovietFaction, _JapanFaction) have no announcement. CSE_RA3_FACTION_UPGRADE_OLD=1: none */
 void RA3PlayerTechManager::applyInitialFactionUpgrades()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_FACTION_UPGRADE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_FACTION_UPGRADE_OLD");
 	if (!m_playerTemplate || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() ||
 	    (old != nullptr && old[0] == '1'))
 		return;
 
-	static const Bool log = getenv("GGC_RA3_ASSIST_LOG") != nullptr && getenv("GGC_RA3_ASSIST_LOG")[0] == '1';
+	static const Bool log = getenv("CSE_RA3_ASSIST_LOG") != nullptr && getenv("CSE_RA3_ASSIST_LOG")[0] == '1';
 	for (const RA3UpgradeTemplate *upgrade : m_playerTemplate->getInitialUpgrades())
 	{
 		if (upgrade == nullptr)
@@ -230,13 +230,13 @@ Bool RA3PlayerTechManager::setRankLevel(Int newRankLevel)
 
 //-------------------------------------------------------------------------------------------------
 /** (857840, 855180, E1) the points come on top of what he has, and he goes up as long as they reach for the next rank. (Its points begin at 0 again with
-	* each rank, ours add up: the same ranks.) GGC_RA3_RANK_POINTS_OLD=1, and the other games: times Generals' SkillPointsModifier, rounded up; fewer
+	* each rank, ours add up: the same ranks.) CSE_RA3_RANK_POINTS_OLD=1, and the other games: times Generals' SkillPointsModifier, rounded up; fewer
 	* points take some away, and beyond the last rank's none are kept */
 Bool RA3PlayerTechManager::addRankPoints(Int delta)
 {
 	if (!m_owner || !m_playerTemplate || m_playerTemplate->getTechRanks().empty())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RANK_POINTS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RANK_POINTS_OLD");
 	const Bool original = Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 	if (!original)
 		delta = (Int)ceilf(m_owner->getSkillPointsModifier() * INT_TO_REAL(delta));
@@ -311,11 +311,11 @@ void RA3PlayerTechManager::setTechDisabled(const RA3PlayerTech *tech, Bool disab
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_PURCHASE_TECH_OLD=1, and the other games: one that costs nothing is not for sale; an order for one he has already, or one a script has
+/// CSE_RA3_PURCHASE_TECH_OLD=1, and the other games: one that costs nothing is not for sale; an order for one he has already, or one a script has
 /// closed, does nothing
 static Bool sellsAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PURCHASE_TECH_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PURCHASE_TECH_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -400,10 +400,10 @@ void RA3PlayerTechManager::notifyObjectsOfTechGranted(const RA3PlayerTech *tech,
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_PRODUCTION_BONUS_OLD=1, and the other games: what a player who is out has given still counts, and all together may take more than all
+/// CSE_RA3_PRODUCTION_BONUS_OLD=1, and the other games: what a player who is out has given still counts, and all together may take more than all
 static Bool bonusAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PRODUCTION_BONUS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PRODUCTION_BONUS_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -467,13 +467,13 @@ Bool RA3PlayerTechManager::hasUpgradeInProduction(const RA3UpgradeTemplate *upg)
 
 //-------------------------------------------------------------------------------------------------
 /// (83F140, 83F240, E1) each object of the player's: its upgrade modules hear of a player upgrade. Only those in his own list of teams (84A324 and
-/// 84A409: +168, once), not those in a computer's teams of the map. GGC_RA3_UPGRADE_TOLD_OLD=1: them too
+/// 84A409: +168, once), not those in a computer's teams of the map. CSE_RA3_UPGRADE_TOLD_OLD=1: them too
 template <class Tell>
 static void tellObjects(Player *owner, Tell tell)
 {
 	if (owner == nullptr)
 		return;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_TOLD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UPGRADE_TOLD_OLD");
 	RA3Player *own = Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? RA3Player::of(owner) : nullptr;
 	auto one = [own, &tell](Object *obj)
 	{
@@ -495,11 +495,11 @@ static void takeOut(std::vector<const RA3UpgradeTemplate *> &list, const RA3Upgr
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_UPGRADE_LOST_OLD=1, and the other games (not read): his objects hear of an upgrade the first time only, and when it is
+/// CSE_RA3_UPGRADE_LOST_OLD=1, and the other games (not read): his objects hear of an upgrade the first time only, and when it is
 /// lost they only look at their weapons again
 static Bool lossUndoesModules()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_LOST_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UPGRADE_LOST_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -567,13 +567,13 @@ Bool RA3PlayerTechManager::hasSharedPowerTimer(const RA3SpecialPowerTemplate *sp
 
 //-------------------------------------------------------------------------------------------------
 /** (845430, E1; 839C50) the power was used: ready after its reload time, one frame at least, whether it had a timer or not.
-	* GGC_RA3_SHARED_START_OLD=1: a new timer is ready at once, as before. (A template with
+	* CSE_RA3_SHARED_START_OLD=1: a new timer is ready at once, as before. (A template with
 	* RESPECT_RECHARGE_TIME_DISCOUNT takes 1 + the player's +504 times as long: 8557A0 sets that to 0 and nobody else writes it, E2) */
 void RA3PlayerTechManager::resetOrStartSpecialPowerReadyFrame(const RA3SpecialPowerTemplate *sp)
 {
 	if (sp == nullptr || TheGameLogic == nullptr)
 		return;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHARED_START_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SHARED_START_OLD");
 	const Bool on = Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const UnsignedInt reload = on ? std::max(sp->getReloadFrames(), 1u) : sp->getReloadFrames();
@@ -681,10 +681,10 @@ void RA3PlayerTechManager::updateSharedPowerTimers()
 //-------------------------------------------------------------------------------------------------
 /** (859690, 83BDA0, 857840, 855180, E1) every frame the template's points of a second (8550F0: / 15), times the red alert's TechPointMultiplier of now; none in the
 	* last rank, nor once the ranks have given the scripts' maximum of tech points. The original's points (+44) are a Real and begin at 0 again with each rank;
-	* ours are the whole ones of all ranks, and the fraction. GGC_RA3_RANK_PER_FRAME_OLD=1, and the other games: once a second */
+	* ours are the whole ones of all ranks, and the fraction. CSE_RA3_RANK_PER_FRAME_OLD=1, and the other games: once a second */
 Bool RA3PlayerTechManager::gainRankPoints()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RANK_PER_FRAME_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RANK_PER_FRAME_OLD");
 	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
 		return FALSE;
 	const Int last = getMaxRankLevel();

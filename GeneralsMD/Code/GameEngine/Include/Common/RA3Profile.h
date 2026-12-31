@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3Profile.h -- OpenCNC (Red Alert 3, Front-End Profiles, Career Stats,
+// RA3Profile.h -- CustomSageEngine (Red Alert 3, Front-End Profiles, Career Stats,
 // Video Archive & Credits):
 //   - User profile management & persistence (RA3Profiles.ini / RA3ProfilesTest.ini)
 //   - Per-profile persistent career statistics (UIComponentCareerStats)

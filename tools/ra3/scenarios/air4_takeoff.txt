@@ -1,4 +1,4 @@
-# Rules 4, AIR3-16 (air package 4, GGC_RA3_TAKEOFF_ENTER_STEP_OLD; IDA round 39 B R39B-11, E1: 8006A0, UnitAITakeOffState's
+# Rules 4, AIR3-16 (air package 4, CSE_RA3_TAKEOFF_ENTER_STEP_OLD; IDA round 39 B R39B-11, E1: 8006A0, UnitAITakeOffState's
 # enter, ends with its own update; the original's t38k / t38w, E3: that update is 7F3980's call on point 0, which sets the
 # explicit point before its test, so it goes nowhere; the climb begins with the next call, the same frame's AI update when
 # the order came before it: t38k 1398, cmd 11 at f24517 (before its AI update), 1002 done at f24529, 12 frames; t38w drone
@@ -14,7 +14,7 @@
 #   start position for the carrier, as air3_reload.txt); without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 0: money 20000
 0: spawn af me AlliedAirfield near start 0 300 facing 270

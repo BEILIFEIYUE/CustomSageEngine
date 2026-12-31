@@ -51,7 +51,7 @@ namespace RA3Collect
 	State *makeState( StateMachine *machine, const SageFsm::StateDef &def );
 
 	/// the state is in the machines' tables (RA3FsmTable tells): until then every crate goes to whoever touches it.
-	/// GGC_RA3_CRATE_COLLECT_OLD=1: always
+	/// CSE_RA3_CRATE_COLLECT_OLD=1: always
 	void setBuilt();
 	Bool on();
 

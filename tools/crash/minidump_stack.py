@@ -8,7 +8,7 @@ its stack that points into a loaded module (likely return addresses, plus some n
 "module+0xRVA". With the module's .exe/.dll given, it also prints them as "0x<preferred base +
 RVA>" for llvm-symbolizer:
 
-  llvm-symbolizer --obj=generalszh.exe 0x14012abcd ...
+  llvm-symbolizer --obj=customsageengine.exe 0x14012abcd ...
 
 (the .pdb next to the .exe is found by llvm-symbolizer). Only the Python standard library is used.
 """

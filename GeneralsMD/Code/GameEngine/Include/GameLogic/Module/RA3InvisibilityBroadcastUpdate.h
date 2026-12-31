@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3InvisibilityBroadcastUpdate.h -- OpenCNC (Red Alert 3, R5.10): Red Alert 3's InvisibilityBroadcastUpdate (the
+// RA3InvisibilityBroadcastUpdate.h -- CustomSageEngine (Red Alert 3, R5.10): Red Alert 3's InvisibilityBroadcastUpdate (the
 // Mirage tank's field). Every UpdatePeriod while it has all of RequiredStatus (Red Alert 3's statuses), the objects
 // within BroadcastRange that Filter takes (itself too if AffectsSelf) are stealthed till a little after the next time:
 // the stealth the importer gives every Red Alert 3 infantryman and vehicle (a StealthUpdate GrantedBySpecialPower, kept on

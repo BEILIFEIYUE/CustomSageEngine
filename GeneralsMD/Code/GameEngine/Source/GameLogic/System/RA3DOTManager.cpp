@@ -76,8 +76,8 @@ void RA3DOTManager::put(ObjectID victimID, const Entry &entry)
 	}
 	const UnsignedInt now = TheGameLogic->getFrame();
 	// (4D4EC0, E2: the event's +160, when it is over, not its +164, the next hit) the one with more left to do: the same one again starts anew,
-	// whose it is now. GGC_RA3_DOT_RANK_OLD=1: by the next hit
-	const Bool byEnd = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DOT_RANK_OLD"));
+	// whose it is now. CSE_RA3_DOT_RANK_OLD=1: by the next hit
+	const Bool byEnd = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DOT_RANK_OLD"));
 	auto left = [now, byEnd](const Entry &e) { return (double)(byEnd ? (e.until != 0 ? e.until - now : 0u) : e.next - now) * e.damage; };
 	if (left(entry) > left(it->second))
 		it->second = entry;
@@ -139,7 +139,7 @@ void RA3DOTManager::hit(Object *victim, const Entry &d, UnsignedInt now)
 	info.in.m_amount = d.damage;
 	RA3DamageHitScope fx(d.damageFXType);
 	victim->attemptDamage(&info);
-	static const bool log = getenv("GGC_RA3_DAMAGE") && getenv("GGC_RA3_DAMAGE")[0] == '1';
+	static const bool log = getenv("CSE_RA3_DAMAGE") && getenv("CSE_RA3_DAMAGE")[0] == '1';
 	if (log)
 		fprintf(stderr, "[ra3damage] frame %u DOT on %s %u: %.2f, dealt %.2f\n",
 			now, victim->getTemplate()->getName().str(), (unsigned)victim->getID(),

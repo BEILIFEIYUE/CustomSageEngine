@@ -59,7 +59,7 @@
  * his own choice.
  */
 //										m_connectionPairs[num nodes]	[round]			 [node index]
-// OpenCNC: sized by RETAIL_SLOT_COUNT, the tables below are for up to 8 nodes (MAX_SLOTS would
+// CustomSageEngine: sized by RETAIL_SLOT_COUNT, the tables below are for up to 8 nodes (MAX_SLOTS would
 // zero-fill the missing entries instead of -1); establishConnectionPaths refuses more nodes.
 /* static */ Int NAT::m_connectionPairs[RETAIL_SLOT_COUNT-1][RETAIL_SLOT_COUNT-1][RETAIL_SLOT_COUNT] =
 {
@@ -499,7 +499,7 @@ void NAT::establishConnectionPaths() {
 		return;
 	}
 
-	// OpenCNC: GameSpy games keep the original 8 slots: m_connectionPairs has no plan for more than 8
+	// CustomSageEngine: GameSpy games keep the original 8 slots: m_connectionPairs has no plan for more than 8
 	// nodes, and the relay masks of the game reach the first 8 slots only.  Fail like a failed
 	// negotiation when the host put a player after them.
 	if (humanInLaterSlot)
@@ -1138,7 +1138,7 @@ void NAT::processGlobalMessage(Int slotNum, const char *options) {
 		Int sendingNode = -1;
 		sscanf(c, "%d %d\n", &node, &sendingNode);
 
-		// OpenCNC: node comes from another player and the round can be past the last one; stay in the table.
+		// CustomSageEngine: node comes from another player and the round can be past the last one; stay in the table.
 		const Bool inTable = (node >= 0) && (node < RETAIL_SLOT_COUNT) && (m_connectionRound < (UnsignedInt)(RETAIL_SLOT_COUNT-1))
 			&& (m_connectionPairIndex >= 0) && (m_connectionPairIndex < RETAIL_SLOT_COUNT-1);
 		if (inTable && m_connectionPairs[m_connectionPairIndex][m_connectionRound][node] == sendingNode) {

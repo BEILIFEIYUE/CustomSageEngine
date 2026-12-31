@@ -168,7 +168,7 @@ void RA3FlingStoredSpecialPower::flingAllTo(const Coord3D &targetPos)
 			lift->takeLifted(victim->getID(), !flies);
 		if (flies)
 			RA3DynamicsUpdate::of(victim)->launch(v, gravity, caster->getID());
-		else if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DYNAMICS_OLD")))
+		else if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DYNAMICS_OLD")))
 		{
 			// (7F3F60, E1) the pieces fly from where it hangs, the object stays there
 			if (RA3DrawableExtension::s_dynamicsFling != nullptr && victim->getDrawable() != nullptr)
@@ -176,7 +176,7 @@ void RA3FlingStoredSpecialPower::flingAllTo(const Coord3D &targetPos)
 		}
 		else if (victim->getID() != id)
 		{
-			// GGC_RA3_DYNAMICS_OLD=1: it lies below
+			// CSE_RA3_DYNAMICS_OLD=1: it lies below
 			Coord3D down = *victim->getPosition();
 			down.z = TheTerrainLogic->getGroundHeight(down.x, down.y);
 			victim->setPosition(&down);

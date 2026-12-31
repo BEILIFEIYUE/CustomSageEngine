@@ -17,7 +17,7 @@
 */
 
 // RA3ExperienceTrackerOld.inl -- straight to the highest rank, before 1.12's 743920, 743A10 and 6DCD20 were followed step by step: with
-// GGC_RA3_RANK_STEPS_OLD=1, and Command & Conquer 3's. Included by RA3ExperienceTracker.cpp.
+// CSE_RA3_RANK_STEPS_OLD=1, and Command & Conquer 3's. Included by RA3ExperienceTracker.cpp.
 
 #pragma once
 

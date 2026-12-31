@@ -281,7 +281,7 @@ T * ObjectPoolClass<T,BLOCK_SIZE>::Allocate_Object_Memory()
 	if ( FreeListHead == nullptr ) {
 
 		// No free objects, allocate another block
-		// OpenCNC (64-bit): the objects start after the block's link (a pointer, 8 bytes), aligned for T. They used to
+		// CustomSageEngine (64-bit): the objects start after the block's link (a pointer, 8 bytes), aligned for T. They used to
 		// start at BlockListHead + 1, 4 bytes on: the first object overwrote the upper half of the link, and the pool's
 		// destructor followed a broken link when the process exited (the exit crash, code 139)
 		const size_t blockHeader = (sizeof(void *) + alignof(T) - 1) / alignof(T) * alignof(T);

@@ -17,7 +17,7 @@
 */
 
 // RA3AllySignals.h -- the marks a player sets for his allies in Red Alert 3 and Uprising: on an object or at a place, so many at a time
-// (the player template's MaxMpBeacons), seen by his allies. GGC_RA3_ALLY_SIGNAL_OLD=1, and every other game: there are none.
+// (the player template's MaxMpBeacons), seen by his allies. CSE_RA3_ALLY_SIGNAL_OLD=1, and every other game: there are none.
 
 #pragma once
 

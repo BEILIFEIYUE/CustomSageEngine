@@ -124,7 +124,7 @@ float RA3FXParticleSystemManager::waveTime()
 	static float rate = -1.0f;
 	if (rate < 0.0f)
 	{
-		const char *e = getenv("GGC_RA3_WAVE_TIME_RATE");
+		const char *e = getenv("CSE_RA3_WAVE_TIME_RATE");
 		rate = (e && atof(e) > 0.0) ? (float)atof(e) : 2.0f;
 	}
 	return RA3Render::waterTime() * rate;
@@ -135,7 +135,7 @@ float RA3FXParticleSystemManager::gpuParticleRate()
 	static float rate = -1.0f;
 	if (rate < 0.0f)
 	{
-		const char *e = getenv("GGC_RA3_GPU_PARTICLE_RATE");
+		const char *e = getenv("CSE_RA3_GPU_PARTICLE_RATE");
 		rate = (e && atof(e) > 0.0) ? (float)atof(e) : 1.0f;
 	}
 	return rate;
@@ -215,8 +215,8 @@ uint32_t RA3FXParticleSystemManager::createSystem(const RA3FXParticleSystemTempl
 		return 0;
 
 	std::unique_ptr<RA3FXParticleSystem> s(new RA3FXParticleSystem());
-	static const bool houseOld = getenv("GGC_RA3_HOUSE_PARTICLES_OLD") && getenv("GGC_RA3_HOUSE_PARTICLES_OLD")[0] == '1';
-	static const bool houseHsv = getenv("GGC_RA3_HOUSE_HSV") && getenv("GGC_RA3_HOUSE_HSV")[0] == '1';
+	static const bool houseOld = getenv("CSE_RA3_HOUSE_PARTICLES_OLD") && getenv("CSE_RA3_HOUSE_PARTICLES_OLD")[0] == '1';
+	static const bool houseHsv = getenv("CSE_RA3_HOUSE_HSV") && getenv("CSE_RA3_HOUSE_HSV")[0] == '1';
 	if (t->useHouseColor && m_houseColor >= 0 && !houseOld)
 	{
 		const float rgb[3] = {
@@ -248,7 +248,7 @@ uint32_t RA3FXParticleSystemManager::createSystem(const RA3FXParticleSystemTempl
 		t->drawModule->onSystemCreated(*s);
 
 	const uint32_t id = s->id;
-	static const bool logMade = getenv("GGC_RA3_PARTICLES") && getenv("GGC_RA3_PARTICLES")[0] == '2';
+	static const bool logMade = getenv("CSE_RA3_PARTICLES") && getenv("CSE_RA3_PARTICLES")[0] == '2';
 	if (logMade)
 	{
 		fprintf(stderr, "[ra3particles] t=%.1f made %s #%u at %.0f %.0f %.0f\n",
@@ -259,7 +259,7 @@ uint32_t RA3FXParticleSystemManager::createSystem(const RA3FXParticleSystemTempl
 	m_systems.push_back(std::move(s));
 	++m_totalSystemsCreated;
 
-	const char *hitLifeOldEnv = getenv("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+	const char *hitLifeOldEnv = getenv("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 	if (!(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1') && t->slaveId)
 	{
 		if (!t->slaveLooked)
@@ -295,7 +295,7 @@ void RA3FXParticleSystemManager::stopSystem(uint32_t id)
 	if (RA3FXParticleSystem *s = findSystem(id))
 	{
 		s->stopped = true;
-		const char *hitLifeOldEnv = getenv("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+		const char *hitLifeOldEnv = getenv("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 		if (!(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1') && s->slave)
 		{
 			if (RA3FXParticleSystem *sl = findSystem(s->slave))
@@ -374,13 +374,13 @@ void RA3FXParticleSystemManager::emitParticle(RA3FXParticleSystem &s, float crea
 	}
 
 	p.life = std::max(1.0f, s.sample(t.lifetime));
-	static const float lifeFactor = getenv("GGC_RA3_PARTICLE_LIFE") ? (float)atof(getenv("GGC_RA3_PARTICLE_LIFE")) : 1.0f;
+	static const float lifeFactor = getenv("CSE_RA3_PARTICLE_LIFE") ? (float)atof(getenv("CSE_RA3_PARTICLE_LIFE")) : 1.0f;
 	if (lifeFactor > 0.0f)
 		p.life *= lifeFactor;
 	p.created = createdFrame;
 	p.seed = s.rand01() * 16.0f;
 
-	static const bool particleParityOld = getenv("GGC_RA3_PARTICLE_PARITY_OLD") && getenv("GGC_RA3_PARTICLE_PARITY_OLD")[0] == '1';
+	static const bool particleParityOld = getenv("CSE_RA3_PARTICLE_PARITY_OLD") && getenv("CSE_RA3_PARTICLE_PARITY_OLD")[0] == '1';
 	if (!particleParityOld && (t.startSizeRate.low != 0.0f || t.startSizeRate.high != 0.0f))
 	{
 		p.sizeBonus = s.startSizeBonus;
@@ -399,7 +399,7 @@ void RA3FXParticleSystemManager::emitParticle(RA3FXParticleSystem &s, float crea
 bool RA3FXParticleSystemManager::updateSystem(RA3FXParticleSystem &s, float dtFrames, float clockFrame)
 {
 	const RA3FXParticleSystemTemplate &t = *s.t;
-	static const bool freshOld = getenv("GGC_RA3_FRESH_OLD") && getenv("GGC_RA3_FRESH_OLD")[0] == '1';
+	static const bool freshOld = getenv("CSE_RA3_FRESH_OLD") && getenv("CSE_RA3_FRESH_OLD")[0] == '1';
 	if (s.fresh)
 	{
 		s.fresh = false;
@@ -410,14 +410,14 @@ bool RA3FXParticleSystemManager::updateSystem(RA3FXParticleSystem &s, float dtFr
 	if (s.paused && s.nextBurst < s.age)
 		s.nextBurst = s.age;
 
-	static const bool spreadOld = getenv("GGC_RA3_EMIT_SPREAD_OLD") && getenv("GGC_RA3_EMIT_SPREAD_OLD")[0] == '1';
+	static const bool spreadOld = getenv("CSE_RA3_EMIT_SPREAD_OLD") && getenv("CSE_RA3_EMIT_SPREAD_OLD")[0] == '1';
 	const float now[3] = {s.where.t[0], s.where.t[1], s.where.t[2]};
 	const float moved[3] = {now[0] - s.lastAt[0], now[1] - s.lastAt[1], now[2] - s.lastAt[2]};
 	const bool spread = !spreadOld && dtFrames > 0.0f && !(t.trail && t.attachToBone) &&
 	                    (moved[0] * moved[0] + moved[1] * moved[1] + moved[2] * moved[2] < 300.0f * 300.0f);
 	const float before = s.age - dtFrames;
 
-	const char *hitLifeOldEnv = getenv("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+	const char *hitLifeOldEnv = getenv("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 	const bool hitLifeNew = !(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1');
 	const bool allowInitialBurstOnStop = hitLifeNew && s.stopped && s.bursts == 0 && s.nextBurst <= s.age;
 
@@ -425,7 +425,7 @@ bool RA3FXParticleSystemManager::updateSystem(RA3FXParticleSystem &s, float dtFr
 	{
 		if (t.volumeModule && dtFrames > 0.0f)
 		{
-			static const bool delayRadiusOld = getenv("GGC_RA3_PARTICLE_DELAY_RADIUS_OLD") && getenv("GGC_RA3_PARTICLE_DELAY_RADIUS_OLD")[0] == '1';
+			static const bool delayRadiusOld = getenv("CSE_RA3_PARTICLE_DELAY_RADIUS_OLD") && getenv("CSE_RA3_PARTICLE_DELAY_RADIUS_OLD")[0] == '1';
 			float activeDt = dtFrames;
 			if (!delayRadiusOld)
 			{
@@ -450,7 +450,7 @@ bool RA3FXParticleSystemManager::updateSystem(RA3FXParticleSystem &s, float dtFr
 					s.where.t[k] = s.lastAt[k] + moved[k] * f;
 			}
 
-			static const bool aboveGround = !getenv("GGC_RA3_ABOVE_GROUND_ONLY") || getenv("GGC_RA3_ABOVE_GROUND_ONLY")[0] != '0';
+			static const bool aboveGround = !getenv("CSE_RA3_ABOVE_GROUND_ONLY") || getenv("CSE_RA3_ABOVE_GROUND_ONLY")[0] != '0';
 			const bool skip = aboveGround && t.aboveGroundOnly && isPointInWater(s.where.t[0], s.where.t[1]);
 			if (s.bursts == 0 && !skip && t.emitterSound && TheAudio)
 			{
@@ -809,7 +809,7 @@ void RA3FXParticleSystemManager::stepAndRender(CameraClass *camera, EventFXCallb
 	m_lastTick = nowMs;
 	m_hasTick = true;
 
-	static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
+	static const bool logicClock = getenv("CSE_RA3_LOGIC_CLOCK") && getenv("CSE_RA3_LOGIC_CLOCK")[0] == '1';
 	if (logicClock && TheGameLogic)
 	{
 		const UnsignedInt frame = TheGameLogic->getFrame();
@@ -915,7 +915,7 @@ void RA3FXParticleSystemManager::stepAndRender(CameraClass *camera, EventFXCallb
 	const unsigned long long softDepth = RA3WaterRender::sceneDepth(camera);
 	view.depthTexture = softDepth;
 
-	static const char *lightMode = getenv("GGC_RA3_LIGHTSOURCE") ? getenv("GGC_RA3_LIGHTSOURCE") : "";
+	static const char *lightMode = getenv("CSE_RA3_LIGHTSOURCE") ? getenv("CSE_RA3_LIGHTSOURCE") : "";
 	static const bool lightSprites = _stricmp(lightMode, "sprite") == 0;
 	static const bool lightsOff = _stricmp(lightMode, "off") == 0;
 	static std::vector<RA3Render::PointLight> lights;
@@ -990,7 +990,7 @@ void RA3FXParticleSystemManager::stepAndRender(CameraClass *camera, EventFXCallb
 		onPostSceneFX(view, m_clock);
 
 	// PostFX_Distortion pass
-	static const bool distortion = !getenv("GGC_RA3_DISTORTION") || getenv("GGC_RA3_DISTORTION")[0] != '0';
+	static const bool distortion = !getenv("CSE_RA3_DISTORTION") || getenv("CSE_RA3_DISTORTION")[0] != '0';
 	static std::vector<const RA3FXParticleSystem *> distorters;
 	distorters.clear();
 	for (const RA3FXParticleSystem *s : order)
@@ -1054,8 +1054,8 @@ void RA3FXParticleSystemManager::stepAndRender(CameraClass *camera, EventFXCallb
 		}
 	}
 
-	// Debug wave ring visualization (GGC_RA3_WAVE_SHOW=<height>)
-	static const float showWaves = getenv("GGC_RA3_WAVE_SHOW") ? (float)atof(getenv("GGC_RA3_WAVE_SHOW")) : -1e9f;
+	// Debug wave ring visualization (CSE_RA3_WAVE_SHOW=<height>)
+	static const float showWaves = getenv("CSE_RA3_WAVE_SHOW") ? (float)atof(getenv("CSE_RA3_WAVE_SHOW")) : -1e9f;
 	if (showWaves > -1e8f && !m_wavefronts.empty())
 	{
 		static std::vector<DebugWaveRingVertex> vertices;
@@ -1103,7 +1103,7 @@ void RA3FXParticleSystemManager::stepAndRender(CameraClass *camera, EventFXCallb
 		}
 	}
 
-	static const bool logSystems = getenv("GGC_RA3_PARTICLES") && getenv("GGC_RA3_PARTICLES")[0] == '1';
+	static const bool logSystems = getenv("CSE_RA3_PARTICLES") && getenv("CSE_RA3_PARTICLES")[0] == '1';
 	static double lastLog = 0.0;
 	if (logSystems && m_clock - lastLog >= 2.0)
 	{
@@ -1132,7 +1132,7 @@ void RA3FXParticleSystemManager::renderReflection(const RA3Render::View &mirrore
                                                   const RA3Render::Mat &viewMat,
                                                   const RA3Render::Mat &proj)
 {
-	static const bool off = getenv("GGC_RA3_REFLECT_PARTICLES") && getenv("GGC_RA3_REFLECT_PARTICLES")[0] == '0';
+	static const bool off = getenv("CSE_RA3_REFLECT_PARTICLES") && getenv("CSE_RA3_REFLECT_PARTICLES")[0] == '0';
 	if (off || m_systems.empty() || !RA3Render::ready())
 		return;
 
@@ -1194,16 +1194,16 @@ void RA3FXParticleSystemManager::drawDisplacement(const RA3Render::Mat &toTarget
 	if (!RA3Render::ready() || texel <= 0.0f)
 		return;
 
-	static const float spacing = (getenv("GGC_RA3_WAVE_SPACING") && atof(getenv("GGC_RA3_WAVE_SPACING")) > 0.0)
-		? (float)atof(getenv("GGC_RA3_WAVE_SPACING")) : 3.0f;
-	static const float scale = getenv("GGC_RA3_WAVE_SCALE") ? (float)atof(getenv("GGC_RA3_WAVE_SCALE")) : 1.0f;
-	static const float least = getenv("GGC_RA3_WAVE_LEAST") ? (float)atof(getenv("GGC_RA3_WAVE_LEAST")) : 0.04f;
-	static const int fade = getenv("GGC_RA3_WAVE_FADE") ? atoi(getenv("GGC_RA3_WAVE_FADE")) : 2;
+	static const float spacing = (getenv("CSE_RA3_WAVE_SPACING") && atof(getenv("CSE_RA3_WAVE_SPACING")) > 0.0)
+		? (float)atof(getenv("CSE_RA3_WAVE_SPACING")) : 3.0f;
+	static const float scale = getenv("CSE_RA3_WAVE_SCALE") ? (float)atof(getenv("CSE_RA3_WAVE_SCALE")) : 1.0f;
+	static const float least = getenv("CSE_RA3_WAVE_LEAST") ? (float)atof(getenv("CSE_RA3_WAVE_LEAST")) : 0.04f;
+	static const int fade = getenv("CSE_RA3_WAVE_FADE") ? atoi(getenv("CSE_RA3_WAVE_FADE")) : 2;
 	const float now = waveTime();
 
 	static float test[2] = {0.0f, 0.0f}, lastTest = -10.0f;
-	static const bool testing = getenv("GGC_RA3_WAVE_TEST") && sscanf(getenv("GGC_RA3_WAVE_TEST"), "%f,%f", &test[0], &test[1]) == 2;
-	static const bool rings = getenv("GGC_RA3_WAVE_RINGS") && getenv("GGC_RA3_WAVE_RINGS")[0] == '1';
+	static const bool testing = getenv("CSE_RA3_WAVE_TEST") && sscanf(getenv("CSE_RA3_WAVE_TEST"), "%f,%f", &test[0], &test[1]) == 2;
+	static const bool rings = getenv("CSE_RA3_WAVE_RINGS") && getenv("CSE_RA3_WAVE_RINGS")[0] == '1';
 	if (testing && now - lastTest >= 1.0f)
 	{
 		lastTest = now;
@@ -1318,7 +1318,7 @@ void RA3FXParticleSystemManager::drawDisplacement(const RA3Render::Mat &toTarget
 	if (!indices.empty())
 	{
 		RA3Render::EffectDraw fx;
-		if (fx.begin("OpenCNCWaveParticles", "Default", view))
+		if (fx.begin("CustomSageEngineWaveParticles", "Default", view))
 		{
 			static const RA3Render::Attribute ATTRIBUTES[] = {
 				{"POSITION0", VK8_ATTR_FLOAT2, offsetof(OceanWaveVertex, position)},
@@ -1351,7 +1351,7 @@ void RA3FXParticleSystemManager::drawDisplacement(const RA3Render::Mat &toTarget
 	}
 
 	static double lastLogged = -10.0;
-	if (getenv("GGC_RA3_PARTICLES") && m_clock - lastLogged >= 2.0 &&
+	if (getenv("CSE_RA3_PARTICLES") && m_clock - lastLogged >= 2.0 &&
 	    (!m_wavefronts.empty() || !order.empty() || liveWavePoints()))
 	{
 		lastLogged = m_clock;

@@ -108,12 +108,12 @@ Bool isPossible( CanAttackResult result )
 }
 
 /** 716480's last question (7673A0, 6E87D0, E1): an engineer and a spy are asked whether they get to the building, unless they are going in already; to
-	* a transport or into a garrison (71F570) nobody is. GGC_RA3_ENTER_REACH_OLD=1: nobody at all */
+	* a transport or into a garrison (71F570) nobody is. CSE_RA3_ENTER_REACH_OLD=1: nobody at all */
 Bool getsIn( const Object *unit, const Object *target )
 {
 	const ContainModuleInterface *contain = target->getContainFor( unit, FALSE );
 	const Bool engineer = RA3OpenContain::isEngineerContain( contain );
-	if (contain == nullptr || !( engineer || RA3OpenContain::isInfiltratorContain( contain ) ) || !RA3ObjectExtension::isNew( getenv("GGC_RA3_ENTER_REACH_OLD") ))
+	if (contain == nullptr || !( engineer || RA3OpenContain::isInfiltratorContain( contain ) ) || !RA3ObjectExtension::isNew( getenv("CSE_RA3_ENTER_REACH_OLD") ))
 		return TRUE;
 	AIUpdateInterface *ai = const_cast<Object *>( unit )->getAI();
 	RA3Pathfinder *grid = RA3Pathfinder::get();
@@ -136,10 +136,10 @@ Bool minesAt( const Object *unit, const Object *node )
 	return !RA3EncloseUpdate::inOtherZone( unit, node );
 }
 
-/// the picture under the mouse of a building that is gone. GGC_RA3_FOG_PICK_OLD=1: none, the click is on the ground there
+/// the picture under the mouse of a building that is gone. CSE_RA3_FOG_PICK_OLD=1: none, the click is on the ground there
 Bool isRemembered( ObjectID &object, GhostClientInfo &seen )
 {
-	return RA3ObjectExtension::isNew( getenv("GGC_RA3_FOG_PICK_OLD") ) && RA3ObjectExtension::isNew( getenv("GGC_RA3_FOG_ORDER_OLD") ) && TheTacticalView != nullptr
+	return RA3ObjectExtension::isNew( getenv("CSE_RA3_FOG_PICK_OLD") ) && RA3ObjectExtension::isNew( getenv("CSE_RA3_FOG_ORDER_OLD") ) && TheTacticalView != nullptr
 		&& TheMouse != nullptr && TheTacticalView->pickRemembered( &TheMouse->getMouseStatus()->pos, object, seen );
 }
 
@@ -235,7 +235,7 @@ Bool isGroundMode()
 
 Bool tacticalCmdModesOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TACTICAL_CMD_MODES_OLD");
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game()
 		&& !( old != nullptr && old[0] == '1' );
 }
@@ -245,7 +245,7 @@ Bool tacticalCmdModesOn()
 //-------------------------------------------------------------------------------------------------
 Bool RA3ContextOrders::on()
 {
-	return RA3ObjectExtension::isNew( getenv("GGC_RA3_CONTEXT_ORDER_OLD") );
+	return RA3ObjectExtension::isNew( getenv("CSE_RA3_CONTEXT_ORDER_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -378,15 +378,15 @@ Bool RA3ContextOrders::rememberedEntry( RememberedEntry &entry )
 //-------------------------------------------------------------------------------------------------
 Bool RA3ContextOrders::commandsGuests()
 {
-	return on() && RA3ObjectExtension::isNew( getenv("GGC_RA3_GUEST_ORDERS_OLD") ) && any( isMineInside );
+	return on() && RA3ObjectExtension::isNew( getenv("CSE_RA3_GUEST_ORDERS_OLD") ) && any( isMineInside );
 }
 
 //-------------------------------------------------------------------------------------------------
 /// B0F6D0, B0EF20, A86000: 514 with what is under the mouse (on the building itself: an airfield has no rally point any more, any other keeps its own:
-/// 4F2C06, 4D84C0, E2); with SHIFT for all his factories (4D8630; GGC_RA3_RALLY_ALL_OLD=1: for this one)
+/// 4F2C06, 4D84C0, E2); with SHIFT for all his factories (4D8630; CSE_RA3_RALLY_ALL_OLD=1: for this one)
 void RA3ContextOrders::giveRallyPoint( const Coord3D *pos, const Object *under )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RALLY_ALL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RALLY_ALL_OLD");
 	const Bool all = !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' ) && TheKeyboard != nullptr && TheKeyboard->isShift();
 	if (const Object *factory = rallying())
 		RA3Commands::postRallyPoint( factory, *pos, under, all );

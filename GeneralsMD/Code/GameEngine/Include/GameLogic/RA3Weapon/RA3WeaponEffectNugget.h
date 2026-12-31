@@ -63,15 +63,15 @@ public:
 	/// (0x75A5D0 / 0x75B330) the shot lands
 	virtual void executeOnImpact(const RA3WeaponHitContext &hit) const {}
 
-	/// Red Alert 3's landing (75A5D0, E1): the shot is on an object, or at a place. GGC_RA3_NUGGET_LAND_OLD=1, Command & Conquer 3: whom
+	/// Red Alert 3's landing (75A5D0, E1): the shot is on an object, or at a place. CSE_RA3_NUGGET_LAND_OLD=1, Command & Conquer 3: whom
 	/// executeOnImpact finds
 	static Bool landsOwn();
 	/// SHOT_WORD (75A5D0, 7BEDC6, 7BEAA1; E2) one shot has one word for whom it names, all its nuggets through, as it is fired too; a target the weapon does not
-	/// affect stays in it. GGC_RA3_SHOT_WORD_OLD=1 (and REQUEST_VICTIM's): as a weapon with a projectile fires each nugget has its target anew, and a refused
+	/// affect stays in it. CSE_RA3_SHOT_WORD_OLD=1 (and REQUEST_VICTIM's): as a weapon with a projectile fires each nugget has its target anew, and a refused
 	/// target is forgotten there and at a kept aim point
 	static Bool keepsWord();
 	/// Uprising mended it (7F77CB, 7F78AB to 7F78B8, E2): a blast gives the request's victim back, so the nuggets behind it act as if it had not been.
-	/// GGC_RAU_VICTIM_WORD_OLD=1: as Red Alert 3
+	/// CSE_RAU_VICTIM_WORD_OLD=1: as Red Alert 3
 	static Bool givesWordBack();
 	/// (slot 7) on that object, which it takes: `victim` is the hit's own
 	virtual void strikeObject(const RA3WeaponHitContext &hit, Object *victim) const { executeOnImpact(hit); }
@@ -105,7 +105,7 @@ public:
 
 	/// (vt+68, E1) how far round where it lands it works, from that owner
 	virtual Real reachAround(const RA3WeaponTemplate &weapon, const Object *owner) const;
-	/// GGC_RA3_WIDTH_OWNER_OLD=1: with the owner's RANGE for one that acts at its shooter, a warhead's bare, a shock wave's own radius
+	/// CSE_RA3_WIDTH_OWNER_OLD=1: with the owner's RANGE for one that acts at its shooter, a warhead's bare, a shock wave's own radius
 	static Bool widthByOwner();
 
 	/// a ProjectileNugget (a ProjectileSelf weapon's split flight runs these at the landing, the others at the fire)
@@ -127,7 +127,7 @@ public:
 	static Bool allowTarget(const std::vector<const RA3WeaponEffectNugget *> &nuggets, const Object *victim, const Object *source, Int depth, Bool isForced);
 	/// (725BA0, 79C3D0, 78CDE0; E1) the same as an estimate asks it (3): a warhead's side is not asked, a filter's is, and no dome is between them
 	static Bool allowEstimated(const std::vector<const RA3WeaponEffectNugget *> &nuggets, const Object *victim, const Object *source);
-	/// (GGC_RA3_LEGAL_OLD=1) every one that has a say refuses `victim` by its filters
+	/// (CSE_RA3_LEGAL_OLD=1) every one that has a say refuses `victim` by its filters
 	static Bool allRefuse(const std::vector<const RA3WeaponEffectNugget *> &nuggets, const Object *victim, const Object *source, Int depth);
 	/// a ProjectileNugget and another that acts where it hits: a ProjectileSelf weapon's shot is split between the fire and the landing
 	static Bool splits(const std::vector<const RA3WeaponEffectNugget *> &nuggets);
@@ -157,7 +157,7 @@ public:
 	static Bool delayVictimsOn();
 	static Bool delayRecordOn();
 	static Bool delayRecordPhaseOn();
-	static Bool nuggetLog();	///< GGC_RA3_NUGGET_LOG=1: [nugget] lines (prints only)
+	static Bool nuggetLog();	///< CSE_RA3_NUGGET_LOG=1: [nugget] lines (prints only)
 	static Bool isDelivering();	///< a delayed nugget hands on the victims it had at the hit
 	/// (6F98D0, the request's +61) the shot that hits now has had a large blast
 	static Bool &largeBlastSeen();
@@ -170,7 +170,7 @@ protected:
 	virtual Bool countsAsAttack() const { return TRUE; }
 	/// what its kind asks more of one a weapon may be fired at; where it lands takes asks it itself
 	virtual Bool targetsFrom(const Object *source, const Object *victim) const { return TRUE; }
-	/// (0x7138F0) whether the weapon's AntiMask and ForbiddenAntiMask let it hurt `victim`. GGC_RA3_UPGNUG_ANTI_OLD=1: one with a
+	/// (0x7138F0) whether the weapon's AntiMask and ForbiddenAntiMask let it hurt `victim`. CSE_RA3_UPGNUG_ANTI_OLD=1: one with a
 	/// RequiredUpgrade by the engine's default mask (the ground), as before (it ran as a weapon of its own, without the data's)
 	Bool antiMaskTakes(const RA3WeaponTemplate *weapon, const Object *victim) const;
 
@@ -199,7 +199,7 @@ private:
 	mutable Bool m_upgradesResolved = FALSE;
 	mutable std::vector<const RA3UpgradeTemplate *> m_requiredUpgrades;		///< any of them
 	mutable std::vector<const RA3UpgradeTemplate *> m_forbiddenUpgrades;	///< none of them
-	UnsignedInt m_delay = 0;					///< logic frames, its milliseconds rounded up (GGC_RA3_NUGGET_FRAMES_OLD=1)
+	UnsignedInt m_delay = 0;					///< logic frames, its milliseconds rounded up (CSE_RA3_NUGGET_FRAMES_OLD=1)
 	Int m_delayFrames = -1;						///< the original's frames (-1: none given)
 	Real m_damageSpeed = 0.0f;					///< DamageSpeed
 	/// (75B330) each it reaches has its damage later by how far it is
@@ -246,16 +246,16 @@ Real ra3ShapeDistSqr(const Object *victim, const Coord3D *pos, Real distSqr);
 
 /// Red Alert 3's data with the physics or the state machine of rules 4; then each way of the damage has its switch
 Bool ra3DamageRules4();
-Bool ra3TaperNew();			///< GGC_RA3_TAPER_OLD (6F9FC0's damage over the distance)
-Bool ra3RadiusTestNew();	///< GGC_RA3_RADIUS_TEST_OLD (7BE800 / 7BE8D0 / 9970F0: whom a blast reaches)
-Bool ra3DamageArcNew();		///< GGC_RA3_DAMAGEARC_OLD (7BE8D0's arc)
-Bool ra3LineDamageNew();	///< GGC_RA3_LINEDMG_OLD (726090's LineDamage)
+Bool ra3TaperNew();			///< CSE_RA3_TAPER_OLD (6F9FC0's damage over the distance)
+Bool ra3RadiusTestNew();	///< CSE_RA3_RADIUS_TEST_OLD (7BE800 / 7BE8D0 / 9970F0: whom a blast reaches)
+Bool ra3DamageArcNew();		///< CSE_RA3_DAMAGEARC_OLD (7BE8D0's arc)
+Bool ra3LineDamageNew();	///< CSE_RA3_LINEDMG_OLD (726090's LineDamage)
 
 /// what the damage nuggets hand forEachVictim of the original's ways (rules 4)
 struct RA3DamageWays
 {
-	Bool radiusNew = FALSE;   ///< GGC_RA3_RADIUS_TEST_OLD=0: the original's blast
-	Bool arcNew = FALSE;      ///< GGC_RA3_DAMAGEARC_OLD=0: ra3DamageInArc
+	Bool radiusNew = FALSE;   ///< CSE_RA3_RADIUS_TEST_OLD=0: the original's blast
+	Bool arcNew = FALSE;      ///< CSE_RA3_DAMAGEARC_OLD=0: ra3DamageInArc
 	Real radius = 0.0f;       ///< the blast's radius (ra3BlastRadius)
 	Real minRadius = 0.0f;
 	Int testType = 4;         ///< PartitionFilterTestType (4: EXTENTS_3D)
@@ -313,6 +313,6 @@ void reachEach(const RA3WeaponHitContext &hit, const std::function<void(const Ca
 RA3FixedVictim *ra3RecordingNow();
 /// (DELAY_RECORD) the record the callback is handed at the frame, taken once, or nullptr
 const RA3FixedVictim *ra3TakePlaying();
-Bool ra3DelayRecordLog();	///< GGC_RA3_DELAY_RECORD_LOG=1: [delayrec] lines (prints only)
+Bool ra3DelayRecordLog();	///< CSE_RA3_DELAY_RECORD_LOG=1: [delayrec] lines (prints only)
 
 } // namespace RA3WeaponVictims

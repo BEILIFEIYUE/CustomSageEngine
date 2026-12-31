@@ -1,8 +1,8 @@
-# A Hammer's collapse debris on a breaking bridge (P-D, R32-30, GGC_RA3_BRIDGE_DEBRIS_OLD; claude_docs/m5b_decode_p2.md 6.1:
+# A Hammer's collapse debris on a breaking bridge (P-D, R32-30, CSE_RA3_BRIDGE_DEBRIS_OLD; claude_docs/m5b_decode_p2.md 6.1:
 # M2 + M5b E3). Snow Plow (-ra3skirmish map_mp_2_feasel5), bridge 1 (deck 280). A Hammer drives onto the deck (bridge_break's
 # Javelin spot, 994.2 3731.1); the shell is killed: the Hammer dies in its segment (KNOCKBACK), its debris
 # (SovietAntiVehicleVehicleTech1_Collapse, KindOf NO_COLLIDE UNATTACKABLE ... DEBRIS) is born in that frame.
-# - Rules 4 (GGC_RA3_BRIDGE_DEBRIS_OLD unset): a later segment's query kills the debris in that frame too (the original's
+# - Rules 4 (CSE_RA3_BRIDGE_DEBRIS_OLD unset): a later segment's query kills the debris in that frame too (the original's
 #   M2: DYING at the break, +15 SINKING, +120 DESTROYED): gone 120 frames after the break (on at +119).
 # - =1, and rules 2 / 3: passed over: it lives its 60-75 frames (LifetimeUpdate), then its slow death: gone at +180..+195.
 # The first run's reports calibrate: where the Hammer stands (layer bridge) and the break's frame (report bridges).
@@ -19,8 +19,8 @@ messages: on
 301: b1s kill
 302: expect objects SovietAntiVehicleVehicleTech1_Collapse = 1
 420: expect objects SovietAntiVehicleVehicleTech1_Collapse = 1
-423: ifr4new GGC_RA3_BRIDGE_DEBRIS_OLD expect objects SovietAntiVehicleVehicleTech1_Collapse = 0
-423: ifr4old GGC_RA3_BRIDGE_DEBRIS_OLD expect objects SovietAntiVehicleVehicleTech1_Collapse = 1
-480: ifr4old GGC_RA3_BRIDGE_DEBRIS_OLD expect objects SovietAntiVehicleVehicleTech1_Collapse = 1
+423: ifr4new CSE_RA3_BRIDGE_DEBRIS_OLD expect objects SovietAntiVehicleVehicleTech1_Collapse = 0
+423: ifr4old CSE_RA3_BRIDGE_DEBRIS_OLD expect objects SovietAntiVehicleVehicleTech1_Collapse = 1
+480: ifr4old CSE_RA3_BRIDGE_DEBRIS_OLD expect objects SovietAntiVehicleVehicleTech1_Collapse = 1
 500: expect objects SovietAntiVehicleVehicleTech1_Collapse = 0
 501: quit

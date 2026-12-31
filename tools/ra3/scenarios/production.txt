@@ -2,7 +2,7 @@
 # when the player has what it needs (GameDependency: RequiredObject, NeededUpgrade). Its BuildCost is paid as it is made
 # (IDA round 15, 15.6.5: queued without paying; each step pays the price times the progress, rounded up, less what is
 # paid; short of that the step waits; a cancel gives back what was paid; before: all of it when queued,
-# GGC_RA3_PAY_OLD=1); BuildTime later and its door's opening time (ProductionUpdate DoorOpeningTime 0.66 s) the unit
+# CSE_RA3_PAY_OLD=1); BuildTime later and its door's opening time (ProductionUpdate DoorOpeningTime 0.66 s) the unit
 # comes out (QueueProductionExitUpdate), goes to the rally point and has the factory's stance (StancesBehavior). At low
 # power (more used than made) the factories take twice as long (UnitAISettings: at most half speed,
 # MaxLowEnergyProductionSpeed 0.5). Every factory and every unit: tools/ra3/units.py produce.
@@ -10,12 +10,12 @@
 #   -headless -noFPSLimit.
 # (E169 12-06, pwr47; the coordinator's choice A of 12-06) under rules 4 the start's yard makes 50 (the original's), not 100: less than
 # the barracks and the war factory use (75), at half speed. A second yard yd2 (its 50, put down only then: ifr4new
-# GGC_RA3_START_YARD_POWER_OLD) keeps the power at 100 as these lines were made for. =1: not put down.
+# CSE_RA3_START_YARD_POWER_OLD) keeps the power at 100 as these lines were made for. =1: not put down.
 
 0: anchor at 1520 1980
 0: spawn bk me SovietBarracks near start 0 300 facing 270
 0: spawn wf me SovietWarFactory near start -300 300 facing 270
-0: ifr4new GGC_RA3_START_YARD_POWER_OLD spawn yd2 me SovietConstructionYard at 1215 1634 facing 90
+0: ifr4new CSE_RA3_START_YARD_POWER_OLD spawn yd2 me SovietConstructionYard at 1215 1634 facing 90
 0: money 3000
 1: bk produce SovietAntiInfantryInfantry 2
 1: wf produce SovietAntiInfantryVehicle

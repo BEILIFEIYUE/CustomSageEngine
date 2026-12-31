@@ -61,7 +61,7 @@
 #include <vector>
 #include <cstdio>
 #include <cstdlib>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 #include "Common/RA3BuildAssistant.h"
 #include "Common/SageGame.h"
 #include "GameLogic/RA3Object/RA3GeometryInfo.h"
@@ -100,7 +100,7 @@ Bool RA3WallPiece::wallBuilderConnectOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_WALL_BUILDER_CONNECT_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_WALL_BUILDER_CONNECT_OLD");
 	return !(v && v[0] == '1');
 }
 
@@ -206,7 +206,7 @@ void ra3SnapWallCorner(const ThingTemplate *t, Coord3D &pos, Real angle)
 	const Real scale = t->getAssetScale();
 	Real a = g.getMajorRadius() * scale;
 	Real b = (g.getGeomType() == GEOMETRY_BOX ? g.getMinorRadius() : g.getMajorRadius()) * scale;
-	const char *specSnapOld = GGC_LOGIC_ENV("GGC_RA3_SPECTRUM_SNAP_OLD");
+	const char *specSnapOld = CSE_LOGIC_ENV("CSE_RA3_SPECTRUM_SNAP_OLD");
 	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(specSnapOld && specSnapOld[0] == '1'))
 	{
 		if (const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g))
@@ -250,7 +250,7 @@ Bool wallTemplateConnectsTo(const ThingTemplate *what, const RA3WallPieceModuleD
 {
 	if (!what || !wd || !other || other == ignoreSelf || other->isEffectivelyDead() || !RA3WallPiece::of(other))
 		return FALSE;
-	const Bool anyones = wallStepsOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WALL_OWNERS_OLD"));
+	const Bool anyones = wallStepsOn() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_WALL_OWNERS_OLD"));
 	if (!anyones && (other->testStatus(OBJECT_STATUS_SOLD) || other->getControllingPlayer() != player))
 		return FALSE;
 	if (wd->m_connects.empty())
@@ -298,10 +298,10 @@ Bool wallCheck4DirAlign(const Coord3D &hubPos, const Coord3D &targetPos, Int &ou
 	return FALSE;
 }
 
-/// A wall's pieces in the original's own steps (764990, 77DAF0 with 552920). GGC_RA3_WALL_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath: as before
+/// A wall's pieces in the original's own steps (764990, 77DAF0 with 552920). CSE_RA3_WALL_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath: as before
 Bool wallStepsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_WALL_STEPS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_WALL_STEPS_OLD");
 	return Sage::isRedAlert3Family() && RA3BuildAssistant::placesByCells() && !(old != nullptr && old[0] == '1');
 }
 
@@ -329,7 +329,7 @@ Bool wallSegmentLegalAt(const ThingTemplate *what, const Coord3D &pt, Real segAn
 		return TRUE;
 	if (lbc == LBC_OBJECTS_IN_THE_WAY)
 	{
-		const bool foundations = !GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS") || GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS")[0] != '0';
+		const bool foundations = !CSE_LOGIC_ENV("CSE_RA3_FOUNDATIONS") || CSE_LOGIC_ENV("CSE_RA3_FOUNDATIONS")[0] != '0';
 		if (foundations && RA3BuildabilityGrid::clearOfObjects(what, pt, segAngle, ignoreHub) &&
 		    TheBuildAssistant->isLocationLegalToBuild(&pt, what, segAngle, BuildAssistant::TERRAIN_RESTRICTIONS, ignoreHub, player) == LBC_OK)
 			return TRUE;
@@ -387,11 +387,11 @@ Bool wallTraceSegments(const ThingTemplate *what, const RA3WallPieceModuleData *
 }
 
 /// (71DAF0, E1) the walls a post at `pos` may join: whoever's they are (ConnectingObjectFilter names no Relationship: 4E39C0), one being sold too, in
-/// the partition's order (9977E0), within MaxNumSegments pieces less the wall's own sphere. GGC_RA3_WALL_OWNERS_OLD=1: the player's own that are
+/// the partition's order (9977E0), within MaxNumSegments pieces less the wall's own sphere. CSE_RA3_WALL_OWNERS_OLD=1: the player's own that are
 /// not being sold, the oldest first
 Bool wallOwnersOn()
 {
-	return wallStepsOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WALL_OWNERS_OLD"));
+	return wallStepsOn() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_WALL_OWNERS_OLD"));
 }
 
 std::vector<Object *> wallsToJoin(const ThingTemplate *what, const RA3WallPieceModuleData *wd, const Coord3D &pos, Player *player)
@@ -413,10 +413,10 @@ std::vector<Object *> wallsToJoin(const ThingTemplate *what, const RA3WallPieceM
 }
 
 /// (6FE190, E1) no ground in the way from the post's foot to the top of the wall it would join (5C63F0).
-/// GGC_RA3_WALL_VIEW_OLD=1: not looked at
+/// CSE_RA3_WALL_VIEW_OLD=1: not looked at
 Bool wallSeen(const Coord3D &pos, const Object *target)
 {
-	if (!wallStepsOn() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WALL_VIEW_OLD")))
+	if (!wallStepsOn() || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_WALL_VIEW_OLD")))
 		return TRUE;
 	Coord3D from = pos, to = *target->getPosition();
 	from.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
@@ -459,7 +459,7 @@ void RA3WallPiece::refresh()
 				dirs.push_back(v);
 			}
 		}
-	if (getenv("GGC_RA3_WALL"))
+	if (getenv("CSE_RA3_WALL"))
 		fprintf(stderr, "[ra3wall] frame %u %s (id %u) at %.0f %.0f: %d neighbours\n", TheGameLogic->getFrame(),
 		        obj->getTemplate()->getName().str(), (unsigned)obj->getID(), obj->getPosition()->x, obj->getPosition()->y, (int)dirs.size());
 	Bool segment = FALSE;
@@ -679,8 +679,8 @@ UpdateSleepTime RA3WallPiece::update()
 void RA3WallPiece::onDie( const DamageInfo * /*damageInfo*/ )
 {
 	// (WallBuilderBehavior's tables, 72F193, E1: nothing of its own at a death, and nobody reads the links 6E6750 writes) those next to it stay what
-	// they are. GGC_RA3_WALL_DEATH_OLD=1: the pieces it was linked to become posts
-	if (wallStepsOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WALL_DEATH_OLD")))
+	// they are. CSE_RA3_WALL_DEATH_OLD=1: the pieces it was linked to become posts
+	if (wallStepsOn() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_WALL_DEATH_OLD")))
 		return;
 	if (wallBuilderConnectOn())
 	{

@@ -80,8 +80,8 @@ timebase: 15
 135: expect mc2 status GENERIC_TOGGLE_STATE
 135: expect pp2 health < 900
 135: expect ec3 health < 100
-138: ifr4new GGC_RAU_WEAPON_MISC_OLD expect objects AlliedArtilleryVehicleSiegeMarker >= 1
-138: ifr4old GGC_RAU_WEAPON_MISC_OLD expect objects AlliedArtilleryVehicleSiegeMarker = 0
+138: ifr4new CSE_RAU_WEAPON_MISC_OLD expect objects AlliedArtilleryVehicleSiegeMarker >= 1
+138: ifr4old CSE_RAU_WEAPON_MISC_OLD expect objects AlliedArtilleryVehicleSiegeMarker = 0
 
 # Verify Mortarcycle death spawns bike collapse + 2x rider ragdolls:
 140: mc1 kill
@@ -100,8 +100,8 @@ timebase: 15
 221: measure pf1
 222: pf1 move at 820 560
 260: report pf1
-260: ifr4new GGC_RAU_TOGGLE_OLD expect pf1 moved > 90
-260: ifr4old GGC_RAU_TOGGLE_OLD expect pf1 moved < 5
+260: ifr4new CSE_RAU_TOGGLE_OLD expect pf1 moved > 90
+260: ifr4old CSE_RAU_TOGGLE_OLD expect pf1 moved < 5
 
 # Redeploy Pacifier FAV and attack bare ground position (Issue 8 ground-attack PreAttack marker):
 262: pf1 ability RA3_SpecialPower_ToggleSiegeArtillery
@@ -111,15 +111,15 @@ timebase: 15
 
 355: find pf_wf AlliedArtilleryVehicle at 860 360
 356: report pf_wf
-356: ifr4new GGC_RAU_TOGGLE_OLD expect pf_wf distance at 860 360 < 50
-356: ifr4old GGC_RAU_TOGGLE_OLD expect pf_wf distance at 860 360 > 150
+356: ifr4new CSE_RAU_TOGGLE_OLD expect pf_wf distance at 860 360 < 50
+356: ifr4old CSE_RAU_TOGGLE_OLD expect pf_wf distance at 860 360 > 150
 357: measure pf_wf
 358: pf_wf move at 1180 980
-362: ifr4new GGC_RAU_WEAPON_MISC_OLD expect objects AlliedArtilleryVehicleSiegeMarker >= 1
-362: ifr4old GGC_RAU_WEAPON_MISC_OLD expect objects AlliedArtilleryVehicleSiegeMarker = 0
+362: ifr4new CSE_RAU_WEAPON_MISC_OLD expect objects AlliedArtilleryVehicleSiegeMarker >= 1
+362: ifr4old CSE_RAU_WEAPON_MISC_OLD expect objects AlliedArtilleryVehicleSiegeMarker = 0
 510: report pf_wf
-510: ifr4new GGC_RAU_TOGGLE_OLD expect pf_wf moved > 500
-510: ifr4old GGC_RAU_TOGGLE_OLD expect pf_wf moved < 5
-510: ifr4new GGC_RAU_TOGGLE_OLD expect pf_wf status OVER_WATER
-510: ifr4old GGC_RAU_TOGGLE_OLD expect pf_wf nostatus OVER_WATER
+510: ifr4new CSE_RAU_TOGGLE_OLD expect pf_wf moved > 500
+510: ifr4old CSE_RAU_TOGGLE_OLD expect pf_wf moved < 5
+510: ifr4new CSE_RAU_TOGGLE_OLD expect pf_wf status OVER_WATER
+510: ifr4old CSE_RAU_TOGGLE_OLD expect pf_wf nostatus OVER_WATER
 515: quit

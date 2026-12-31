@@ -1,6 +1,6 @@
--- tests/shell/rau_dual.lua -- OpenCNC: Switch 2 (Dual RA3 + RAU front-end & faction badges) test:
+-- tests/shell/rau_dual.lua -- CustomSageEngine: Switch 2 (Dual RA3 + RAU front-end & faction badges) test:
 --
---   generalszh.exe ... -ra3game <RA3 dir> -raugame <RAU dir> -win -xres 1280 -yres 720 -ra3ui tests/shell/rau_dual
+--   customsageengine.exe ... -ra3game <RA3 dir> -raugame <RAU dir> -win -xres 1280 -yres 720 -ra3ui tests/shell/rau_dual
 --
 -- Verifies 6 playable factions (3 RA3 + 3 RAU), RAU visual flag badges ("rauflag:..."), localized RAU faction labels,
 -- AI personality choices for RAU sides, and combined RA3 + RAU map list.

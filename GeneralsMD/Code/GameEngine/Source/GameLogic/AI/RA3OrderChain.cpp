@@ -109,13 +109,13 @@ std::vector<ObjectID> s_pendingFeedbackUnits;
 
 Bool oldWay()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ORDERCHAIN_OLD") && GGC_LOGIC_ENV("GGC_RA3_ORDERCHAIN_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_ORDERCHAIN_OLD") && CSE_LOGIC_ENV("CSE_RA3_ORDERCHAIN_OLD")[0] == '1';
 	return old;
 }
 
 void say(const char *fmt, ...)
 {
-	static const Bool on = getenv("GGC_RA3_ORDERCHAIN_LOG") != nullptr;
+	static const Bool on = getenv("CSE_RA3_ORDERCHAIN_LOG") != nullptr;
 	if (!on)
 		return;
 	char text[512];
@@ -126,32 +126,32 @@ void say(const char *fmt, ...)
 	fprintf(stderr, "[orders] frame %u %s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u, text);
 }
 
-/// GGC_RA3_ORDERDONE_OLD=1: an order is done when the object's AI is idle (as from S3-1 to IDA round 13)
+/// CSE_RA3_ORDERDONE_OLD=1: an order is done when the object's AI is idle (as from S3-1 to IDA round 13)
 Bool doneOld()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_ORDERDONE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ORDERDONE_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_ORDERDONE_OLD") && CSE_LOGIC_ENV("CSE_RA3_ORDERDONE_OLD")[0] == '1';
 	return old;
 }
 
-/** GGC_RA3_ORDER_HEAD_OLD=1: a chain has only what was put behind something; what a unit does without one, or its AI not being idle, stands
+/** CSE_RA3_ORDER_HEAD_OLD=1: a chain has only what was put behind something; what a unit does without one, or its AI not being idle, stands
 	for the order it carries out (as from S3-1 on), and which messages make an order is as then */
 Bool headKept()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_HEAD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ORDER_HEAD_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
-/** GGC_RA3_ORDER_LOOKS_OLD=1: a chain is looked at once in a frame, and what an ability's order was told as it began does not count as a look */
+/** CSE_RA3_ORDER_LOOKS_OLD=1: a chain is looked at once in a frame, and what an ability's order was told as it began does not count as a look */
 Bool looksTwice()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_LOOKS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ORDER_LOOKS_OLD");
 	return headKept() && !doneOld() && !(old != nullptr && old[0] == '1');
 }
 
-/// GGC_RA3_ORDER_SLOT_OLD=1: a move is over near the place its unit picked, the dragged one without those who have left it
+/// CSE_RA3_ORDER_SLOT_OLD=1: a move is over near the place its unit picked, the dragged one without those who have left it
 Bool slotsKept()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_SLOT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ORDER_SLOT_OLD");
 	return headKept() && !(old != nullptr && old[0] == '1');
 }
 
@@ -182,10 +182,10 @@ Bool isOrder(GameMessage::Type type, Int mode)
 	}
 }
 
-/// GGC_RA3_PLAN_LOOP_OLD=1: a move back to where the plan came by is a move like another, no round
+/// CSE_RA3_PLAN_LOOP_OLD=1: a move back to where the plan came by is a move like another, no round
 Bool loopsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PLAN_LOOP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PLAN_LOOP_OLD");
 	return headKept() && !(old != nullptr && old[0] == '1');
 }
 
@@ -203,7 +203,7 @@ Object *crateOf(const GameMessage *msg)
 	return crate != nullptr && !crate->isEffectivelyDead() ? crate : nullptr;
 }
 
-/// the same with GGC_RA3_ORDER_HEAD_OLD=1
+/// the same with CSE_RA3_ORDER_HEAD_OLD=1
 Bool isOrderOld(GameMessage::Type type)
 {
 	switch (type)
@@ -292,10 +292,10 @@ RA3SpecialPowerModule *abilityOf(const Order &order, Object *unit)
 }
 
 /// (81D5E0, 4D7190) the ability that is used right after this one (its data's +212, ChainedButton), of the same unit; nullptr: none.
-/// GGC_RA3_ORDER_CHAINED_OLD=1: nobody asks for it
+/// CSE_RA3_ORDER_CHAINED_OLD=1: nobody asks for it
 const RA3SpecialPowerModule *chainedWith(const Object *unit, const RA3SpecialPowerModule *ability)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_CHAINED_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ORDER_CHAINED_OLD");
 	const RA3SpecialPowerTemplate *power = ability->getSpecialPowerTemplate();
 	if (power == nullptr || (old != nullptr && old[0] == '1'))
 		return nullptr;
@@ -315,7 +315,7 @@ const RA3SpecialPowerModule *chainedWith(const Object *unit, const RA3SpecialPow
 /// that was full when its unit was stunned is, though it is not ready: its order does not wait till the unit comes round, it is refused and over
 Bool abilityMayStart(const Object *unit, const RA3SpecialPowerModule *ability)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_CHAINED_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ORDER_CHAINED_OLD");
 	if (!(old != nullptr && old[0] == '1') && RA3EmotionTrackerUpdate::ra3IsEmotionPreventingPlayerCommands(unit))
 		return FALSE;
 	const RA3SpecialPowerModule *chained = chainedWith(unit, ability);
@@ -353,10 +353,10 @@ GameMessage *copyOf(const GameMessage *m)
 }
 
 /** (4F23E0's 525, 526, 528 and 529, E1: 4D5A10, then the order of 532) what the order is for is gone, or was only remembered: a move from the start, which
-	* is over when they are there. GGC_RA3_ORDER_GONE_OLD=1: an order of its own kind, over at once; also for what nobody saw */
+	* is over when they are there. CSE_RA3_ORDER_GONE_OLD=1: an order of its own kind, over at once; also for what nobody saw */
 Bool goneIsNoOrder()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_GONE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ORDER_GONE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 

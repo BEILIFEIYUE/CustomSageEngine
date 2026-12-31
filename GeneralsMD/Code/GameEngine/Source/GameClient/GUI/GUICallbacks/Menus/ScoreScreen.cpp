@@ -189,7 +189,7 @@ struct ScoreGather
 };
 void populateSideInfo( UnicodeString side,ScoreGather *sg, Int pos, Color color);
 
-// OpenCNC: the rows of players 9-16 are added to the layout when it is read (WindowSlotRows.h).  A
+// CustomSageEngine: the rows of players 9-16 are added to the layout when it is read (WindowSlotRows.h).  A
 // layout without them lists only the first 8 players.
 static Bool scoreScreenHasRow( Int pos )
 {
@@ -1269,7 +1269,7 @@ static void updateSkirmishBattleHonors(SkirmishBattleHonors& stats)
 			anyAlliedAI = TRUE;
 		}
 	}
-	// OpenCNC: the medals go up to the original 7 AI opponents; more in a bigger game count as 7.
+	// CustomSageEngine: the medals go up to the original 7 AI opponents; more in a bigger game count as 7.
 	const Int maxMedalAIs = RETAIL_SLOT_COUNT - 1;
 	if (/*!anyAlliedAI &&*/ (numEasy || numMedium || numBrutal))
 	{
@@ -1396,7 +1396,7 @@ static void updateChallengeMedals(Int& medals)
 
 	if (numAIs)
 	{
-		// OpenCNC: more than the original 7 Brutal AIs (bigger games) count as 7
+		// CustomSageEngine: more than the original 7 Brutal AIs (bigger games) count as 7
 		switch(min(numBrutals, (Int)(RETAIL_SLOT_COUNT - 1)))
 		{
 		case 1:
@@ -1432,7 +1432,7 @@ static inline int CheckForApocalypse( ScoreKeeper *s, const char* szWeapon )
 	return 0;
 }
 
-/** OpenCNC: fill score screen row pos with the player's score (split out of populatePlayerInfo(), which
+/** CustomSageEngine: fill score screen row pos with the player's score (split out of populatePlayerInfo(), which
 		also tracks the stats of players that get no row). */
 //-------------------------------------------------------------------------------------------------
 static void populatePlayerRow( Player *player, Int pos, ScoreKeeper *scoreKpr )
@@ -1556,7 +1556,7 @@ void populatePlayerInfo( Player *player, Int pos)
 		return;
 	}
 
-	// OpenCNC: players past the layout's last row are not listed, but their stats are still tracked below
+	// CustomSageEngine: players past the layout's last row are not listed, but their stats are still tracked below
 	if (scoreScreenHasRow(pos))
 		populatePlayerRow(player, pos, scoreKpr);
 
@@ -2115,7 +2115,7 @@ void grabMultiPlayerInfo()
 		count ++;
 	}
 
-	// OpenCNC: more than 8 rows go in the space of the original 8
+	// CustomSageEngine: more than 8 rows go in the space of the original 8
 	FitSlotRows(parent, "ScoreScreen.wnd", playerCount);
 
 	DEBUG_ASSERTCRASH(count == playerCount, ("For some reason we added %d players to the scores map, but only read %d", playerCount, count));
@@ -2267,7 +2267,7 @@ void hideWindows( Int pos )
 		return;
 	AsciiString winName;
 	GameWindow *win;
-	// OpenCNC: stop at the layout's last row
+	// CustomSageEngine: stop at the layout's last row
 	for( Int i = pos; scoreScreenHasRow(i); ++i)
 	{
 
@@ -2352,7 +2352,7 @@ winName.format("ScoreScreen.wnd:StaticTextScore%d", i);
 //-------------------------------------------------------------------------------------------------
 void setObserverWindows( Player *player, Int i )
 {
-	if(!player || !scoreScreenHasRow(i)) // OpenCNC: observers past the layout's last row are not listed
+	if(!player || !scoreScreenHasRow(i)) // CustomSageEngine: observers past the layout's last row are not listed
 		return;
 	AsciiString winName;
 	GameWindow *win;
@@ -2485,7 +2485,7 @@ winName.format("ScoreScreen.wnd:StaticTextScore%d", i);
 //-------------------------------------------------------------------------------------------------
 void populateSideInfo( UnicodeString side,ScoreGather *sg, Int pos, Color color)
 {
-	if(!scoreScreenHasRow(pos)) // OpenCNC: only rows the layout has
+	if(!scoreScreenHasRow(pos)) // CustomSageEngine: only rows the layout has
 		return;
 
 	AsciiString winName;

@@ -1,6 +1,6 @@
--- tests/shell/skirmish.lua -- OpenCNC (R7.7): a skirmish set up and started with the mouse, in a window:
+-- tests/shell/skirmish.lua -- CustomSageEngine (R7.7): a skirmish set up and started with the mouse, in a window:
 --
---   generalszh.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/skirmish
+--   customsageengine.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/skirmish
 --
 -- starts the game's interface as main.lua does (the front end), then: VERSUS > Skirmish shows the skirmish's setup (the
 -- multiplayer maps, the chosen one's picture, the local player and a computer); a click on Rock Ridge (four players);

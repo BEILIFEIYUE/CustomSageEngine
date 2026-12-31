@@ -44,7 +44,7 @@ CrushEnum ra3CrushLocationCheck(Object *crusher, Object *victim)
 		return NO_CRUSH;
 	const Bool frontGone = victim->getBodyModule()->getFrontCrushed();
 	const Bool backGone = victim->getBodyModule()->getBackCrushed();
-	const Bool own = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRUSH_POINT_OLD"));
+	const Bool own = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_CRUSH_POINT_OLD"));
 
 	Coord3D from = *crusher->getPosition();
 	if (!own && crusher->getPhysics() && !RA3Crush::crushesOnContact(crusher, victim))

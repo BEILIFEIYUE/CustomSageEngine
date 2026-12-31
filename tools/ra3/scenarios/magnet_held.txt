@@ -4,7 +4,7 @@
 # after its first pulls): its update skipped each frame (HELD is not in 0x26): the rocket, its own update asleep (slot 8), hangs where it
 # is, the count of pulls standing still (the original's way, r48_result_A-cont 7-3); then pulled on, put on the destroyer's middle and
 # gone off there.
-# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): no pull (the rocket's curve made again to
+# CSE_RA3_SHIELD_SWEEP_OLD=1 CSE_RA3_SHIELD_ABSORB_OLD=1 CSE_RA3_MAGNET_PULL_OLD=1 (as before): no pull (the rocket's curve made again to
 # the destroyer), no count.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor; the
 # Assault destroyer is amphibious); without graphics: -headless -noFPSLimit. Expectations filled by the calibration e190ca1 (E190 12-07; the probes below:
@@ -20,16 +20,16 @@ timebase: 15
 every 10: report ad gd v4
 10: ad ability RA3_SpecialPower_ToggleMagneticArmor
 12: expect ad status GENERIC_TOGGLE_STATE
-14: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd status IN_SHIELD_SPHERE
+14: ifr4new CSE_RA3_MAGNET_PULL_OLD expect gd status IN_SHIELD_SPHERE
 20: v4 attack gd
 # (191, 12-27) the V4 rocket reaches 5 pulls at 150 (and would hit at 156): HELD from 150 freezes pulls at 5 through 169
 150: ad disable HELD 20
 # (cal: the probes, each frame: disabled, the pulls so far)
 every 1: within 150 169 expect ad disabled HELD
-every 1: within 151 169 ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls = 5
-every 1: within 150 220 ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls >= 0
+every 1: within 151 169 ifr4new CSE_RA3_MAGNET_PULL_OLD expect ad magnetpulls = 5
+every 1: within 150 220 ifr4new CSE_RA3_MAGNET_PULL_OLD expect ad magnetpulls >= 0
 220: expect gd healthpct = 100
 220: expect ad healthpct < 100
-220: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetreached >= 1
-220: ifr4old GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls = 0
+220: ifr4new CSE_RA3_MAGNET_PULL_OLD expect ad magnetreached >= 1
+220: ifr4old CSE_RA3_MAGNET_PULL_OLD expect ad magnetpulls = 0
 221: quit

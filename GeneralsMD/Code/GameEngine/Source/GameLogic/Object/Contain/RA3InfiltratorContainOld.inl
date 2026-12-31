@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3InfiltratorContainOld.inl -- the end of RA3InfiltratorContain.cpp: a spy as he was before GGC_RA3_SPY_OLD: in the building for a frame, what he
+// RA3InfiltratorContainOld.inl -- the end of RA3InfiltratorContain.cpp: a spy as he was before CSE_RA3_SPY_OLD: in the building for a frame, what he
 // brings looked after by the building itself. Its onDelete and update still end what an older file has of that.
 
 Bool RA3InfiltratorContain::isValidContainerForOld( const Object *obj, Bool checkCapacity ) const
@@ -102,7 +102,7 @@ Bool RA3InfiltratorContain::infiltrate( Object *spy, Bool playSharedFeedback )
 UnsignedInt RA3InfiltratorContain::energyFrames() const
 {
 	const RA3InfiltratorContainModuleData *d = getRA3InfiltratorContainModuleData();
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_ENERGY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_INFILTRATE_ENERGY_OLD");
 	if (old != nullptr && old[0] == '1')
 		return std::max(d->m_duration, 1u);
 	const Int seconds = (Int)(RA3GameObjectTemplate::of(getObject()->getTemplate()).getEnergyProduction() * d->m_amount);

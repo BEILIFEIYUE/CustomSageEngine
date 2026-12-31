@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3BridgeBuilderBehavior.h -- OpenCNC (Red Alert 3, bridges; the bridge design, claude_docs/bridge_design_draft.md):
+// RA3BridgeBuilderBehavior.h -- CustomSageEngine (Red Alert 3, bridges; the bridge design, claude_docs/bridge_design_draft.md):
 // Red Alert 3's BridgeBuilder, on a bridge's shell (the object a map's first bridge point names: HV_Bridge_01,
 // Bridge1...). At the map's start the shell builds the bridge's parts along the line to the second point (the
 // original's 616AF0, 7923D0, 792110, 6E1370) and keeps their ObjectIDs by part number (RA3BridgeView.h).
@@ -93,7 +93,7 @@ public:
 	/// (commit 2) are Red Alert 3's bridges built in this game: the rules' "bridge" (FEATURE_RA3_BRIDGES) and Red Alert
 	/// 3's rule set
 	static Bool buildsBridges();
-	/// (commit 2) GGC_RA3_BRIDGE_AFTER=1: the bridges are built after the ordinary map objects (by default before them, as
+	/// (commit 2) CSE_RA3_BRIDGE_AFTER=1: the bridges are built after the ordinary map objects (by default before them, as
 	/// Generals' bridges; which the original does is not known: test9's ObjectIDs will tell)
 	static Bool buildsAfterMapObjects();
 	/// (commit 2) GameLogic::startNewGame, not when loading a save (the original's 6234A0 neither): every bridge of the map
@@ -111,9 +111,9 @@ public:
 	/// (commit 4) ActiveBody::estimateDamage: a shell, gatehouse or end cap whose bridge has no live centre piece takes none
 	static Bool takesNoDamage(const Object *part);
 	/// (4b; test15's C2) a weapon's blast: TRUE when `victim` is a Red Alert 3 bridge's part and not the shot's target
-	/// (`target`, or the projectile's stored target): the blast passes it by (7BE8D0, 75B0F0; GGC_RA3_BRIDGE_SPLASH_ON=1: never)
+	/// (`target`, or the projectile's stored target): the blast passes it by (7BE8D0, 75B0F0; CSE_RA3_BRIDGE_SPLASH_ON=1: never)
 	static Bool splashSpares(const Object *victim, ObjectID target, ObjectID intended, Bool heal);
-	static Bool splashSparesOld(const Object *victim, ObjectID target, ObjectID intended, Bool heal);	///< GGC_RA3_BRIDGE_DIRECT_ONLY_OLD=1
+	static Bool splashSparesOld(const Object *victim, ObjectID target, ObjectID intended, Bool heal);	///< CSE_RA3_BRIDGE_DIRECT_ONLY_OLD=1
 	/// (commit 4; IDA round 20, 20.11.1) ImmortalBody::getHealth / getMaxHealth: a shell's are its parts' averages (TRUE)
 	static Bool shellHealth(const Object *shell, Real *health, Real *maxHealth);
 	/// (commit 4) Object::onDie: a centre piece died: the bridge breaks there (7D1030)
@@ -124,7 +124,7 @@ public:
 	Int livePieces() const;
 	/// (commit 5) a Red Alert 3 bridge's gatehouse: its bridge (nullptr: not one; RA3EngineerContain)
 	static RA3BridgeBuilderBehavior *gateOf(const Object *gatehouse);
-	/// (commit 5) 72B150: a part is missing or not at its full health (GGC_RA3_BRIDGE_REPAIR_GAPONLY=1: missing only,
+	/// (commit 5) 72B150: a part is missing or not at its full health (CSE_RA3_BRIDGE_REPAIR_GAPONLY=1: missing only,
 	/// refuted by test15 (E3), experiment only)
 	Bool needsRepair() const;
 	/// (commit 5) 7A04C0: the bridge repaired at once (RA3EngineerContain: an engineer in its gatehouse)

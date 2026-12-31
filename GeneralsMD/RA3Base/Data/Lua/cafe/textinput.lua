@@ -1,4 +1,4 @@
--- cafe/textinput.lua -- OpenCNC (R7.8): Red Alert 3's text input field (std_mouseTextInputField, a Cafe2 component):
+-- cafe/textinput.lua -- CustomSageEngine (R7.8): Red Alert 3's text input field (std_mouseTextInputField, a Cafe2 component):
 -- the name a replay is saved as (feg_m_saveLoadMenu).
 --
 -- The movie (std_mouseTextInputFieldSymbol): "_disable", "_highlight", "_unhighlight"; "hitRegion" (a button: where it

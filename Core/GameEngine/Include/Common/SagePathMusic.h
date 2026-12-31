@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// SagePathMusic.h -- Red Alert 3's music ("Pathfinder", OpenCNC R7.7): the map of the music and
+// SagePathMusic.h -- Red Alert 3's music ("Pathfinder", CustomSageEngine R7.7): the map of the music and
 // its tracks, as worked out from the data.
 //
 //  * PathMusicMap:PC_RA3PathMusicMap (static stream): +4 pointer to the map, +8 its size. The map

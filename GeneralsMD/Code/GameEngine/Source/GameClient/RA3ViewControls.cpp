@@ -42,7 +42,7 @@ Bool scrollOn()
 {
 	if (CC3CameraEngine::shouldUseDecoupledCamera())
 		return TRUE;
-	return RA3ObjectExtension::isNew( getenv( "GGC_RA3_SCROLL_SPEED_OLD" ) );
+	return RA3ObjectExtension::isNew( getenv( "CSE_RA3_SCROLL_SPEED_OLD" ) );
 }
 
 /// how much of its speed a scroll at the edge has, on the average, since it began (AC0070, E2: it grows for a quarter of a second;
@@ -136,7 +136,7 @@ void dragStops( Bool &inX, Bool &inY )
 /// AB57E0 (E1)
 Real turnOfPixel()
 {
-	return RA3ObjectExtension::isNew( getenv( "GGC_RA3_VIEW_TURN_OLD" ) ) ? 0.005f : 0.0f;
+	return RA3ObjectExtension::isNew( getenv( "CSE_RA3_VIEW_TURN_OLD" ) ) ? 0.005f : 0.0f;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -145,7 +145,7 @@ Real turnOfPixel()
 Bool zoom( Real steps )
 {
 	if (!CC3CameraEngine::shouldUseDecoupledCamera() &&
-	    !RA3ObjectExtension::isNew( getenv( "GGC_RA3_VIEW_ZOOM_OLD" ) ))
+	    !RA3ObjectExtension::isNew( getenv( "CSE_RA3_VIEW_ZOOM_OLD" ) ))
 		return FALSE;
 	const Real was = TheTacticalView->getHeightAboveGround();
 	Real height = was;
@@ -162,7 +162,7 @@ Bool zoom( Real steps )
 //-------------------------------------------------------------------------------------------------
 Bool savesHeight()
 {
-	return RA3ObjectExtension::isNew( getenv( "GGC_RA3_VIEW_SAVED_OLD" ) );
+	return RA3ObjectExtension::isNew( getenv( "CSE_RA3_VIEW_SAVED_OLD" ) );
 }
 
 /// ABCBC0 (E1): the MiscAudio's CameraBookmarkPlacedSound

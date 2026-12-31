@@ -1,4 +1,4 @@
--- test.lua -- OpenCNC (R7.1): the small framework of the Lua self-tests.
+-- test.lua -- CustomSageEngine (R7.1): the small framework of the Lua self-tests.
 --
 -- A test script (Data/Lua/tests/<name>.lua) registers its cases:
 --

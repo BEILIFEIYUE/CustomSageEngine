@@ -82,7 +82,7 @@ public:
 		UnsignedByte conn;			///< (bits 10-15) 0 none; a door: the layer cell 1, the ground cell under it L (694DE0)
 		Int zone;					///< (cell+8) the raw zone (ra3ZoneRebuild; -1 none)
 	};
-	// OpenCNC (e6_r30; IDA round 30 A B1-B5, 699C60 / 698520 / 694DE0 / 6A54A0) a bridge's layer of the 20-unit cells: its
+	// CustomSageEngine (e6_r30; IDA round 30 A B1-B5, 699C60 / 698520 / 694DE0 / 6A54A0) a bridge's layer of the 20-unit cells: its
 	// sub-grid (cells by x columns: (x - ox) * h + (y - oy)), its end cells (rec+24..+36: -1 none); slot L = the layer (2..15)
 	struct RA3Layer { Int ox, oy, w, h; std::vector<RA3Cell> cells; Int ax, ay, bx, by; Bool on; Int claimBase = 0; };
 
@@ -148,7 +148,7 @@ public:
 	}
 
 	// ---- the claims, read
-	/// The claims are here (Red Alert 3's rules, its cells made; GGC_RA3_PATHGRID_OLD=1: not). Then every question about units
+	/// The claims are here (Red Alert 3's rules, its cells made; CSE_RA3_PATHGRID_OLD=1: not). Then every question about units
 	/// in cells is these functions'; else the 10-unit cells' (getGoalUnit, getPosUnit), as before
 	Bool claimsOn() const { return m_claimsOn; }
 	/// The cell's chain: for (const Claim *c = firstClaim( L, X, Y, CLAIM_POS ); c != nullptr; c = c->next). The cell is ra3CellL's.
@@ -178,7 +178,7 @@ public:
 	void claimPos( Object *obj, const Coord3D &pt, Real facing );				///< 6B1C90 (6DD330)
 	void giveBackGoal( Object *obj );												///< 69D5F0 (6DD2C0)
 	void giveBackPos( Object *obj );												///< 69D610 (6DD340)
-	static Bool ra3ReclaimOn();	///< GGC_RA3_GOAL_RECLAIM_OLD=1: no goal is noted, none claimed again
+	static Bool ra3ReclaimOn();	///< CSE_RA3_GOAL_RECLAIM_OLD=1: no goal is noted, none claimed again
 	void noteGoal( Object *obj );													///< 688470 (6DD320)
 	void claimNotedGoal( Object *obj );												///< 6B1E60
 	void giveBackAll( RA3PathUnitRec &rec );									///< 6A0980: the object goes
@@ -298,12 +298,12 @@ protected:
 	void claimsAddLayer( Int L );		///< a bridge's sub-grid made
 	void claimsClear();
 
-	// OpenCNC (push E, round 26 A section 8): Red Alert 3's cells (ra3Cell), row by row; not saved (made again with the
+	// CustomSageEngine (push E, round 26 A section 8): Red Alert 3's cells (ra3Cell), row by row; not saved (made again with the
 	// map and the structures)
 	std::vector<RA3Cell>	m_ra3Cells;							///< +0 / +4
 	Int						m_ra3X0 = 0, m_ra3Y0 = 0, m_ra3X1 = -1, m_ra3Y1 = -1;	///< +12..+24: their range, closed
 	RA3Layer				m_ra3Layer[16];						///< +85304 + 60 L
-	Bool					m_ra3LayersBuilt = FALSE;	///< made with the cells (rules 4, GGC_RA3_G20_LAYERS_OLD unset)
+	Bool					m_ra3LayersBuilt = FALSE;	///< made with the cells (rules 4, CSE_RA3_G20_LAYERS_OLD unset)
 	Int						m_ra3MaxL = 1;		///< the highest layer with a sub-grid (1: none)
 
 private:

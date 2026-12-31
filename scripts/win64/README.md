@@ -21,7 +21,7 @@ ATL/MFC 由脚本从微软官方的 VS 安装包取到 `Dependencies/x64-toolcha
 ./scripts/win64/smoketest.sh       # Vulkan 后端冒烟测试（需要支持 Vulkan 的显卡）
 ```
 
-`build-all.sh -r` 全部重新编译。只想用 xmake 本身：`xmake`、`xmake -r`、`xmake build z_generals`。
+`build-all.sh -r` 全部重新编译。只想用 xmake 本身：`xmake`、`xmake -r`、`xmake build z_customsageengine`。
 
 ## 脚本
 
@@ -33,7 +33,7 @@ ATL/MFC 由脚本从微软官方的 VS 安装包取到 `Dependencies/x64-toolcha
 | `fetch-ffmpeg.py` | 下载预编译的 LGPL FFmpeg 到 `Dependencies/x64-deps/ffmpeg`（不进 git） |
 | `fetch-atlmfc-x64.py` | 从微软的 VS 安装包取 ATL/MFC 到 `Dependencies/x64-toolchain/atlmfc`（不进 git） |
 | `gen_shaders.py` | 生成 Vulkan 后端内嵌的 SPIR-V 着色器 |
-| `pack-launcher.bat` | 编译测试启动器（`tools/launcher`），把它和 `generalszh.exe`、DLL、VC++ 运行库、`RA3Base`（HEAD 的内容）放进 `build/launcher/OpenCNC-<版本>-b<构建>-<提交>-<打包时间>/` 并打成 zip，发给测试者。版本号在 `tools/launcher/VERSION`；`-build` 先编译游戏，`-nozip` 不打 zip，`-pdb` 带上 pdb。包里不含原版游戏文件 |
+| `pack-launcher.bat` | 编译测试启动器（`tools/launcher`），把它和 `customsageengine.exe`、DLL、VC++ 运行库、`RA3Base`（HEAD 的内容）放进 `build/launcher/CustomSageEngine-<版本>-b<构建>-<提交>-<打包时间>/` 并打成 zip，发给测试者。版本号在 `tools/launcher/VERSION`；`-build` 先编译游戏，`-nozip` 不打 zip，`-pdb` 带上 pdb。包里不含原版游戏文件 |
 | `install-vscode-config.bat` | 把 `vscode/` 里的配置复制到 `.vscode/`（已有的文件不覆盖） |
 
 ## 在 IDE 里使用
@@ -46,10 +46,10 @@ ATL/MFC 由脚本从微软官方的 VS 安装包取到 `Dependencies/x64-toolcha
 
 | 目录 | 内容 |
 |---|---|
-| `build/xmake/GeneralsMD/` | `generalszh.exe`、`WorldBuilderZH.exe`、`W3DViewZH.exe`、`guiedit.exe`、`imagepacker.exe`、`mapcachebuilder.exe`、`wdump.exe`、`z_vk8_smoketest.exe`、FFmpeg DLL |
+| `build/xmake/GeneralsMD/` | `customsageengine.exe`、`WorldBuilder.exe`、`W3DView.exe`、`guiedit.exe`、`imagepacker.exe`、`mapcachebuilder.exe`、`wdump.exe`、`z_vk8_smoketest.exe`、FFmpeg DLL |
 | `build/xmake/Core/` | `DebugWindow.dll`、`ParticleEditor.dll` |
 
-运行游戏：在 Zero Hour 安装目录里启动 `generalszh.exe -useCwd -win`（游戏默认会切换到 exe 所在目录，那里没有 .big 文件）。
+运行游戏：在 Zero Hour 安装目录里启动 `customsageengine.exe -useCwd -win`（游戏默认会切换到 exe 所在目录，那里没有 .big 文件）。
 
 ## Vulkan 后端
 

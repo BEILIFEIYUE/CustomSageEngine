@@ -150,11 +150,11 @@ UnsignedInt RA3ContactManager::groupsOf( const Object *object )
 
 //-------------------------------------------------------------------------------------------------
 /// where it will be: on along the way it faces, level (7E2920: the cosine and the sine of its angle, no height) at its locomotor's speed (+56; without one
-/// 0; one that pauses has kept its own). GGC_RA3_CONTACT_FLAT_OLD=1: along its own X axis, up or down as it leans
+/// 0; one that pauses has kept its own). CSE_RA3_CONTACT_FLAT_OLD=1: along its own X axis, up or down as it leans
 static Coord3D placeAhead( const Object *object, Int frames )
 {
 	Coord3D at = *object->getPosition(), dir;
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_CONTACT_FLAT_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_CONTACT_FLAT_OLD" );
 	if( Sage::tiberiumGame() || (old != nullptr && old[0] == '1') )
 		object->getUnitDirectionVector3D( dir );
 	else
@@ -403,7 +403,7 @@ static void closeBody( RA3ContactManager::Body *body )
 //-------------------------------------------------------------------------------------------------
 static Bool sortsAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_END_SORT_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_END_SORT_OLD" );
 	return Sage::isRedAlert3Family() && !( old != nullptr && old[0] == '1' );
 }
 

@@ -1,4 +1,4 @@
-# turret_arc_pick (rules 4, E254 12-14, the fourth cycle's no. 4 TURRET_ARC_PICK; diag/e254/dl/s_e254.py; GGC_RA3_TURRET_ARC_PICK_OLD;
+# turret_arc_pick (rules 4, E254 12-14, the fourth cycle's no. 4 TURRET_ARC_PICK; diag/e254/dl/s_e254.py; CSE_RA3_TURRET_ARC_PICK_OLD;
 # R51-58 = R51E-84: the turret target chooser's candidate filter 80E250 (C5A2B8[3]; 836A80 asks it per candidate, E1): with
 # CanPickTargetsOutOfTurretAngle false (+0x2A, 80E28A; the XSD's default, none in the data) a candidate whose base position is outside the
 # turret's arc (7F2940 from the body's facing, 80E29A) is not taken, E2). The Athena (AlliedAntiStructureVehicle: its one turret 120 / 120;
@@ -28,9 +28,9 @@ every 3: report at a2 t1 t2
 10: at stance GUARD
 10: a2 stance GUARD
 # A: behind it: not taken (d), taken (o / p)
-every 1: within 10 300 ifr4new GGC_RA3_TURRET_ARC_PICK_OLD expect at facing = 90
-300: ifr4new GGC_RA3_TURRET_ARC_PICK_OLD expect at shots = 0
-300: ifr4old GGC_RA3_TURRET_ARC_PICK_OLD expect at shots = 1
+every 1: within 10 300 ifr4new CSE_RA3_TURRET_ARC_PICK_OLD expect at facing = 90
+300: ifr4new CSE_RA3_TURRET_ARC_PICK_OLD expect at shots = 0
+300: ifr4old CSE_RA3_TURRET_ARC_PICK_OLD expect at shots = 1
 # B: inside its arc: taken in all
 300: expect a2 shots = 1
 300: measure at report

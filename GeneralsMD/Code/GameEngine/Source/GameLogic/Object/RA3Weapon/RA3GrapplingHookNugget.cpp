@@ -23,7 +23,7 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3GrapplingHookNugget.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 
@@ -47,7 +47,7 @@
 
 using namespace RA3WeaponVictims;
 
-/// 79C1F0 (E1): one that is being dragged only by the shooter who drags it; then as its damage. GGC_RA3_NUGGET_LAND_OLD=1: any
+/// 79C1F0 (E1): one that is being dragged only by the shooter who drags it; then as its damage. CSE_RA3_NUGGET_LAND_OLD=1: any
 Bool RA3GrapplingHookNugget::legalAgainst(const Object *source, const Object *victim, Int depth, Bool isForced) const
 {
 	const RA3GrapplingHookUpdate *hook = landsOwn() && RA3WeaponStatuses::isOn(victim, "IS_BEING_DRAGGED") ? RA3GrapplingHookUpdate::of(source) : nullptr;
@@ -55,7 +55,7 @@ Bool RA3GrapplingHookNugget::legalAgainst(const Object *source, const Object *vi
 }
 
 /// 7CF9E0 (E1): its damage; then the object is the target of the shooter's AI and of each of its turrets (717480), and its hook takes it, unless it
-/// has it. GGC_RA3_HARPOON_TELLS_OLD=1: only the hook
+/// has it. CSE_RA3_HARPOON_TELLS_OLD=1: only the hook
 void RA3GrapplingHookNugget::strikeObject(const RA3WeaponHitContext &hit, Object *victim) const
 {
 	const ObjectID id = victim->getID();
@@ -63,7 +63,7 @@ void RA3GrapplingHookNugget::strikeObject(const RA3WeaponHitContext &hit, Object
 	victim = TheGameLogic->findObjectByID(id);
 	Object *shooter = TheGameLogic->findObjectByID(hit.sourceID);
 	RA3AIUpdateInterface *ai = victim != nullptr ? RA3AIUpdateInterface::of(shooter) : nullptr;
-	if (ai != nullptr && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HARPOON_TELLS_OLD")))
+	if (ai != nullptr && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HARPOON_TELLS_OLD")))
 		ai->giveTarget(victim);
 	RA3GrapplingHookUpdate *hook = RA3GrapplingHookUpdate::of(shooter);
 	if (hook != nullptr && victim != nullptr && hook->getHooked() != id)

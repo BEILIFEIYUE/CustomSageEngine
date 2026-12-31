@@ -1,4 +1,4 @@
--- tests/game/orders.lua -- OpenCNC (R11.3): the selection panel's orders and their keys, with the real mouse
+-- tests/game/orders.lua -- CustomSageEngine (R11.3): the selection panel's orders and their keys, with the real mouse
 -- (ui.input.win32 over the world, the interface's mouse over its buttons), as the scenario
 -- tools/ra3/scenarios/orders.txt sets it up (windowed): the local player's Guardian tank (gt), two peacekeepers (tg,
 -- pk), a barracks (rax), an engineer (en) by a neutral oil derrick (od).

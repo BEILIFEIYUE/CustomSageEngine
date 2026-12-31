@@ -1,4 +1,4 @@
-# ai_refinery_order (rules 4, the upgrade undo + computer refinery order package, E104 11-30; GGC_RA3_AI_REFINERY_ORDER_OLD;
+# ai_refinery_order (rules 4, the upgrade undo + computer refinery order package, E104 11-30; CSE_RA3_AI_REFINERY_ORDER_OLD;
 # claude_docs/undoref_1130.md): R42A-13, correcting OD-6 (1)(2) of the refinery-spot package. The computer's refinery
 # candidates as the original's (8A9780 / 8915F0 / 89FED0, E1): every ore mine of its but those with SKIRMISH_AI_DO_NOT_TAKE,
 # in base radius (the personality's ResourceNodeSearchRadius, 700) first, then a mine's first pass (its suggested place)
@@ -8,12 +8,12 @@
 # blocked by a neutral power plant. The Soviet: its only refinery at ne's suggested place (1546 1594; nw never taken).
 # The Japanese (its nanocore's first refinery): nj's suggested place fails (OD-8), n972's is blocked, both mines within
 # 700 of its yard: nj's rings come before n510 (4335 1223, 1150 from the yard) is tried at all: the refinery by nj
-# (5655 1594); by frame 900 no refinery at n510. GGC_RA3_AI_REFINERY_ORDER_OLD=1 (as before, the ifr4old lines: the nearest
+# (5655 1594); by frame 900 no refinery at n510. CSE_RA3_AI_REFINERY_ORDER_OLD=1 (as before, the ifr4old lines: the nearest
 # five, every first pass before any second, DO_NOT_TAKE not read): the Soviet's first at nw (1121 1594), its second at ne;
 # the Japanese's first at n510's suggested place (4230 1087), its second by nj (5655 1594).
 # The numbers: E104's calibrations e104urc2 / e104urc3 (11-30: RA3_AI_REPORT=10 "a refinery place by ore mine").
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
-# (162_8, 12-26) The start yard stands with its corner on the grid now (605370, 605240, 544E40, E1 + E2; GGC_RA3_START_YARD_OLD): what is near it moves with it.
+# (162_8, 12-26) The start yard stands with its corner on the grid now (605370, 605240, 544E40, E1 + E2; CSE_RA3_START_YARD_OLD): what is near it moves with it.
 # The suggested place with its corner on the grid (8C2370 -> 544E40, E1). A mine near a base comes before one that is not, its rings too, whether or not it has
 # a refinery (8915F0: in base, first pass, no refinery near, nearer; E1): both second ones stand by the first (1599 1647; 5693 1668), none at n510 or nw.
 players: 2
@@ -35,21 +35,21 @@ timebase: 15
 900: find rw SovietRefinery near nw 0 0
 900: find rj JapanRefinery near nj 0 0
 900: find r5 JapanRefinery near n510 0 0
-901: ifr4old GGC_RA3_START_YARD_OLD expect rs distance at 1546 1594 < 2
-901: ifr4new GGC_RA3_START_YARD_OLD expect rs distance at 1535 1583.3 < 2
+901: ifr4old CSE_RA3_START_YARD_OLD expect rs distance at 1546 1594 < 2
+901: ifr4new CSE_RA3_START_YARD_OLD expect rs distance at 1535 1583.3 < 2
 # (E145 12-04, RP21: the user 12-04, recalibrated for the new random sequence (the random package df6c8dfb7, its draws as the original's); the ifr4old lines: the values before, the switches set back): by 900 the Japanese computer has two refineries, by nj at 5629.2 1604.5 and n510's at 4207.9 1095.4 (calibration e145rc1; the old values below fail with the switches set back too, E145 report)
-901: ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect rj distance at 5655 1594 < 2
-901: ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect rj distance at 5629.2 1604.5 < 2
-901: ifr4old GGC_RA3_AI_BUILD_OLD ifr4new GGC_RA3_AI_REFINERY_ORDER_OLD expect objects SovietRefinery = 1
-901: ifr4new GGC_RA3_AI_BUILD_OLD ifr4new GGC_RA3_AI_REFINERY_ORDER_OLD expect objects SovietRefinery = 2
-901: ifr4new GGC_RA3_AI_REFINERY_ORDER_OLD expect rw distance nw > 500
-901: ifr4new GGC_RA3_AI_REFINERY_ORDER_OLD ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects JapanRefinery = 1
-901: ifr4new GGC_RA3_AI_REFINERY_ORDER_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect objects JapanRefinery = 2
-901: ifr4new GGC_RA3_AI_REFINERY_ORDER_OLD ifr4old GGC_RA3_IDLE_ENTER_DRAW_OLD expect r5 distance n510 > 1000
-901: ifr4old GGC_RA3_AI_BUILD_OLD ifr4new GGC_RA3_AI_REFINERY_ORDER_OLD ifr4new GGC_RA3_IDLE_ENTER_DRAW_OLD expect r5 distance at 4207.9 1095.4 < 2
-901: ifr4new GGC_RA3_AI_BUILD_OLD ifr4new GGC_RA3_AI_REFINERY_ORDER_OLD expect r5 distance n510 > 1000
-901: ifr4old GGC_RA3_AI_REFINERY_ORDER_OLD expect objects SovietRefinery = 2
-901: ifr4old GGC_RA3_AI_REFINERY_ORDER_OLD expect rw distance at 1121 1594 < 2
-901: ifr4old GGC_RA3_AI_REFINERY_ORDER_OLD expect objects JapanRefinery = 2
-901: ifr4old GGC_RA3_AI_REFINERY_ORDER_OLD expect r5 distance at 4230 1087 < 2
+901: ifr4old CSE_RA3_IDLE_ENTER_DRAW_OLD expect rj distance at 5655 1594 < 2
+901: ifr4new CSE_RA3_IDLE_ENTER_DRAW_OLD expect rj distance at 5629.2 1604.5 < 2
+901: ifr4old CSE_RA3_AI_BUILD_OLD ifr4new CSE_RA3_AI_REFINERY_ORDER_OLD expect objects SovietRefinery = 1
+901: ifr4new CSE_RA3_AI_BUILD_OLD ifr4new CSE_RA3_AI_REFINERY_ORDER_OLD expect objects SovietRefinery = 2
+901: ifr4new CSE_RA3_AI_REFINERY_ORDER_OLD expect rw distance nw > 500
+901: ifr4new CSE_RA3_AI_REFINERY_ORDER_OLD ifr4old CSE_RA3_IDLE_ENTER_DRAW_OLD expect objects JapanRefinery = 1
+901: ifr4new CSE_RA3_AI_REFINERY_ORDER_OLD ifr4new CSE_RA3_IDLE_ENTER_DRAW_OLD expect objects JapanRefinery = 2
+901: ifr4new CSE_RA3_AI_REFINERY_ORDER_OLD ifr4old CSE_RA3_IDLE_ENTER_DRAW_OLD expect r5 distance n510 > 1000
+901: ifr4old CSE_RA3_AI_BUILD_OLD ifr4new CSE_RA3_AI_REFINERY_ORDER_OLD ifr4new CSE_RA3_IDLE_ENTER_DRAW_OLD expect r5 distance at 4207.9 1095.4 < 2
+901: ifr4new CSE_RA3_AI_BUILD_OLD ifr4new CSE_RA3_AI_REFINERY_ORDER_OLD expect r5 distance n510 > 1000
+901: ifr4old CSE_RA3_AI_REFINERY_ORDER_OLD expect objects SovietRefinery = 2
+901: ifr4old CSE_RA3_AI_REFINERY_ORDER_OLD expect rw distance at 1121 1594 < 2
+901: ifr4old CSE_RA3_AI_REFINERY_ORDER_OLD expect objects JapanRefinery = 2
+901: ifr4old CSE_RA3_AI_REFINERY_ORDER_OLD expect r5 distance at 4230 1087 < 2
 902: quit

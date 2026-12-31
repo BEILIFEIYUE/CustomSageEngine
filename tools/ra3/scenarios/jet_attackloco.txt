@@ -16,8 +16,8 @@ timebase: 15
 100: expect s2 locomotorset SET_SUPERSONIC
 110: s2 attack eb
 every 5: report s2 eb
-140: ifr4new GGC_RA3_JET_ATTACKLOCO_OLD expect s2 locomotorset SET_SUPERSONIC
-140: ifr4old GGC_RA3_JET_ATTACKLOCO_OLD expect s2 locomotorset SET_NORMAL
-200: ifr4new GGC_RA3_JET_ATTACKLOCO_OLD expect s2 airborne
-200: ifr4old GGC_RA3_JET_ATTACKLOCO_OLD expect s2 locomotorset SET_NORMAL
+140: ifr4new CSE_RA3_JET_ATTACKLOCO_OLD expect s2 locomotorset SET_SUPERSONIC
+140: ifr4old CSE_RA3_JET_ATTACKLOCO_OLD expect s2 locomotorset SET_NORMAL
+200: ifr4new CSE_RA3_JET_ATTACKLOCO_OLD expect s2 airborne
+200: ifr4old CSE_RA3_JET_ATTACKLOCO_OLD expect s2 locomotorset SET_NORMAL
 252: quit

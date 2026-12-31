@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3DrawScripts.h -- OpenCNC (Red Alert 3): the Lua of the draw modules' animation states (0x00582930).
+// RA3DrawScripts.h -- CustomSageEngine (Red Alert 3): the Lua of the draw modules' animation states (0x00582930).
 //
 // A Red Alert 3 draw module's AnimationState may have a <Script>: Lua the game runs when the drawable enters that state.
 // All 20 callbacks registered by Drawable_registerLuaAPI (0x00582930) are provided:
@@ -41,7 +41,7 @@
 // - GetClientRandomNumberReal(lo, hi)
 // And when a script returns a string (`return "AnimNickName"`), Result::animNickName receives it (0x0090D620).
 //
-// Only the client runs them: replays and CRCs do not depend on them. GGC_RA3_DRAW_SCRIPTS=1 logs each run.
+// Only the client runs them: replays and CRCs do not depend on them. CSE_RA3_DRAW_SCRIPTS=1 logs each run.
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -95,6 +95,6 @@ public:
 	static bool run(int id, const Context &ctx, Result &out);
 	/// backwards-compatible overload
 	static bool run(int id, const std::string &prevState, Result &out);
-	/// `GGC_RA3_DRAW_SCRIPTS=1`: each run logged
+	/// `CSE_RA3_DRAW_SCRIPTS=1`: each run logged
 	static bool logging();
 };

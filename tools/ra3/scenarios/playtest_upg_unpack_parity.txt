@@ -1,10 +1,10 @@
 # playtest_upg_unpack_parity: Positive & negative parity test for RA3 1.12 upgrade HelpPrerequisites/EVA/overhead bar,
 # StructureUnpackUpdate overhead progress bar, and production gating while unpacking (rules 4, map_mp_2_feasel1).
 # Verifies both retail (d / ini) and rollback (*_OLD=1, o) behavior:
-# - GGC_RA3_UPGRADE_UI_EVA_BAR_OLD (1a: upgrade HelpPrerequisites panel, 1b: Upgrading / BuildOnHold / BuildCancelled EVA,
+# - CSE_RA3_UPGRADE_UI_EVA_BAR_OLD (1a: upgrade HelpPrerequisites panel, 1b: Upgrading / BuildOnHold / BuildCancelled EVA,
 #   1c: Construction Yard MAIN_STRUCTURE blue progress bar during upgrade research & hold)
-# - GGC_RA3_UNPACK_PROGRESS_BAR_OLD (2: blue StructureUnpackUpdate progress bar under health bar while unpacking)
-# - GGC_RA3_UNPACK_PROD_GATE_OLD (3: block factory/refinery unit production & SelectionDetails / CommandBar buttons until unpack completes)
+# - CSE_RA3_UNPACK_PROGRESS_BAR_OLD (2: blue StructureUnpackUpdate progress bar under health bar while unpacking)
+# - CSE_RA3_UNPACK_PROD_GATE_OLD (3: block factory/refinery unit production & SelectionDetails / CommandBar buttons until unpack completes)
 # Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
 
 timebase: 15
@@ -32,7 +32,7 @@ faction: Allies Soviet
 8: sy2 place sref SovietRefinery near start 0 10 facing 270
 9: expect sref status UNDER_CONSTRUCTION
 
-# Item 3 logic gate check while sbar is unpacking: blocked in d/ini, allowed under GGC_RA3_UNPACK_PROD_GATE_OLD=1
+# Item 3 logic gate check while sbar is unpacking: blocked in d/ini, allowed under CSE_RA3_UNPACK_PROD_GATE_OLD=1
 10: sbar produce SovietAntiInfantryInfantry
 
 # At frame 45, spawn completed AlliedRefinery to unlock Upgrade_AlliedTech2 prerequisite
@@ -42,16 +42,16 @@ faction: Allies Soviet
 65: ay research RA3_Upgrade_AlliedTech2
 # (12-26) nothing is said as an upgrade starts: the user heard it so in the original (12-26). BasePurchasableUpgrade's LocalPlayerProductionStartedEvaEvent is ""
 # (upgrade.xml 140), 7898A0 says what is there and nothing else, and the name "Upgrading" is nowhere in 1.12 (E2). That it says "Upgrading" was our own guess
-90: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD ifr4old GGC_RA3_UPGRADE_EVA_DEFAULT_OLD expect evaasked Upgrading = 1
-90: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD ifr4old GGC_RA3_UPGRADE_EVA_DEFAULT_OLD expect eva Upgrading = 1
-90: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD ifr4new GGC_RA3_UPGRADE_EVA_DEFAULT_OLD expect evaasked Upgrading = 0
-90: ifr4old GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked Upgrading = 0
+90: ifr4new CSE_RA3_UPGRADE_UI_EVA_BAR_OLD ifr4old CSE_RA3_UPGRADE_EVA_DEFAULT_OLD expect evaasked Upgrading = 1
+90: ifr4new CSE_RA3_UPGRADE_UI_EVA_BAR_OLD ifr4old CSE_RA3_UPGRADE_EVA_DEFAULT_OLD expect eva Upgrading = 1
+90: ifr4new CSE_RA3_UPGRADE_UI_EVA_BAR_OLD ifr4new CSE_RA3_UPGRADE_EVA_DEFAULT_OLD expect evaasked Upgrading = 0
+90: ifr4old CSE_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked Upgrading = 0
 
 # At frame 100, pause (put on hold) Upgrade_AlliedTech2: plays EVA "BuildOnHold" in d/ini
 100: ay hold RA3_Upgrade_AlliedTech2
-120: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked BuildOnHold = 1
-120: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect eva BuildOnHold = 1
-120: ifr4old GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked BuildOnHold = 0
+120: ifr4new CSE_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked BuildOnHold = 1
+120: ifr4new CSE_RA3_UPGRADE_UI_EVA_BAR_OLD expect eva BuildOnHold = 1
+120: ifr4old CSE_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked BuildOnHold = 0
 
 # At frame 125, resume Upgrade_AlliedTech2 (held for 25 frames -> completes around frame 65 + 450 + 25 = 540)
 125: ay resume RA3_Upgrade_AlliedTech2
@@ -65,8 +65,8 @@ faction: Allies Soviet
 # After Tech2 completes (~315), queue & cancel Tech3 to verify BuildCancelled EVA
 355: ay research RA3_Upgrade_AlliedTech3
 360: ay cancelresearch RA3_Upgrade_AlliedTech3
-385: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked BuildCancelled = 1
-385: ifr4new GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect eva BuildCancelled = 1
-385: ifr4old GGC_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked BuildCancelled = 0
+385: ifr4new CSE_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked BuildCancelled = 1
+385: ifr4new CSE_RA3_UPGRADE_UI_EVA_BAR_OLD expect eva BuildCancelled = 1
+385: ifr4old CSE_RA3_UPGRADE_UI_EVA_BAR_OLD expect evaasked BuildCancelled = 0
 
 390: quit

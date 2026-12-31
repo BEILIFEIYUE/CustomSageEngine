@@ -1,11 +1,11 @@
-# squeeze_query (E257 12-14, the fourth cycle's no. 7 SQUEEZE_QUERY; diag/e257/dl/s_e257.py, GGC_RA3_SQUEEZE_QUERY_OLD under
-# GGC_RA3_SQUEEZE_KILL_OLD; R51-44 = R51D-9 / -12: 7DAA10's Query_arg0 kind 0 = 994690, the plane distance of the centres, within
+# squeeze_query (E257 12-14, the fourth cycle's no. 7 SQUEEZE_QUERY; diag/e257/dl/s_e257.py, CSE_RA3_SQUEEZE_QUERY_OLD under
+# CSE_RA3_SQUEEZE_KILL_OLD; R51-44 = R51D-9 / -12: 7DAA10's Query_arg0 kind 0 = 994690, the plane distance of the centres, within
 # EffectDistance; Span_sort28's 7408E0 the plane distance too, E2). Rules 4: an enemy Guardian v1 with its centre 210 east of the
 # singularity effect fx (spawned at t 10; EffectDistance 200; the Guardian's bounding circle 23.3, fx's 5); a second Guardian v2 120 north
 # of fx (inside both ways; e257qk2: 120 west of it could not be drawn in, the ground there refuses the step both ways):
 # new: v1 never taken (its centre 210 > 200): never EMPed, never moved; v2 taken, EMPed and drawn in;
 # =1 (the HEAD's: the bounding circles, 210 - 23.3 - 5 = 181.7 < 200): v1 taken too, EMPed 14 frames after its record, drawn in.
-# Process (rule 11-3): the [ra3squeeze] "record" lines (GGC_RA3_SQUEEZE_LOG=1): new v2 only, =1 v1 and v2.
+# Process (rule 11-3): the [ra3squeeze] "record" lines (CSE_RA3_SQUEEZE_LOG=1): new v2 only, =1 v1 and v2.
 # Map: -ra3skirmish map_mp_2_feasel1 (as squeeze_vehicle.txt); without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
 timebase: 15
@@ -17,11 +17,11 @@ timebase: 15
 10: spawn fx me MagneticSingularityEffect near start -450 0 nosolid
 every 10: within 9 160 report v1 v2 fx
 # new: v1 untouched
-every 5: within 12 160 ifr4new GGC_RA3_SQUEEZE_QUERY_OLD expect v1 enabled EMP
-100: ifr4new GGC_RA3_SQUEEZE_QUERY_OLD expect v1 distance near start -240 0 < 1
+every 5: within 12 160 ifr4new CSE_RA3_SQUEEZE_QUERY_OLD expect v1 enabled EMP
+100: ifr4new CSE_RA3_SQUEEZE_QUERY_OLD expect v1 distance near start -240 0 < 1
 # =1: v1 taken and drawn in
-45: ifr4old GGC_RA3_SQUEEZE_QUERY_OLD expect v1 disabled EMP
-100: ifr4old GGC_RA3_SQUEEZE_QUERY_OLD expect v1 distance fx < 190
+45: ifr4old CSE_RA3_SQUEEZE_QUERY_OLD expect v1 disabled EMP
+100: ifr4old CSE_RA3_SQUEEZE_QUERY_OLD expect v1 distance fx < 190
 # both ways: v2 taken
 45: expect v2 disabled EMP
 120: expect v2 distance fx < 60

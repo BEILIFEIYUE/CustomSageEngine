@@ -19,7 +19,7 @@ python tools/ra3shaders/pack_effects.py build/ra3fx ObjectsAllied ... --techniqu
 
 `fx2spirv.py` 为每个 Effect 输出转换后的 HLSL、SPIR-V 和一份 JSON 说明。`pack_effects.py` 把选中的 Effect 打包成引擎用的 C++ 数据。数据结构见 `RA3EffectData.h`。
 
-目前打包的 Effect（原版 45 个 + OpenCNC 1 个，只保留高画质的 technique：`Default`、地形的 `TerrainTile` / `Cliff` / `Road` / `Scorch`、贴花的 `Alpha` / `Add` / `Multiply`，以及画阴影贴图的 `_CreateShadowMap`（R3.10））：
+目前打包的 Effect（原版 45 个 + CustomSageEngine 1 个，只保留高画质的 technique：`Default`、地形的 `TerrainTile` / `Cliff` / `Road` / `Scorch`、贴花的 `Alpha` / `Add` / `Multiply`，以及画阴影贴图的 `_CreateShadowMap`（R3.10））：
 
 - 单位和建筑：ObjectsAllied、ObjectsAlliedTread、ObjectsSoviet、ObjectsJapan、ObjectsGeneric、Infantry、BuildingsAllied/Soviet/Japan/Generic、BuildingsGenericDamageFill、DefaultW3D、BasicW3D；
 - 地图：Terrain、ObjectsTerrain、ObjectsRoads、Tree、TreeSway、Ocean、RiverWater、Decal、NormalMapped、ObjectsGenericLightmap。
@@ -33,7 +33,7 @@ python tools/ra3shaders/pack_effects.py build/ra3fx ObjectsAllied ... --techniqu
 ```bash
 E="ObjectsAllied ObjectsAlliedTread ObjectsSoviet ObjectsJapan ObjectsGeneric Infantry BuildingsAllied BuildingsSoviet \
    BuildingsJapan BuildingsGeneric DefaultW3D BasicW3D Terrain ObjectsTerrain ObjectsRoads Tree TreeSway Ocean RiverWater \
-   BuildingsGenericDamageFill Decal OpenCNCUnderwater NormalMapped ObjectsGenericLightmap \
+   BuildingsGenericDamageFill Decal CustomSageEngineUnderwater NormalMapped ObjectsGenericLightmap \
    GpuParticle GpuParticleDistort GPUParticleLit:Default_M GpuParticleXY GpuParticlePerpendicularBottom GpuParticlePerpendicularCenter \
    Laser Tracer:Additive,Alpha OceanDisplacement:StaticDisplacement,BlurU,BlurV \
    FXLightning Lightning MuzzleFlash:Additive,Multiply InfantryRadiation ObjectsFrozen ObjectsFactionFrozen InfantryFrozen \
@@ -50,12 +50,12 @@ python tools/ra3shaders/pack_effects.py build/ra3fx $E --techniques Default Terr
 
 ```bash
 python tools/ra3shaders/fx2spirv.py "$SH/FXProtonCollider.fx" "$SH/Trail.fx" "$SH/GPUParticleOceanDisplacement.fx" \
-       "$SH/GPUParticleDistortion.fx" "$SH/PostFX_Distortion.fx" tools/ra3shaders/opencnc/OpenCNCWaveParticles.fx \
+       "$SH/GPUParticleDistortion.fx" "$SH/PostFX_Distortion.fx" tools/ra3shaders/customsage/CustomSageEngineWaveParticles.fx \
        "$SH/UnderwaterDeferred.fx" "$SH/PostFX_LinearDepth.fx" "$SH/LineRenderers.fx" "$SH/SwarmParticle.fx" \
        "$SH/BuildingsJapanBuildup.fx" "$SH/BasicW3DHolographic.fx" --include "$SH" \
        --out build/ra3fx --dxc dxc
 python tools/ra3shaders/pack_effects.py build/ra3fx FXProtonCollider Trail GPUParticleOceanDisplacement:Default_M \
-       GPUParticleDistortion:Default PostFX_Distortion:Default,Default_M OpenCNCWaveParticles \
+       GPUParticleDistortion:Default PostFX_Distortion:Default,Default_M CustomSageEngineWaveParticles \
        UnderwaterDeferred:Tint,Caustics,Caustics_U PostFX_LinearDepth:LinearDepth \
        LineRenderers:Alpha,Additive,AdditiveAlphaTest,AlphaTest,Multiplicative,AdditiveNoDepthTest,AlphaNoDepthTest \
        SwarmParticle:Default BuildingsJapanBuildup:Default,_CreateShadowMap BasicW3DHolographic:Default --table More \
@@ -66,11 +66,11 @@ python tools/ra3shaders/pack_effects.py build/ra3fx FXProtonCollider Trail GPUPa
 - Trail：拖尾（TRAIL、STREAK 粒子）。
 - GPUParticleOceanDisplacement：画进海面位移的 GPU 粒子（船停着时的波纹）。
 - GPUParticleDistortion、PostFX_Distortion：扭曲（电厂的热气、质子对撞机的冲击）。
-- UnderwaterDeferred、PostFX_LinearDepth：水下的深度色调和焦散，按原版的做法画在整个画面上（差距表"下一步 2"）。后端把场景的深度缓冲拷进一张浮点贴图（`VK8_CopySceneDepth`），PostFX_LinearDepth 把它换成视空间深度，UnderwaterDeferred 由它还原每个像素的世界坐标。原来只画地形的 OpenCNCUnderwater 留作退路（深度读不了时，或 `GGC_RA3_UNDERWATER=terrain`）。
+- UnderwaterDeferred、PostFX_LinearDepth：水下的深度色调和焦散，按原版的做法画在整个画面上（差距表"下一步 2"）。后端把场景的深度缓冲拷进一张浮点贴图（`VK8_CopySceneDepth`），PostFX_LinearDepth 把它换成视空间深度，UnderwaterDeferred 由它还原每个像素的世界坐标。原来只画地形的 CustomSageEngineUnderwater 留作退路（深度读不了时，或 `CSE_RA3_UNDERWATER=terrain`）。
 - LineRenderers：闪电（磁暴的 `STREAK` 系统，画法 `Lightning`；IDA 第七轮 7.9）。按系统的 `Shader` 选 technique，`ADDITIVE_ALPHA_TEST` 是它给闪电用的（贴图按 `FXDistortionFractal` 扰动、随 Time 滚动）。原版传进来的是视空间坐标，只乘 `Projection`；我们传世界坐标，`Projection` 设成整个视图投影。
 - BuildingsJapanBuildup、BasicW3DHolographic（2026-10-30，test5）：帝国建筑展开时的材质（模型状态 `STRUCTURE_UNPACKING`、`SOLD` 的 `Material`）。主模型画成绿色全息（BasicW3DHolographic，贴图 `FXJapanBuildMask`），另一个绘制模块的同一个模型按建造动画（`MATCH_UNPACKING`）每根骨骼的可见度逐块显出（BuildingsJapanBuildup：顶点色 alpha × 骨骼可见度作遮罩，`clip` 掉未显出的部分，边缘加绿光）。两个加在表尾，前面 10 个的数据不变。
 - SwarmParticle：纳米蜂群（`SWARM` 系统；IDA 第七轮 7.8）。引擎给它 `View`、`ViewInverse`、`WorldViewProjection`、`OpaqueSpeed`、`TransparentSpeed`、`SpeedStretchAmount`。
-- OpenCNCWaveParticles（`opencnc/`）：尾迹的波粒子。原版 `OceanDisplacement.fx` 的 RenderWaveParticles 把每个波粒子画成一个点；Vulkan 的点要着色器写点的大小，转换来的着色器没写，所以由引擎算好位置画成小方块。IDA 第七轮以后，点照原版的规则发射、分裂、删除（`RA3Particles.cpp` 的 `emitWaveCircle`、`updateWavePoints`），每个点画成一个贴图像素大小的方块。
+- CustomSageEngineWaveParticles（`customsageengine/`）：尾迹的波粒子。原版 `OceanDisplacement.fx` 的 RenderWaveParticles 把每个波粒子画成一个点；Vulkan 的点要着色器写点的大小，转换来的着色器没写，所以由引擎算好位置画成小方块。IDA 第七轮以后，点照原版的规则发射、分裂、删除（`RA3Particles.cpp` 的 `emitWaveCircle`、`updateWavePoints`），每个点画成一个贴图像素大小的方块。
 
 DXC 可以用 Linux 版（GitHub 发布的 `linux_dxc_2024_03_07.x86_64.tar.gz`，`LD_LIBRARY_PATH` 指向它的 `lib`）。没有 sampler 的 Effect，`pack_effects.py` 写空指针（C++ 不允许长度为 0 的数组）。
 
@@ -90,11 +90,11 @@ DXC 可以用 Linux 版（GitHub 发布的 `linux_dxc_2024_03_07.x86_64.tar.gz`�
 4. **编译**：每个 pass 用到的着色器都编成 SPIR-V。
 5. **JSON 说明**：渲染状态里的 static 常量已代入。参数（寄存器、SasBindAddress、默认值）、采样器（绑定和状态）、technique/pass（渲染状态，以及着色器数组怎么按 `NumJointsPerVertex`、`HasRecolorColors` 等参数选取，枚举成一张表）。
 
-## OpenCNC 自己写的 Effect（`opencnc/`）
+## CustomSageEngine 自己写的 Effect（`customsageengine/`）
 
 和原版一起转换、一起打包，用到原版的头文件（`--include` 指向游戏的 Shaders 目录）：
 
-- `OpenCNCUnderwater.fx`（R3.5/R3.6）：原版的水下效果（`UnderwaterDeferred.fx`：按深度变暗、焦散）是读深度贴图的全屏处理；这里改为把水下的地形格子再画一遍，用的是原版的同一组函数（`CommonUnderwater.fxh`）。technique `Tint`（相乘）和 `Caustics`（相加）。
+- `CustomSageEngineUnderwater.fx`（R3.5/R3.6）：原版的水下效果（`UnderwaterDeferred.fx`：按深度变暗、焦散）是读深度贴图的全屏处理；这里改为把水下的地形格子再画一遍，用的是原版的同一组函数（`CommonUnderwater.fxh`）。technique `Tint`（相乘）和 `Caustics`（相加）。
 
 打包时把它加进 Effect 列表，technique 列表加上 `Tint Caustics`。
 
@@ -160,4 +160,4 @@ python tools/ra3shaders/pack_effects.py <CC4 的转换输出> --table CC4 --game
 
 其余用各 Effect 的默认值：雾 `WW3D.Fog` 关闭；CC4 的部署区、闪烁、隐形、软阴影参数等。
 
-**回归检查**：改转换器之前，先用旧转换器转换红警 3 的全部 `.fx`（加 `opencnc/` 的），对所有输出文件算 md5；改完后再转换一遍逐个比较。必须用同一个 DXC：Linux 版和 Windows 版 DXC 1.8.2403 生成的 SPIR-V 内容相同，但有 220 个着色器的变量声明顺序不同。
+**回归检查**：改转换器之前，先用旧转换器转换红警 3 的全部 `.fx`（加 `customsageengine/` 的），对所有输出文件算 md5；改完后再转换一遍逐个比较。必须用同一个 DXC：Linux 版和 Windows 版 DXC 1.8.2403 生成的 SPIR-V 内容相同，但有 220 个着色器的变量声明顺序不同。

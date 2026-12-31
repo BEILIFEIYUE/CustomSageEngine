@@ -1,28 +1,28 @@
 # Phase 1C positive/negative matrix scenario (rules 4, map_mp_2_feasel1)
 # Tests all 9 Phase 1C global gameplay asset types & 3 switches:
-#   1. RegisteredObjectSet (GGC_RA3_REGISTERED_OBJSET_OLD, 0x3090CD40 / 0x4FBD50 / 0x4FBA30 / 0x6FC8A0):
+#   1. RegisteredObjectSet (CSE_RA3_REGISTERED_OBJSET_OLD, 0x3090CD40 / 0x4FBD50 / 0x4FBA30 / 0x6FC8A0):
 #      - Global set 52 ENCLOSURES (JapanNanoSwarmHive active from frame 0, removed on death)
 #      - Player sets 30 ENGINEERS, 31 ENEMY_ENGINEERS, 13 UNITS, 15 UNITS_AND_STRUCTURES,
 #        48 AI_PLAYER_POWER_UPDATABLE (SpellBookMP INERT + SPELL_BOOK exception in 0x6FC8A0),
 #        0 PLAYER_EVERYTHING (retail omitted-Relationship quirk), and team-change re-index.
-#   2. NetworkSettings (GGC_RA3_GLOBAL_SETTINGS_1C_OLD, 0xFEA876AD): RunAheadSlack = 30 vs 10.
-#   3. OrdersManagerSettings (GGC_RA3_GLOBAL_SETTINGS_1C_OLD, 0xB29F0574):
+#   2. NetworkSettings (CSE_RA3_GLOBAL_SETTINGS_1C_OLD, 0xFEA876AD): RunAheadSlack = 30 vs 10.
+#   3. OrdersManagerSettings (CSE_RA3_GLOBAL_SETTINGS_1C_OLD, 0xB29F0574):
 #      Settings_OrdersManager BuildPlacementShader = ShaderOverride_BuildPlacementCursor.
-#   4. ProjectilePath (GGC_RA3_GLOBAL_SETTINGS_1C_OLD, 0x65EFB153 / 0x735180):
+#   4. ProjectilePath (CSE_RA3_GLOBAL_SETTINGS_1C_OLD, 0x65EFB153 / 0x735180):
 #      All 5 splines loaded & 4D unit-normalized by last point norm.
-#   5. InvisibilityManagerSettings (GGC_RA3_GLOBAL_SETTINGS_1C_OLD, 0x0F2AEC14 / 0x4DF5F0):
+#   5. InvisibilityManagerSettings (CSE_RA3_GLOBAL_SETTINGS_1C_OLD, 0x0F2AEC14 / 0x4DF5F0):
 #      CamouflageDetectorObjectFilter matches enemy infantry/vehicle, rejects enemy structure & allies.
-#   6. SkirmishSettings (GGC_RA3_GLOBAL_SETTINGS_1C_OLD, 0x17F749CF):
+#   6. SkirmishSettings (CSE_RA3_GLOBAL_SETTINGS_1C_OLD, 0x17F749CF):
 #      - HandicapBuildSpeed (0x7DF952): -5% idx=0 skipped (75f), -10% -> 82f, -50% -> 112f
 #      - Object handicap modifier (0x79DCC0): -5% applies HandicapPercent5, -50% applies HandicapPercent50
 #      - RandomCrateSpawner (0x616D60): GenericCrateSpawner
-#   7. EmotionTemplate + EmotionTrackerUpdate (GGC_RA3_EMOTION_TRACKER_OLD, 0xA9152D94 / 0x756AA0):
+#   7. EmotionTemplate + EmotionTrackerUpdate (CSE_RA3_EMOTION_TRACKER_OLD, 0xA9152D94 / 0x756AA0):
 #      - Idle AlliedEngineer cheer -> CheerIdle_Base (7.5s = 112f, EMOTION_CELEBRATING + Unit_Veteran)
 #      - Moving AlliedEngineer cheer -> CheerBusy_Base (3.0s = 45f, EMOTION_CELEBRATING, no Unit_Veteran)
-#   8. GiftManagerSettings (GGC_RA3_GLOBAL_SETTINGS_1C_OLD, 0x3E7426AC / 0x4E9D10):
+#   8. GiftManagerSettings (CSE_RA3_GLOBAL_SETTINGS_1C_OLD, 0x3E7426AC / 0x4E9D10):
 #      - Rejects enemy recipient, rejects skirmish AI ally (AllowTransferToSkirmishPlayer=false),
 #        rejects STRUCTURE (-STRUCTURE), transfers unit to human ally and updates RegisteredObjectSet.
-#   9. ResourceSettings (GGC_RA3_GLOBAL_SETTINGS_1C_OLD, 0xC376BC30 / 0x841590):
+#   9. ResourceSettings (CSE_RA3_GLOBAL_SETTINGS_1C_OLD, 0xC376BC30 / 0x841590):
 #      - SharedMoneyTransactionCategories (AUTO_DEPOSIT=4): OilDerrick $15 tick splits 8 (fmod+floor) to me
 #        and 7 (floor) to allied ShareResources player p2; unshared when ShareResources is off.
 # Map: -ra3skirmish map_mp_2_feasel1
@@ -44,70 +44,70 @@ faction: Allies Soviet
 1: eeng stop
 
 # --- 1..5) Static & Registry checks at t=3 ---
-3: ifr4new GGC_RA3_REGISTERED_OBJSET_OLD expect regset ENCLOSURES has hive1
-3: ifr4new GGC_RA3_REGISTERED_OBJSET_OLD expect regset SKIRMISH_AI_THREATS_TO_DODGE has bcn1
-3: ifr4new GGC_RA3_REGISTERED_OBJSET_OLD expect regset ENGINEERS me has eng1
-3: ifr4new GGC_RA3_REGISTERED_OBJSET_OLD expect regset ENGINEERS me lacks eeng
-3: ifr4new GGC_RA3_REGISTERED_OBJSET_OLD expect regset ENEMY_ENGINEERS me has eeng
-3: ifr4new GGC_RA3_REGISTERED_OBJSET_OLD expect regset ENEMY_ENGINEERS me lacks eng1
-3: ifr4new GGC_RA3_REGISTERED_OBJSET_OLD expect regset UNITS_AND_STRUCTURES me has eng1
-3: ifr4new GGC_RA3_REGISTERED_OBJSET_OLD expect regset UNITS_AND_STRUCTURES me lacks eeng
-3: ifr4new GGC_RA3_REGISTERED_OBJSET_OLD expect regset PLAYER_EVERYTHING me has eeng
-3: ifr4old GGC_RA3_REGISTERED_OBJSET_OLD expect regset ENCLOSURES = 0
-3: ifr4old GGC_RA3_REGISTERED_OBJSET_OLD expect regset ENGINEERS me = 0
+3: ifr4new CSE_RA3_REGISTERED_OBJSET_OLD expect regset ENCLOSURES has hive1
+3: ifr4new CSE_RA3_REGISTERED_OBJSET_OLD expect regset SKIRMISH_AI_THREATS_TO_DODGE has bcn1
+3: ifr4new CSE_RA3_REGISTERED_OBJSET_OLD expect regset ENGINEERS me has eng1
+3: ifr4new CSE_RA3_REGISTERED_OBJSET_OLD expect regset ENGINEERS me lacks eeng
+3: ifr4new CSE_RA3_REGISTERED_OBJSET_OLD expect regset ENEMY_ENGINEERS me has eeng
+3: ifr4new CSE_RA3_REGISTERED_OBJSET_OLD expect regset ENEMY_ENGINEERS me lacks eng1
+3: ifr4new CSE_RA3_REGISTERED_OBJSET_OLD expect regset UNITS_AND_STRUCTURES me has eng1
+3: ifr4new CSE_RA3_REGISTERED_OBJSET_OLD expect regset UNITS_AND_STRUCTURES me lacks eeng
+3: ifr4new CSE_RA3_REGISTERED_OBJSET_OLD expect regset PLAYER_EVERYTHING me has eeng
+3: ifr4old CSE_RA3_REGISTERED_OBJSET_OLD expect regset ENCLOSURES = 0
+3: ifr4old CSE_RA3_REGISTERED_OBJSET_OLD expect regset ENGINEERS me = 0
 
-3: ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect runahead = 30
-3: ifr4old GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect runahead = 10
-3: ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect ordersshader ShaderOverride_BuildPlacementCursor
-3: ifr4old GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect ordersshader none
-3: ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect projpath ProjectilePath_Helix = 21
-3: ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect projpath ProjectilePath_Mystery = 53
-3: ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect projpath ProjectilePath_Arc = 3
-3: ifr4old GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect projpath ProjectilePath_Helix = 0
+3: ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect runahead = 30
+3: ifr4old CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect runahead = 10
+3: ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect ordersshader ShaderOverride_BuildPlacementCursor
+3: ifr4old CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect ordersshader none
+3: ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect projpath ProjectilePath_Helix = 21
+3: ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect projpath ProjectilePath_Mystery = 53
+3: ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect projpath ProjectilePath_Arc = 3
+3: ifr4old CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect projpath ProjectilePath_Helix = 0
 
-3: ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect camodetect eeng gt1 yes
+3: ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect camodetect eeng gt1 yes
 3: expect camodetect ecy gt1 no
 3: expect camodetect eng1 gt1 no
-3: ifr4old GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect camodetect eeng gt1 no
+3: ifr4old CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect camodetect eeng gt1 no
 
 # --- 6) SkirmishSettings HandicapBuildSpeed & HandicapPercent%d & RandomCrateSpawner ---
 4: expect buildtime AlliedEngineer = 150
 4: handicap -5 me
 4: expect buildtime AlliedEngineer = 150
 4: spawn gt_h5 me AlliedAntiVehicleVehicleTech1 at 1560 2120 facing 0
-5: ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect gt_h5 modified HandicapPercent5
-5: ifr4old GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect gt_h5 unmodified HandicapPercent5
+5: ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect gt_h5 modified HandicapPercent5
+5: ifr4old CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect gt_h5 unmodified HandicapPercent5
 
 5: handicap -10 me
-5: ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect buildtime AlliedEngineer = 165
-5: ifr4old GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect buildtime AlliedEngineer = 150
+5: ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect buildtime AlliedEngineer = 165
+5: ifr4old CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect buildtime AlliedEngineer = 150
 
 6: handicap -50 me
-6: ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect buildtime AlliedEngineer = 225
+6: ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect buildtime AlliedEngineer = 225
 6: spawn gt_h50 me AlliedAntiVehicleVehicleTech1 at 1560 2190 facing 0
-7: ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect gt_h50 modified HandicapPercent50
-7: ifr4old GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect gt_h50 unmodified HandicapPercent50
+7: ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect gt_h50 modified HandicapPercent50
+7: ifr4old CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect gt_h50 unmodified HandicapPercent50
 7: handicap 0 me
 7: cratespawner
-8: ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect objects GenericCrateSpawner = 1
-8: ifr4old GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect objects GenericCrateSpawner = 0
+8: ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect objects GenericCrateSpawner = 1
+8: ifr4old CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect objects GenericCrateSpawner = 0
 
 # --- 7) EmotionTemplate + EmotionTrackerUpdate (idle vs busy cheer) ---
 # (174) (his move is only to make him busy; from 1480 2120 no way leads to 1850 2120 past the cliffs, on the cells of 20 (E1), and one who finds none stays idle)
 9: eng2 move at 1100 1700
 10: eng1 cheer
 10: eng2 cheer
-15: ifr4new GGC_RA3_EMOTION_TRACKER_OLD expect eng1 condition EMOTION_CELEBRATING
-15: ifr4new GGC_RA3_EMOTION_TRACKER_OLD expect eng1 modified Unit_Veteran
-15: ifr4new GGC_RA3_EMOTION_TRACKER_OLD expect eng2 condition EMOTION_CELEBRATING
+15: ifr4new CSE_RA3_EMOTION_TRACKER_OLD expect eng1 condition EMOTION_CELEBRATING
+15: ifr4new CSE_RA3_EMOTION_TRACKER_OLD expect eng1 modified Unit_Veteran
+15: ifr4new CSE_RA3_EMOTION_TRACKER_OLD expect eng2 condition EMOTION_CELEBRATING
 15: expect eng2 unmodified Unit_Veteran
-15: ifr4old GGC_RA3_EMOTION_TRACKER_OLD expect eng1 nocondition EMOTION_CELEBRATING
-15: ifr4old GGC_RA3_EMOTION_TRACKER_OLD expect eng1 unmodified Unit_Veteran
+15: ifr4old CSE_RA3_EMOTION_TRACKER_OLD expect eng1 nocondition EMOTION_CELEBRATING
+15: ifr4old CSE_RA3_EMOTION_TRACKER_OLD expect eng1 unmodified Unit_Veteran
 
 # At t=60 (> 45f): busy eng2 CheerBusy_Base (3.0s=45f) has ended, while idle eng1 CheerIdle_Base (7.5s=112f) is still active!
 60: expect eng2 nocondition EMOTION_CELEBRATING
-60: ifr4new GGC_RA3_EMOTION_TRACKER_OLD expect eng1 condition EMOTION_CELEBRATING
-60: ifr4new GGC_RA3_EMOTION_TRACKER_OLD expect eng1 modified Unit_Veteran
+60: ifr4new CSE_RA3_EMOTION_TRACKER_OLD expect eng1 condition EMOTION_CELEBRATING
+60: ifr4new CSE_RA3_EMOTION_TRACKER_OLD expect eng1 modified Unit_Veteran
 
 # At t=125 (> 122f): idle eng1 CheerIdle_Base has also ended and removed Unit_Veteran!
 125: expect eng1 nocondition EMOTION_CELEBRATING
@@ -132,10 +132,10 @@ faction: Allies Soviet
 136: gift pp1 p2
 137: expect pp1 owner me
 138: gift gt1 p2
-139: ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect gt1 owner other
-139: ifr4old GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect gt1 owner me
-139: ifr4new GGC_RA3_REGISTERED_OBJSET_OLD ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect regset UNITS me lacks gt1
-139: ifr4new GGC_RA3_REGISTERED_OBJSET_OLD ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect regset UNITS p2 has gt1
+139: ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect gt1 owner other
+139: ifr4old CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect gt1 owner me
+139: ifr4new CSE_RA3_REGISTERED_OBJSET_OLD ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect regset UNITS me lacks gt1
+139: ifr4new CSE_RA3_REGISTERED_OBJSET_OLD ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect regset UNITS p2 has gt1
 
 # --- 9) ResourceSettings SharedMoneyTransactionCategories (AUTO_DEPOSIT = 4, OilDerrick $15 every 30f) ---
 # Negative control first (shareresources off): full $15 goes to me (1015 vs 1000)
@@ -152,8 +152,8 @@ faction: Allies Soviet
 173: shareresources on p2
 173: money 1000 me
 173: money 1000 p2
-203: ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect money me = 1008
-203: ifr4new GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect money p2 = 1007
-203: ifr4old GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect money me = 1015
-203: ifr4old GGC_RA3_GLOBAL_SETTINGS_1C_OLD expect money p2 = 1000
+203: ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect money me = 1008
+203: ifr4new CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect money p2 = 1007
+203: ifr4old CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect money me = 1015
+203: ifr4old CSE_RA3_GLOBAL_SETTINGS_1C_OLD expect money p2 = 1000
 205: quit

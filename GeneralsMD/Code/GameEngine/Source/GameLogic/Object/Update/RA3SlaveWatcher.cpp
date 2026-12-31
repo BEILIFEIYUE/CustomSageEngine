@@ -98,7 +98,7 @@ RA3SlaveWatcher *RA3SlaveWatcher::of(const Object *obj)
 
 static Bool ra3SlaveWatcherOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLAVE_WATCHER_RA3_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SLAVE_WATCHER_RA3_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -121,12 +121,12 @@ static void ra3SyncSlaveUpgrades( const Object *master, Object *slave )
 
 //-------------------------------------------------------------------------------------------------
 /// (77C980, 77CA90, E1) Red Alert 3's module knows one slave, the last, and looks at it every frame. What Uprising's has more (its fields of
-/// WatchingSpawnedSlave, ForceSameTeam, ObjectStatusValidation) goes the old way: 1.12 has none of them. GGC_RA3_SLAVE_WATCHER_STEPS_OLD=1:
+/// WatchingSpawnedSlave, ForceSameTeam, ObjectStatusValidation) goes the old way: 1.12 has none of them. CSE_RA3_SLAVE_WATCHER_STEPS_OLD=1:
 /// several, looked at every third frame, and one that has an upgrade its master has not loses it
 Bool RA3SlaveWatcher::ownSteps() const
 {
 	const RA3SlaveWatcherModuleData *d = getRA3SlaveWatcherModuleData();
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLAVE_WATCHER_STEPS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SLAVE_WATCHER_STEPS_OLD");
 	return ra3SlaveWatcherOn() && Sage::isRedAlert3Family() && !d->m_watchingSpawnedSlave && !d->m_forceSameTeam && d->m_requiredStatus.empty() &&
 		d->m_forbiddenStatus.empty() && !(old != nullptr && old[0] == '1');
 }
@@ -193,7 +193,7 @@ void RA3SlaveWatcher::onDelete( void )
 	const RA3SlaveWatcherModuleData *d = getRA3SlaveWatcherModuleData();
 	if (ra3SlaveWatcherOn() && !d->m_ra3LetSlaveLive && TheGameLogic != nullptr)
 	{
-		// OpenCNC (rules 4, Route 1 R1-1 SLAVE_WATCHER_RA3: 0x7A29D0 SlaveWatcherBehavior_dtorBody kills watched slave with
+		// CustomSageEngine (rules 4, Route 1 R1-1 SLAVE_WATCHER_RA3: 0x7A29D0 SlaveWatcherBehavior_dtorBody kills watched slave with
 		// DAMAGE_PENALTY (0) / DEATH_DETONATED (27) when LetSlaveLive (+17) is false, E1 + E2)
 		for (ObjectID sid : m_slaves)
 		{

@@ -18,7 +18,7 @@
 
 // RA3ScriptsOld.inl -- part of RA3Scripts.cpp: what only the switches still reach.
 //
-// How the names in a script were looked up before 12-25 (GGC_RA3_SCRIPT_NAMES_OLD=1): the case did not count, a player's prefix could be left
+// How the names in a script were looked up before 12-25 (CSE_RA3_SCRIPT_NAMES_OLD=1): the case did not count, a player's prefix could be left
 // out or be wrong, Player1 was Player_1, the dead had no names.
 
 PolygonTrigger *resolveTriggerAreaOld(const AsciiString &areaName)

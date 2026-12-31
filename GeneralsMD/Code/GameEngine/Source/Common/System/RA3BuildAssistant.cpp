@@ -75,10 +75,10 @@
 #include "WWMath/DetMath.h"
 
 //-------------------------------------------------------------------------------------------------
-/// Red Alert 3's own rules below; GGC_RA3_BUILD_RULES_OLD=1: Generals', as before
+/// Red Alert 3's own rules below; CSE_RA3_BUILD_RULES_OLD=1: Generals', as before
 static Bool ownRulesOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_BUILD_RULES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_BUILD_RULES_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -111,7 +111,7 @@ static Bool hasKind( const Object *obj, const char *kind )
 //-------------------------------------------------------------------------------------------------
 Bool RA3BuildAssistant::ownOverlapOn()
 {
-	return isRuleOn( GGC_LOGIC_ENV("GGC_RA3_BUILD_OVERLAP_OLD") );
+	return isRuleOn( CSE_LOGIC_ENV("CSE_RA3_BUILD_OVERLAP_OLD") );
 }
 
 Bool RA3BuildAssistant::isUnitInTheWay( const Object *unit, Relationship rel )
@@ -120,13 +120,13 @@ Bool RA3BuildAssistant::isUnitInTheWay( const Object *unit, Relationship rel )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// Red Alert 3's own steps in placing, making and selling (5535F0 with 4F6940, 551B90, 552920, 54C760, 54E400); GGC_RA3_BUILD_STEPS_OLD=1,
+/// Red Alert 3's own steps in placing, making and selling (5535F0 with 4F6940, 551B90, 552920, 54C760, 54E400); CSE_RA3_BUILD_STEPS_OLD=1,
 /// or one of the rules' own switches, Command & Conquer 3 and Kane's Wrath: RA3BuildAssistantOld.inl
 static Bool ownStepsOn()
 {
-	return ownRulesOn() && isRuleOn( GGC_LOGIC_ENV("GGC_RA3_BUILD_STEPS_OLD") ) && RA3BuildAssistant::ownOverlapOn() &&
-		isRuleOn( GGC_LOGIC_ENV("GGC_RA3_CLEAR_TOPPLE_OLD") ) && isRuleOn( GGC_LOGIC_ENV("GGC_RA3_MAKE_BUTTONS_OLD") ) &&
-		isRuleOn( GGC_LOGIC_ENV("GGC_RA3_MAKE_DEAD_OLD") );
+	return ownRulesOn() && isRuleOn( CSE_LOGIC_ENV("CSE_RA3_BUILD_STEPS_OLD") ) && RA3BuildAssistant::ownOverlapOn() &&
+		isRuleOn( CSE_LOGIC_ENV("CSE_RA3_CLEAR_TOPPLE_OLD") ) && isRuleOn( CSE_LOGIC_ENV("CSE_RA3_MAKE_BUTTONS_OLD") ) &&
+		isRuleOn( CSE_LOGIC_ENV("CSE_RA3_MAKE_DEAD_OLD") );
 }
 
 static Bool isKind( const ThingTemplate *what, const char *kind )
@@ -164,7 +164,7 @@ BuildAssistant *BuildAssistant::create()
 //-------------------------------------------------------------------------------------------------
 static Bool placeDropPathOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PLACE_DROPPATH_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PLACE_DROPPATH_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -202,7 +202,7 @@ Bool RA3BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTempla
 	const RA3LogicCommandSet *ra3Set = TheRA3LogicCommandSetStore ? TheRA3LogicCommandSetStore->findForObject( builder ) : nullptr;
 	if( ra3Set == nullptr )
 		return FALSE;
-	if( isRuleOn( GGC_LOGIC_ENV("GGC_RA3_MAKE_BUTTONS_OLD") ) )
+	if( isRuleOn( CSE_LOGIC_ENV("CSE_RA3_MAKE_BUTTONS_OLD") ) )
 	{
 		// (546680, E1: the first of its buttons whose template's conditions hold, the object's and the player's both, 4E2C10; then what the
 		// player may build, 845250)
@@ -234,26 +234,26 @@ Bool RA3BuildAssistant::isPossibleToMakeUnit( Object *builder, const ThingTempla
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, R10.14; the user's issue 21): what the game marks NOT_SELLABLE (its tech buildings, civilian buildings, ore
+/// CustomSageEngine (Red Alert 3, R10.14; the user's issue 21): what the game marks NOT_SELLABLE (its tech buildings, civilian buildings, ore
 /// nodes, capture points) is sold by no one: not by the player who has it, not by a computer player that has just captured it
 /// (Object::onCapture: Zero Hour's skirmish AI sells the faction buildings it captures, and the tech buildings its engineers took
-/// were gone). GGC_RA3_SELLALL=1: all, as before (to compare)
+/// were gone). CSE_RA3_SELLALL=1: all, as before (to compare)
 Bool RA3BuildAssistant::isSellable( const Object *obj ) const
 {
 	if( obj == nullptr || obj->isKindOf( KINDOF_STRUCTURE ) == FALSE )
 		return FALSE;
 	// (83AFE0: the button's rule, with what a script has made unsellable, +1136 bit 4)
 	if( ownRulesOn() && ( obj->isEffectivelyDead() || obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->testStatus( OBJECT_STATUS_SOLD ) ||
-			( isRuleOn( GGC_LOGIC_ENV("GGC_RA3_SCRIPT_UNSELLABLE_OLD") ) && obj->testScriptStatusBit( OBJECT_STATUS_SCRIPT_UNSELLABLE ) ) ||
+			( isRuleOn( CSE_LOGIC_ENV("CSE_RA3_SCRIPT_UNSELLABLE_OLD") ) && obj->testScriptStatusBit( OBJECT_STATUS_SCRIPT_UNSELLABLE ) ) ||
 			RA3WeaponStatuses::isOn( obj, "CANNOT_BE_SOLD" ) || RA3WeaponStatuses::isOn( obj, "UNPACKING" ) || RA3WeaponStatuses::isOn( obj, "NOT_IN_WORLD" ) ) )
 		return FALSE;
-	const Bool sellAll = GGC_LOGIC_ENV("GGC_RA3_SELLALL") && GGC_LOGIC_ENV("GGC_RA3_SELLALL")[0] == '1';
+	const Bool sellAll = CSE_LOGIC_ENV("CSE_RA3_SELLALL") && CSE_LOGIC_ENV("CSE_RA3_SELLALL")[0] == '1';
 	return sellAll || !TheSageAssetManager ||
 		!TheSageAssetManager->gameObjectKindOf( obj->getTemplate()->getName().str(), "NOT_SELLABLE" );
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, R7.8 (2)): on land, on water (the sea over the ground) or on deep water (where the ground
+/// CustomSageEngine (Red Alert 3, R7.8 (2)): on land, on water (the sea over the ground) or on deep water (where the ground
 /// units cannot go), as the building may stand; on water at the sea's height (it floats there)
 Bool RA3BuildAssistant::judgesGround( const ThingTemplate *build, const Coord3D &at, Int cellType, Real &z, Bool &allows )
 {
@@ -274,13 +274,13 @@ Bool RA3BuildAssistant::judgesGround( const ThingTemplate *build, const Coord3D 
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, 2026-10-30, test5): buildings may stand side by side, touching (the original's placement grid:
+/// CustomSageEngine (Red Alert 3, 2026-10-30, test5): buildings may stand side by side, touching (the original's placement grid:
 /// a nanocore's refinery and the barracks next to it, the naval yard and a power plant, their sides exactly 90 apart).
-/// The box half a unit smaller each way, so that touching is not taken for overlapping. GGC_RA3_PLACE_TOUCH_OLD=1: as
+/// The box half a unit smaller each way, so that touching is not taken for overlapping. CSE_RA3_PLACE_TOUCH_OLD=1: as
 /// before
 static void fitFootprint( GeometryInfo &geom )
 {
-	const Bool touchOld = GGC_LOGIC_ENV("GGC_RA3_PLACE_TOUCH_OLD") && GGC_LOGIC_ENV("GGC_RA3_PLACE_TOUCH_OLD")[0] == '1';
+	const Bool touchOld = CSE_LOGIC_ENV("CSE_RA3_PLACE_TOUCH_OLD") && CSE_LOGIC_ENV("CSE_RA3_PLACE_TOUCH_OLD")[0] == '1';
 	if( !touchOld && geom.getMajorRadius() > 1.0f && geom.getMinorRadius() > 1.0f )
 	{
 		geom.setMajorRadius( geom.getMajorRadius() - 0.5f );
@@ -289,10 +289,10 @@ static void fitFootprint( GeometryInfo &geom )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, terrain package R40C-4; IDA round 40 4E7590 / 4E08F0 / 4DD250 / 4D9550, E1; claude_docs/terrain_1128.md)
+/// CustomSageEngine (rules 4, terrain package R40C-4; IDA round 40 4E7590 / 4E08F0 / 4DD250 / 4D9550, E1; claude_docs/terrain_1128.md)
 /// the ground test, cell by cell of the footprint on the placement grid (by j, then i): its corners inside the map, its slope, the
 /// 20-unit cells its corners span (the map's buildability plane, their type against where the building may stand:
-/// RA3BuildabilityGrid::terrainCells); no samples every 10 (the original has none). GGC_RA3_BUILD_CELL20_OLD=1: the samples, as before
+/// RA3BuildabilityGrid::terrainCells); no samples every 10 (the original has none). CSE_RA3_BUILD_CELL20_OLD=1: the samples, as before
 Bool RA3BuildAssistant::testsGround( const ThingTemplate *build, const Coord3D &pos, Real angle, LegalBuildCode &result ) const
 {
 	if( !RA3BuildabilityGrid::cell20On() )
@@ -303,11 +303,11 @@ Bool RA3BuildAssistant::testsGround( const ThingTemplate *build, const Coord3D &
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (GGC_RA3_UNPACK_PROD_GATE_OLD: 0x00ABB360 / 0x00B30CE0, E1 + E2) a factory or refinery cannot queue units while
+/// CustomSageEngine (CSE_RA3_UNPACK_PROD_GATE_OLD: 0x00ABB360 / 0x00B30CE0, E1 + E2) a factory or refinery cannot queue units while
 /// still under construction, unpacking, or being sold.
 Bool RA3BuildAssistant::isFactoryBusy( const Object *factory ) const
 {
-	const char *gateOld = GGC_LOGIC_ENV("GGC_RA3_UNPACK_PROD_GATE_OLD");
+	const char *gateOld = CSE_LOGIC_ENV("CSE_RA3_UNPACK_PROD_GATE_OLD");
 	if( !RA3Pathfinder::ra3Rules4Game() || (gateOld && gateOld[0] == '1') )
 		return FALSE;
 	const RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of( factory );
@@ -317,7 +317,7 @@ Bool RA3BuildAssistant::isFactoryBusy( const Object *factory ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, IDA round 15, 15.6.5): a unit a factory makes is paid for as it is made: it may be queued
+/// CustomSageEngine (Red Alert 3, IDA round 15, 15.6.5): a unit a factory makes is paid for as it is made: it may be queued
 /// without the money (the original's queueing, 723F50, does not look at it); a building is not (RA3ConstructionQueue)
 Bool RA3BuildAssistant::paysAsBuilt( const Object *factory, const ThingTemplate *what ) const
 {
@@ -336,7 +336,7 @@ void RA3BuildAssistant::update()
 //-------------------------------------------------------------------------------------------------
 /// 552920 (E1): something put there out of nothing, or by one that is already there (no DOZER, and the thing takes room): then the place is
 /// cleared and the units on it are told aside; whether they can does not matter. No object is a DOZER. It stands on the ground or the water,
-/// whichever is higher (85B9D0). GGC_RA3_BUILD_ON_SURFACE_OLD=1: on the ground, till RA3BuildabilityGrid::settleOnWater
+/// whichever is higher (85B9D0). CSE_RA3_BUILD_ON_SURFACE_OLD=1: on the ground, till RA3BuildabilityGrid::settleOnWater
 Object *RA3BuildAssistant::buildObjectNow( Object *constructorObject, const ThingTemplate *what,
 																			  const Coord3D *pos, Real angle, Player *owningPlayer )
 {
@@ -366,7 +366,7 @@ Object *RA3BuildAssistant::buildObjectNow( Object *constructorObject, const Thin
 	{
 		const Real ground = TheTerrainLogic->getGroundHeight( at.x, at.y );
 		Real water = 0.0f;
-		return isRuleOn( GGC_LOGIC_ENV("GGC_RA3_BUILD_ON_SURFACE_OLD") ) && TheTerrainLogic->isUnderwater( at.x, at.y, &water ) ? std::max( ground, water ) : ground;
+		return isRuleOn( CSE_LOGIC_ENV("CSE_RA3_BUILD_ON_SURFACE_OLD") ) && TheTerrainLogic->isUnderwater( at.x, at.y, &water ) ? std::max( ground, water ) : ground;
 	};
 	at.z = surface();
 	obj->setPosition( &at );
@@ -429,8 +429,8 @@ Bool RA3BuildAssistant::isLineBuildTemplate( const ThingTemplate *tTemplate )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// the placement grid and the units' claims on the cells are there, and what stands in a cell is asked by them (GGC_RA3_BUILDGRID_OLD,
-/// GGC_RA3_BUILD_CELL20_OLD, GGC_RA3_FOOTPRINT_BLOCK_OLD, GGC_RA3_PATHGRID_OLD: not)
+/// the placement grid and the units' claims on the cells are there, and what stands in a cell is asked by them (CSE_RA3_BUILDGRID_OLD,
+/// CSE_RA3_BUILD_CELL20_OLD, CSE_RA3_FOOTPRINT_BLOCK_OLD, CSE_RA3_PATHGRID_OLD: not)
 Bool RA3BuildAssistant::placesByCells()
 {
 	const RA3Pathfinder *grid = RA3Pathfinder::get();
@@ -714,7 +714,7 @@ Bool RA3BuildAssistant::moveObjectsForConstruction( const ThingTemplate *whatToB
 }
 
 /// 9970D0 with 6FE6E0 and 691DA0 (E1 + E2): a unit whose way still to go comes within radius of pos loses its path, and its move asks for a new
-/// one; not one that 551B90 has sent aside itself (AI+496). GGC_RA3_PLACE_DROPPATH_OLD=1: the paths stay
+/// one; not one that 551B90 has sent aside itself (AI+496). CSE_RA3_PLACE_DROPPATH_OLD=1: the paths stay
 void RA3BuildAssistant::dropPathsThrough( const Coord3D &pos, Real radius ) const
 {
 	if( !placeDropPathOn() )
@@ -752,7 +752,7 @@ void RA3BuildAssistant::sellObject( Object *obj )
 		sellObjectOld( obj );
 		return;
 	}
-	const char *all = GGC_LOGIC_ENV("GGC_RA3_SELLALL");
+	const char *all = CSE_LOGIC_ENV("CSE_RA3_SELLALL");
 	if( obj == nullptr || !obj->isKindOf( KINDOF_STRUCTURE ) || ( isKind( obj->getTemplate(), "NOT_SELLABLE" ) && !( all != nullptr && all[0] == '1' ) ) )
 		return;
 	if( obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->testStatus( OBJECT_STATUS_SOLD ) || obj->isEffectivelyDead() )
@@ -789,10 +789,10 @@ void RA3BuildAssistant::sellObject( Object *obj )
 	Object *hitter = hit != nullptr ? TheGameLogic->findObjectByID( hit->in.m_sourceID ) : nullptr;
 	if( hitter != nullptr )
 		hitter->scoreTheKill( obj );
-	else if( obj->getControllingPlayer() != nullptr && isRuleOn( GGC_LOGIC_ENV("GGC_RA3_SOLD_IS_LOST_OLD") ) )		// (84DF90) else its player has lost it all the same
+	else if( obj->getControllingPlayer() != nullptr && isRuleOn( CSE_LOGIC_ENV("CSE_RA3_SOLD_IS_LOST_OLD") ) )		// (84DF90) else its player has lost it all the same
 		obj->getControllingPlayer()->getScoreKeeper()->addObjectLost( obj );
 }
 
 //-------------------------------------------------------------------------------------------------
-// GGC_RA3_BUILD_STEPS_OLD=1, the older switches, Command & Conquer 3 and Kane's Wrath
+// CSE_RA3_BUILD_STEPS_OLD=1, the older switches, Command & Conquer 3 and Kane's Wrath
 #include "RA3BuildAssistantOld.inl"

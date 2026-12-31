@@ -1,4 +1,4 @@
-# Map: -ra3skirmish map_mp_2_feasel5 (Snow Plow). Rules 4 (GGC_RA3_BRIDGE_LAYERPICK_OLD; E13 11-22, claude_docs/bridge_fix1122.md).
+# Map: -ra3skirmish map_mp_2_feasel5 (Snow Plow). Rules 4 (CSE_RA3_BRIDGE_LAYERPICK_OLD; E13 11-22, claude_docs/bridge_fix1122.md).
 # Water units under Snow Plow's bridge 1, the high one (gatehouses 3 (1010.2, 3910.4) / 5 (952.3, 3263.0), 650 long, 180
 # wide, deck 280, the river's surface 200 under it: 80 clear), and an order onto the bridge's south end over the bank.
 #   The user's replay player1121 (b1121, E3 of ours, HEAD db8ecfa8a): the dog in the water right under the deck (970, 3490)
@@ -26,7 +26,7 @@
 #   onto the deck swims away, passes under the click without stopping, goes round to the south ramp and stops on the deck at
 #   the clicked cell's centre (the 20-unit cell: here 987 3442 -> 990 3450), z 280, 500-526 frames after the order. So d2's
 #   lines at 200 (in the water near the click) hold only the old way (the scenario's direct mode at the ground's height, the
-#   river bed: rules 2 / 3, or GGC_RA3_SCN_DECKZ_OLD=1); the new way (rules 4: the deck's height, as the client's pick and
+#   river bed: rules 2 / 3, or CSE_RA3_SCN_DECKZ_OLD=1); the new way (rules 4: the deck's height, as the client's pick and
 #   the message mode) checks t22e's end at 710 (d2 starts east of the bridge, t22e's dogs under it: the frame ours, late).
 #   d2 at 30 (20 frames after the order): in the water both ways (the original's dogs swim on 10-97 frames, t38d / t22e).
 timebase: 15
@@ -52,12 +52,12 @@ players: 1
 30: expect d2 layer ground
 30: expect d2 z < 215
 40: report dg
-40: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect dg z < 270
+40: ifr4new CSE_RA3_BRIDGE_LAYERPICK_OLD expect dg z < 270
 40: expect d3 water
 40: expect d3 layer ground
 40: expect d3 z < 215
 50: report dg
-50: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect dg z < 270
+50: ifr4new CSE_RA3_BRIDGE_LAYERPICK_OLD expect dg z < 270
 60: report dg pk d2 d3
 60: expect d3 water
 60: expect d3 layer ground
@@ -67,37 +67,37 @@ players: 1
 100: report dg pk d2 d3
 150: report dg pk
 200: report dg pk d2 d3
-200: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect dg z < 270
-200: ifr4old GGC_RA3_SCN_DECKZ_OLD expect d2 water
-200: ifr4old GGC_RA3_SCN_DECKZ_OLD expect d2 layer ground
-200: ifr4old GGC_RA3_SCN_DECKZ_OLD expect d2 z < 215
-200: ifr4old GGC_RA3_SCN_DECKZ_OLD expect d2 distance at 987 3442 < 40
+200: ifr4new CSE_RA3_BRIDGE_LAYERPICK_OLD expect dg z < 270
+200: ifr4old CSE_RA3_SCN_DECKZ_OLD expect d2 water
+200: ifr4old CSE_RA3_SCN_DECKZ_OLD expect d2 layer ground
+200: ifr4old CSE_RA3_SCN_DECKZ_OLD expect d2 z < 215
+200: ifr4old CSE_RA3_SCN_DECKZ_OLD expect d2 distance at 987 3442 < 40
 300: report dg pk d2 d3
 300: expect d3 distance at 803.4 3614.4 < 60
 300: expect d3 water
 300: expect d3 layer ground
 300: expect pk distance at 965 3317 < 30
 300: expect pk z > 275
-300: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect pk layer bridge
+300: ifr4new CSE_RA3_BRIDGE_LAYERPICK_OLD expect pk layer bridge
 400: report dg pk
-# (the pathfinding small package, E49 11-27; claude_docs/pf3_1127.md; the user 11-27) the new way (GGC_RA3_EXTEND_NONE_KEEP_OLD
+# (the pathfinding small package, E49 11-27; claude_docs/pf3_1127.md; the user 11-27) the new way (CSE_RA3_EXTEND_NONE_KEEP_OLD
 # unset): dg's extends with no best cell keep its path (t22e, E3), it leaves the water by the south ramp and stands on the
 # deck at the clicked end cell (970, 3310, 280, layer bridge) by 400 (ours, e49pf3bc pf3_udcal; pf3_keep): on the bridge's
 # layer, not through the deck on the ground (lines 40 / 50 / 200 still check that). The old way (=1: the closest path,
 # R37-06's stop in the water under the deck's end): below the deck's height
-400: ifr4new GGC_RA3_EXTEND_NONE_KEEP_OLD expect dg layer bridge
-400: ifr4old GGC_RA3_EXTEND_NONE_KEEP_OLD expect dg z < 270
-400: ifr4new GGC_RA3_BRIDGE_LAYERPICK_OLD expect dg moved > 230
+400: ifr4new CSE_RA3_EXTEND_NONE_KEEP_OLD expect dg layer bridge
+400: ifr4old CSE_RA3_EXTEND_NONE_KEEP_OLD expect dg z < 270
+400: ifr4new CSE_RA3_BRIDGE_LAYERPICK_OLD expect dg moved > 230
 400: measure dg report
 710: report d2
 # KNOWN RED before the pathfinding small package (the user 11-24 14:5x Toronto; claude_docs/bridge2_1124.md, bridge2b_rows.txt
 # BR2B-3): ours stopped d2 in the water right under the click (990.5 3450.5, z 198, layer 1): at f196 its extend's seeded
 # 20-unit search found no best cell (6AEA20's height gate, Pathfinder's bestCell0 why 2) and P0-5's closest-path fallback
 # took it under the click. Green since that package (E49 11-27, claude_docs/pf3_1127.md: such an extend keeps its path, as
-# the original's, t22e E3); red still with GGC_RA3_EXTEND_NONE_KEEP_OLD=1. The original (t22e) stands on the deck at the
+# the original's, t22e E3); red still with CSE_RA3_EXTEND_NONE_KEEP_OLD=1. The original (t22e) stands on the deck at the
 # clicked cell's centre.
-710: ifr4new GGC_RA3_SCN_DECKZ_OLD expect d2 layer bridge
-710: ifr4new GGC_RA3_SCN_DECKZ_OLD expect d2 z > 270
-710: ifr4new GGC_RA3_SCN_DECKZ_OLD expect d2 distance at 990 3450 < 10
-710: ifr4new GGC_RA3_SCN_DECKZ_OLD expect d2 still
+710: ifr4new CSE_RA3_SCN_DECKZ_OLD expect d2 layer bridge
+710: ifr4new CSE_RA3_SCN_DECKZ_OLD expect d2 z > 270
+710: ifr4new CSE_RA3_SCN_DECKZ_OLD expect d2 distance at 990 3450 < 10
+710: ifr4new CSE_RA3_SCN_DECKZ_OLD expect d2 still
 711: quit

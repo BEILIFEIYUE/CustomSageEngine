@@ -73,10 +73,10 @@ RA3AnimalAIUpdate::~RA3AnimalAIUpdate()
 //--- 7DBD90 (E1 + E2)
 //-------------------------------------------------------------------------------------------------
 
-/// GGC_RA3_ANIMAL_OLD=1: updateOld. Red Alert 3 and Uprising alone have the module
+/// CSE_RA3_ANIMAL_OLD=1: updateOld. Red Alert 3 and Uprising alone have the module
 static Bool animal112()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ANIMAL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ANIMAL_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && RA3Pathfinder::get() != nullptr && !(old != nullptr && old[0] == '1');
 }
 
@@ -291,7 +291,7 @@ UpdateSleepTime RA3AnimalAIUpdate::update()
 UpdateSleepTime RA3AnimalAIUpdate::updateOld()
 {
 	Object *obj = getObject();
-	const Bool fsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1';
+	const Bool fsmOld = CSE_LOGIC_ENV("CSE_RAU_AI_FSM_OLD") && CSE_LOGIC_ENV("CSE_RAU_AI_FSM_OLD")[0] == '1';
 	if (!fsmOld && RA3Pathfinder::ra3Rules4Game() && obj != nullptr && !obj->isEffectivelyDead())
 	{
 		const RA3AnimalAIUpdateModuleData *d = getRA3AnimalAIUpdateModuleData();

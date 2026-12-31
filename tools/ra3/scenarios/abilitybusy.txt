@@ -1,6 +1,6 @@
-# The BUSY package S-A1 (v3; the coordinator 11-19; rules 4: GGC_RA3_ABILITY_BUSY_OLD, _FREEZE_OLD, _TRIGSTATUS_OLD,
+# The BUSY package S-A1 (v3; the coordinator 11-19; rules 4: CSE_RA3_ABILITY_BUSY_OLD, _FREEZE_OLD, _TRIGSTATUS_OLD,
 # _OPTPARSE_OLD, _STORESLOT_OLD). Logic frames (timebase 15). (CALIBRATION: reports only; the expectations come from the
-# first runs and the [ra3stored] log, GGC_RA3_STORED_LOG=1.)
+# first runs and the [ra3stored] log, CSE_RA3_STORED_LOG=1.)
 # A. The Yari 1021 of t33cE (the original, E3; claude_docs t33cE_decode_p2 3-2): told to kamikaze at an object 180 away
 #    (within StartAbilityRange 300: no approach), UnpackTime 0.5 s -> trigger at +7, BusyForDuration 3.0 s -> busy to +52
 #    (BUSY_DURING_UNPACK before it); five moves at +35 ... +47 (every 3 frames) and the kamikaze again at +48: the original
@@ -8,7 +8,7 @@
 #    Here: told at 20 -> trigger 27, busy till 72, the kept kamikaze given at 73 (the [ra3stored] lines).
 # B. busy_off v2's other abilities (busy, frozen, trigger statuses, BUSY_DURING_PACK), each told to move right after it fired.
 # (E210 12-08, 9-8 SEA_Z744; the coordinator 12-08) the Yaris are put on the water (onwater): with the original's sea-level step
-# (GGC_RA3_SEA_Z744_OLD) a Yari on the sea's floor comes up by what is left / 30 a frame and is still deep when scrambled here.
+# (CSE_RA3_SEA_Z744_OLD) a Yari on the sea's floor comes up by what is left / 30 a frame and is still deep when scrambled here.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn dg me AlliedScoutInfantry near start -500 -100 facing 0
@@ -68,18 +68,18 @@ every 2: report dg wb na bd sk sp yr ac dp cv
 # the dog's bark and the bear's roar frozen at logic 13 till 43 (2 s whole), their moves (t=14) kept, given back at 43
 # (now >= until); the Akula's torpedoes busy 13 till 28 (1.0 s), its move kept, given back at 29 (now > until, R34-01);
 # the spy's bribe busy 13 till 67, its move (t=20) kept, given back at 68. With the switches =1: they move at once
-38: ifr4new GGC_RA3_ABILITY_FREEZE_OLD expect dg distance at 1020 1880 < 1
-38: ifr4new GGC_RA3_ABILITY_FREEZE_OLD expect wb distance at 1020 1480 < 1
-50: ifr4new GGC_RA3_ABILITY_FREEZE_OLD expect dg moving
-50: ifr4new GGC_RA3_ABILITY_FREEZE_OLD expect wb moving
-20: ifr4old GGC_RA3_ABILITY_FREEZE_OLD expect dg moving
-20: ifr4old GGC_RA3_ABILITY_FREEZE_OLD expect wb moving
-25: ifr4new GGC_RA3_ABILITY_BUSY_OLD expect ac distance at 294 2545 < 1
-34: ifr4new GGC_RA3_ABILITY_BUSY_OLD expect ac moving
-20: ifr4old GGC_RA3_ABILITY_BUSY_OLD expect ac moving
-62: ifr4new GGC_RA3_ABILITY_BUSY_OLD expect sp distance at 1220 1080 < 1
-74: ifr4new GGC_RA3_ABILITY_BUSY_OLD expect sp moving
-28: ifr4old GGC_RA3_ABILITY_BUSY_OLD expect sp moving
+38: ifr4new CSE_RA3_ABILITY_FREEZE_OLD expect dg distance at 1020 1880 < 1
+38: ifr4new CSE_RA3_ABILITY_FREEZE_OLD expect wb distance at 1020 1480 < 1
+50: ifr4new CSE_RA3_ABILITY_FREEZE_OLD expect dg moving
+50: ifr4new CSE_RA3_ABILITY_FREEZE_OLD expect wb moving
+20: ifr4old CSE_RA3_ABILITY_FREEZE_OLD expect dg moving
+20: ifr4old CSE_RA3_ABILITY_FREEZE_OLD expect wb moving
+25: ifr4new CSE_RA3_ABILITY_BUSY_OLD expect ac distance at 294 2545 < 1
+34: ifr4new CSE_RA3_ABILITY_BUSY_OLD expect ac moving
+20: ifr4old CSE_RA3_ABILITY_BUSY_OLD expect ac moving
+62: ifr4new CSE_RA3_ABILITY_BUSY_OLD expect sp distance at 1220 1080 < 1
+74: ifr4new CSE_RA3_ABILITY_BUSY_OLD expect sp moving
+28: ifr4old CSE_RA3_ABILITY_BUSY_OLD expect sp moving
 # A1: the Yari 990 rams the Naginata 180 away: told at logic 22, faces it at 23 (ours: a face step even 0 degrees off; the
 # original's trigger is +7 from the order: ours +8), unpack busy (BUSY_DURING_UNPACK) 23 till 30, trigger at 30 -> busy till
 # 75, flies itself 30-39 and is gone by t=39 (the Naginata 1200 -> 700): its later orders find nothing, as in both ways
@@ -118,7 +118,7 @@ every 1: report yr2 et2
 # scrambler, DEFERRED). A second Akula, its torpedoes (no target: straight ahead, west, at nothing; busy
 # 1.0 s from the trigger, as ac in B), three moves while busy, its power made ready again (charge) and the torpedoes again,
 # a power's order straight to its module as the player's (MSG_RA3_POWER) and the AI player's go: the slot keeps only the
-# last one, the torpedoes, given back as the busy time ends; the moves dropped (GGC_RA3_ABILITY_KEEPPOWER_OLD; =1: the
+# last one, the torpedoes, given back as the busy time ends; the moves dropped (CSE_RA3_ABILITY_KEEPPOWER_OLD; =1: the
 # second torpedoes at once, the last move kept and run after). [ra3stored] lines
 100: spawn a2 me SovietAntiNavyShipTech2 at 330 2150 facing 180
 101: a2 stance HOLD_FIRE
@@ -137,10 +137,10 @@ every 1: report a2
 # With KEEPPOWER_OLD=1: the second torpedoes at once (119, busy till 134), the last move given at 135, a2 off at t=141
 # (174) a power begun straight at its module, as here, begins at once: 73F6E0 asks for none of 77, 93 and TEMPORARILY_BUSY (E1); it is an order that waits, before
 # it comes there (81D5E0)
-120: ifr4new GGC_RA3_ABILITY_HELD_OLD expect a2 notready RA3_SpecialPower_SuperTorpedos
-120: ifr4old GGC_RA3_ABILITY_HELD_OLD ifr4new GGC_RA3_ABILITY_KEEPPOWER_OLD expect a2 ready RA3_SpecialPower_SuperTorpedos
-126: ifr4new GGC_RA3_ABILITY_KEEPPOWER_OLD expect a2 notready RA3_SpecialPower_SuperTorpedos
-170: ifr4new GGC_RA3_ABILITY_KEEPPOWER_OLD expect a2 distance at 330 2150 < 1
-120: ifr4old GGC_RA3_ABILITY_KEEPPOWER_OLD expect a2 notready RA3_SpecialPower_SuperTorpedos
-150: ifr4old GGC_RA3_ABILITY_KEEPPOWER_OLD expect a2 moving
+120: ifr4new CSE_RA3_ABILITY_HELD_OLD expect a2 notready RA3_SpecialPower_SuperTorpedos
+120: ifr4old CSE_RA3_ABILITY_HELD_OLD ifr4new CSE_RA3_ABILITY_KEEPPOWER_OLD expect a2 ready RA3_SpecialPower_SuperTorpedos
+126: ifr4new CSE_RA3_ABILITY_KEEPPOWER_OLD expect a2 notready RA3_SpecialPower_SuperTorpedos
+170: ifr4new CSE_RA3_ABILITY_KEEPPOWER_OLD expect a2 distance at 330 2150 < 1
+120: ifr4old CSE_RA3_ABILITY_KEEPPOWER_OLD expect a2 notready RA3_SpecialPower_SuperTorpedos
+150: ifr4old CSE_RA3_ABILITY_KEEPPOWER_OLD expect a2 moving
 300: quit

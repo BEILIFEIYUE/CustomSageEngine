@@ -180,7 +180,7 @@ const FieldParse AudioEventInfo::m_audioEventInfo[] =
 	{ "ZoomedInOffscreenOcclusionPercent",INI::parsePercentToReal,	nullptr,										offsetof( AudioEventInfo, m_zoomedInOffscreenOcclusionPercent ) },
 	{ "ReverbEffectLevel",								INI::parsePercentToReal,	nullptr,										offsetof( AudioEventInfo, m_reverbEffectLevel ) },
 	{ "DryLevel",													INI::parsePercentToReal,	nullptr,										offsetof( AudioEventInfo, m_dryLevel ) },
-	{ "Subsounds",												INI::parseSoundsList,			nullptr,										offsetof( AudioEventInfo, m_subsounds ) },	// OpenCNC
+	{ "Subsounds",												INI::parseSoundsList,			nullptr,										offsetof( AudioEventInfo, m_subsounds ) },	// CustomSageEngine
 	{ "SubsoundEntry",										parseSubsoundEntry,				nullptr,										0 },
 	{ nullptr, nullptr, nullptr, 0 }
 };

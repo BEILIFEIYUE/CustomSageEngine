@@ -1,4 +1,4 @@
-# refine_step (rules 4, E234 12-12, the third cycle's P1 "the miner's unload"; GGC_RA3_REFINE_STEP_OLD; diag/e234). As the original
+# refine_step (rules 4, E234 12-12, the third cycle's P1 "the miner's unload"; CSE_RA3_REFINE_STEP_OLD; diag/e234). As the original
 # (R50-51 = R50C-2: 2001 UnitAIDeliverToRefineryState, enter 800EC0 the end now + D (trunc(DeliveryTime s) x 15 = 30), update 7F3AD0
 # DeliveryCapacity / D (250 / 30 = 8) units of the load paid each frame, the rest at the end; the refinery with a disabled bit: that frame
 # none and the end a frame later; E1 + E2. t50a, E3: every unload 30 frames of 8, its last frame 8 + 10; an empty mine's 60 as 7 x 8 + 4,
@@ -9,7 +9,7 @@
 #     the end 5 frames later (e234rk2: 450 at + 30, 482 at + 34, 500 at + 35; =1 500 at + 30, the EMP changes nothing);
 #  C: the north-west mine emptied after B (nw ore 0): m1's third load 60, paid 8 a frame for 7 frames, then 4 (560 from + 8), then
 #     nothing; =1 560 at + 30 only.
-# The frames: e234rk1 / e234rk2's GGC_RA3_REFINE_LOG=1 [ra3refine] lines (unloads enter logic 175 / 373 / 576 (=1: 571); a line at t sees
+# The frames: e234rk1 / e234rk2's CSE_RA3_REFINE_LOG=1 [ra3refine] lines (unloads enter logic 175 / 373 / 576 (=1: 571); a line at t sees
 # the state after logic frame t + 2: the enter at logic E is t E - 2, its k-th payment t E + k - 2); diag/e234/tools/fill_values.txt.
 # =1 (the HEAD's: the whole load at the end): the ifr4old lines.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -23,44 +23,44 @@ timebase: 15
 173: expect money = 0
 173: expect m1 cargo = 250
 # (the way there is another, a frame longer: the frames of the unload go with it, its steps are the same)
-175: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 8
-175: ifr4new GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 242
-174: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 0
-176: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 16
-189: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 120
-203: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 232
-203: ifr4new GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 18
-202: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 0
-202: ifr4old GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 250
+175: ifr4new CSE_RA3_REFINE_STEP_OLD expect money = 8
+175: ifr4new CSE_RA3_REFINE_STEP_OLD expect m1 cargo = 242
+174: ifr4old CSE_RA3_REFINE_STEP_OLD expect money = 0
+176: ifr4new CSE_RA3_REFINE_STEP_OLD expect money = 16
+189: ifr4new CSE_RA3_REFINE_STEP_OLD expect money = 120
+203: ifr4new CSE_RA3_REFINE_STEP_OLD expect money = 232
+203: ifr4new CSE_RA3_REFINE_STEP_OLD expect m1 cargo = 18
+202: ifr4old CSE_RA3_REFINE_STEP_OLD expect money = 0
+202: ifr4old CSE_RA3_REFINE_STEP_OLD expect m1 cargo = 250
 204: expect money = 250
 204: expect m1 cargo = 0
 # (199, 12-27) B and C later than on 12-12, by 3 and by 5 frames, as the miner comes (a trip is 200 frames now, not 198): its first payment seen at 375 and at 579; the steps
-# from there on, which are what this is about, are the same (GGC_RA3_REFINE_LOG=1: f377 .. f386, f387 to f390 none, f391 .. f410, 250 in all)
+# from there on, which are what this is about, are the same (CSE_RA3_REFINE_LOG=1: f377 .. f386, f387 to f390 none, f391 .. f410, 250 in all)
 # B: the second unload, the refinery EMP'd from its 10th frame for 5
 371: expect money = 250
-383: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 322
+383: ifr4new CSE_RA3_REFINE_STEP_OLD expect money = 322
 384: rf disable EMP 5
 386: expect rf disabled EMP
-386: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 330   # (the EMP set after its 10th payment: none from its 11th frame)
-404: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 450   # (e234rk2: 25 frames paid)
-404: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 458   # (E271: test verb EMP 5 blocks 4 updates)
-404: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 500
-408: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 482   # (e234rk2: 29 paid)
-408: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 500   # (E271: finished 1 frame sooner)
+386: ifr4new CSE_RA3_REFINE_STEP_OLD expect money = 330   # (the EMP set after its 10th payment: none from its 11th frame)
+404: ifr4old CSE_RA3_DISABLE_EXPIRY_OLD ifr4new CSE_RA3_REFINE_STEP_OLD expect money = 450   # (e234rk2: 25 frames paid)
+404: ifr4new CSE_RA3_DISABLE_EXPIRY_OLD ifr4new CSE_RA3_REFINE_STEP_OLD expect money = 458   # (E271: test verb EMP 5 blocks 4 updates)
+404: ifr4old CSE_RA3_REFINE_STEP_OLD expect money = 500
+408: ifr4old CSE_RA3_DISABLE_EXPIRY_OLD ifr4new CSE_RA3_REFINE_STEP_OLD expect money = 482   # (e234rk2: 29 paid)
+408: ifr4new CSE_RA3_DISABLE_EXPIRY_OLD ifr4new CSE_RA3_REFINE_STEP_OLD expect money = 500   # (E271: finished 1 frame sooner)
 409: expect money = 500
 409: expect m1 cargo = 0
 # C: the mine emptied: 60 a trip
 410: nw ore 0
-579: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD expect money = 500
-579: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 508
-579: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD expect m1 cargo = 60
-579: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 52
-586: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 556
-586: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 560
-587: ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 560
-587: ifr4new GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 0
-587: ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 500
-602: ifr4old GGC_RA3_REFINE_STEP_OLD expect m1 cargo = 60   # (=1: no push, its third unload 5 frames sooner: ends logic 601)
+579: ifr4old CSE_RA3_DISABLE_EXPIRY_OLD expect money = 500
+579: ifr4new CSE_RA3_DISABLE_EXPIRY_OLD ifr4new CSE_RA3_REFINE_STEP_OLD expect money = 508
+579: ifr4old CSE_RA3_DISABLE_EXPIRY_OLD expect m1 cargo = 60
+579: ifr4new CSE_RA3_DISABLE_EXPIRY_OLD ifr4new CSE_RA3_REFINE_STEP_OLD expect m1 cargo = 52
+586: ifr4old CSE_RA3_DISABLE_EXPIRY_OLD ifr4new CSE_RA3_REFINE_STEP_OLD expect money = 556
+586: ifr4new CSE_RA3_DISABLE_EXPIRY_OLD ifr4new CSE_RA3_REFINE_STEP_OLD expect money = 560
+587: ifr4new CSE_RA3_REFINE_STEP_OLD expect money = 560
+587: ifr4new CSE_RA3_REFINE_STEP_OLD expect m1 cargo = 0
+587: ifr4old CSE_RA3_REFINE_STEP_OLD expect money = 500
+602: ifr4old CSE_RA3_REFINE_STEP_OLD expect m1 cargo = 60   # (=1: no push, its third unload 5 frames sooner: ends logic 601)
 609: expect money = 560
 609: expect m1 cargo = 0
 1000: quit

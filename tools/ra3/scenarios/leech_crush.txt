@@ -2,7 +2,7 @@
 # Crush Puppies (PlayerTech_Soviet_CrushPuppies): a Soviet vehicle's crush runs its LeechPercentMaxHealthDamageNugget instead of the
 # DamageNugget the protocol forbids: the victim crushed as before, then the crusher gets the victim's full health x 50 % (every
 # victim, not looking whether it died: the original's, 8-2). A Hammer tank h1 at 220 / 550 crushes a Peacekeeper (150) at 19: 295;
-# an Apocalypse a1 at 1200 / 3000 (it mends itself 2 at a time) drives over a Multigunner IFV (360) at 49: 1388. GGC_RA3_LEECHCRUSH_OLD=1:
+# an Apocalypse a1 at 1200 / 3000 (it mends itself 2 at a time) drives over a Multigunner IFV (360) at 49: 1388. CSE_RA3_LEECHCRUSH_OLD=1:
 # crushed all the same (the forbidden nugget runs, the M-14 STAND-IN), not healed. Calibrated: e154calc (crush_cal).
 # Map: -ra3skirmish map_mp_2_feasel1 (anchor as crush.txt); without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -25,14 +25,14 @@ faction: Soviet Allies
 16: expect c1 alive
 16: expect h1 health = 220
 19: expect c1 dead
-19: ifr4new GGC_RA3_LEECHCRUSH_OLD expect h1 health = 295
-19: ifr4old GGC_RA3_LEECHCRUSH_OLD expect h1 health = 220
+19: ifr4new CSE_RA3_LEECHCRUSH_OLD expect h1 health = 295
+19: ifr4old CSE_RA3_LEECHCRUSH_OLD expect h1 health = 220
 46: expect v1 alive
 # (E179 12-07, S2F-1 / BHR-3: the Apocalypse mends itself every trunc(15 x its HealingDelay) frames by rules 4, as the original:
-# 1208 at 46; GGC_RA3_AUTOHEAL_TRUNC_OLD=1: as before, 1206; at 49 1388 either way)
-46: ifr4new GGC_RA3_AUTOHEAL_TRUNC_OLD expect a1 health = 1208
-46: ifr4old GGC_RA3_AUTOHEAL_TRUNC_OLD expect a1 health = 1206
+# 1208 at 46; CSE_RA3_AUTOHEAL_TRUNC_OLD=1: as before, 1206; at 49 1388 either way)
+46: ifr4new CSE_RA3_AUTOHEAL_TRUNC_OLD expect a1 health = 1208
+46: ifr4old CSE_RA3_AUTOHEAL_TRUNC_OLD expect a1 health = 1206
 49: expect v1 dead
-49: ifr4new GGC_RA3_LEECHCRUSH_OLD expect a1 health = 1388
-49: ifr4old GGC_RA3_LEECHCRUSH_OLD expect a1 health = 1208
+49: ifr4new CSE_RA3_LEECHCRUSH_OLD expect a1 health = 1388
+49: ifr4old CSE_RA3_LEECHCRUSH_OLD expect a1 health = 1208
 60: quit

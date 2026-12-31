@@ -112,7 +112,7 @@ void RA3Radar::deleteResources()
 void RA3Radar::reset()
 {
 	W3DRadar::reset();
-	// OpenCNC (Red Alert 3, R10.8): what the player has seen of the objects
+	// CustomSageEngine (Red Alert 3, R10.8): what the player has seen of the objects
 	m_ra3Seen.clear();
 	m_ra3Special.clear();
 }
@@ -341,7 +341,7 @@ void RA3Radar::ra3MakePicture( Int w, Int h, const std::vector<UnsignedInt> &arg
 // ------------------------------------------------------------------------------------------------
 /** (A99B30, 5C61A0, E1) a map's _art.tga is of all its borders together, without the rim: the part of it that is played in now. (105 of the 116
 	* official maps' pictures fit their heights better so, the first lesson's 0.95 against 0.66.) The terrain's table begins at C09E70, so its
-	* +44 is 5C61A0; 5C6360, with the rim, is +48. GGC_RA3_RADAR_PICTURE_OLD=1: as if the rim were in it: too large, and off its place */
+	* +44 is 5C61A0; 5C6360, with the rim, is +48. CSE_RA3_RADAR_PICTURE_OLD=1: as if the rim were in it: too large, and off its place */
 // ------------------------------------------------------------------------------------------------
 void RA3Radar::ra3PlacePicture( TerrainLogic *terrain )
 {
@@ -350,7 +350,7 @@ void RA3Radar::ra3PlacePicture( TerrainLogic *terrain )
 	Region3D all;
 	if( m_ra3Border == nullptr || !RA3Scripts::mapBorderWorldRegion( static_cast<Int>( m_ra3Border->u32( 4 ) ), all ) )
 	{
-		if( !lookAsOriginal( "GGC_RA3_RADAR_PICTURE_OLD" ) || !RA3Scripts::mapBordersSpan( all ) )
+		if( !lookAsOriginal( "CSE_RA3_RADAR_PICTURE_OLD" ) || !RA3Scripts::mapBordersSpan( all ) )
 			terrain->getExtentIncludingBorder( &all );
 	}
 	const Real w = all.hi.x - all.lo.x, h = all.hi.y - all.lo.y;
@@ -443,7 +443,7 @@ void RA3Radar::ra3DrawObjects( const ICoord2D &ul, Int width, Int height )
 	};
 	const Int playerIndex = player->getPlayerIndex();
 	const Real perWorld = m_mapExtent.width() > 0 ? width / m_mapExtent.width() : 0.0f;
-	const Bool asOriginal = lookAsOriginal( "GGC_RA3_RADAR_DOTS_OLD" );	// (=1: twice as wide, and those never seen darker again)
+	const Bool asOriginal = lookAsOriginal( "CSE_RA3_RADAR_DOTS_OLD" );	// (=1: twice as wide, and those never seen darker again)
 	// (UIRadarObjectsLayer: MinUnitDotSize 3, MinStructureDotSize 5)
 	enum { MIN_UNIT = 3, MIN_STRUCTURE = 5 };
 	const Color black = GameMakeColor( 0, 0, 0, 255 );
@@ -790,8 +790,8 @@ void RA3Radar::ra3DrawViewBox( const ICoord2D &ul, Int width, Int height )
 	float pts[ 4 ][ 2 ];
 	if( !viewCorners( ul, width, height, pts ) )
 		return;
-	// GGC_RA3_RADAR_VIEWBOX_OLD=1: three lines, 6 wide at any resolution
-	if( lookAsOriginal( "GGC_RA3_RADAR_VIEWBOX_OLD" ) && drawViewBoxEdge( pts, TRUE ) )
+	// CSE_RA3_RADAR_VIEWBOX_OLD=1: three lines, 6 wide at any resolution
+	if( lookAsOriginal( "CSE_RA3_RADAR_VIEWBOX_OLD" ) && drawViewBoxEdge( pts, TRUE ) )
 		return;
 	ICoord2D corner[ 4 ];
 	for( Int k = 0; k < 4; ++k )
@@ -828,7 +828,7 @@ void RA3Radar::ra3DrawEvents( const ICoord2D &ul, Int width, Int height )
 			TheAudio->addAudioEvent(&eventSound);
 		}
 		ev.soundPlayed = TRUE;
-		if (lookAsOriginal( "GGC_RA3_RADAR_PINGS_OLD" ))	// (the interface shows them: hud/radar.lua)
+		if (lookAsOriginal( "CSE_RA3_RADAR_PINGS_OLD" ))	// (the interface shows them: hud/radar.lua)
 			continue;
 		Real cx = 0.0f, cy = 0.0f;
 		ra3PixelOf(&ev.worldLoc, ul, width, height, cx, cy);
@@ -914,7 +914,7 @@ Bool RA3Radar::drawOwnLook( const ICoord2D &ul, const ICoord2D &lr )
 	TheDisplay->drawImage( m_ra3ArtImage ? m_ra3ArtImage : m_terrainImage, ul.x, ul.y, lr.x, lr.y );
 	ra3DrawObjects( ul, scaledWidth, scaledHeight );
 	TheDisplay->drawImage( m_shroudImage, ul.x, ul.y, lr.x, lr.y );
-	const char *radarEvOld = getenv("GGC_RA3_RADAR_EVENT_PARITY_OLD");
+	const char *radarEvOld = getenv("CSE_RA3_RADAR_EVENT_PARITY_OLD");
 	if (!(radarEvOld && radarEvOld[0] == '1'))
 		ra3DrawEvents( ul, scaledWidth, scaledHeight );
 	else

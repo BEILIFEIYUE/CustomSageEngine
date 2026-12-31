@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3SecondaryDamageNugget.h"
 
 #include "Common/GlobalData.h"
@@ -69,10 +69,10 @@ void RA3SecondaryDamageNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 }
 
 /** 7DACC0, 6E6B40, 7245A0 (E1): one IN_SHIELD_SPHERE takes no cold from a shot straight at it, unless the first of those that protect it is a
-	* black hole armor that is on (the table of 789F80 / 747D80), not a shield. GGC_RA3_COLD_SHIELD_OLD=1: it does, as before */
+	* black hole armor that is on (the table of 789F80 / 747D80), not a shield. CSE_RA3_COLD_SHIELD_OLD=1: it does, as before */
 static Bool underShield(const Object *victim)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_COLD_SHIELD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_COLD_SHIELD_OLD");
 	if (!RA3WeaponEffectNugget::landsOwn() || (old != nullptr && old[0] == '1') || !RA3WeaponStatuses::isOn(victim, "IN_SHIELD_SPHERE"))
 		return FALSE;
 	const std::vector<ObjectID> *by = RA3WeaponStatuses::protectors(victim);
@@ -81,10 +81,10 @@ static Bool underShield(const Object *victim)
 }
 
 /** 6F9CD0, 778D00 (E1): a record with the Amount as its damage, which hurts nothing: 538C50 alone reads it.
-	* GGC_RA3_COLD_SAYS_OLD=1 (display only): nothing is said of cold */
+	* CSE_RA3_COLD_SAYS_OLD=1 (display only): nothing is said of cold */
 void RA3SecondaryDamageNugget::noteAttack(const RA3WeaponHitContext &hit, Object *victim, Real amount)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_COLD_SAYS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_COLD_SAYS_OLD");
 	const Object *shooter = attackerOf(hit);
 	if (!landsOwn() || (old != nullptr && old[0] == '1') || shooter == nullptr || shooter->getControllingPlayer() == nullptr)
 		return;
@@ -97,9 +97,9 @@ void RA3SecondaryDamageNugget::noteAttack(const RA3WeaponHitContext &hit, Object
 
 void RA3SecondaryDamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
-	// (rules 4, e11_dmg / e13_dmgc; IDA round 31 C p1 1-3, E2: 7DADD0 / 7DACC0, SecondaryDamageNugget) GGC_RA3_TAPER_OLD=0:
+	// (rules 4, e11_dmg / e13_dmgc; IDA round 31 C p1 1-3, E2: 7DADD0 / 7DACC0, SecondaryDamageNugget) CSE_RA3_TAPER_OLD=0:
 	// the taper of 7DADD0: 6F9FC0 with MinRadius 0 and R' = max(Radius x the source's AREA_OF_EFFECT (743400), 1), the
-	// amount added as an integer (toward 0); the target of a direct hit in full (7DACC0). GGC_RA3_RADIUS_TEST_OLD=0: whom
+	// amount added as an integer (toward 0); the target of a direct hit in full (7DACC0). CSE_RA3_RADIUS_TEST_OLD=0: whom
 	// it reaches (ra3SecondaryVictims). (Not in the data: PercentDamageToContained, 7D8400)
 	const Bool rules4 = ra3DamageRules4();
 	const Bool taperNew = rules4 && ra3TaperNew();
@@ -130,7 +130,7 @@ void RA3SecondaryDamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) c
 	});
 }
 
-/** (rules 4, e13_dmgc; IDA round 31 C p1 2 / 3, E2; GGC_RA3_RADIUS_TEST_OLD=0) whom SecondaryDamageNugget reaches. A target
+/** (rules 4, e13_dmgc; IDA round 31 C p1 2 / 3, E2; CSE_RA3_RADIUS_TEST_OLD=0) whom SecondaryDamageNugget reaches. A target
 	* (7DACC0, the request's req[7]): the target alone, Amount in full whatever the Radius (by 78CDE0: the filter). No
 	* target (7DADD0: a warhead's request has none): a blast at the point, R' (ra3BlastRadius, at least 1), the objects
 	* the nugget's PartitionFilterTestType takes (9970F0), less KindOf UNATTACKABLE and INERT and the statuses

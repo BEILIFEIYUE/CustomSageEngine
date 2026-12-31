@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3AIPlayer.h -- OpenCNC (R8): Red Alert 3's skirmish AI, a computer player that plays by the game's own AI data
+// RA3AIPlayer.h -- CustomSageEngine (R8): Red Alert 3's skirmish AI, a computer player that plays by the game's own AI data
 // (GameLogic/RA3AIData.h).
 //
 // In Red Alert 3 mode every computer player is one (Player::setPlayerType). It is part of the logic: it reads the
@@ -117,7 +117,7 @@ void noticePower(const Object *source, const RA3SpecialPowerTemplate *power, con
 const AbilityDef *playerPowerOf(const Object *source, const RA3SpecialPowerTemplate *power);
 /// (R8.8) how far round where it goes a player's power reaches (its weapon's damage radius, SearchRadius)
 Real reachOf(const AbilityDef &a);
-/// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) 6A01A0 (RA3FsmTable.cpp's attackViewBlocker, 69FED0's line, its
+/// CustomSageEngine (rules 4, E89 11-29, R42A-2; CSE_RA3_AI_MICRO_STATE_OLD) 6A01A0 (RA3FsmTable.cpp's attackViewBlocker, 69FED0's line, its
 /// current weapon's ATTACK_NEEDS_LINE_OF_SIGHT): the view from 'from' to the target (or 'to') is blocked; *blocker: what blocks
 /// it (INVALID_ID: the terrain, or nothing). The micromanager's walls (8963A0)
 Bool attackViewBlocked(Object *obj, const Coord3D &from, const Object *target, const Coord3D &to, ObjectID *blocker);
@@ -146,7 +146,7 @@ public:
 	virtual void onProductionLeft( Object *factory, const AsciiString &queueType ) override;
 
 	// what its builder (RA3AIBuild) goes by, for whichever computer player it is about; nothing for the others
-	static Bool yardPaysByAccount();		///< GGC_RA3_AI_YARD_PAID_OLD unset
+	static Bool yardPaysByAccount();		///< CSE_RA3_AI_YARD_PAID_OLD unset
 	static void notePayment( Player *by, const ThingTemplate *what, Bool upgrade, UnsignedInt amount );	///< (8878E0) for what he is making
 	static void notePowerPayment( Player *by, UnsignedInt amount );
 	static void noteKill( const Object *killer, const Object *victim );			///< (857890, 84DF90) killer: nullptr when it is no one's kill
@@ -166,11 +166,11 @@ public:
 	const Player *ownerPlayer() const { return m_player; }
 	/// (R8.8) an enemy's power comes down there (RA3AI::noticePower)
 	void noticeStrikeFrom( const Coord3D &at, Real radius );
-	/// OpenCNC (rules 4, E152 12-05, package 8B; scenarios' teamstate / teamseen) the team micromanager's state of the unit's team (-1:
+	/// CustomSageEngine (rules 4, E152 12-05, package 8B; scenarios' teamstate / teamseen) the team micromanager's state of the unit's team (-1:
 	/// in none of its teams) and the states it has been in (a bit each)
 	Int teamStateOf( ObjectID id, UnsignedInt *seen ) const;
 
-	// --- OpenCNC (rules 4, Phase 2: IDA-backed Campaign & Co-Commander SkirmishAI APIs; GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD) ---
+	// --- CustomSageEngine (rules 4, Phase 2: IDA-backed Campaign & Co-Commander SkirmishAI APIs; CSE_RA3_CAMPAIGN_SKIRMISH_AI_OLD) ---
 	enum ManagerKind
 	{
 		MGR_BASE_BUILDER = 0,
@@ -291,7 +291,7 @@ protected:
 	virtual void loadPostProcess() override;
 
 private:
-	std::unique_ptr<RA3AIBuild> m_build;	///< what it builds, as the original; nullptr: as before (GGC_RA3_AI_BUILD_OLD)
+	std::unique_ptr<RA3AIBuild> m_build;	///< what it builds, as the original; nullptr: as before (CSE_RA3_AI_BUILD_OLD)
 	Player *m_player;		///< the player it plays
 
 	/// what it knows of the game while its states are scored (rebuilt each time)
@@ -349,11 +349,11 @@ private:
 	                const Coord3D *avoid = nullptr, const Coord3D *around = nullptr );
 	Bool findRefineryPlace( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
 	                        const Coord3D *avoid = nullptr );
-	/// OpenCNC (rules 4, E82 11-29, BASE1-4 / R41B-10; GGC_RA3_AI_REFINERY_SPOT_OLD) the original's refinery place (8C2370): the
+	/// CustomSageEngine (rules 4, E82 11-29, BASE1-4 / R41B-10; CSE_RA3_AI_REFINERY_SPOT_OLD) the original's refinery place (8C2370): the
 	/// mines' suggested places first, then the rings at each mine's facing (RA3AIBase.cpp); FALSE: nowhere
 	Bool ra3RefinerySpot( const ThingTemplate *t, const Object *builder, Bool atYard, const std::vector<const Object *> &nodes,
 	                      Coord3D &pos, Real &angle, const Coord3D *avoid, Int pass = 0 );
-	/// OpenCNC (rules 4, E104 11-30, R42A-13; GGC_RA3_AI_REFINERY_ORDER_OLD) the original's candidates for it (8A9780 / 8915F0 /
+	/// CustomSageEngine (rules 4, E104 11-30, R42A-13; CSE_RA3_AI_REFINERY_ORDER_OLD) the original's candidates for it (8A9780 / 8915F0 /
 	/// 89FED0): every ore mine of its in the original's order, each mine's first pass, its second pass put back in
 	/// (ra3RefinerySpot with pass 1 / 2: only the suggested place / only the rings; 0: both, every mine's first pass first)
 	Bool ra3RefineryOrdered( const ThingTemplate *t, const Object *builder, Bool atYard, Coord3D &pos, Real &angle,
@@ -364,7 +364,7 @@ private:
 	Bool ra3SuggestedSpot( const ThingTemplate *t, const Object *node, Coord3D &at, Real &angle ) const;
 	/// (rules 4, R41B-11: 88BD30) the refinery places its other buildings keep off, at every ore mine, for a refinery of its own
 	/// (STAND-IN for the original's table, filled when a refinery template is first used); its template, nullptr: none (not
-	/// rules 4, GGC_RA3_AI_REFINERY_SPOT_OLD=1, no refinery of its yet)
+	/// rules 4, CSE_RA3_AI_REFINERY_SPOT_OLD=1, no refinery of its yet)
 	struct RefinerySpot
 	{
 		Coord3D at;
@@ -484,7 +484,7 @@ private:
 	void updateDodge();
 	/// (rules 4, c50) the harvester manager (IsHarvesterManager): its idle miners back to work
 	void updateHarvesters();
-	/// (c50) GGC_RA3_AI_HARVESTER_OLD unset and rules 4
+	/// (c50) CSE_RA3_AI_HARVESTER_OLD unset and rules 4
 	static Bool harvesterNew();
 
 	// the protocols, the player's powers, the red alert (RA3AIPowers.cpp, R8.8)
@@ -492,7 +492,7 @@ private:
 	void buyProtocols();
 	void usePlayerPowers();
 	void usePlayerPowersOld();
-	// (GGC_RA3_AI_PLAYER_POWERS_OLD)
+	// (CSE_RA3_AI_PLAYER_POWERS_OLD)
 	static Bool playerPowersAsOriginal();
 	Object *whereToStrike( const RA3AI::AbilityDef &a, const Object *source ) const;
 	Object *whereToHinder( const RA3AI::AbilityDef &a ) const;
@@ -506,12 +506,12 @@ private:
 	/// within 'reach' of the places in 'taken')
 	Bool aimPower( const RA3AI::AbilityDef &a, const Object *source, const std::vector<Coord3D> &taken, Coord3D &at,
 	               Object *&target, Real &value );
-	/// OpenCNC (rules 4, E132 12-01, STP-19 / STP-21, R44B-4 / R44B-11; GGC_RA3_AI_PLAYERPOWER_SPOT_OLD) the original's choice of
+	/// CustomSageEngine (rules 4, E132 12-01, STP-19 / STP-21, R44B-4 / R44B-11; CSE_RA3_AI_PLAYERPOWER_SPOT_OLD) the original's choice of
 	/// where a player's power goes (898930 / 898220 / 8986C0 / 8B9630, E1; RA3AIPowers.cpp); FALSE: nowhere
 	/// (rules 4, E149 12-05; 899060 / 8A5670, E1) second: PLAYER_AOE_SHROUD_CLEAR's second place (the sweep's two)
 	Bool aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, Coord3D &at, Object *&target, Real &value,
 					 Coord3D *second = nullptr );
-	/// (E132, R43A-18; GGC_RA3_AI_UNPACK_SPOT_OLD) 8893F0: where (pos: our planner's place in) and turned how a unit unpacks into
+	/// (E132, R43A-18; CSE_RA3_AI_UNPACK_SPOT_OLD) 8893F0: where (pos: our planner's place in) and turned how a unit unpacks into
 	/// the building (RA3AIBase.cpp); FALSE (nothing changed): the switch set or not rules 4
 	Bool unpackSpot( Object *user, const RA3SpecialPowerTemplate *power, const ThingTemplate *building, Coord3D &pos, Real &angle );
 	void updateRedAlert();
@@ -579,7 +579,7 @@ private:
 	Plan m_plans[2];
 
 	// the strategy (saved)
-	/// OpenCNC (rules 4, E89 11-29, R42A-2 / R42A-6; GGC_RA3_AI_MICRO_STATE_OLD) a team's micromanager, as the original's
+	/// CustomSageEngine (rules 4, E89 11-29, R42A-2 / R42A-6; CSE_RA3_AI_MICRO_STATE_OLD) a team's micromanager, as the original's
 	/// AIMicroManager object (8D98D0 / 8C6780 / 8CDA90 / 8A4A20; claude_docs/r42_result_A.md 2.2-2.5): RA3AIMicro.cpp
 	/// updateTeamMicro. Not saved (STAND-IN: after a load it begins again), not in the CRC
 	struct TeamMicro
@@ -603,7 +603,7 @@ private:
 			Bool crushing;
 		};
 		std::map<ObjectID, Assigned> assigned;	///< (+0x98) each member's target, until when; crushing it
-		// OpenCNC (rules 4, E132 12-01, the computer's powers package; GGC_RA3_AI_POWER_DRAWS_OLD / _AI_AOE_SPOT_OLD) its powers
+		// CustomSageEngine (rules 4, E132 12-01, the computer's powers package; CSE_RA3_AI_POWER_DRAWS_OLD / _AI_AOE_SPOT_OLD) its powers
 		std::vector<ObjectID> hostileIds;   ///< (+0x1CC) its hostile targets of the last time (8C6780's order)
 		UnsignedInt powerNext = 0;          ///< (+0xF0) the frame its global delay is over
 		UnsignedInt useNext[RA3AI::PU_COUNT] = {};    ///< (+0xF4) each use's
@@ -623,7 +623,7 @@ private:
 			UnsignedInt frames = 0;			///< how long, from when that one is free again
 		};
 		std::vector<Block> blocks;          ///< (+0xC8 / +0xDC) where its AOE powers went lately (8C6F50)
-		// OpenCNC (rules 4, E152 12-05, package 8B, the combat states: claude_docs/aicombat_los_1205.md; r43_result_C 2-(a)..(f))
+		// CustomSageEngine (rules 4, E152 12-05, package 8B, the combat states: claude_docs/aicombat_los_1205.md; r43_result_C 2-(a)..(f))
 		std::vector<ObjectID> army;         ///< (+0x1EC) the members whose query found an enemy, and those near the middle
 		Coord3D hostileCenter = {0.0f, 0.0f, 0.0f};    ///< (+0x1B0) its hostile targets' mean place
 		Real maxIdleRange = 0.0f;           ///< (+0x254) its free members' longest current weapon range
@@ -734,7 +734,7 @@ private:
 	UnsignedInt m_tacticNumber = 0;				///< the last one's
 	std::pair<UnsignedInt, Int> m_lastTeam = {0, -1};	///< the team last served: its tactic's number, its template
 	std::vector<UnsignedInt> m_stateOutUntil;	///< by strategic state: not before then
-	/// GGC_RA3_AI_TACTICS_OLD=1, and the other games: RA3AIStrategy.cpp's operations
+	/// CSE_RA3_AI_TACTICS_OLD=1, and the other games: RA3AIStrategy.cpp's operations
 	static Bool tacticsAsOriginal();
 	void updateTactics();
 	void refreshTargets();
@@ -938,7 +938,7 @@ private:
 	Bool strongEnough( Operation &op, const Team &team, const RA3AI::TeamDef &def, const std::vector<Object *> &coming );
 	Bool takeCreated( Operation &op, Team &team, const RA3AI::TeamDef &def, Bool mustMake );
 	void recruit( Operation &op, Team &team );
-	/// GGC_RA3_AI_TEAM_MOVES_OLD=1: updateMicro's own retreat, dodging, garrisons and repairs
+	/// CSE_RA3_AI_TEAM_MOVES_OLD=1: updateMicro's own retreat, dodging, garrisons and repairs
 	static Bool teamMovesAsOriginal();
 	static Bool errandOver( const Player *player, TeamMicro &ms, const Object *unit );
 	static void sendOff( TeamMicro &ms, ObjectID id, Int errand );
@@ -951,9 +951,9 @@ private:
 	Bool fallsBack( const TeamMicro &ms, const RA3AI::MicroDef &micro, const std::vector<Object *> &hostiles, const Coord3D &middle, Real strength ) const;
 	void fallBack( Team &team, const RA3AI::MicroDef &micro, const Coord3D &middle );
 	static Real timeToDestroy( const std::vector<Object *> &units, const std::vector<Object *> &targets );
-	/// OpenCNC (rules 4, E89 11-29, R42A-2) GGC_RA3_AI_MICRO_STATE_OLD unset and rules 4 (RA3Pathfinder::ra3Rules4Game)
+	/// CustomSageEngine (rules 4, E89 11-29, R42A-2) CSE_RA3_AI_MICRO_STATE_OLD unset and rules 4 (RA3Pathfinder::ra3Rules4Game)
 	static Bool microStateNew();
-	/// OpenCNC (rules 4, E152 12-05, package 8B) the combat states' switches (each: rules 4 and its GGC_RA3_AI_MICRO_*_OLD not 1):
+	/// CustomSageEngine (rules 4, E152 12-05, package 8B) the combat states' switches (each: rules 4 and its CSE_RA3_AI_MICRO_*_OLD not 1):
 	/// COMBAT, CLEANUP, SIEGE, GATHER, ALPHA_STRIKE's rules, the strength ratio, the query
 	static Bool microCombatNew();
 	static Bool microCleanupNew();
@@ -974,7 +974,7 @@ private:
 	Bool viewBlockedByWall( Object *m, Object *x, Object **blocker ) const;
 	/// (E89) the micromanager's state of the unit's team in that operation (-1: in none of its teams)
 	Int teamMicroState( size_t op, ObjectID id ) const;
-	/// OpenCNC (rules 4, E132 12-01, the computer's powers package: r44_result_B 2-(b), R44B-3; GGC_RA3_AI_POWER_DRAWS_OLD) the team
+	/// CustomSageEngine (rules 4, E132 12-01, the computer's powers package: r44_result_B 2-(b), R44B-3; CSE_RA3_AI_POWER_DRAWS_OLD) the team
 	/// micromanager's powers (8CE590 / 8C6440: RA3AIMicro.cpp) each time it thinks, before its orders
 	void microPowers( size_t op, Team &t, const RA3AI::MicroDef &micro, const std::vector<Object *> &members,
 					  const std::vector<Object *> &hostiles, const Coord3D &center );
@@ -1001,21 +1001,21 @@ private:
 	Int saysDisguise( const Operation &op, const Object *unit, const RA3AI::AbilityDef &use, const std::vector<Object *> &members, PowerAim &aim ) const;
 	Int saysDumbFire( const Object *unit, const RA3AI::AbilityDef &use, const std::vector<Object *> &hostiles ) const;
 	Int saysDischarge( const Team &team, const Object *unit, const RA3AI::AbilityDef &use, const std::vector<Object *> &members ) const;
-	/// (E132, 8970C0) sends the power as its TargetType says (GGC_RA3_AI_AOE_SPOT_OLD=1: as the Options say, atObjectOf /
+	/// (E132, 8970C0) sends the power as its TargetType says (CSE_RA3_AI_AOE_SPOT_OLD=1: as the Options say, atObjectOf /
 	/// atPositionOf, as before); FALSE: nothing sent
 	Bool sendPower( Object *u, const RA3AI::AbilityDef &a, const PowerAim &aim );
 	Bool sendPowerOld( Object *u, const RA3AI::AbilityDef &a, const PowerAim &aim );
-	/// (E132) GGC_RA3_AI_POWER_DRAWS_OLD unset and the team micromanagers on (microStateNew)
+	/// (E132) CSE_RA3_AI_POWER_DRAWS_OLD unset and the team micromanagers on (microStateNew)
 	static Bool powerDriverNew();
 	/// (R8.6) an operation's transports and passengers (by transport) still there
 	void liftedOf( const Operation &op, std::vector<Object *> &transports, std::vector<Object *> &passengers ) const;
 	/// (R8.6) the passengers get in: TRUE while some still are to (at most BOARD_FRAMES from liftSince)
 	Bool boardLifted( Operation &op );
-	/// OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 AI_PAIR_ORDER: R51-01 = R51A-1..-5, E2; R50-40 = R50B-32) AIEnemyManager's
+	/// CustomSageEngine (rules 4, E259 12-14, the fourth cycle's no. 9 AI_PAIR_ORDER: R51-01 = R51A-1..-5, E2; R50-40 = R50B-32) AIEnemyManager's
 	/// target players' table ([AI+1784]+52): {score, player} by the score up (unsigned; a tie: the later put in first), its mode (+0x20:
 	/// AIEnemySortingType 0 NearestFirst_AllowTies, 1 NearestFirst_BreakTies, 2 Flat, 3 StrongestFirst_AllowTies, 4 StrongestFirst_
 	/// BreakTies; -1 not made), when it may be made again (+0x1C). Made at its start (8C9F10), kept by 8BD910's rule (ra3EnemyTable); the
-	/// sweep's places walk it from its end (aimPowerR4, 8ADC90). GGC_RA3_AI_PAIR_ORDER_OLD=1: never made (the HEAD's)
+	/// sweep's places walk it from its end (aimPowerR4, 8ADC90). CSE_RA3_AI_PAIR_ORDER_OLD=1: never made (the HEAD's)
 	struct RA3EnemyRank
 	{
 		UnsignedInt score;
@@ -1068,7 +1068,7 @@ private:
 	std::map<ObjectID, UnsignedInt> m_expandFailSeen;
 	struct ExpandFailed { Coord3D pos; UnsignedInt until; };
 	std::vector<ExpandFailed> m_expandFailed;
-	/// (rules 4, e19_exp) GGC_RA3_AI_EXPAND_PLACE_OLD unset and rules 4
+	/// (rules 4, e19_exp) CSE_RA3_AI_EXPAND_PLACE_OLD unset and rules 4
 	static Bool expandPlaceNew();
 	/// (e19_exp) a place an unpack failed at in the last 60 s is that near
 	Bool expandFailedNear( const Coord3D &c ) const;
@@ -1080,7 +1080,7 @@ private:
 	UnsignedInt m_nextRedAlert;			///< ... the red alert
 	UnsignedInt m_redAlertFrame;		///< when it called its red alert (0: it has not)
 	Int m_emergency;					///< the emergencies it is in (EM_*)
-	UnsignedInt m_packedFrame;			///< since when its construction yards are attacked (0: not; GGC_RA3_AI_EMERGENCY_OLD=1: when it last packed one up)
+	UnsignedInt m_packedFrame;			///< since when its construction yards are attacked (0: not; CSE_RA3_AI_EMERGENCY_OLD=1: when it last packed one up)
 	UnsignedInt m_nextDefend;			///< when its idle units are sent to its buildings under attack next
 	std::map<ObjectID, UnsignedInt> m_mcvSeen;	///< its MCVs, since when (one no operation takes is the emergency manager's)
 	struct Strike
@@ -1090,7 +1090,7 @@ private:
 		UnsignedInt until;
 	};
 	std::vector<Strike> m_strikes;		///< (R8.8) where the enemies' powers come down (not saved: begins again)
-	/// OpenCNC (rules 4, E132 12-01, R44B-8; GGC_RA3_AI_MAXUPDATABLES_OLD) its magnetic satellites' effects (the original's
+	/// CustomSageEngine (rules 4, E132 12-01, R44B-8; CSE_RA3_AI_MAXUPDATABLES_OLD) its magnetic satellites' effects (the original's
 	/// AISpecialPowerUpdatableAttackObject list, AI player +2152): the power, its target (STAND-IN: one while its target lives; not
 	/// saved)
 	/// (rules 4, E149 12-05, spec E: 882FF0 +0x20 / +0x2C / +0x24, E1) a record: the power, its target, the frame it was made, its
@@ -1145,7 +1145,7 @@ private:
 	std::vector<PathCheck> m_paths;
 	UnsignedInt m_nextReport;
 
-	// --- OpenCNC (rules 4, Phase 2: Campaign & Scripted SkirmishAI state) ---
+	// --- CustomSageEngine (rules 4, Phase 2: Campaign & Scripted SkirmishAI state) ---
 	Bool m_campaignMode = FALSE;			///< TRUE in GAME_SINGLE_PLAYER (or scenario test mode)
 	Bool m_paused = FALSE;					///< (+2228) PLAYER_TOGGLE_SKIRMISH_AI
 	Bool m_buildStarted = TRUE;				///< (+2236) FALSE initially in campaign until SKIRMISH_AI_START / UNIT_AI_TRANSFER_ALL

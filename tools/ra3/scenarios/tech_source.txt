@@ -1,11 +1,11 @@
-# tech_source (rules 4, the production queue package 2, E91 11-29; GGC_RA3_DEP_TECH_SOURCE_OLD; claude_docs/prodq2_1129.md):
+# tech_source (rules 4, the production queue package 2, E91 11-29; CSE_RA3_DEP_TECH_SOURCE_OLD; claude_docs/prodq2_1129.md):
 # GD-5 / R42C-11. As the original (4D7C00 / 741E70 / 6F8620 / 79B450 / 79B240 / 79B360 / 7ACFD0 / 7AD0D0, E1): the Allied
 # clearance handed on by the yard (TechUpgrade) to the factory near it, which notes the yard as its source (TechUpgradeReceiver).
 # A: two Guardians (950, 10 s; they need the clearance on the factory) and an IFV queued; the yard EMP'd at 40 for 150
 # frames: the source broken (code 6): the Guardians stay (not cancelled), the first one's progress stops, the IFV is made
 # meanwhile, none more may be queued; the EMP over: the Guardians go on. B: two more Guardians queued, the yard destroyed:
-# the factory loses the clearance (79B360) and the Guardians are cancelled from the queue's tail (GGC_RA3_DEP_QUEUE_TAIL_OLD
-# not set), their money back. GGC_RA3_DEP_TECH_SOURCE_OLD=1 (as before, the ifr4old lines): the EMP and the yard's end
+# the factory loses the clearance (79B360) and the Guardians are cancelled from the queue's tail (CSE_RA3_DEP_QUEUE_TAIL_OLD
+# not set), their money back. CSE_RA3_DEP_TECH_SOURCE_OLD=1 (as before, the ifr4old lines): the EMP and the yard's end
 # change nothing. Full power, no income.
 # The numbers: E91's calibrations e91pqc1 / e91pqc2 (11-29).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -27,20 +27,20 @@ timebase: 15
 7: expect wf queue = 3
 40: ay disable EMP 150
 41: expect ay disabled EMP
-41: ifr4new GGC_RA3_DEP_TECH_SOURCE_OLD expect wf cannotbuild AlliedAntiVehicleVehicleTech1
-41: ifr4old GGC_RA3_DEP_TECH_SOURCE_OLD expect wf canbuild AlliedAntiVehicleVehicleTech1
+41: ifr4new CSE_RA3_DEP_TECH_SOURCE_OLD expect wf cannotbuild AlliedAntiVehicleVehicleTech1
+41: ifr4old CSE_RA3_DEP_TECH_SOURCE_OLD expect wf canbuild AlliedAntiVehicleVehicleTech1
 41: expect wf upgraded RA3_Upgrade_AlliedTech2
 100: expect wf queue = 3
-100: ifr4new GGC_RA3_DEP_TECH_SOURCE_OLD expect wf making AlliedAntiVehicleVehicleTech1 < 24
-100: ifr4new GGC_RA3_DEP_TECH_SOURCE_OLD expect wf making AlliedAntiAirVehicleTech1 > 38
-100: ifr4old GGC_RA3_DEP_TECH_SOURCE_OLD expect wf making AlliedAntiVehicleVehicleTech1 > 62
-100: ifr4old GGC_RA3_DEP_TECH_SOURCE_OLD expect wf making AlliedAntiAirVehicleTech1 = 0
+100: ifr4new CSE_RA3_DEP_TECH_SOURCE_OLD expect wf making AlliedAntiVehicleVehicleTech1 < 24
+100: ifr4new CSE_RA3_DEP_TECH_SOURCE_OLD expect wf making AlliedAntiAirVehicleTech1 > 38
+100: ifr4old CSE_RA3_DEP_TECH_SOURCE_OLD expect wf making AlliedAntiVehicleVehicleTech1 > 62
+100: ifr4old CSE_RA3_DEP_TECH_SOURCE_OLD expect wf making AlliedAntiAirVehicleTech1 = 0
 195: expect wf canbuild AlliedAntiVehicleVehicleTech1
 # the EMP over: the first Guardian goes on, the IFV waits where it is
-195: ifr4new GGC_RA3_DEP_TECH_SOURCE_OLD expect objects AlliedAntiAirVehicleTech1 = 0
-195: ifr4new GGC_RA3_DEP_TECH_SOURCE_OLD expect wf making AlliedAntiAirVehicleTech1 > 90
-250: ifr4new GGC_RA3_DEP_TECH_SOURCE_OLD expect objects AlliedAntiAirVehicleTech1 = 0
-250: ifr4new GGC_RA3_DEP_TECH_SOURCE_OLD expect wf making AlliedAntiVehicleVehicleTech1 > 50
+195: ifr4new CSE_RA3_DEP_TECH_SOURCE_OLD expect objects AlliedAntiAirVehicleTech1 = 0
+195: ifr4new CSE_RA3_DEP_TECH_SOURCE_OLD expect wf making AlliedAntiAirVehicleTech1 > 90
+250: ifr4new CSE_RA3_DEP_TECH_SOURCE_OLD expect objects AlliedAntiAirVehicleTech1 = 0
+250: ifr4new CSE_RA3_DEP_TECH_SOURCE_OLD expect wf making AlliedAntiVehicleVehicleTech1 > 50
 500: expect wf queue = 0
 500: expect objects AlliedAntiVehicleVehicleTech1 = 2
 500: expect objects AlliedAntiAirVehicleTech1 = 1
@@ -48,12 +48,12 @@ timebase: 15
 505: wf produce AlliedAntiVehicleVehicleTech1 2
 507: expect wf queue = 2
 520: ay kill
-530: ifr4new GGC_RA3_DEP_TECH_SOURCE_OLD expect wf queue = 0
-530: ifr4new GGC_RA3_DEP_TECH_SOURCE_OLD expect money = 17300
-530: ifr4new GGC_RA3_DEP_TECH_SOURCE_OLD expect wf cannotbuild AlliedAntiVehicleVehicleTech1
-700: ifr4new GGC_RA3_DEP_TECH_SOURCE_OLD expect wf notupgraded RA3_Upgrade_AlliedTech2
-700: ifr4new GGC_RA3_DEP_TECH_SOURCE_OLD expect wf queue = 0
-700: ifr4new GGC_RA3_DEP_TECH_SOURCE_OLD expect money = 17300
-700: ifr4old GGC_RA3_DEP_TECH_SOURCE_OLD expect wf upgraded RA3_Upgrade_AlliedTech2
-700: ifr4old GGC_RA3_DEP_TECH_SOURCE_OLD expect wf queue >= 1
+530: ifr4new CSE_RA3_DEP_TECH_SOURCE_OLD expect wf queue = 0
+530: ifr4new CSE_RA3_DEP_TECH_SOURCE_OLD expect money = 17300
+530: ifr4new CSE_RA3_DEP_TECH_SOURCE_OLD expect wf cannotbuild AlliedAntiVehicleVehicleTech1
+700: ifr4new CSE_RA3_DEP_TECH_SOURCE_OLD expect wf notupgraded RA3_Upgrade_AlliedTech2
+700: ifr4new CSE_RA3_DEP_TECH_SOURCE_OLD expect wf queue = 0
+700: ifr4new CSE_RA3_DEP_TECH_SOURCE_OLD expect money = 17300
+700: ifr4old CSE_RA3_DEP_TECH_SOURCE_OLD expect wf upgraded RA3_Upgrade_AlliedTech2
+700: ifr4old CSE_RA3_DEP_TECH_SOURCE_OLD expect wf queue >= 1
 710: quit

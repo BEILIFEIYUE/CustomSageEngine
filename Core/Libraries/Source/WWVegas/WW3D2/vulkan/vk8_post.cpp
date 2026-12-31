@@ -117,7 +117,7 @@ struct PostState {
     VkShaderModule        velocityViewFrag = VK_NULL_HANDLE;
     VkShaderModule        outlineBlurFrag = VK_NULL_HANDLE;
     VkShaderModule        outlineFrag = VK_NULL_HANDLE;
-    VkShaderModule        depthCopyFrag = VK_NULL_HANDLE;   // (OpenCNC) the scene's depth into a texture
+    VkShaderModule        depthCopyFrag = VK_NULL_HANDLE;   // (CustomSageEngine) the scene's depth into a texture
     VkDescriptorSetLayout set2Layout = VK_NULL_HANDLE;     // two sampled images (SMAA blending)
     VkPipelineLayout      layout2 = VK_NULL_HANDLE;
     VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;      // one sampled image
@@ -1412,7 +1412,7 @@ void vk8::PostOutlines(VkCommandBuffer cmd)
                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
 }
 
-// (OpenCNC) VK8_CopySceneDepth: whether the depth buffer can be copied into `dst` (its pipeline and set made; outside a
+// (CustomSageEngine) VK8_CopySceneDepth: whether the depth buffer can be copied into `dst` (its pipeline and set made; outside a
 // frame's commands), then the copy itself, outside any rendering scope: the rectangle of the depth buffer at (x, y),
 // width x height pixels, into the top left of `dst` (z / w, as the depth buffer holds it). The depth buffer is a depth
 // attachment before and after; `dst` rests in SHADER_READ_ONLY_OPTIMAL as render targets do.

@@ -1,4 +1,4 @@
--- shell/loading.lua -- OpenCNC (R7.7): the load screen of a skirmish (fem_m_load, Red Alert 3's multiplayer load
+-- shell/loading.lua -- CustomSageEngine (R7.7): the load screen of a skirmish (fem_m_load, Red Alert 3's multiplayer load
 -- screen: PREPARE FOR BATTLE), the controller of the screen "fem_m_load", shown while the game loads (main.lua).
 --
 -- The screen, and what its class (fem_m_load) did, done here: the title bar (its construct event's m_title); the

@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3UIData.h -- OpenCNC (Red Alert 3, R7.6): what Red Alert 3's interface data says about its buttons: the pictures
+// RA3UIData.h -- CustomSageEngine (Red Alert 3, R7.6): what Red Alert 3's interface data says about its buttons: the pictures
 // and texts of the player powers' and the protocols' buttons, the protocol store's layout. Read from the game's assets
 // (TheSageAssetManager) when first asked; only the interface uses it, the logic never does.
 //
@@ -67,12 +67,12 @@ struct Button
 /// if it has no button.
 bool powerButton(const char *power, Button &out, int *targets = nullptr, std::vector<std::string> *steps = nullptr);
 
-/// OpenCNC (E121 11-30, the interface package BTN-3; r43_result_A-cont 8-2, R43A-13: the original's power bar aims by the power's
+/// CustomSageEngine (E121 11-30, the interface package BTN-3; r43_result_A-cont 8-2, R43A-13: the original's power bar aims by the power's
 /// TargetType, B0F7C0, E1) a special power's TargetType (its SpecialPowerTemplate's: 0 LOCATION, 1 LOCATION_AND_ANGLE, 2 OBJECT,
 /// 3 OBJECT_OR_LOCATION, 4 NONE); -1: no such power. power: the engine's name ("RA3_<SpecialPowerTemplate>") or the template's
 int powerTargetType(const char *power);
 
-/// OpenCNC (E121 11-30, BTN-2; r43_result_A-cont 8-3, R43A-14: B1B780 hands its pick mode Data +28 TargetMarkerTemplate and +32
+/// CustomSageEngine (E121 11-30, BTN-2; r43_result_A-cont 8-3, R43A-14: B1B780 hands its pick mode Data +28 TargetMarkerTemplate and +32
 /// TargetMarkerFXList, E1) what a player power picked more than once (MultipleTargetsTargetedPlayerPowerButtonTemplateData: the
 /// Surveillance Sweep) shows at each pick but the last: its marker's GameObject (PlayerPowerTargetMarker) and its FXList (an
 /// instance hash: TheRA3FXListPlayer); false when its button has neither
@@ -127,7 +127,7 @@ struct Command
 	std::string object;				///< the GameObject
 	std::vector<Button> states;		///< its button's states (a toggle: one for each); empty: no button
 	bool toggle = false;			///< its button switches between states (ToggleSpecialPower)
-	/// OpenCNC (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1) its button's Data kind: the type's name less
+	/// CustomSageEngine (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1) its button's Data kind: the type's name less
 	/// "UnitAbilityButtonTemplateData" ("Unpack", "AssembleStructure", "TargetedSpecialPower", "ToggleSpecialPower", ...; Unpack and
 	/// AssembleStructure place a building, their base ProduceStructure); empty: no button
 	std::string kind;
@@ -143,7 +143,7 @@ std::vector<Command> commandSet(const char *gameObject);
 std::vector<Command> commandSetByName(const char *commandSetName, const char *fallbackGameObject = nullptr);
 
 // ---------------------------------------------------------------------------
-// OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md) what the tooltips and the overhead bars show,
+// CustomSageEngine (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md) what the tooltips and the overhead bars show,
 // read from the game's assets as the rest of this (the logic's templates are not touched: nothing is imported for this, no
 // template is added).
 // ---------------------------------------------------------------------------
@@ -193,7 +193,7 @@ struct OverlayIcons
 	const Sage::Asset *ammoPipFrame = nullptr;
 	float ammoPipScale = 1.0f;
 	int ammoPipRange = 10;
-	/// OpenCNC (Allied Playtest-17 #5 & #12, GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x0051EDC0 / 0x0051F1C0, E1 + E2)
+	/// CustomSageEngine (Allied Playtest-17 #5 & #12, CSE_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x0051EDC0 / 0x0051F1C0, E1 + E2)
 	const Sage::Asset *containPip = nullptr;
 	const Sage::Asset *containPipFrame = nullptr;
 	const Sage::Asset *garrisonPipFrame = nullptr;
@@ -201,7 +201,7 @@ struct OverlayIcons
 	float containPipScale = 0.6f;
 	float garrisonPipScale = 0.6f;
 	float unitTypeIconScale = 0.6f;
-	/// OpenCNC (rules 4, E260 12-14, HEAL_ICON: R51-35 = 527900, its 51C6D0 / 51C6E0 / 51C6F0 / 51C720 read the settings' +0x30 / +0x34 /
+	/// CustomSageEngine (rules 4, E260 12-14, HEAL_ICON: R51-35 = 527900, its 51C6D0 / 51C6E0 / 51C6F0 / 51C720 read the settings' +0x30 / +0x34 /
 	/// +0x58 / +0x5C, E2) HealUnitIconImageSequence's and RepairVehicleIconImageSequence's images (their ImageSequence's Image list, in
 	/// order), HealingIconScale (a fraction), HealingIconDisplayTime (seconds)
 	std::vector<const Sage::Asset *> healUnit, repairVehicle, repairStructure;
@@ -259,38 +259,38 @@ bool minerLoad(const Object *o, int &load, int &capacity);
 /// object, its clip and the shots in it; false: none
 bool panelAmmo(const Object *o, int &clip, int &left);
 
-/// OpenCNC (E231 12-12, UI-4: the playtest 12-09 issue 36; R471-A5 / r47_result_D-cont 1.1, E1: 52EA60 makes the health bar as wide as
+/// CustomSageEngine (E231 12-12, UI-4: the playtest 12-09 issue 36; R471-A5 / r47_result_D-cont 1.1, E1: 52EA60 makes the health bar as wide as
 /// the object's HealthBarTemplate's Length (Drawable +0x2C0, filled when the map opens: 7E3EA0 / 5223B0) times the interface's scale,
 /// 5 high, centred over the object) the object's HealthBarTemplate Length: its GameObject's HealthBar, else the first ObjectMapping of
 /// HealthBarSettings whose filter takes it (the first that does: E260 12-14, the 51st round's R51-54 = R51E-3, 5223B0 returns at 522423 the
 /// first ObjectMapping whose filter takes the template, made once a template when the map opens (7E3EA0), E2: E231-BAR-MAPPING made
 /// final; the data lists the walls and base defences under Medium
-/// though they are STRUCTUREs too), else its DefaultHealthBar. 0: none (no HealthBarSettings), or GGC_RA3_HEALTHBAR_TEMPLATE_OLD=1
+/// though they are STRUCTUREs too), else its DefaultHealthBar. 0: none (no HealthBarSettings), or CSE_RA3_HEALTHBAR_TEMPLATE_OLD=1
 int healthBarLength(const Object *o);
-/// ... in window pixels: the Length times the interface's scale (OpenCNC, rules 4, E260 12-14, HEALTHBAR_SCALE: 51A3B0's, interfaceScale,
-/// R51-54 = R51E-3, E2; GGC_RA3_HEALTHBAR_SCALE_OLD=1 (and rules 2 / 3): the HUD's, min(width / 1365, height / 768), as before (E231's
+/// ... in window pixels: the Length times the interface's scale (CustomSageEngine, rules 4, E260 12-14, HEALTHBAR_SCALE: 51A3B0's, interfaceScale,
+/// R51-54 = R51E-3, E2; CSE_RA3_HEALTHBAR_SCALE_OLD=1 (and rules 2 / 3): the HUD's, min(width / 1365, height / 768), as before (E231's
 /// STAND-IN)).
 /// 0: none (the caller keeps its own)
 float healthBarWidth(const Object *o);
-/// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10: R51-54 = R51E-3, 51A3B0's 51A3DF-51A3FE: 768 x width < 1024 x height ? width /
+/// CustomSageEngine (rules 4, E260 12-14, the fourth cycle's no. 10: R51-54 = R51E-3, 51A3B0's 51A3DF-51A3FE: 768 x width < 1024 x height ? width /
 /// 1024 : height / 768, the display's size, E2; 1920 x 1080: 1.406, the user's shots, E3) the interface's scale (1 without a display)
 float interfaceScale();
 /// (E231 12-12, UI-4: issue 3, the user's Q3 building / Q3 building 2 and Q4.mp4, E3) whether the object, under the mouse with no
 /// order's cursor, is outlined white (OUTLINE_HOVER): one's own selectable object (as before) and, unless
-/// GGC_RA3_OUTLINE_NEUTRAL_OLD=1, a selectable one neutral to the local player (a civilian building, a tech building, an ore node);
+/// CSE_RA3_OUTLINE_NEUTRAL_OLD=1, a selectable one neutral to the local player (a civilian building, a tech building, an ore node);
 /// an enemy's not (E0)
 bool hoverOutlined(const Object *o);
 /// (E231 12-12, UI-4: issue 4, Q4.mp4 E3) the selection flash as Red Alert 3 draws it: the colour to multiply the drawable's by (one
 /// plus it): the envelope Drawable::flashAsSelected plays (its peak: white saturated by SelectionFlashSaturationFactor, 0.25 at the
 /// data's 0.5, E2) shaped as Q4 shows it (STAND-IN: P x clamp(2 (c / P - 0.25), 0, 1): about 0.13 s at the peak, 0.13 s back). False:
-/// none now, or GGC_RA3_SELECT_FLASH_OLD=1
+/// none now, or CSE_RA3_SELECT_FLASH_OLD=1
 /// (E260 12-14, the 51st round's: R51-54 = R51E-1 / -2, 532A60 calls 52E680 for every selected drawable whatever its owner (532AB4-532AB8)
 /// and 529450(peak, 0, 4, 1) is attack 0, decay 4, sustain 1 as flashAsSelected's play(colour, 0, 4), E2: whom it flashes and its envelope
 /// made final (E231-FLASH-SHAPE's first half); how bright the peak 1 + F looks (the shader's multiply or add, the envelope's clock) still
 /// E0: the shape above stays a STAND-IN)
 bool selectionFlash(const Drawable *d, float out[3]);
 
-/// OpenCNC (Allied Playtest-17 #5, #6, #12, GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x0051EDC0 / 0x0051F1C0 / 0x00AAAF20, E1 + E2)
+/// CustomSageEngine (Allied Playtest-17 #5, #6, #12, CSE_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x0051EDC0 / 0x0051F1C0 / 0x00AAAF20, E1 + E2)
 bool overlayPipsTypeIconOn();
 bool unitTypeIconOf(const Object *o, const Sage::Asset *&outImage, float &outOffX, float &outOffY);
 struct ContainPipSlot

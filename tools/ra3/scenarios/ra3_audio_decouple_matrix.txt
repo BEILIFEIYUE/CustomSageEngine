@@ -1,5 +1,5 @@
 # ra3_audio_decouple_matrix -- Positive/negative retail 1.12 verification matrix for
-# GGC_RA3_AUDIO_ENGINE_OLD (SageAudioManager 0xBEBDE0 / SageAudioSettings 0x5B0F80 /
+# CSE_RA3_AUDIO_ENGINE_OLD (SageAudioManager 0xBEBDE0 / SageAudioSettings 0x5B0F80 /
 # dual-microphone 0x500E10 / 3D zoom boost 0x4FE480 / linear attenuation & offscreen zoom
 # fade 0x4FEB30 & 0x5B4260 / gate hysteresis & pow(vol,1.6667) gain 0x50EE40 / stereo pan
 # 0x4FF660 / dormant 3D loops & shroud sleep-wake 0x510120 & 0x513320 / Top-2 AmbientStreams
@@ -16,19 +16,19 @@ faction: Allies Soviet
 0: everyone stance HOLD_FIRE
 
 # 1. Structural decoupling & binary AudioSettings / AudioLOD verification
-2: ifr4old GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio decoupled = 0
-2: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio decoupled = 1
-2: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio settings_loaded = 1
-2: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio vol_to_gain_exp > 1.666
-2: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio vol_to_gain_exp < 1.667
-2: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio min_vol_before_fade = 0.10
-2: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio max_vol_before_fade = 0.20
-2: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio min_sample_vol = 0.02
-2: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio pan_radius = 900
-2: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio pan_size = 0.75
-2: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio fade_sec = 2.0
-2: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio max_voices = 35
-2: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio max_ambient_streams = 2
+2: ifr4old CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio decoupled = 0
+2: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio decoupled = 1
+2: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio settings_loaded = 1
+2: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio vol_to_gain_exp > 1.666
+2: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio vol_to_gain_exp < 1.667
+2: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio min_vol_before_fade = 0.10
+2: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio max_vol_before_fade = 0.20
+2: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio min_sample_vol = 0.02
+2: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio pan_radius = 900
+2: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio pan_size = 0.75
+2: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio fade_sec = 2.0
+2: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio max_voices = 35
+2: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio max_ambient_streams = 2
 
 # 2. Dual-Microphone placement (0x500E10) & 3D Zoom Boost (0x4FE480)
 # Camera=(1500,1700,260), LookAt=(1500,2000,10): L=390.5125, 0.86*L=335.84 >= 300 -> t=300/L=0.768221
@@ -38,28 +38,28 @@ faction: Allies Soviet
 3: ra3audio submix soundfx 1.0
 3: ra3audio submix ambient 1.0
 3: ra3audio camera 1500 1700 260 1500 2000 10 1300 2150 1700 2150 1700 1850 1300 1850
-3: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio vol_mic_x = 1500
-3: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio vol_mic_y = 2000
-3: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio vol_mic_z > 67.9
-3: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio vol_mic_z < 68.0
-3: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio pan_mic_x = 1500
-3: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio pan_mic_y > 1954.7
-3: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio pan_mic_y < 1954.9
-3: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio pan_mic_z > 67.9
-3: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_boost > 0.845
-3: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_boost < 0.848
-3: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_fade = 0
+3: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio vol_mic_x = 1500
+3: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio vol_mic_y = 2000
+3: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio vol_mic_z > 67.9
+3: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio vol_mic_z < 68.0
+3: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio pan_mic_x = 1500
+3: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio pan_mic_y > 1954.7
+3: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio pan_mic_y < 1954.9
+3: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio pan_mic_z > 67.9
+3: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_boost > 0.845
+3: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_boost < 0.848
+3: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_fade = 0
 
 # Retail 0x500E10 quirk verification: ground square edge=200 (200^2=40000 >= 135*260=35100) -> zoom_fade=0;
 # ground square edge=160 (160^2=25600 < 35100) -> zoom_fade=(260-160)/(260-135)=0.80!
 4: ra3audio camera 1500 1920 110 1500 2000 10 1400 2100 1600 2100 1600 1900 1400 1900
-4: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio min_edge = 200
-4: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_fade = 0
-4: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_boost = 1.0
+4: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio min_edge = 200
+4: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_fade = 0
+4: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_boost = 1.0
 5: ra3audio camera 1500 1920 110 1500 2000 10 1420 2080 1580 2080 1580 1920 1420 1920
-5: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio min_edge = 160
-5: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_fade > 0.799
-5: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_fade < 0.801
+5: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio min_edge = 160
+5: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_fade > 0.799
+5: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_fade < 0.801
 
 # 3. Linear [MinRange=100, MaxRange=500] attenuation (0x4FEB30), pow(vol,1.6667) gain (0x50EE40),
 #    Panning-Mic stereo pan (0x4FF660), and zoomed-in offscreen volume fade (0x5B4260)
@@ -68,17 +68,17 @@ faction: Allies Soviet
 6: ra3audio synth ScnLinOne world 0 0 100 500 1.0 0.0 0.5 1.0
 # Midpoint d=300 at (1800,2000,24): dist_factor=0.5, gain=0.5^1.6667=0.3150, pan=0.6250 (East=Right)
 6: ra3audio play s_mid ScnLinOne pos 1800 2000 24
-6: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_mid playing = 1
-6: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_mid dist_factor > 0.499
-6: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_mid dist_factor < 0.501
-6: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_mid gain > 0.314
-6: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_mid gain < 0.316
-6: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_mid pan > 0.624
-6: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_mid pan < 0.626
+6: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_mid playing = 1
+6: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_mid dist_factor > 0.499
+6: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_mid dist_factor < 0.501
+6: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_mid gain > 0.314
+6: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_mid gain < 0.316
+6: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_mid pan > 0.624
+6: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_mid pan < 0.626
 # West=Left at (1200,2000,24): pan=0.3750
 6: ra3audio play s_left ScnLinOne pos 1200 2000 24
-6: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_left pan > 0.374
-6: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_left pan < 0.376
+6: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_left pan > 0.374
+6: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_left pan < 0.376
 6: ra3audio kill s_mid
 6: ra3audio kill s_left
 
@@ -86,42 +86,42 @@ faction: Allies Soviet
 # Sound at (1660,2000,24): d=160 -> dist_factor=340/400=0.85; 100 outside x=1560 -> fEdge=100/200=0.5;
 # offscreen mult = 1 - (1 - 0.5)*0.5*1.0 = 0.75 -> perc_vol = 0.85 * 0.75 = 0.6375!
 7: ra3audio camera 1500 1920 110 1500 2000 10 1440 2060 1560 2060 1560 1940 1440 1940
-7: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_fade = 1.0
+7: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio zoom_fade = 1.0
 7: ra3audio play s_off ScnLinOne pos 1660 2000 24
-7: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_off perc_vol > 0.636
-7: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_off perc_vol < 0.639
+7: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_off perc_vol > 0.636
+7: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_off perc_vol < 0.639
 7: ra3audio kill s_off
 
 # 4. Initial culling (< MinVolumeBeforeFade=0.10), MinVolume >= MinSampleVolume(0.02) exemption, & 0.10/0.20 gate hysteresis
 8: ra3audio camera 1500 1920 110 1500 2000 10 1350 2150 1650 2150 1650 1850 1350 1850
 # At d=480 (1980,2000,24), perc_vol=20/400=0.05 < 0.10 -> culled on add!
 8: ra3audio play s_quiet ScnLinOne pos 1980 2000 24
-8: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_quiet handle_valid = 0
-8: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_quiet playing = 0
-8: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio culled_add >= 1
+8: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_quiet handle_valid = 0
+8: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_quiet playing = 0
+8: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio culled_add >= 1
 # Negative control: MinVolume=0.15 >= MinSampleVolume(0.02) plays even beyond MaxRange (d=700 > 500)!
 8: ra3audio synth ScnMinExempt world 0 0 100 500 1.0 0.15 1.0 1.0
 8: ra3audio play s_exempt ScnMinExempt pos 2200 2000 24
-8: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_exempt playing = 1
-8: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_exempt perc_vol > 0.149
-8: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_exempt perc_vol < 0.151
+8: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_exempt playing = 1
+8: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_exempt perc_vol > 0.149
+8: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_exempt perc_vol < 0.151
 8: ra3audio kill s_exempt
 
 # Gate hysteresis (0.10 -> 0.20) on permanent loop with MinVolume=0.03 (so 0x50CD50 does not hard-kill inside MaxRange)
 9: ra3audio synth ScnGateLoop world 1 0 100 500 1.0 0.03 1.0 1.0
 9: ra3audio play s_gate ScnGateLoop pos 1700 2000 24
-9: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_gate playing = 1
-9: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_gate gated = 0
+9: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_gate playing = 1
+9: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_gate gated = 0
 # Move sound relative to VolMic by moving camera LookAt to (1230,2000,10) -> VolMic=(1230,2000,24), d=470 -> perc_vol=0.075 < 0.10 -> gated=1!
 10: ra3audio camera 1230 1920 110 1230 2000 10 1080 2150 1380 2150 1380 1850 1080 1850
-10: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_gate playing = 1
-10: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_gate gated = 1
+10: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_gate playing = 1
+10: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_gate gated = 1
 # Move camera LookAt to (1260,2000,10) -> d=440 -> perc_vol=60/400=0.15 (between 0.10 and 0.20) -> MUST STAY GATED!
 11: ra3audio camera 1260 1920 110 1260 2000 10 1110 2150 1410 2150 1410 1850 1110 1850
-11: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_gate gated = 1
+11: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_gate gated = 1
 # Move camera LookAt to (1340,2000,10) -> d=360 -> perc_vol=140/400=0.35 > 0.20 -> UNGATES!
 12: ra3audio camera 1340 1920 110 1340 2000 10 1190 2150 1490 2150 1490 1850 1190 1850
-12: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_gate gated = 0
+12: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_gate gated = 0
 12: ra3audio kill s_gate
 
 # 5. Dormant 3D loop sleep & wake across range & shroud + INAUDIBLE/Hidden mute + Top-2 AmbientStream hysteresis
@@ -129,45 +129,45 @@ faction: Allies Soviet
 13: ra3audio synth ScnDormantLoop world,shrouded 1 0 100 500 1.0 0.0 1.0 1.0
 # Start loop far out of range at (2400,2000,24) (d=900 > 500): returns valid handle in dormant state!
 13: ra3audio play s_dorm ScnDormantLoop pos 2400 2000 24
-13: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_dorm handle_valid = 1
-13: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_dorm playing = 0
-13: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_dorm dormant = 1
+13: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_dorm handle_valid = 1
+13: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_dorm playing = 0
+13: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_dorm dormant = 1
 13: ra3audio kill s_dorm
 # Camera far at (2400,2000,210), loop on unit a1 at (1500,2000,210) (guaranteed unshrouded around own tank a1!):
 14: ra3audio camera 2400 1920 310 2400 2000 210 2250 2150 2550 2150 2550 1850 2250 1850
 14: ra3audio play s_loop_a1 ScnDormantLoop unit a1
-14: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 handle_valid = 1
-14: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 playing = 0
-14: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 dormant = 1
+14: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 handle_valid = 1
+14: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 playing = 0
+14: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 dormant = 1
 # Pan camera onto a1 (1500,2000,210) -> VolMic=(1500,2000,224), d=14 < MinRange(100) -> dormant loop wakes at full volume!
 15: ra3audio camera 1500 1920 310 1500 2000 210 1350 2150 1650 2150 1650 1850 1350 1850
-15: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 playing = 1
-15: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 dormant = 0
-15: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio loop_wakes >= 1
+15: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 playing = 1
+15: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 dormant = 0
+15: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio loop_wakes >= 1
 # Object status 56 INAUDIBLE mutes base & min volume (0x5B37F0 / 0x5B3920)
 16: ra3audio inaudible a1 1
-16: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 perc_vol = 0
-16: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 gain = 0
+16: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 perc_vol = 0
+16: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 gain = 0
 17: ra3audio inaudible a1 0
-17: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 perc_vol > 0.99
+17: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 perc_vol > 0.99
 # Pan camera far away (2400,2000,210) -> 0x50CD50 sleeps active loop back to dormant!
 18: ra3audio camera 2400 1920 310 2400 2000 210 2250 2150 2550 2150 2550 1850 2250 1850
-18: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 playing = 0
-18: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 dormant = 1
-18: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio loop_sleeps >= 1
+18: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 playing = 0
+18: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 dormant = 1
+18: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio loop_sleeps >= 1
 # Pan back to (1500,2000,210) -> wakes a second time!
 19: ra3audio camera 1500 1920 310 1500 2000 210 1350 2150 1650 2150 1650 1850 1350 1850
-19: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 playing = 1
-19: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio loop_wakes >= 2
+19: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_loop_a1 playing = 1
+19: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio loop_wakes >= 2
 19: ra3audio kill s_loop_a1
 
 # Shroud culling check on enemy e1 at (400,400) in shroud (ST_SHROUDED): even with camera at (400,400), stays dormant & shrouded=1!
 20: ra3audio camera 400 320 110 400 400 10 250 550 550 550 550 250 250 250
 20: ra3audio play s_shroud ScnDormantLoop unit e1
-20: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_shroud playing = 0
-20: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_shroud dormant = 1
-20: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_shroud shrouded = 1
-20: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio culled_shroud >= 1
+20: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_shroud playing = 0
+20: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_shroud dormant = 1
+20: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice s_shroud shrouded = 1
+20: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio culled_shroud >= 1
 20: ra3audio kill s_shroud
 
 # Top-2 AmbientStream selector with +0.10 hysteresis (0x515F10)
@@ -179,18 +179,18 @@ faction: Allies Soviet
 21: ra3audio play amb_a ScnAmbA pos 1500 2140 24
 21: ra3audio play amb_b ScnAmbB pos 1760 2000 24
 21: ra3audio play amb_c ScnAmbC pos 1200 2000 24
-21: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio ambient_reg = 3
-21: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio ambient_playing = 2
-21: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice amb_a playing = 1
-21: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice amb_b playing = 1
-21: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice amb_c playing = 0
+21: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio ambient_reg = 3
+21: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio ambient_playing = 2
+21: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice amb_a playing = 1
+21: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice amb_b playing = 1
+21: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice amb_c playing = 0
 # Nudge camera X to 1480: AmbB d=280 (vol=0.55, score=0.55+0.10=0.65), AmbC d=280 (vol=0.55 < 0.65) -> AmbB keeps playing!
 22: ra3audio camera 1480 1920 110 1480 2000 10 1330 2150 1630 2150 1630 1850 1330 1850
-22: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice amb_b playing = 1
-22: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice amb_c playing = 0
+22: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice amb_b playing = 1
+22: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice amb_c playing = 0
 # Move camera X to 1380: AmbB d=380 (vol=0.30, score=0.30+0.10=0.40), AmbC d=180 (vol=0.80 > 0.40) -> AmbC preempts AmbB!
 23: ra3audio camera 1380 1920 110 1380 2000 10 1230 2150 1530 2150 1530 1850 1230 1850
-23: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice amb_c playing = 1
+23: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audiovoice amb_c playing = 1
 23: ra3audio kill amb_a
 23: ra3audio kill amb_b
 23: ra3audio kill amb_c
@@ -199,11 +199,11 @@ faction: Allies Soviet
 # Conscript c1 at (1520,2000,210): close camera plays animation sound; far camera (d=2000) culls before addAudioEvent!
 24: ra3audio camera 1520 1920 310 1520 2000 210 1370 2150 1670 2150 1670 1850 1370 1850
 24: ra3audio animtest c1 first 0 200
-24: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio anim_played >= 1
-24: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio anim_culled = 0
+24: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio anim_played >= 1
+24: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio anim_culled = 0
 25: ra3audio camera 3520 1920 310 3520 2000 210 3370 2150 3670 2150 3670 1850 3370 1850
 25: ra3audio animtest c1 first 0 200
-25: ifr4new GGC_RA3_AUDIO_ENGINE_OLD expect ra3audio anim_culled >= 1
+25: ifr4new CSE_RA3_AUDIO_ENGINE_OLD expect ra3audio anim_culled >= 1
 25: ra3audio clearcamera
 
 28: quit

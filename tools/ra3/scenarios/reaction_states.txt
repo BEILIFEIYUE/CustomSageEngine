@@ -2,7 +2,7 @@
 #   7CD840 (LiftObjectUpdate): Yuriko's REACT_1 for infantry, REACT_2 for a vehicle, REACT_3 for a structure; stays till the next one
 #   73B690 / 7A9BE0 (AttachUpdate): ATTACHED on the one attached
 #   72C4F0 / 703EC0 (HitReactionBehavior): HIT_REACTION with HIT_LEVEL_1..3 while it reacts
-# GGC_RA3_REACTION_STATES_OLD=1: none of them. Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
+# CSE_RA3_REACTION_STATES_OLD=1: none of them. Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn yi me JapanCommandoTech1 near start -420 0 facing 0
@@ -25,20 +25,20 @@ timebase: 15
 10: bd attack mi
 10: pk ability RA3_SpecialPower_ToggleRiotShield
 every 10: report yi i1 yv v1 ys s1 bd pk
-50: ifr4new GGC_RA3_REACTION_STATES_OLD expect yi condition REACT_1
-50: ifr4old GGC_RA3_REACTION_STATES_OLD expect yi nocondition REACT_1
+50: ifr4new CSE_RA3_REACTION_STATES_OLD expect yi condition REACT_1
+50: ifr4old CSE_RA3_REACTION_STATES_OLD expect yi nocondition REACT_1
 50: expect yi nocondition REACT_2
-50: ifr4new GGC_RA3_REACTION_STATES_OLD expect yv condition REACT_2
+50: ifr4new CSE_RA3_REACTION_STATES_OLD expect yv condition REACT_2
 50: expect yv nocondition REACT_1
-50: ifr4new GGC_RA3_REACTION_STATES_OLD expect ys condition REACT_3
+50: ifr4new CSE_RA3_REACTION_STATES_OLD expect ys condition REACT_3
 50: expect ys nocondition REACT_2
 60: pk damage 2 GUN by sw
-62: ifr4new GGC_RA3_REACTION_STATES_OLD expect pk condition HIT_REACTION
-62: ifr4old GGC_RA3_REACTION_STATES_OLD expect pk nocondition HIT_REACTION
-80: ifr4new GGC_RA3_REACTION_STATES_OLD expect pk condition HIT_REACTION
+62: ifr4new CSE_RA3_REACTION_STATES_OLD expect pk condition HIT_REACTION
+62: ifr4old CSE_RA3_REACTION_STATES_OLD expect pk nocondition HIT_REACTION
+80: ifr4new CSE_RA3_REACTION_STATES_OLD expect pk condition HIT_REACTION
 95: expect pk nocondition HIT_REACTION
 95: expect pk nocondition HIT_LEVEL_3
 190: expect bd status ATTACHED
-190: ifr4new GGC_RA3_REACTION_STATES_OLD expect bd condition ATTACHED
-190: ifr4old GGC_RA3_REACTION_STATES_OLD expect bd nocondition ATTACHED
+190: ifr4new CSE_RA3_REACTION_STATES_OLD expect bd condition ATTACHED
+190: ifr4old CSE_RA3_REACTION_STATES_OLD expect bd nocondition ATTACHED
 200: quit

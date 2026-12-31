@@ -36,7 +36,7 @@
 #include "GameLogic/RA3Visibility.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/Weapon.h"
-#include "Common/GlobalData.h"	// OpenCNC (rules 4, E178 12-06) the shields and black hole armors package
+#include "Common/GlobalData.h"	// CustomSageEngine (rules 4, E178 12-06) the shields and black hole armors package
 #include "Common/LogicSwitch.h"
 #include "Common/ThingTemplate.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -76,7 +76,7 @@ void RA3MagneticEffectUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3MagneticEffectUpdateModuleData, m_requiredStatus) },
 		{ "Filter", parseFilter, nullptr, offsetof(RA3MagneticEffectUpdateModuleData, m_filter) },
 		{ "VictimStatus", INI::parseAsciiString, nullptr, offsetof(RA3MagneticEffectUpdateModuleData, m_victimStatus) },
-		// OpenCNC (rules 4, E178 12-06: the importer's ra3MagneticEffectLines)
+		// CustomSageEngine (rules 4, E178 12-06: the importer's ra3MagneticEffectLines)
 		{ "RA3MinPull", INI::parseReal, nullptr, offsetof(RA3MagneticEffectUpdateModuleData, m_ra3MinPull) },
 		{ "RA3MaxPull", INI::parseReal, nullptr, offsetof(RA3MagneticEffectUpdateModuleData, m_ra3MaxPull) },
 		{ "RA3ScalableDrawModuleId", INI::parseAsciiString, nullptr, offsetof(RA3MagneticEffectUpdateModuleData, m_ra3ScalableDrawModuleId) },
@@ -147,7 +147,7 @@ void RA3MagneticEffectUpdate::release(Bool all)
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3MagneticEffectUpdate::update()
 {
-	// OpenCNC (rules 4, E178 12-06, NBM-11 / MCB1-5: 7B9C60 each frame, E1 + E2) GGC_RA3_MAGNET_PULL_OLD=1: as before
+	// CustomSageEngine (rules 4, E178 12-06, NBM-11 / MCB1-5: 7B9C60 each frame, E1 + E2) CSE_RA3_MAGNET_PULL_OLD=1: as before
 	if (ra3PullOn())
 		return ra3Update();
 	const RA3MagneticEffectUpdateModuleData *d = getRA3MagneticEffectUpdateModuleData();
@@ -213,7 +213,7 @@ UpdateSleepTime RA3MagneticEffectUpdate::update()
 //-------------------------------------------------------------------------------------------------
 void RA3MagneticEffectUpdate::onDelete()
 {
-	// OpenCNC (rules 4, E178 12-06: 7CDD00 / 7B9B70 / 73D4A0) all let go, the allies too
+	// CustomSageEngine (rules 4, E178 12-06: 7CDD00 / 7B9B70 / 73D4A0) all let go, the allies too
 	if (ra3PullOn())
 	{
 		ra3ReleaseAll();
@@ -225,14 +225,14 @@ void RA3MagneticEffectUpdate::onDelete()
 
 //-------------------------------------------------------------------------------------------------
 /** 7570F0 (E2; by 6DD630 from 7AE860, as a kind of disabling comes on): one of those it goes on under (73D490) while it is on: the ability that
-	* switches it goes to its first state (6FBC10, 7CBA40), or without one it is off itself (757010). GGC_RA3_DISABLED_TELLS_OLD=1: it stays on */
+	* switches it goes to its first state (6FBC10, 7CBA40), or without one it is off itself (757010). CSE_RA3_DISABLED_TELLS_OLD=1: it stays on */
 //-------------------------------------------------------------------------------------------------
 void RA3MagneticEffectUpdate::ra3NoteDisabled(Object *obj, DisabledType type)
 {
 	static const NameKeyType key = NAMEKEY("RA3MagneticEffectUpdate"), toggleKey = NAMEKEY("RA3ToggleAbilityUpdate");
 	RA3MagneticEffectUpdate *m = static_cast<RA3MagneticEffectUpdate *>(obj->findUpdateModule(key));
 	if (m == nullptr || !m->m_ra3Active || !ra3PullOn() || !m->getDisabledTypesToProcess().test(type) ||
-			!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DISABLED_TELLS_OLD")))
+			!RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DISABLED_TELLS_OLD")))
 		return;
 	if (obj->findUpdateModule(toggleKey) != nullptr)
 	{
@@ -252,30 +252,30 @@ Bool RA3MagneticEffectUpdate::isOnAt(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) rules 4 and GGC_RA3_MAGNET_PULL_OLD not 1 */
+/** CustomSageEngine (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) rules 4 and CSE_RA3_MAGNET_PULL_OLD not 1 */
 //-------------------------------------------------------------------------------------------------
 Bool RA3MagneticEffectUpdate::ra3PullOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAGNET_PULL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MAGNET_PULL_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 MAGNET_STICKY: R50-33 = R50A-16, R50-35 = R50B-20, E2; t50a b =
-	R50TB-9, E3) ra3PullOn and GGC_RA3_MAGNET_STICKY_OLD not 1: a turned weapon stays turned till its next Ready entry (75A460) */
+/** CustomSageEngine (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 MAGNET_STICKY: R50-33 = R50A-16, R50-35 = R50B-20, E2; t50a b =
+	R50TB-9, E3) ra3PullOn and CSE_RA3_MAGNET_STICKY_OLD not 1: a turned weapon stays turned till its next Ready entry (75A460) */
 //-------------------------------------------------------------------------------------------------
 Bool RA3MagneticEffectUpdate::ra3StickyOn()
 {
 	if (!ra3PullOn())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAGNET_STICKY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MAGNET_STICKY_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 MAGNET_MARK_WEAPON: R51-72 = R51C-72-1 / -2, E2; E242-D1) the mark read and written:
+/** CustomSageEngine (rules 4, E253 12-14, the fourth cycle's no. 3 MAGNET_MARK_WEAPON: R51-72 = R51C-72-1 / -2, E2; E242-D1) the mark read and written:
 	with Weapon::ra3MagnetMarkWeaponOn the unit's current weapon's own (+0x3C: 757060 writes the current one, 75A460 lets go the one entering
 	Ready, 75A5D0 reads the firing one; a weapon set change leaves each weapon's with it, WEAPON_CACHE); else the object's (RA3WeaponStatuses
 	turnedTo) */
@@ -307,21 +307,21 @@ static void ra3MarkSet(Object *unit, ObjectID armor, UnsignedInt frame)
 	RA3WeaponStatuses::turnedToSet(unit, armor, frame);
 }
 
-/** OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 MAGNET_STEALTH_CLEAR: R51-31 = R51C-31-1..3, E1; E242-D9) ra3StickyOn and
-	GGC_RA3_MAGNET_STEALTH_CLEAR_OLD not 1 */
+/** CustomSageEngine (rules 4, E253 12-14, the fourth cycle's no. 3 MAGNET_STEALTH_CLEAR: R51-31 = R51C-31-1..3, E1; E242-D9) ra3StickyOn and
+	CSE_RA3_MAGNET_STEALTH_CLEAR_OLD not 1 */
 static Bool ra3StealthClearOn()
 {
 	if (!RA3MagneticEffectUpdate::ra3StickyOn())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAGNET_STEALTH_CLEAR_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MAGNET_STEALTH_CLEAR_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
 /// (747130 E1) the target record a unit's weapon goes by: its turret's, for a weapon without a turret its unit's. nullptr: none, and with
-/// GGC_RA3_MAGNET_TARGET_OLD=1
+/// CSE_RA3_MAGNET_TARGET_OLD=1
 static const RA3TargetRecord *weaponsRecord(const AIUpdateInterface *ai, const WhichTurretType turret)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAGNET_TARGET_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MAGNET_TARGET_OLD");
 	if (ai == nullptr || !Sage::isRedAlert3Family() || !RA3TargetRecord::on() || (old != nullptr && old[0] == '1'))
 		return nullptr;
 	const RA3AIUpdateInterface *mind = dynamic_cast<const RA3AIUpdateInterface *>(ai);
@@ -347,7 +347,7 @@ static Bool ra3HiddenFromShooter(const Object *unit, const Object *target)
 DisabledMaskType RA3MagneticEffectUpdate::getDisabledTypesToProcess() const
 {
 	// (E178 12-07, SHD-18: 73D490 = 0x26) the subset test (GameLogic's rules-4 update loop): run when every disabled type is one of these
-	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) 0x26's USER_PARALYZED is the freeze too
+	// CustomSageEngine (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) 0x26's USER_PARALYZED is the freeze too
 	if (ra3PullOn() && RA3ObjectExtension::userParalyzed() == DISABLED_SUBDUED)
 		return MAKE_DISABLED_MASK3(DISABLED_SUBDUED, DISABLED_EMP, DISABLED_UNMANNED);
 	if (ra3PullOn() && RA3ObjectExtension::freezeTypeOn())
@@ -428,7 +428,7 @@ void RA3MagneticEffectUpdate::ra3SetDrawn(Object *o, Bool on)
 // turned, the AI's and the turret's targets left: the original's (SHD-17)
 //-------------------------------------------------------------------------------------------------
 /** (747130, 829810 E1) what a unit's weapon is after: its turret's target record's, which has its unit's in it and leaves out what is beyond the
-	turret; a weapon without a turret: its unit's record's. GGC_RA3_MAGNET_TARGET_OLD=1, and a unit without records: the turret's target, when it
+	turret; a weapon without a turret: its unit's record's. CSE_RA3_MAGNET_TARGET_OLD=1, and a unit without records: the turret's target, when it
 	has none the AI's victim */
 static Object *weaponsTarget(AIUpdateInterface *ai)
 {
@@ -454,8 +454,8 @@ static RA3Weapon *firstSlotsWeapon(const Object *unit)
 
 Bool RA3MagneticEffectUpdate::ra3Retarget(Object *unit)
 {
-	// GGC_RA3_MAGNET_FIRST_SLOT_OLD=1: the weapon in hand, whichever slot's it is
-	const Bool firstSlot = RA3Weapon::ra3MagnetMarkWeaponOn() && ra3StickyOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_MAGNET_FIRST_SLOT_OLD"));
+	// CSE_RA3_MAGNET_FIRST_SLOT_OLD=1: the weapon in hand, whichever slot's it is
+	const Bool firstSlot = RA3Weapon::ra3MagnetMarkWeaponOn() && ra3StickyOn() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_MAGNET_FIRST_SLOT_OLD"));
 	RA3Weapon *slots = unit != nullptr && firstSlot ? firstSlotsWeapon(unit) : nullptr;
 	const Weapon *weapon = slots != nullptr ? slots : unit != nullptr ? unit->getCurrentWeapon() : nullptr;
 	if (!weapon || RA3WeaponTemplate::of(weapon->getTemplate()).isRA3NotAttractedByMagnets())
@@ -472,8 +472,8 @@ Bool RA3MagneticEffectUpdate::ra3Retarget(Object *unit)
 	Object *me = getObject();
 	if (!target || !(RA3WeaponStatuses::isOn(target, "IN_SHIELD_SPHERE") || ra3IsDrawn(unit)))
 	{
-		// OpenCNC (rules 4, E242 12-13, L8 MAGNET_STICKY: 757060's else (757060-7570EA: "+0x3C = 0"), r50_result_A 4-2 (e), E2) the weapon's mark
-		// cleared whichever armor wrote it. GGC_RA3_MAGNET_STICKY_OLD=1: only this armor's, as before
+		// CustomSageEngine (rules 4, E242 12-13, L8 MAGNET_STICKY: 757060's else (757060-7570EA: "+0x3C = 0"), r50_result_A 4-2 (e), E2) the weapon's mark
+		// cleared whichever armor wrote it. CSE_RA3_MAGNET_STICKY_OLD=1: only this armor's, as before
 		if (ra3StickyOn())
 		{
 			ra3MarkSet(unit, INVALID_ID, 0);    // (E253, MAGNET_MARK_WEAPON: the current weapon's, 757060's; =1 the object's)
@@ -504,7 +504,7 @@ void RA3MagneticEffectUpdate::ra3Release(Object *o)
 		proj->ra3MagnetRelease();
 		return;
 	}
-	// OpenCNC (rules 4, E253 12-14, MAGNET_MARK_WEAPON: 7AB430 -> 78B9B0 for INFANTRY / VEHICLE or not a projectile, R51C-72-3, E2 + E1)
+	// CustomSageEngine (rules 4, E253 12-14, MAGNET_MARK_WEAPON: 7AB430 -> 78B9B0 for INFANTRY / VEHICLE or not a projectile, R51C-72-3, E2 + E1)
 	// every weapon of its slots, the parked ones too, whose mark names this armor's owner (the others' kept); =1: the object's, below
 	if (RA3Weapon::ra3MagnetMarkWeaponOn())
 	{
@@ -520,10 +520,10 @@ Object *RA3MagneticEffectUpdate::ra3TurnedTo(const Object *unit)
 {
 	if (!unit || !ra3PullOn())
 		return nullptr;
-	// OpenCNC (rules 4, E242 12-13, L8 MAGNET_STICKY: 75A5D0, 75A5EB-75A679, E2) the mark read as the original's reader reads it: the shot
+	// CustomSageEngine (rules 4, E242 12-13, L8 MAGNET_STICKY: 75A5D0, 75A5EB-75A679, E2) the mark read as the original's reader reads it: the shot
 	// goes to the object it names while that object is there, its armor on or off, the mark's frame not looked at (it lasts till
 	// ra3StickyReadyCheck lets it go); found by its id, dead or alive (a sinking destroyer is shot at too, as the original's).
-	// GGC_RA3_MAGNET_STICKY_OLD=1: this frame or the last, while it is on
+	// CSE_RA3_MAGNET_STICKY_OLD=1: this frame or the last, while it is on
 	if (ra3StickyOn())
 	{
 		const ObjectID marked = ra3MarkGet(unit, nullptr);    // (E253, MAGNET_MARK_WEAPON: the firing weapon's, 75A5D0's; =1 the object's)
@@ -542,24 +542,24 @@ Object *RA3MagneticEffectUpdate::ra3TurnedTo(const Object *unit)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E242 12-13, L8 MAGNET_STICKY: 75A460 (75A460-75A4BF, r50_result_A 4-2 (d), E2): the Ready entry, with +0x3C set: the
+/** CustomSageEngine (rules 4, E242 12-13, L8 MAGNET_STICKY: 75A460 (75A460-75A4BF, r50_result_A 4-2 (d), E2): the Ready entry, with +0x3C set: the
 	owner MAGNETIZED (+0x9B bit 0, 216) -> kept; else the weapon's target (747130) there with IN_SHIELD_SPHERE (+0x94 bit 14, 174) -> kept;
 	else +0x3C = 0. R50-33 (t26, E3): one Ready entry a clip, at its head (the Reload over, the same frame into the PreFire); a clip's
 	shots go Fire -> CoolDown -> PreFire / Fire with the request there all along (6DC1F0), never Ready; with no request at the CoolDown's
 	end (or the Fire's, or a PreFire ended) it rests in Ready.) Ours at a shot of the current weapon (Object::fireCurrentWeapon, before
-	ra3TurnedTo; GGC_RA3_MAGNET_READY_OLD=1's way, else ra3WeaponIsReady: the entry found then, its test read then, at the shot's target): its CoolDown / Reload over at T
+	ra3TurnedTo; CSE_RA3_MAGNET_READY_OLD=1's way, else ra3WeaponIsReady: the entry found then, its test read then, at the shot's target): its CoolDown / Reload over at T
 	(getPossibleNextShotFrame) after the mark's frame and by now, its PreFire over, and either a full clip (the Reload's end: always an
-	entry) or this shot begun after T (its PreFire's start, or the shot itself: the weapon rested in Ready from T). GGC_RA3_MAGNET_MARK_WEAPON_OLD=1: the mark is
-	the object's (RA3WeaponStatuses turnedTo), read at the current weapon's shots, not the weapon's own +0x3C. GGC_RA3_MAGNET_STICKY_LOG=1:
+	entry) or this shot begun after T (its PreFire's start, or the shot itself: the weapon rested in Ready from T). CSE_RA3_MAGNET_MARK_WEAPON_OLD=1: the mark is
+	the object's (RA3WeaponStatuses turnedTo), read at the current weapon's shots, not the weapon's own +0x3C. CSE_RA3_MAGNET_STICKY_LOG=1:
 	a [magnetsticky] line at each entry found (prints only) */
 // (E253 12-14, MAGNET_MARK_WEAPON) with it on the mark is the weapon's own (ra3MarkGet / ra3MarkSet: the one entering Ready, our current one
-// at its shot), not the object's; GGC_RA3_MAGNET_MARK_WEAPON_OLD=1 as above. (E253, MAGNET_STEALTH_CLEAR) the target read as 747130
+// at its shot), not the object's; CSE_RA3_MAGNET_MARK_WEAPON_OLD=1 as above. (E253, MAGNET_STEALTH_CLEAR) the target read as 747130
 // reads it (ra3HiddenFromShooter)
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_MAGNET_READY_OLD=1, and where the weapons are not run by their set: at the shot, as before
+/// CSE_RA3_MAGNET_READY_OLD=1, and where the weapons are not run by their set: at the shot, as before
 Bool RA3MagneticEffectUpdate::ra3AskedWhenReady()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAGNET_READY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MAGNET_READY_OLD");
 	return ra3StickyOn() && RA3Weapon::ra3MagnetMarkWeaponOn() && RA3Weapon::ra3MachineOn() && Sage::isRedAlert3Family() && RA3TargetRecord::on() &&
 		!(old != nullptr && old[0] == '1');
 }
@@ -602,17 +602,17 @@ void RA3MagneticEffectUpdate::ra3StickyReadyCheck(Object *unit, const Object *ta
 	const Bool fullClip = w->getClipSize() > 0 && (Int)RA3Weapon::orNone(w).ra3ShownAmmo(now) == w->getClipSize();
 	if (!fullClip && begun <= ready)
 		return;
-	// OpenCNC (rules 4, E253 12-14, the fourth cycle's no. 3 MAGNET_STEALTH_CLEAR: R51-31 = R51C-31-1..3, 75A460 reads its target through 747130,
+	// CustomSageEngine (rules 4, E253 12-14, the fourth cycle's no. 3 MAGNET_STEALTH_CLEAR: R51-31 = R51C-31-1..3, 75A460 reads its target through 747130,
 	// none when the shooter has an AI and the target is stealthed and not detected (7185B0), E1: the Conscript at the Guardian in a Mirage
-	// field let go each clip, t50a) such a target keeps no mark: the mark goes unless the unit is MAGNETIZED. GGC_RA3_MAGNET_STEALTH_CLEAR_OLD=1:
+	// field let go each clip, t50a) such a target keeps no mark: the mark goes unless the unit is MAGNETIZED. CSE_RA3_MAGNET_STEALTH_CLEAR_OLD=1:
 	// the target as it is, as before
 	const Bool ra3Hidden = target != nullptr && ra3StealthClearOn() && ra3HiddenFromShooter(unit, target);
 	const Object *ra3Seen = ra3Hidden ? nullptr : target;
 	const Bool keep = RA3WeaponStatuses::isOn(unit, "MAGNETIZED") || (ra3Seen && RA3WeaponStatuses::isOn(ra3Seen, "IN_SHIELD_SPHERE"));
-	if (ra3Hidden && getenv("GGC_RA3_MAGNET_STICKY_LOG") != nullptr && getenv("GGC_RA3_MAGNET_STICKY_LOG")[0] == '1')
+	if (ra3Hidden && getenv("CSE_RA3_MAGNET_STICKY_LOG") != nullptr && getenv("CSE_RA3_MAGNET_STICKY_LOG")[0] == '1')
 		fprintf(stderr, "[magnetsticky] f%u %u %s: the target %u hidden from it (747130 none)\n", now, (unsigned)unit->getID(),
 			unit->getTemplate()->getName().str(), (unsigned)target->getID());
-	static const Bool s_log = getenv("GGC_RA3_MAGNET_STICKY_LOG") != nullptr && getenv("GGC_RA3_MAGNET_STICKY_LOG")[0] == '1';
+	static const Bool s_log = getenv("CSE_RA3_MAGNET_STICKY_LOG") != nullptr && getenv("CSE_RA3_MAGNET_STICKY_LOG")[0] == '1';
 	if (s_log)
 		fprintf(stderr, "[magnetsticky] f%u %u %s %s: Ready entered at f%u (%s; marked f%u -> %u): %s\n", now, (unsigned)unit->getID(),
 			unit->getTemplate()->getName().str(), w->getName().str(), ready, fullClip ? "its Reload over" : "rested", markedAt, (unsigned)marked,
@@ -741,8 +741,8 @@ UpdateSleepTime RA3MagneticEffectUpdate::ra3Update()
 		MemoryPoolObjectHolder hold(iter);
 		for (Object *o = iter->first(); o; o = iter->next())
 		{
-			// (7B9C60: BE8FCC, E1) nobody dead. GGC_RA3_MAGNET_DEAD_OLD=1: a dead one is drawn too, and let go the frame after
-			if (o == obj || ra3IsDrawn(o) || (o->isEffectivelyDead() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_MAGNET_DEAD_OLD"))))
+			// (7B9C60: BE8FCC, E1) nobody dead. CSE_RA3_MAGNET_DEAD_OLD=1: a dead one is drawn too, and let go the frame after
+			if (o == obj || ra3IsDrawn(o) || (o->isEffectivelyDead() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_MAGNET_DEAD_OLD"))))
 				continue;
 			if (d->m_filter.isSet() && !d->m_filter.matches(o, obj))
 				continue;
@@ -816,7 +816,7 @@ void RA3MagneticEffectUpdate::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 void RA3MagneticEffectUpdate::xfer( Xfer *xfer )
 {
-	XferVersion currentVersion = 2;	// OpenCNC (rules 4, E178 12-06) 2: on, the allies it protects
+	XferVersion currentVersion = 2;	// CustomSageEngine (rules 4, E178 12-06) 2: on, the allies it protects
 	XferVersion version = currentVersion;
 	xfer->xferVersion( &version, currentVersion );
 	UpdateModule::xfer( xfer );

@@ -454,7 +454,7 @@ void HRawAnimClass::Get_Translation(Vector3& trans, int pividx, float frame ) co
 	}
 
 //	int frame0 = (int)frame;
-	// OpenCNC E261: the key before the frame. Float_To_Long rounded to nearest in the 32-bit game (fistp) and truncates now, which extrapolated the first half of every frame
+	// CustomSageEngine E261: the key before the frame. Float_To_Long rounded to nearest in the 32-bit game (fistp) and truncates now, which extrapolated the first half of every frame
 	int frame0 = frame > 0.0f ? (int)frame : 0;
 
 	int frame1 = frame0 + 1;
@@ -513,7 +513,7 @@ void HRawAnimClass::Get_Translation(Vector3& trans, int pividx, float frame ) co
 void HRawAnimClass::Get_Orientation(Quaternion& q, int pividx,float frame) const
 {
 //	int frame0 = (int)frame;
-	// OpenCNC E261: the key before the frame. Float_To_Long rounded to nearest in the 32-bit game (fistp) and truncates now, which extrapolated the first half of every frame
+	// CustomSageEngine E261: the key before the frame. Float_To_Long rounded to nearest in the 32-bit game (fistp) and truncates now, which extrapolated the first half of every frame
 	int frame0 = frame > 0.0f ? (int)frame : 0;
 	int frame1 = frame0 + 1;
 
@@ -599,7 +599,7 @@ void HRawAnimClass::Get_Transform(Matrix3D& mtx, int pividx, float frame ) const
 //		return;
 //	}
 
-	// OpenCNC E261: the key before the frame. Float_To_Long rounded to nearest in the 32-bit game (fistp) and truncates now, which extrapolated the first half of every frame
+	// CustomSageEngine E261: the key before the frame. Float_To_Long rounded to nearest in the 32-bit game (fistp) and truncates now, which extrapolated the first half of every frame
 	int frame0 = frame > 0.0f ? (int)frame : 0;
 
 	int frame1 = frame0 + 1;

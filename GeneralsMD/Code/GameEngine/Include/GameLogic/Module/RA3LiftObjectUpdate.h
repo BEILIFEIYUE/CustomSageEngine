@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3LiftObjectUpdate.h -- OpenCNC (Red Alert 3, R5.10): Red Alert 3's LiftObjectUpdate (Yuriko's psychic crush). Her
+// RA3LiftObjectUpdate.h -- CustomSageEngine (Red Alert 3, R5.10): Red Alert 3's LiftObjectUpdate (Yuriko's psychic crush). Her
 // weapon's LiftObject effect (ActivateLiftObjectNugget) takes hold of its target for Lifetime, renewed by every shot:
 // held (it cannot move nor fire) and raised at LiftVelocity (a Red Alert 3 frame's, half of it each of ours), for at
 // most MaxTimeLifted; when she lets go it comes down as fast, unhurt (her SoftLandingWeapon's modifier: landing safely).
@@ -26,7 +26,7 @@
 // (P2, the ballistic flight: claude/P2 ballistic motion spec sec. 2) LiftVelocity each logic frame, up to MaxElevationFromGround; each
 // hold adds TimeIncrement to how long it is held (MaxTimeLifted at most: the original's counter); let go, it is thrown
 // with no velocity (PhysicsBehavior::ra3LaunchWithVelocity: straight down, turning to a random heading). Lifting one in
-// flight takes it out of its flight. GGC_RA3_BALLISTIC_OLD=1 (or GGC_RA3_LIFT_OLD=1): as before
+// flight takes it out of its flight. CSE_RA3_BALLISTIC_OLD=1 (or CSE_RA3_LIFT_OLD=1): as before
 //
 //   Behavior = RA3LiftObjectUpdate ModuleTag_RA3Lift
 //     LiftVelocity = 4
@@ -55,19 +55,19 @@ public:
 		ModelConditionFlagType m_condition = MODELCONDITION_INVALID;
 		WeaponObjectFilter m_filter;
 	};
-	Int m_linkId = 0;                   ///< OpenCNC (RAU 0x006E9D70, +8 LiftObjectLinkID)
+	Int m_linkId = 0;                   ///< CustomSageEngine (RAU 0x006E9D70, +8 LiftObjectLinkID)
 	Real m_liftVelocity = 4.0f;         ///< per Red Alert 3 frame
 	Real m_maxElevation = 200.0f;
 	UnsignedInt m_maxTimeLifted = 240;  ///< frames
 	Real m_timeIncrement = 0.0f;        ///< (P2) frames (Real) each hold adds
-	Bool m_crusherModifiesVelocity = TRUE; ///< OpenCNC (RAU +72 CrusherModifiesVelocity)
-	Real m_maxStructureShakeVelocity = 0.0f; ///< OpenCNC (RAU +28 MaxStructureShakeVelocity)
-	const WeaponTemplate *m_airplaneCrashWeapon = nullptr; ///< OpenCNC (RAU +32 AirplaneCrashWeapon)
-	const WeaponTemplate *m_softLandingWeapon = nullptr;   ///< OpenCNC (RAU +36 SoftLandingWeapon)
-	Real m_shakeIntensity = 0.0f;       ///< OpenCNC (RAU +48 ShakeIntensity)
-	Real m_shakeRadius = -1.0f;         ///< OpenCNC (RAU +52 ShakeRadius)
+	Bool m_crusherModifiesVelocity = TRUE; ///< CustomSageEngine (RAU +72 CrusherModifiesVelocity)
+	Real m_maxStructureShakeVelocity = 0.0f; ///< CustomSageEngine (RAU +28 MaxStructureShakeVelocity)
+	const WeaponTemplate *m_airplaneCrashWeapon = nullptr; ///< CustomSageEngine (RAU +32 AirplaneCrashWeapon)
+	const WeaponTemplate *m_softLandingWeapon = nullptr;   ///< CustomSageEngine (RAU +36 SoftLandingWeapon)
+	Real m_shakeIntensity = 0.0f;       ///< CustomSageEngine (RAU +48 ShakeIntensity)
+	Real m_shakeRadius = -1.0f;         ///< CustomSageEngine (RAU +52 ShakeRadius)
 	Real m_rotationSpeed = 1.0f;        ///< (Uprising +40 RotationSpeed) the most its draws for the turning come to
-	std::vector<ModelStateEntry> m_modelStates; ///< OpenCNC (RAU +64 ModelStateObjectFilters)
+	std::vector<ModelStateEntry> m_modelStates; ///< CustomSageEngine (RAU +64 ModelStateObjectFilters)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 	static void parseModelStateFilter(INI *ini, void *instance, void *store, const void *userData);
@@ -96,7 +96,7 @@ public:
 	Bool takeLifted(ObjectID id, Bool drop);
 	ObjectID getLifted() const { return m_victim; }
 	Int getLinkId() const { return getRA3LiftObjectUpdateModuleData()->m_linkId; }
-	/// OpenCNC (Empire Playtest-2 E4, IDA 0x007D6100 / JapanCommandoTech1.xml:577-591 AirborneKiller): TRUE while obj is an airborne
+	/// CustomSageEngine (Empire Playtest-2 E4, IDA 0x007D6100 / JapanCommandoTech1.xml:577-591 AirborneKiller): TRUE while obj is an airborne
 	/// target currently being pulled down into the ground by RA3LiftObjectUpdate (freezes AI & locomotor lift until crash detonation).
 	static Bool isCrashingAirborne(const Object *obj);
 

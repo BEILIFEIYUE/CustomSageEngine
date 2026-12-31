@@ -2,7 +2,7 @@
 //
 // Included by RA3Scripts.cpp, once, in front of executeSingleRA3Action, which asks runCheckedAction first. An action is
 // here when the check found ours to differ; the addresses are the original's handlers. The same name in Zero Hour's
-// ScriptActions.cpp means nothing here. GGC_RA3_SCRIPT_OPS_OLD=1: none of these, the versions of before the check.
+// ScriptActions.cpp means nothing here. CSE_RA3_SCRIPT_OPS_OLD=1: none of these, the versions of before the check.
 
 std::vector<Player *> playersOf(const RA3ScriptAction *a, Int index)
 {
@@ -59,7 +59,7 @@ void opTechtreeModifyBuildability(const RA3ScriptAction *a)
 /// 0x5A8C36 -> 0x580300: the place an object falls towards when it topples
 void opNamedSetToppleDirection(const RA3ScriptAction *a)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOPPLE_POINT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TOPPLE_POINT_OLD");
 	if (a->getNumParameters() < 2 || (old != nullptr && old[0] == '1') || Sage::tiberiumGame())
 		return;
 	const Object *u = resolveUnit(actStr(a, 0));
@@ -520,7 +520,7 @@ Waypoint *pathStartOfTeam(Team *team, const AsciiString &path)
 }
 
 /// 0x805640: every member's place in the team as it stands now, for the orders that keep the formation. 0x82C6F0, "as a team" without one: only that they
-/// have none; a place given before stays (0x820360 goes by it). GGC_RA3_TEAM_WAY_PLACES_OLD=1: it is taken away
+/// have none; a place given before stays (0x820360 goes by it). CSE_RA3_TEAM_WAY_PLACES_OLD=1: it is taken away
 void setTeamPlaces(const std::vector<Object *> &members, Bool keep)
 {
 	RA3GroupOrders::noteTeam(members);
@@ -738,10 +738,10 @@ void opNothing(const RA3ScriptAction *)
 
 // ---- commands of the units
 
-/// GGC_RA3_SCRIPT_COMMANDS_OLD=1: a script's command to attack on the way or to fetch does nothing, and an upgrade is not asked about
+/// CSE_RA3_SCRIPT_COMMANDS_OLD=1: a script's command to attack on the way or to fetch does nothing, and an upgrade is not asked about
 Bool scriptCommandsOn()
 {
-	return sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_COMMANDS_OLD"));
+	return sage2ScriptsOn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_COMMANDS_OLD"));
 }
 
 /// 0x78E430, E1: what its queue does not ask itself: a wall's upgrade not on a wreck; what it needs, but for a computer player without a skirmish AI
@@ -773,13 +773,13 @@ void carryOutCommand(Object *u, const RA3UIData::Command &rc, Object *target, co
 	}
 	else if (rc.type == "EVACUATE")
 	{
-		// GGC_RA3_JET_EVACUATE_OLD=1: any above the ground, not only one that flies (status 7)
-		const Bool flies = Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_JET_EVACUATE_OLD")) ? u->isAirborneTarget() : u->isAboveTerrain();
+		// CSE_RA3_JET_EVACUATE_OLD=1: any above the ground, not only one that flies (status 7)
+		const Bool flies = Sage::isRedAlert3Family() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_JET_EVACUATE_OLD")) ? u->isAirborneTarget() : u->isAboveTerrain();
 		if (ai && u->isKindOf(KINDOF_AIRCRAFT) && flies)
 		{
 			Coord3D below = *u->getPosition();
-			// (7904E0's EVACUATE: 85FA40, E1 + E2) onto the uppermost layer under it, as the player's. GGC_RA3_SCRIPT_EVAC_LAYER_OLD=1: the ground's
-			const Bool onLayer = Sage::isRedAlert3Family() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_EVAC_LAYER_OLD"));
+			// (7904E0's EVACUATE: 85FA40, E1 + E2) onto the uppermost layer under it, as the player's. CSE_RA3_SCRIPT_EVAC_LAYER_OLD=1: the ground's
+			const Bool onLayer = Sage::isRedAlert3Family() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_EVAC_LAYER_OLD"));
 			below.z = onLayer ? TheTerrainLogic->getLayerHeight(below.x, below.y, TheTerrainLogic->getHighestLayerForDestination(&below))
 				: TheTerrainLogic->getGroundHeight(below.x, below.y);
 			ai->aiMoveToAndEvacuate(&below, CMD_FROM_SCRIPT);
@@ -921,7 +921,7 @@ Bool nameTaken(const AsciiString &name)
 	return holder != nullptr && !holder->isEffectivelyDead();
 }
 
-/// 0x597690: what a script made has the name as it is written. GGC_RA3_SCRIPT_NAMES_OLD=1: without the player in front of it, and a reference too
+/// 0x597690: what a script made has the name as it is written. CSE_RA3_SCRIPT_NAMES_OLD=1: without the player in front of it, and a reference too
 void nameMadeObject(const AsciiString &name, Object *obj)
 {
 	if (exactNames())
@@ -1011,8 +1011,8 @@ void opTeamCommandOnNamed(const RA3ScriptAction *a)
 
 // ---- into containers at once
 
-/// GGC_RA3_SCRIPT_SETTLE_OLD=1: who is put into something at once stays idle there, and nothing is done with what holds nobody
-Bool settleOn() { return sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SETTLE_OLD")); }
+/// CSE_RA3_SCRIPT_SETTLE_OLD=1: who is put into something at once stays idle there, and nothing is done with what holds nobody
+Bool settleOn() { return sage2ScriptsOn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_SETTLE_OLD")); }
 
 /// (0x572D80) command 82 from the script, root state 77: whoever was put into something looks for targets from there
 void settleInside(Object *passenger)
@@ -1190,14 +1190,14 @@ void defectAsTeam(const std::vector<Object *> &members, Player *player, Bool alo
 
 /** 0x597EA0: when another player's team takes them, they are his first, as with TEAM_TRANSFER_TO_PLAYER (0x853E90: their passengers too, and they stop);
 	* then all go into the team but who is inside a HORDE. The team they come to is active from then on (and runs its own scripts, if it is new).
-	* GGC_RA3_SCRIPT_MERGE_OWNER_OLD=1: into the team at once, whoever they are */
+	* CSE_RA3_SCRIPT_MERGE_OWNER_OLD=1: into the team at once, whoever they are */
 void opTeamMerge(const RA3ScriptAction *a)
 {
 	Team *to = resolveTeam(actStr(a, 1), TRUE);
 	Team *from = resolveTeam(actStr(a, 0));
 	if (!from || !to || from == to)
 		return;
-	const Bool original = sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_MERGE_OWNER_OLD"));
+	const Bool original = sage2ScriptsOn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_MERGE_OWNER_OLD"));
 	const std::vector<Object *> members = membersOf(from);
 	Player *taker = to->getControllingPlayer();
 	if (original && taker && taker != from->getControllingPlayer() && taker->getDefaultTeam())
@@ -1468,7 +1468,7 @@ void defectAsTeam(const std::vector<Object *> &members, Player *player, Bool alo
 
 void opTeamTransferToPlayer(const RA3ScriptAction *a);
 
-/// 0x584790: a name for several: the first. GGC_RA3_SCRIPT_MOSTUSED_OLD=1: only the team changes, and they stop
+/// 0x584790: a name for several: the first. CSE_RA3_SCRIPT_MOSTUSED_OLD=1: only the team changes, and they stop
 void opTeamDefects(const RA3ScriptAction *a)
 {
 	if (!mostUsedOn() || !TheGlobalData->m_ra3Only)
@@ -1736,13 +1736,13 @@ void opTeamTransferToPlayer(const RA3ScriptAction *a)
 void playerTransferAsBefore(Player *from, Player *to);		// RA3ScriptsOldActions.inl
 
 /** 0x583910: one player's things, finished upgrades and money go to the other (0x852670, RA3Player::transferAssetsFromThat, which has its own switches).
-	* GGC_RA3_SCRIPT_TRANSFER_OLD=1: the upgrades first, no queue is given up, the money as it is */
+	* CSE_RA3_SCRIPT_TRANSFER_OLD=1: the upgrades first, no queue is given up, the money as it is */
 void opPlayerTransfer(const RA3ScriptAction *a)
 {
 	Player *from = resolvePlayer(actStr(a, 0)), *to = resolvePlayer(actStr(a, 1));
 	if (!from || !to || (!opParityOn() && from == to) || !to->getDefaultTeam())
 		return;
-	if (sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_TRANSFER_OLD")))
+	if (sage2ScriptsOn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_TRANSFER_OLD")))
 	{
 		const ScriptMoney scope;
 		RA3Player::of(to)->transferAssetsFromThat(from);
@@ -1856,10 +1856,10 @@ Bool keepsFormation(const Object *obj)
 }
 
 /// (0x82C830, before a sequential script is put behind a team: 0x59A9C0, 0x59E310) its whole group stops, with those inside what it has and what
-/// its carriers sent out. GGC_RA3_SEQUENCE_STOP_OLD=1: its members alone, as before
+/// its carriers sent out. CSE_RA3_SEQUENCE_STOP_OLD=1: its members alone, as before
 Bool wholeGroupStops()
 {
-	return sage2ScriptsOn() && RA3GroupOrders::stopsOwn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SEQUENCE_STOP_OLD"));
+	return sage2ScriptsOn() && RA3GroupOrders::stopsOwn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_SEQUENCE_STOP_OLD"));
 }
 
 void stopTeam(Team *team)
@@ -1870,14 +1870,14 @@ void stopTeam(Team *team)
 		idleTeam(team);
 }
 
-/// (0x83CA00) the dead are no part of a team's middle. GGC_RA3_TEAM_MIDDLE_OLD=1: they are, as before
+/// (0x83CA00) the dead are no part of a team's middle. CSE_RA3_TEAM_MIDDLE_OLD=1: they are, as before
 Bool countsForMiddle(const Object *member)
 {
-	return (!member->isEffectivelyDead() && !member->isDestroyed()) || !sage2ScriptsOn() || !scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_TEAM_MIDDLE_OLD"));
+	return (!member->isEffectivelyDead() && !member->isDestroyed()) || !sage2ScriptsOn() || !scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_TEAM_MIDDLE_OLD"));
 }
 
 /// 0x57A080: to the team's home, or its middle when the map gives it none (0x83DC20); more than one as they stand, when they can
-/// GGC_RA3_TEAMMOVE_OLD=1: nothing
+/// CSE_RA3_TEAMMOVE_OLD=1: nothing
 void opMoveTeamHome(const RA3ScriptAction *a)
 {
 	Team *team = resolveTeam(actStr(a, 0));
@@ -2763,18 +2763,18 @@ void opExitBuilding(const RA3ScriptAction *a)
 }
 
 /** 0x57A270, 0x82CFC0: those that carry somebody let them out, a building too that has no AI; it is the script that says so.
-	* GGC_RA3_SCRIPT_EXITALL_OLD=1: nothing, as before. GGC_RA3_EXITALL_BUILDINGS_OLD=1: not the buildings without an AI. GGC_RA3_EXITALL_SOURCE_OLD=1:
+	* CSE_RA3_SCRIPT_EXITALL_OLD=1: nothing, as before. CSE_RA3_EXITALL_BUILDINGS_OLD=1: not the buildings without an AI. CSE_RA3_EXITALL_SOURCE_OLD=1:
 	* as if the player had */
 void opTeamExitAll(const RA3ScriptAction *a)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_EXITALL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SCRIPT_EXITALL_OLD");
 	if (!RA3GroupOrders::evacuatesOwn() || (old != nullptr && old[0] == '1'))
 		return;
 	const Bool ra3 = sage2ScriptsOn();
 	std::vector<ObjectID> ids;
-	for (const Object *m : commandableMembers(resolveTeam(actStr(a, 0)), ra3 && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_EXITALL_BUILDINGS_OLD"))))
+	for (const Object *m : commandableMembers(resolveTeam(actStr(a, 0)), ra3 && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_EXITALL_BUILDINGS_OLD"))))
 		ids.push_back(m->getID());
-	RA3GroupOrders::evacuate(ids, ra3 && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_EXITALL_SOURCE_OLD")) ? CMD_FROM_SCRIPT : CMD_FROM_PLAYER);
+	RA3GroupOrders::evacuate(ids, ra3 && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_EXITALL_SOURCE_OLD")) ? CMD_FROM_SCRIPT : CMD_FROM_PLAYER);
 }
 
 void orderUnitOrSquadExit(Object *unit)
@@ -2875,10 +2875,10 @@ void sell(Object *building)
 		TheBuildAssistant->sellObject(building);
 }
 
-/// 0x5834B0: each of a player's buildings (his set 10, by their numbers) that is alive. GGC_RA3_SCRIPT_SELL_OLD=1: every STRUCTURE of his on the map
+/// 0x5834B0: each of a player's buildings (his set 10, by their numbers) that is alive. CSE_RA3_SCRIPT_SELL_OLD=1: every STRUCTURE of his on the map
 void opSellEverything(const RA3ScriptAction *a)
 {
-	const Bool fromHisSet = sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SELL_OLD"));
+	const Bool fromHisSet = sage2ScriptsOn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_SELL_OLD"));
 	for (const Player *p : playersOf(a, 0))
 	{
 		if (!fromHisSet)
@@ -3425,11 +3425,11 @@ void opSetUnitReference(const RA3ScriptAction *a)
 
 // ---- reinforcements
 
-/// REINFORCE_PLACE: where 0x58D8E0 puts them. GGC_RA3_REINFORCE_PLACE_OLD=1: on the ground, under a bridge too, each looked for from its row's place
+/// REINFORCE_PLACE: where 0x58D8E0 puts them. CSE_RA3_REINFORCE_PLACE_OLD=1: on the ground, under a bridge too, each looked for from its row's place
 /// and keeping none
 Bool reinforcePlaceOn()
 {
-	return sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_REINFORCE_PLACE_OLD"));
+	return sage2ScriptsOn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_REINFORCE_PLACE_OLD"));
 }
 
 /// (the terrain's +28, 0x5C64C0) the height of the uppermost layer under a place: a bridge's deck, else the ground
@@ -3539,7 +3539,7 @@ void fillTeamsTransports(Team *team, const Object *notThis)
 /** 0x58D8E0: one more of a map's team, at the place or at the waypoint the team comes in at: its units in rows along the x axis, a row for each
 	* entry, 2 1/4 of its radius apart, the next row two radii of the last one behind it. Round a building each at the nearest place it may stand
 	* (0x691120), which it keeps for itself (0x6DD230); the next one's is looked for beside the one just found. No price is noted: they were not
-	* bought (GGC_RA3_REINFORCE_PRICE_OLD=1: it is, as before). Each gets its entry's upgrades (0x790A20) and rank (0x75D670). If it came in elsewhere it goes to the place as a team (0x833E80) */
+	* bought (CSE_RA3_REINFORCE_PRICE_OLD=1: it is, as before). Each gets its entry's upgrades (0x790A20) and rank (0x75D670). If it came in elsewhere it goes to the place as a team (0x833E80) */
 void createReinforcements(const AsciiString &teamName, const Coord3D &place, Bool atBuilding)
 {
 	const TeamPrototype *proto = resolveTeamPrototype(teamName);
@@ -3574,7 +3574,7 @@ void createReinforcements(const AsciiString &teamName, const Coord3D &place, Boo
 			if (unit == nullptr)
 				continue;
 			if (RA3ObjectExtension::purchasePriceOn() && unit->getControllingPlayer() &&
-				!(sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_REINFORCE_PRICE_OLD"))))
+				!(sage2ScriptsOn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_REINFORCE_PRICE_OLD"))))
 				RA3ObjectExtension::setPurchasePrice(unit, static_cast<Real>(kind->calcCostToBuild(unit->getControllingPlayer())));
 			Coord3D at = { from.x + 2.25f * static_cast<Real>(k) * roomOf(unit), row, from.z };
 			if (reinforcePlaceOn())
@@ -3615,16 +3615,16 @@ void createReinforcements(const AsciiString &teamName, const Coord3D &place, Boo
 		if (TeamOrder group{members})
 			RA3GroupOrders::send(members, place, FALSE, CMD_FROM_SCRIPT);
 	}
-	else		// GGC_RA3_TEAMMOVE_OLD=1: each to the very place
+	else		// CSE_RA3_TEAMMOVE_OLD=1: each to the very place
 		for (Object *unit : members)
 			if (AIUpdateInterface *ai = unit->getAIUpdateInterface())
 				ai->aiMoveToPosition(&place, CMD_FROM_SCRIPT);
 }
 
-/// 5A2B40's two cases of it: at a waypoint; where a unit is. GGC_RA3_SCRIPT_REINFORCE_OLD=1: as before 12-25 (nobody gets into the transport)
+/// 5A2B40's two cases of it: at a waypoint; where a unit is. CSE_RA3_SCRIPT_REINFORCE_OLD=1: as before 12-25 (nobody gets into the transport)
 void opReinforce(const RA3ScriptAction *a, Bool atUnit)
 {
-	if (!sage2ScriptsOn() || !scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_REINFORCE_OLD")))
+	if (!sage2ScriptsOn() || !scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_REINFORCE_OLD")))
 	{
 		executeOldAction(a, nullptr);
 		return;
@@ -3843,18 +3843,18 @@ void opObjective(const RA3ScriptAction *a, Int status)
 }
 
 /** 0x57B670, 0x57B6B0: the interface is told (0x577700 with the radar or without, 0x577760), and what stands behind a building is not drawn
-	* through it meanwhile; afterwards it is, whatever it was before (the display's +312). GGC_RA3_SCRIPT_VIEW_OLD=1: it stays as it is */
+	* through it meanwhile; afterwards it is, whatever it was before (the display's +312). CSE_RA3_SCRIPT_VIEW_OLD=1: it stays as it is */
 void opLetterbox(Bool on, Bool withRadar)
 {
 	RA3Tutorial::setLetterbox(on, withRadar);
-	if (sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_VIEW_OLD")))
+	if (sage2ScriptsOn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_VIEW_OLD")))
 		TheGameLogic->setShowBehindBuildingMarkers(!on);
 }
 
-/// 0x573480: to a waypoint; a camera of that name is not asked for. (0x5ECF00) GGC_RA3_SCRIPT_VIEW_OLD=1: a camera first
+/// 0x573480: to a waypoint; a camera of that name is not asked for. (0x5ECF00) CSE_RA3_SCRIPT_VIEW_OLD=1: a camera first
 void opResetCamera(const RA3ScriptAction *a)
 {
-	if (!sage2ScriptsOn() || !scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_VIEW_OLD")))
+	if (!sage2ScriptsOn() || !scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_VIEW_OLD")))
 	{
 		executeOldAction(a, nullptr);
 		return;
@@ -3894,8 +3894,8 @@ void opDeselect(const RA3ScriptAction *a)
 
 // ---- a unit told what to do by its name
 
-/// GGC_RA3_SCRIPT_NAMED_ORDER_OLD=1: a unit told to go stays in its group, and the details that came with it (12-25)
-Bool namedOrdersOn() { return sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_NAMED_ORDER_OLD")); }
+/// CSE_RA3_SCRIPT_NAMED_ORDER_OLD=1: a unit told to go stays in its group, and the details that came with it (12-25)
+Bool namedOrdersOn() { return sage2ScriptsOn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_NAMED_ORDER_OLD")); }
 
 /// one that is there and can be told something, with where it is told to go
 struct NamedOrder
@@ -3999,10 +3999,10 @@ void opNamedFollowPath(const RA3ScriptAction *a, Bool exactly)
 }
 
 /// 0x58FB70: command 25, without saying out of what: he leaves through its exit in the frames that follow (755E20, root state 38).
-/// GGC_RA3_SCRIPT_EXIT_OLD=1: he is out at once
+/// CSE_RA3_SCRIPT_EXIT_OLD=1: he is out at once
 void opNamedExit(const RA3ScriptAction *a)
 {
-	if (!sage2ScriptsOn() || !scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_EXIT_OLD")))
+	if (!sage2ScriptsOn() || !scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_EXIT_OLD")))
 	{
 		executeOldAction(a, nullptr);
 		return;
@@ -4221,8 +4221,8 @@ void opBasePower(const RA3ScriptAction *a)
 		Int &has = state().playerBasePower[p->getPlayerIndex()];
 		if (p->getEnergy() == nullptr || (namedOrdersOn() && has == wanted))
 			continue;
-		// (0x84C6D0, 0x8490B0, E1) what is new of it in one step: no moment without the old one. GGC_RA3_BASE_POWER_ONCE_OLD=1: off, then on
-		if (sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_BASE_POWER_ONCE_OLD")))
+		// (0x84C6D0, 0x8490B0, E1) what is new of it in one step: no moment without the old one. CSE_RA3_BASE_POWER_ONCE_OLD=1: off, then on
+		if (sage2ScriptsOn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_BASE_POWER_ONCE_OLD")))
 		{
 			p->getEnergy()->adjustPower(std::abs(wanted - has), wanted > has);
 			has = wanted;
@@ -4255,7 +4255,7 @@ void tellPowerModules(const std::string &power, Bool held)
 }
 
 /// 0x584FA0, 0x841D40, 0x84D670: a power is on one of the player's two lists, or on none. A word that is none of the three does nothing.
-/// GGC_RA3_POWER_WORD_HOLD_OLD=1: its modules hear nothing of it
+/// CSE_RA3_POWER_WORD_HOLD_OLD=1: its modules hear nothing of it
 void opPowerAvailability(const RA3ScriptAction *a)
 {
 	static const struct { const char *word; Int code; } s_words[] = {
@@ -4266,7 +4266,7 @@ void opPowerAvailability(const RA3ScriptAction *a)
 			for (const Player *p : playersOf(a, 0))
 			{
 				state().specialPowerAvail[p->getPlayerIndex()][power] = known.code;
-				if (sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_POWER_WORD_HOLD_OLD")))
+				if (sage2ScriptsOn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_POWER_WORD_HOLD_OLD")))
 					tellPowerModules(power, known.code != POWER_AVAIL_AVAILABLE);
 			}
 }
@@ -4303,7 +4303,7 @@ Int drawn(Int low, Int high)
 	return low < high ? GameLogicRandomValue(low, high) : low;
 }
 
-/// GGC_RA3_SCRIPT_COUNTER_OLD=1: as before
+/// CSE_RA3_SCRIPT_COUNTER_OLD=1: as before
 Bool byOlderCounters(const RA3ScriptAction *a)
 {
 	if (countersOn())
@@ -5895,7 +5895,7 @@ Bool runCheckedAction(const RA3ScriptAction *a)
 {
 	if (!opsOn())
 		return FALSE;
-	// GGC_RA3_SCRIPT_SEQ_OLD=1: the older sequences are told by the older action what to wait for
+	// CSE_RA3_SCRIPT_SEQ_OLD=1: the older sequences are told by the older action what to wait for
 	static const std::set<std::string> s_waitedFor = {
 		"MOVE_NAMED_UNIT_TO", "ATTACK_MOVE_NAMED_UNIT_TO", "NAMED_STOP", "NAMED_FOLLOW_WAYPOINTS", "NAMED_FOLLOW_WAYPOINTS_EXACT",
 		"NAMED_EXIT_BUILDING", "UNIT_IDLE_FOR_FRAMECOUNT", "UNIT_IDLE_FOR_SECONDS", "TEAM_IDLE_FOR_FRAMECOUNT", "TEAM_IDLE_FOR_SECONDS",

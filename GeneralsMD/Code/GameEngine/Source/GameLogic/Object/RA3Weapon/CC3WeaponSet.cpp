@@ -134,7 +134,7 @@ Bool cc3ImmobileLineOfSightPasses(const Object *source, const Object *victim)
 {
 	if (!isActive())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_WEAPON_TARGET_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_WEAPON_TARGET_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 

@@ -1,6 +1,6 @@
--- tests/shell/theater.lua -- OpenCNC (R7.8 (3)): the Replay Theater, in a window:
+-- tests/shell/theater.lua -- CustomSageEngine (R7.8 (3)): the Replay Theater, in a window:
 --
---   generalszh.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/theater
+--   customsageengine.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/theater
 --
 -- (after tests/shell/replay.lua, which keeps the replay REPLAY). With the mouse: PROFILES > Replay Theater: the replays
 -- on file (REPLAYS ON FILE), REPLAY among them; a copy of the last game's replay (DOOMED, game.saveReplay: what this test

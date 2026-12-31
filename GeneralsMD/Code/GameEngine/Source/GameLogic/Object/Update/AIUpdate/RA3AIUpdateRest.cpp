@@ -42,10 +42,10 @@ static Bool asRedAlert3( const char *old )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (76C560) the dead are idle, and so is one without a state. GGC_RA3_IDLE_DEAD_OLD=1: the dead by their state, as before
+/// (76C560) the dead are idle, and so is one without a state. CSE_RA3_IDLE_DEAD_OLD=1: the dead by their state, as before
 Bool RA3AIUpdateInterface::isIdle() const
 {
-	if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_IDLE_DEAD_OLD") ) && getObject()->isEffectivelyDead())
+	if (asRedAlert3( CSE_LOGIC_ENV("CSE_RA3_IDLE_DEAD_OLD") ) && getObject()->isEffectivelyDead())
 		return TRUE;
 	const AIStateMachine *machine = getStateMachine();
 	return machine->aiStateTypeOf( machine->getCurrentStateID() ) == AI_IDLE || machine->isInIdleState();
@@ -57,12 +57,12 @@ Bool RA3AIUpdateInterface::isAttacking() const
 	return getStateMachine()->isInAttackState();
 }
 
-/// (6D9540, 7F0300, 601780) its state or its temporary state is busy. GGC_RA3_BUSY_TEMP_OLD=1: its state alone, as before
+/// (6D9540, 7F0300, 601780) its state or its temporary state is busy. CSE_RA3_BUSY_TEMP_OLD=1: its state alone, as before
 Bool RA3AIUpdateInterface::isBusy() const
 {
 	const AIStateMachine *machine = getStateMachine();
 	const StateID temporary = machine->getTemporaryState();
-	if (temporary != INVALID_STATE_ID && machine->aiStateTypeOf( temporary ) == AI_BUSY && asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_BUSY_TEMP_OLD") ))
+	if (temporary != INVALID_STATE_ID && machine->aiStateTypeOf( temporary ) == AI_BUSY && asRedAlert3( CSE_LOGIC_ENV("CSE_RA3_BUSY_TEMP_OLD") ))
 		return TRUE;
 	return getStateMachine()->isInBusyState();
 }
@@ -76,10 +76,10 @@ Bool RA3AIUpdateInterface::isClearingMines() const
 }
 
 /// (6F0380) what it is on its way into: its goal, in the states 15, 24, 25, 43, 47, 50 and 54 (the temporary one first) or with the
-/// status ENTERING_GOAL (97). GGC_RA3_ENTER_TARGET_OLD=1: 15 and 24 alone, as before
+/// status ENTERING_GOAL (97). CSE_RA3_ENTER_TARGET_OLD=1: 15 and 24 alone, as before
 Object *RA3AIUpdateInterface::getEnterTarget()
 {
-	if (RA3StateMachine::usedFor( getObject() ) && asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_ENTER_TARGET_OLD") ))
+	if (RA3StateMachine::usedFor( getObject() ) && asRedAlert3( CSE_LOGIC_ENV("CSE_RA3_ENTER_TARGET_OLD") ))
 	{
 		AIStateMachine *machine = getStateMachine();
 		if (machine == nullptr)
@@ -136,7 +136,7 @@ void RA3AIUpdateInterface::ra3ForgetLastTarget()
 /// (717480 with no target -> 6F8A20, E1) the weapons on its turrets count their shots at one target (741F10) from none again
 void RA3AIUpdateInterface::ra3ForgetShots()
 {
-	if (!RA3TargetRecord::on() || !ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_SHOTS_FORGOTTEN_OLD") ))
+	if (!RA3TargetRecord::on() || !ra3PathRuleOn( CSE_LOGIC_ENV("CSE_RA3_SHOTS_FORGOTTEN_OLD") ))
 		return;
 	for (Int slot = 0; slot < getObject()->getWeaponSlotCount(); ++slot)
 	{
@@ -177,10 +177,10 @@ void RA3AIUpdateInterface::setCurrentVictim( const Object *victim )
 		wakeUpNow();
 }
 
-/// (6FC780) the dead have none. GGC_RA3_DEAD_VICTIM_OLD=1: they keep it, as before
+/// (6FC780) the dead have none. CSE_RA3_DEAD_VICTIM_OLD=1: they keep it, as before
 Object *RA3AIUpdateInterface::getCurrentVictim() const
 {
-	if (getObject()->isEffectivelyDead() && asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_DEAD_VICTIM_OLD") ))
+	if (getObject()->isEffectivelyDead() && asRedAlert3( CSE_LOGIC_ENV("CSE_RA3_DEAD_VICTIM_OLD") ))
 		return nullptr;
 	if (RA3TargetRecord::on())
 	{
@@ -212,10 +212,10 @@ void RA3AIUpdateInterface::setAttitude( AttitudeType attitude )
 
 /// asleep or not is all there is of an attitude (AI+258: 722700 writes -2, 722730 and 7AF220 write 0; 837E90, 755AF0 and 7D9F10
 /// ask only for -2). The team's and the map's aggressiveness does not reach the unit, nor does its stance (7640F0). HOLD_FIRE
-/// answers PASSIVE: it takes no target by itself (836840, 7FE520). GGC_RA3_ATTITUDE_OLD=1: Zero Hour's five moods, as before
+/// answers PASSIVE: it takes no target by itself (836840, 7FE520). CSE_RA3_ATTITUDE_OLD=1: Zero Hour's five moods, as before
 AttitudeType RA3AIUpdateInterface::getAttitude() const
 {
-	if (asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_ATTITUDE_OLD") ))
+	if (asRedAlert3( CSE_LOGIC_ENV("CSE_RA3_ATTITUDE_OLD") ))
 		return m_ra3Asleep ? ATTITUDE_SLEEP : isHoldFireStance() ? ATTITUDE_PASSIVE : ATTITUDE_NORMAL;
 	return m_attitude;
 }
@@ -247,12 +247,12 @@ UnsignedInt RA3AIUpdateInterface::getMoodMatrixValue() const
 }
 
 /** the engine's question, by what a unit of Red Alert 3's has: its stance (HOLD_FIRE takes nothing by itself: 836840) and whether it sleeps (AI+600,
-	-2). There are no moods (getAttitude). GGC_RA3_ATTITUDE_OLD=1, and Command & Conquer 3's games: ra3OldMoodAdjustment */
+	-2). There are no moods (getAttitude). CSE_RA3_ATTITUDE_OLD=1, and Command & Conquer 3's games: ra3OldMoodAdjustment */
 UnsignedInt RA3AIUpdateInterface::getMoodMatrixActionAdjustment( MoodMatrixAction action ) const
 {
 	const Object *me = getObject();
 	const Player *player = me->getControllingPlayer();
-	if (!asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_ATTITUDE_OLD") ) || !TheGlobalData->m_ra3Only || player == nullptr || getStateMachine() == nullptr)
+	if (!asRedAlert3( CSE_LOGIC_ENV("CSE_RA3_ATTITUDE_OLD") ) || !TheGlobalData->m_ra3Only || player == nullptr || getStateMachine() == nullptr)
 		return ra3OldMoodAdjustment( action );
 	// (a squad's member not shown on its own goes by its squad)
 	if (me->isKindOf( KINDOF_INFANTRY ) && me->isKindOf( KINDOF_IGNORED_IN_GUI ))

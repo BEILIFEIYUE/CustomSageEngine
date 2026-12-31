@@ -64,7 +64,7 @@ UnsignedInt countWithoutMembers( const ContainedItemsList &list )
 /// 653F7A, 649589)
 void markInside( Object *obj, Bool in )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_GAMEDATA_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_GAMEDATA_OLD");
 	if (obj != nullptr && !( Sage::tiberiumGame() && old != nullptr && old[0] == '1' ))
 		RA3WeaponStatuses::setByEngine( obj, "INSIDE_GARRISON", in );
 }

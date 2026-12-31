@@ -71,7 +71,7 @@
 
 #include "Common/Debug.h"
 #include "Common/Errors.h"
-#include "ggc_memory.h"
+#include "cse_memory.h"
 
 // MACROS //////////////////////////////////////////////////////////////////
 
@@ -226,7 +226,7 @@ class DynamicMemoryAllocator;
 // TYPE DEFINES ///////////////////////////////////////////////////////////////
 
 /*
-	TheSuperHackers @refactor 2026-10-17 The memory pool subsystem lives behind ggc_memory.h.
+	TheSuperHackers @refactor 2026-10-17 The memory pool subsystem lives behind cse_memory.h.
 	As of the C++ pool, the implementation is GgcMemory.cpp (one lock and one free list
 	per pool). The classes below are thin, data-free views over those pools, so the
 	engine keeps its old API:
@@ -275,7 +275,7 @@ public:
 	/// allocate a block from this pool. (don't call directly; use allocateBlock() macro)
 	void *allocateBlockImplementation(DECLARE_LITERALSTRING_ARG1)
 	{
-		void *p = ggc_pool_alloc(handle(), 1);
+		void *p = cse_pool_alloc(handle(), 1);
 		if (p == nullptr)
 			throw ERROR_OUT_OF_MEMORY;
 		return p;
@@ -284,37 +284,37 @@ public:
 	/// same as allocateBlockImplementation, but memory returned is not zeroed
 	void *allocateBlockDoNotZeroImplementation(DECLARE_LITERALSTRING_ARG1)
 	{
-		void *p = ggc_pool_alloc(handle(), 0);
+		void *p = cse_pool_alloc(handle(), 0);
 		if (p == nullptr)
 			throw ERROR_OUT_OF_MEMORY;
 		return p;
 	}
 
 	/// free the block. it is OK to pass null.
-	void freeBlock(void *pMem) { ggc_pool_free(handle(), pMem); }
+	void freeBlock(void *pMem) { cse_pool_free(handle(), pMem); }
 
 	/// return the factory that created (and thus owns) this pool.
 	MemoryPoolFactory *getOwningFactory();
 
-	const char *getPoolName() const { return ggc_pool_name(handle()); }
-	Int getAllocationSize() const { return ggc_pool_block_size(handle()); }
-	Int getFreeBlockCount() const { GgcPoolStats s; ggc_pool_stats(handle(), &s); return s.total - s.used; }
-	Int getUsedBlockCount() const { return ggc_pool_used(handle()); }
-	Int getTotalBlockCount() const { GgcPoolStats s; ggc_pool_stats(handle(), &s); return s.total; }
-	Int getPeakBlockCount() const { GgcPoolStats s; ggc_pool_stats(handle(), &s); return s.peak; }
-	Int getInitialBlockCount() const { GgcPoolStats s; ggc_pool_stats(handle(), &s); return s.initial; }
-	Int getOverflowBlockCount() const { GgcPoolStats s; ggc_pool_stats(handle(), &s); return s.overflow; }
-	Int countBlobsInPool() const { GgcPoolStats s; ggc_pool_stats(handle(), &s); return s.blobs; }
+	const char *getPoolName() const { return cse_pool_name(handle()); }
+	Int getAllocationSize() const { return cse_pool_block_size(handle()); }
+	Int getFreeBlockCount() const { GgcPoolStats s; cse_pool_stats(handle(), &s); return s.total - s.used; }
+	Int getUsedBlockCount() const { return cse_pool_used(handle()); }
+	Int getTotalBlockCount() const { GgcPoolStats s; cse_pool_stats(handle(), &s); return s.total; }
+	Int getPeakBlockCount() const { GgcPoolStats s; cse_pool_stats(handle(), &s); return s.peak; }
+	Int getInitialBlockCount() const { GgcPoolStats s; cse_pool_stats(handle(), &s); return s.initial; }
+	Int getOverflowBlockCount() const { GgcPoolStats s; cse_pool_stats(handle(), &s); return s.overflow; }
+	Int countBlobsInPool() const { GgcPoolStats s; cse_pool_stats(handle(), &s); return s.blobs; }
 
 	/// if this pool has any empty blobs, return them to the system. returns the bytes released.
-	Int releaseEmpties() { return ggc_pool_release_empties(handle()); }
+	Int releaseEmpties() { return cse_pool_release_empties(handle()); }
 
 	/// destroy all blocks and blobs in this pool, then re-create the initial blob.
-	void reset() { ggc_pool_reset(handle()); }
+	void reset() { cse_pool_reset(handle()); }
 
 	#ifdef MEMORYPOOL_DEBUG
 		/// return true iff this block was allocated by this pool.
-		Bool debugIsBlockInPool(void *pBlock) { return ggc_pool_owns(handle(), pBlock) != 0; }
+		Bool debugIsBlockInPool(void *pBlock) { return cse_pool_owns(handle(), pBlock) != 0; }
 		const char *debugGetBlockTagString(void *pBlock) { return ""; }
 		void debugMemoryVerifyPool() { }
 		Int debugPoolReportLeaks(const char *owner);
@@ -341,7 +341,7 @@ public:
 	/// allocate bytes. (don't call directly; use allocateBytes() macro). memory is zeroed.
 	void *allocateBytesImplementation(Int numBytes DECLARE_LITERALSTRING_ARG2)
 	{
-		void *p = ggc_dma_alloc(numBytes < 0 ? 0 : (size_t)numBytes, 1);
+		void *p = cse_dma_alloc(numBytes < 0 ? 0 : (size_t)numBytes, 1);
 		if (p == nullptr)
 			throw ERROR_OUT_OF_MEMORY;
 		return p;
@@ -350,7 +350,7 @@ public:
 	/// like allocateBytesImplementation, but the memory is not zeroed
 	void *allocateBytesDoNotZeroImplementation(Int numBytes DECLARE_LITERALSTRING_ARG2)
 	{
-		void *p = ggc_dma_alloc(numBytes < 0 ? 0 : (size_t)numBytes, 0);
+		void *p = cse_dma_alloc(numBytes < 0 ? 0 : (size_t)numBytes, 0);
 		if (p == nullptr)
 			throw ERROR_OUT_OF_MEMORY;
 		return p;
@@ -361,19 +361,19 @@ public:
 #endif
 
 	/// free the bytes. (assumes allocated by this dma.)
-	void freeBytes(void *pMem) noexcept { ggc_dma_free(pMem); }
+	void freeBytes(void *pMem) noexcept { cse_dma_free(pMem); }
 
 	/**
 		return the actual number of bytes that would be allocated if you tried to
 		allocate the given size, so callers can use the extra space.
 	*/
-	Int getActualAllocationSize(Int numBytes) const { return (Int)ggc_dma_actual_size(numBytes < 0 ? 0 : (size_t)numBytes); }
+	Int getActualAllocationSize(Int numBytes) const { return (Int)cse_dma_actual_size(numBytes < 0 ? 0 : (size_t)numBytes); }
 
 	/// destroy all allocations performed by this DMA.
-	void reset() { ggc_dma_reset(); }
+	void reset() { cse_dma_reset(); }
 
-	Int getDmaMemoryPoolCount() const { return ggc_dma_pool_count(); }
-	MemoryPool *getNthDmaMemoryPool(Int i) const { return (MemoryPool *)ggc_dma_pool_at(i); }
+	Int getDmaMemoryPoolCount() const { return cse_dma_pool_count(); }
+	MemoryPool *getNthDmaMemoryPool(Int i) const { return (MemoryPool *)cse_dma_pool_at(i); }
 
 	#ifdef MEMORYPOOL_DEBUG
 		Bool debugIsBlockInDma(void *pBlock);
@@ -412,7 +412,7 @@ public:
 	*/
 	MemoryPool *createMemoryPool(const char *poolName, Int allocationSize, Int initialAllocationCount, Int overflowAllocationCount)
 	{
-		const GgcPool *pool = ggc_pool_create(poolName, allocationSize, initialAllocationCount, overflowAllocationCount);
+		const GgcPool *pool = cse_pool_create(poolName, allocationSize, initialAllocationCount, overflowAllocationCount);
 		if (pool == nullptr)
 		{
 			DEBUG_CRASH(("Initial size for pool %s not found -- add it to Common/GgcPoolTable.inl", poolName));
@@ -422,17 +422,17 @@ public:
 	}
 
 	/// return the pool with the given name. if no such pool exists, return null.
-	MemoryPool *findMemoryPool(const char *poolName) { return (MemoryPool *)ggc_pool_find(poolName); }
+	MemoryPool *findMemoryPool(const char *poolName) { return (MemoryPool *)cse_pool_find(poolName); }
 
 	/// destroy the given pool.
-	void destroyMemoryPool(MemoryPool *pMemoryPool) { ggc_pool_destroy((const GgcPool *)pMemoryPool); }
+	void destroyMemoryPool(MemoryPool *pMemoryPool) { cse_pool_destroy((const GgcPool *)pMemoryPool); }
 
 	/// number of pools (named pools and DMA sub-pools) and access by index, for reports.
-	Int getMemoryPoolCount() const { return ggc_pool_count(); }
-	MemoryPool *getNthMemoryPool(Int i) const { return (MemoryPool *)ggc_pool_at(i); }
+	Int getMemoryPoolCount() const { return cse_pool_count(); }
+	MemoryPool *getNthMemoryPool(Int i) const { return (MemoryPool *)cse_pool_at(i); }
 
 	/// destroy the contents of all pools and dmas. (the pools are not destroyed, just reset)
-	void reset() { ggc_pools_reset_all(); }
+	void reset() { cse_pools_reset_all(); }
 
 	/// write a per-pool usage report (name, sizes, peak) to filename.csv, or append to the given file.
 	void memoryPoolUsageReport(const char *filename, FILE *appendToFileInstead = nullptr);

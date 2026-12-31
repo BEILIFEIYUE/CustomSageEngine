@@ -117,11 +117,11 @@ void RA3StealthUpgrade::loadPostProcess() { RA3UpgradeModule::loadPostProcess();
 
 //-------------------------------------------------------------------------------------------------
 // CC3 1.9 0x603158 / 0x603165 (E1 + E2): directly toggles OBJECT_STATUS_CAN_STEALTH.
-// GGC_CC3_STEALTH_UPGRADE_OLD=1 or GGC_CC3_INVISIBILITY_OLD=1: preserves legacy StealthUpdate::receiveGrant fallback.
+// CSE_CC3_STEALTH_UPGRADE_OLD=1 or CSE_CC3_INVISIBILITY_OLD=1: preserves legacy StealthUpdate::receiveGrant fallback.
 void RA3StealthUpgrade::canStealth( Bool on )
 {
-	const char *suOld = GGC_LOGIC_ENV("GGC_CC3_STEALTH_UPGRADE_OLD");
-	const char *invOld = GGC_LOGIC_ENV("GGC_CC3_INVISIBILITY_OLD");
+	const char *suOld = CSE_LOGIC_ENV("CSE_CC3_STEALTH_UPGRADE_OLD");
+	const char *invOld = CSE_LOGIC_ENV("CSE_CC3_INVISIBILITY_OLD");
 	if ((suOld != nullptr && suOld[0] == '1') || (invOld != nullptr && invOld[0] == '1'))
 	{
 		StealthUpdate *stealth = getObject()->getStealth();

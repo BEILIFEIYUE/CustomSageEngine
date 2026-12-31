@@ -56,7 +56,7 @@ public:
 	static RA3StoreCurrentStateUpdate *of( const Object *obj, const AsciiString &moduleId = AsciiString::TheEmptyString );
 	const Snapshot *findSnapshotStepsBack( UnsignedInt stepsBack ) const;
 	void resetSnapshotsAndWake();
-	/// (710C80, 6F6510, 710D90 E1 + E2) the store is a ring that is never emptied. GGC_RA3_TIMEBELT_RING_OLD=1: a list by age, as before
+	/// (710C80, 6F6510, 710D90 E1 + E2) the store is a ring that is never emptied. CSE_RA3_TIMEBELT_RING_OLD=1: a list by age, as before
 	Bool ringOn() const;
 
 	virtual void onObjectCreated() override;

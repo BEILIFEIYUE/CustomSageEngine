@@ -1,9 +1,9 @@
-# ocl_ambush (rules 4, the OCL package 1, E128 12-01; claude_docs/oclpkg1_1201.md; OC-2; GGC_RA3_OCL_BUSY_OLD): Japan's Ambush
+# ocl_ambush (rules 4, the OCL package 1, E128 12-01; claude_docs/oclpkg1_1201.md; OC-2; CSE_RA3_OCL_BUSY_OLD): Japan's Ambush
 # protocol (OCL_Japan_Abmbush: five tank busters, each StartingBusyTime 10 s, DisabledWhileBusy, TempModelCondition
 # SPECIAL_POWER_1 for 10 s). The original (7BF320, E1): busy 150 of its frames (300 ours: cmd 45, AIBusyState) and
 # TEMPORARILY_BUSY till then (7AE860: ours ra3StartFreeze, a command meanwhile kept and run at its end), SPECIAL_POWER_1 on
 # for 10 s (734FC0: not one of the engine's model conditions, so not set here: STAND-IN). One told to walk at 25 stands till
-# its busy time is over, then walks; before (GGC_RA3_OCL_BUSY_OLD=1, the o run) it walks at once.
+# its busy time is over, then walks; before (CSE_RA3_OCL_BUSY_OLD=1, the o run) it walks at once.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 faction: Japan Allies
@@ -17,18 +17,18 @@ faction: Japan Allies
 22: expect objects JapanAntiVehicleInfantry = 5
 22: find tk JapanAntiVehicleInfantry near start 40 600
 22: report tk
-22: ifr4new GGC_RA3_OCL_ANGLE_OLD expect tk facing = 0
+22: ifr4new CSE_RA3_OCL_ANGLE_OLD expect tk facing = 0
 25: tk move near start 40 900
 60: report tk
-60: ifr4new GGC_RA3_OCL_BUSY_OLD expect tk distance near start 40 600 < 8
-60: ifr4old GGC_RA3_OCL_BUSY_OLD expect tk distance near start 40 600 > 20
+60: ifr4new CSE_RA3_OCL_BUSY_OLD expect tk distance near start 40 600 < 8
+60: ifr4old CSE_RA3_OCL_BUSY_OLD expect tk distance near start 40 600 > 20
 300: report tk
-300: ifr4new GGC_RA3_OCL_BUSY_OLD expect tk distance near start 40 600 < 8
+300: ifr4new CSE_RA3_OCL_BUSY_OLD expect tk distance near start 40 600 < 8
 # (e128oclc2: made at logic frame 10, still at 155, walking at 160 (its kept move at 150 frames), 20 on at 165)
 310: report tk
-310: ifr4new GGC_RA3_OCL_BUSY_OLD expect tk distance near start 40 600 < 1
+310: ifr4new CSE_RA3_OCL_BUSY_OLD expect tk distance near start 40 600 < 1
 330: report tk
-330: ifr4new GGC_RA3_OCL_BUSY_OLD expect tk distance near start 40 600 > 10
+330: ifr4new CSE_RA3_OCL_BUSY_OLD expect tk distance near start 40 600 > 10
 420: report tk
 420: expect tk distance near start 40 600 > 40
 430: quit

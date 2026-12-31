@@ -1,4 +1,4 @@
-# Rules 4, T22A-4 (air package 4, GGC_RA3_CIRCLE_JOIN_OLD; IDA R37-45, E1 + E2: 778800 -> 714AB0 -> 7149A0, 7772C0,
+# Rules 4, T22A-4 (air package 4, CSE_RA3_CIRCLE_JOIN_OLD; IDA R37-45, E1 + E2: 778800 -> 714AB0 -> 7149A0, 7772C0,
 # 7440D0; the original's t22a t39j (R39B-29), E3: two Vindicators sent to one point, the second's 7149A0 of the first
 # true, 7772C0 twice, the two on one circle). Two Vindicators of af: vA to a point P, vB later to P + 80 (within 100 of
 # vA's centre, where vA began to hold). New: vB joins vA's table and circles vA's centre (radius their CirclingRadius on
@@ -23,52 +23,52 @@
 1200: vB move near af 80 -1000
 # new: vB on vA's circle; =1: on its own, 80 off (the far side every 60 logic frames)
 # (7D02D0, 75C8C0, 744100, CB1614, E1 + E2) two on a ring: the first makes room by its own circle, 60 + 15
-1520: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
-1520: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
-1520: ifr4old GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
-1520: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
-1520: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+1520: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
+1520: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
+1520: ifr4old CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
+1520: ifr4new CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+1520: ifr4old CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
 1520: report vA vB
-1640: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
-1640: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
-1640: ifr4old GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
-1640: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
-1640: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+1640: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
+1640: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
+1640: ifr4old CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
+1640: ifr4new CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+1640: ifr4old CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
 1640: report vA vB
-1760: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
-1760: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
-1760: ifr4old GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
-1760: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
-1760: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+1760: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
+1760: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
+1760: ifr4old CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
+1760: ifr4new CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+1760: ifr4old CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
 1760: report vA vB
-1880: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
-1880: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
-1880: ifr4old GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
-1880: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
-1880: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+1880: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
+1880: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
+1880: ifr4old CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
+1880: ifr4new CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+1880: ifr4old CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
 1880: report vA vB
-2000: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
-2000: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
-2000: ifr4old GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
-2000: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
-2000: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+2000: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
+2000: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
+2000: ifr4old CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
+2000: ifr4new CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+2000: ifr4old CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
 2000: report vA vB
-2120: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
-2120: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
-2120: ifr4old GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
-2120: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
-2120: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+2120: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
+2120: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
+2120: ifr4old CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
+2120: ifr4new CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+2120: ifr4old CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
 2120: report vA vB
-2240: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
-2240: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
-2240: ifr4old GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
-2240: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
-2240: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+2240: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
+2240: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
+2240: ifr4old CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
+2240: ifr4new CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+2240: ifr4old CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
 2240: report vA vB
-2360: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
-2360: ifr4new GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
-2360: ifr4old GGC_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
-2360: ifr4new GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
-2360: ifr4old GGC_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
+2360: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 > 70
+2360: ifr4new CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 80
+2360: ifr4old CSE_RA3_HOLD_RING_OLD expect vA distance at 1525 1285 < 70
+2360: ifr4new CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 < 70
+2360: ifr4old CSE_RA3_CIRCLE_JOIN_OLD expect vB distance at 1525 1285 > 110
 2360: report vA vB
 2401: quit

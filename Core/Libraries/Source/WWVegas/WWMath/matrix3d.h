@@ -92,7 +92,7 @@
 #ifdef _UNIX
 #include "osdep.h"
 #endif
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
 
 class Matrix3x3;

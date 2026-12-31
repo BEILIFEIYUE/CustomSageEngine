@@ -1,8 +1,8 @@
-# ai_pair_shuffle (E198 12-07, the 12-07 order's 8a, the AI small package; diag/e198/ai/s_ai8a.py, GGC_RA3_AI_PAIR_SHUFFLE_OLD;
+# ai_pair_shuffle (E198 12-07, the 12-07 order's 8a, the AI small package; diag/e198/ai/s_ai8a.py, CSE_RA3_AI_PAIR_SHUFFLE_OLD;
 # R47B-31: 891390 / 899060 E1): rules 4, as ai_sweep_twopoint / ai_sweep_pair with four places the computer does not see (899060's
 # n >= 4 branch): the local Soviet player's construction yard and three power plants p1 (1315, 1878), p2 (1915, 1278), p3 (1915,
-# 1878). GGC_RA3_AI_PAIR_SHUFFLE_OLD: the four shuffled (891390: i = 1..3, j = Rand_rangeInt(0, i), a[i] / a[j] swapped: 3 more
-# logic draws) to p3 p1 p2 yard, k = Rand_rangeInt(0, 2) = 1: the pair (p1, p2): the sweep (two places, GGC_RA3_AI_SWEEP_TWOPOINT_OLD
+# 1878). CSE_RA3_AI_PAIR_SHUFFLE_OLD: the four shuffled (891390: i = 1..3, j = Rand_rangeInt(0, i), a[i] / a[j] swapped: 3 more
+# logic draws) to p3 p1 p2 yard, k = Rand_rangeInt(0, 2) = 1: the pair (p1, p2): the sweep (two places, CSE_RA3_AI_SWEEP_TWOPOINT_OLD
 # unset) from the west edge (49.3, 3135; at t 902) facing -45, over p2, taken away at the south-east (gone by t 1036). =1 (HEAD:
 # sorted by the distance from its base, E132's reading of 891390; 1 draw): the pair (p3, ...): from the north-east (4790.2, 4752.9)
 # facing -135, gone by t 1104. STAND-IN: the list's order before the shuffle (the original's collection by 8B9630 / 8ADC90, E0):
@@ -11,9 +11,9 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
 # (162_8, 12-26) 1.12's computer uses its player's powers from its first frame on, looking once a second (8CC130 -> 8C34E0 -> 8B8ED0, E1): not only after 60 s.
 # So the power is made ready at 890 here, not at 5: its next look is at 901, as before.
-# The start yard stands with its corner on the grid now (605370, 605240, 544E40, E1 + E2; GGC_RA3_START_YARD_OLD): what is near it moves with it.
+# The start yard stands with its corner on the grid now (605370, 605240, 544E40, E1 + E2; CSE_RA3_START_YARD_OLD): what is near it moves with it.
 # (162_11, 12-26) Which two of the four it takes is drawn (891390, E1), so any change to the draws moves these places: read them off again then (u25: from p2 west over the yard).
-# It gathers speed (740DF0, 7DCFD0, E1): only 12 in its first frame. With GGC_RA3_AI_PLAYER_POWERS_OLD=1 the old rules, with GGC_RA3_AI_PAIR_SHUFFLE_OLD=1 as well not shuffled.
+# It gathers speed (740DF0, 7DCFD0, E1): only 12 in its first frame. With CSE_RA3_AI_PLAYER_POWERS_OLD=1 the old rules, with CSE_RA3_AI_PAIR_SHUFFLE_OLD=1 as well not shuffled.
 timebase: 15
 players: 2
 ai p2: hard 1AlliedBalanced
@@ -29,13 +29,13 @@ faction: Soviet Allies
 every 15: report p1 p2 p3
 902: expect objects AlliedSatelliteSweepShroudRevealer = 1
 902: expect enemyspellbook notready RA3_SpecialPowerSatelliteSweep
-902: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_START_YARD_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 6787.5 1286.3 < 1
-902: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_START_YARD_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = 180
-1100: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_START_YARD_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 250 1290 < 1
-1109: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_START_YARD_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw gone
-902: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 68.7 1262.6 < 1
-902: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD ifr4new GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = 0
-902: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD ifr4old GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 4790.2 4752.9 < 1
-902: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD ifr4old GGC_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = -135
-1104: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD expect sw gone
+902: ifr4new CSE_RA3_AI_PLAYER_POWERS_OLD ifr4new CSE_RA3_STRAFE_FLIGHT_OLD ifr4new CSE_RA3_START_YARD_OLD ifr4new CSE_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 6787.5 1286.3 < 1
+902: ifr4new CSE_RA3_AI_PLAYER_POWERS_OLD ifr4new CSE_RA3_STRAFE_FLIGHT_OLD ifr4new CSE_RA3_START_YARD_OLD ifr4new CSE_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = 180
+1100: ifr4new CSE_RA3_AI_PLAYER_POWERS_OLD ifr4new CSE_RA3_STRAFE_FLIGHT_OLD ifr4new CSE_RA3_START_YARD_OLD ifr4new CSE_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 250 1290 < 1
+1109: ifr4new CSE_RA3_AI_PLAYER_POWERS_OLD ifr4new CSE_RA3_STRAFE_FLIGHT_OLD ifr4new CSE_RA3_START_YARD_OLD ifr4new CSE_RA3_AI_PAIR_SHUFFLE_OLD expect sw gone
+902: ifr4old CSE_RA3_AI_PLAYER_POWERS_OLD ifr4new CSE_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 68.7 1262.6 < 1
+902: ifr4old CSE_RA3_AI_PLAYER_POWERS_OLD ifr4new CSE_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = 0
+902: ifr4old CSE_RA3_AI_PLAYER_POWERS_OLD ifr4old CSE_RA3_AI_PAIR_SHUFFLE_OLD expect sw distance at 4790.2 4752.9 < 1
+902: ifr4old CSE_RA3_AI_PLAYER_POWERS_OLD ifr4old CSE_RA3_AI_PAIR_SHUFFLE_OLD expect sw facing = -135
+1104: ifr4old CSE_RA3_AI_PLAYER_POWERS_OLD expect sw gone
 1112: quit

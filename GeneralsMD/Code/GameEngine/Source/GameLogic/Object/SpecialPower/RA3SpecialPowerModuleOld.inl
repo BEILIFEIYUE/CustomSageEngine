@@ -1,6 +1,6 @@
 /*
 **	RA3SpecialPowerModuleOld.inl -- the special power module as it was before 1.12's own (RA3SpecialPowerModule.cpp, which includes this):
-**	GGC_RA3_SP_CHARGE_OLD=1, GGC_RA3_SP_FIRE_OLD=1, and Command & Conquer 3's games.
+**	CSE_RA3_SP_CHARGE_OLD=1, CSE_RA3_SP_FIRE_OLD=1, and Command & Conquer 3's games.
 */
 
 void RA3SpecialPowerModule::constructOld()
@@ -173,7 +173,7 @@ void RA3SpecialPowerModule::startPowerRechargeOld()
 			return;
 		Int frames = ra3ReloadFrames();
 		if (modData->m_specialPowerTemplate->ra3RespectRechargeDiscount() && RA3Pathfinder::ra3Rules4Game() &&
-			!(GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD") && GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
+			!(CSE_LOGIC_ENV("CSE_RAU_BEHAVIORS_XSD_OLD") && CSE_LOGIC_ENV("CSE_RAU_BEHAVIORS_XSD_OLD")[0] == '1'))
 		{
 			Real scale = RA3Player::of(player)->isRA3RedAlert() ? RA3Player::of(player)->getRA3RedAlertModifier(SageAttributeModifierPool::RECHARGE_TIME) : 1.0f;
 			if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))
@@ -267,7 +267,7 @@ void RA3SpecialPowerModule::triggerSpecialPowerOld( const Coord3D *location, Boo
 	if (TheGlobalData->m_ra3Only)
 		if (const UnsignedInt fx = ra3LookupFX(getObject(), getRA3SpecialPowerModuleData()->m_specialPowerTemplate))
 		{
-			const Bool turnOld = GGC_LOGIC_ENV("GGC_RA3_TRIGGERFX_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_TRIGGERFX_TURN_OLD")[0] == '1';
+			const Bool turnOld = CSE_LOGIC_ENV("CSE_RA3_TRIGGERFX_TURN_OLD") && CSE_LOGIC_ENV("CSE_RA3_TRIGGERFX_TURN_OLD")[0] == '1';
 			SageFXListStore::playFXListById(fx, location ? location : getObject()->getPosition(), turnOld ? nullptr : getObject()->getTransformMatrix(),
 			                               getObject(), nullptr, nullptr);
 		}
@@ -299,7 +299,7 @@ void RA3SpecialPowerModule::triggerSpecialPowerOld( const Coord3D *location, Boo
 
 	const RA3SpecialPowerModuleData *md = getRA3SpecialPowerModuleData();
 
-	const char *laserOrdOld = GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD");
+	const char *laserOrdOld = CSE_LOGIC_ENV("CSE_RA3_LASER_TARGET_BONE_ORDERING_OLD");
 	const Bool spTimedMcOn = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(laserOrdOld != nullptr && laserOrdOld[0] == '1');
 	if (spTimedMcOn && md->m_setModelConditionTime > 0 && md->m_setModelCondition.isNotEmpty())
@@ -321,7 +321,7 @@ void RA3SpecialPowerModule::triggerSpecialPowerOld( const Coord3D *location, Boo
 			neutral |= a.compareNoCase("NEUTRAL") == 0;
 		}
 		const Coord3D *at = location ? location : getObject()->getPosition();
-		const char *distOld = GGC_LOGIC_ENV("GGC_RA3_SP_FILTER_DISTTYPE_OLD");
+		const char *distOld = CSE_LOGIC_ENV("CSE_RA3_SP_FILTER_DISTTYPE_OLD");
 		const Bool useDistType = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(distOld && distOld[0] == '1');
 		const DistanceCalculationType distType = (useDistType && md->m_objectFilterDistType == 1)
@@ -457,7 +457,7 @@ void RA3SpecialPowerModule::chargeOnBuiltOld( Object *obj )
 {
 	if( obj == nullptr || !ra3BuiltChargeOn() )
 		return;
-	static const Bool log = getenv( "GGC_RA3_BUILT_POWER_LOG" ) != nullptr && getenv( "GGC_RA3_BUILT_POWER_LOG" )[0] == '1';
+	static const Bool log = getenv( "CSE_RA3_BUILT_POWER_LOG" ) != nullptr && getenv( "CSE_RA3_BUILT_POWER_LOG" )[0] == '1';
 	for( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
 	{
 		RA3SpecialPowerModule *spm = fromBehavior( *m );
@@ -579,7 +579,7 @@ void RA3SpecialPowerModule::doSpecialPowerAtPointsOld( const Coord3D *points, In
 Bool RA3SpecialPowerModule::ra3ReloadTruncOn( const RA3SpecialPowerTemplate *sp )
 {
 	return sp != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && sp->getRA3ReloadSeconds() >= 0.0f &&
-		   !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_RELOAD_TRUNC_OLD" ) );
+		   !ra3SptOld( CSE_LOGIC_ENV( "CSE_RA3_SP_RELOAD_TRUNC_OLD" ) );
 }
 
 //-------------------------------------------------------------------------------------------------

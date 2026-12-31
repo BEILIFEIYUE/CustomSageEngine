@@ -1,4 +1,4 @@
--- shell/messagebox.lua -- OpenCNC (R7.8): Red Alert 3's message box (feg_m_messageBox), over whatever is shown: a
+-- shell/messagebox.lua -- CustomSageEngine (R7.8): Red Alert 3's message box (feg_m_messageBox), over whatever is shown: a
 -- question with up to four answers (the replays' DELETE asks first).
 --
 -- The screen, and what its class did (done here; the original asked the game for MESSAGE_INFO and answered it with

@@ -3,11 +3,11 @@
 # family's machine (its vtable's slot 27 7D42E0 calls the base's 7BBFD0, E2): her command is kept as it starts (0x55: 76D500) and given
 # back once she is back (773E10 -> 76D5D0, E1): one walking walks on to where she was going, from where she went back to; one attacking
 # attacks again; one idle stays idle. Its StoreCurrentStateUpdate notes her every trunc(15 x 0.25 s) = 3 frames (6F6615-6F6629, E2; ours
-# before 4). GGC_RA3_TIMEBELT_RESTORE_OLD=1 (as before): put idle after the jump; GGC_RA3_TIMEBELT_TRUNC_OLD=1: every 4 frames.
+# before 4). CSE_RA3_TIMEBELT_RESTORE_OLD=1 (as before): put idle after the jump; CSE_RA3_TIMEBELT_TRUNC_OLD=1: every 4 frames.
 # The process: t1 sent walking 900 east at 20, the belt at 100: back near where she was 75 frames before (the oldest note within MaxTime
 # 5 s), then (new) walking again the next frames and at 250 far east of where she jumped to / (=1) standing there. t2 idle: still idle.
 # t3 sent at the enemy's Hammer tank e3 600 away at 60 (her C4: she walks up to it): after the jump going at it again (new) / not (=1).
-# Lines marked (cal): from the calibration run e179cal (12-07; [ra3stored] lines with GGC_RA3_STORED_LOG=1).
+# Lines marked (cal): from the calibration run e179cal (12-07; [ra3stored] lines with CSE_RA3_STORED_LOG=1).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
 # without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -32,13 +32,13 @@ every 5: report t1 t2 t3 e3
 # 20.2 from where she was measured (new: the note 3 frames apart) / 9.2 (=1: 4 apart), at 104 23.8 / 9.2
 104: expect t1 displacement < 120
 104: expect t1 modified AttributeModifier_TimeBelt
-104: ifr4new GGC_RA3_TIMEBELT_TRUNC_OLD expect t1 displacement > 18
-104: ifr4old GGC_RA3_TIMEBELT_TRUNC_OLD expect t1 displacement < 14
-110: ifr4new GGC_RA3_TIMEBELT_RESTORE_OLD expect t1 moving
-110: ifr4old GGC_RA3_TIMEBELT_RESTORE_OLD expect t1 still
+104: ifr4new CSE_RA3_TIMEBELT_TRUNC_OLD expect t1 displacement > 18
+104: ifr4old CSE_RA3_TIMEBELT_TRUNC_OLD expect t1 displacement < 14
+110: ifr4new CSE_RA3_TIMEBELT_RESTORE_OLD expect t1 moving
+110: ifr4old CSE_RA3_TIMEBELT_RESTORE_OLD expect t1 still
 110: expect t2 still
-110: ifr4new GGC_RA3_TIMEBELT_RESTORE_OLD expect t3 attacking e3
-110: ifr4old GGC_RA3_TIMEBELT_RESTORE_OLD expect t3 attacking none
-250: ifr4new GGC_RA3_TIMEBELT_RESTORE_OLD expect t1 displacement > 250
-250: ifr4old GGC_RA3_TIMEBELT_RESTORE_OLD expect t1 displacement < 120
+110: ifr4new CSE_RA3_TIMEBELT_RESTORE_OLD expect t3 attacking e3
+110: ifr4old CSE_RA3_TIMEBELT_RESTORE_OLD expect t3 attacking none
+250: ifr4new CSE_RA3_TIMEBELT_RESTORE_OLD expect t1 displacement > 250
+250: ifr4old CSE_RA3_TIMEBELT_RESTORE_OLD expect t1 displacement < 120
 260: quit

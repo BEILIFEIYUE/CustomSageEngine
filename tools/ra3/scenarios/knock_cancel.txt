@@ -1,4 +1,4 @@
-# knock_cancel (E226 12-11 phase A, the third cycle's L2 "knock-down and disabled": GGC_RA3_KNOCK_CANCEL_ABILITY_OLD; R49-12,
+# knock_cancel (E226 12-11 phase A, the third cycle's L2 "knock-down and disabled": CSE_RA3_KNOCK_CANCEL_ABILITY_OLD; R49-12,
 # r49_result_B-cont 10-1: 771420 (thrown) calls 727AC0 at 7714B9 with status 73 on, E2 + E1; 727AC0 -> 6F6040 calls off the family's
 # machines in 99 Unpack .. 102 Pack but one packing up whose power has no reload, as the freeze's OnEnterCancelSpecialAbilities:
 # sdt_enter). Rules 4, as the original: thrown by a Peacekeeper's shotgun (a ballistic throw: PhysicsBehavior::ra3LaunchWithVelocity),
@@ -6,10 +6,10 @@
 # UNPACKING, never the tent's modifier); a2, not thrown, switches by 35; (2) Natasha is not thrown by the shotgun (e226kk1: hit at 18,
 # 38.5 damage, no knock-down: the shock wave's resistance), so her pilot snipe in her unpacking (from 12: sdt_enter's n1) goes on both
 # ways (the tank unmanned): RA3SpecialAbilityUpdate's half of the calling off has no sample here (STAND-IN); (3) a Conscript whose
-# Molotovs pack up (PackTime 1 s, the power has no reload) is not called off by the throw (6F6040's exception: sdt_enter's cs). GGC_RA3_KNOCK_CANCEL_ABILITY_OLD=1 (the HEAD's): the tent and the snipe go on (after the
-# knock-down's PARALYZED with GGC_RA3_KNOCKDOWN_NODISABLE_OLD=1 too: the o run sets every switch of the package to 1).
-# The Peacekeepers (enemy, holding fire) told to attack at 22 / 16 / 32; the calibration e226kk1 (GGC_RA3_KNOCK_LOG=1, GGC_RA3_TOGGLE_LOG=1,
-# GGC_RA3_ABILITY=1): ae thrown at logic 26 (t 24), its toggle called off there (d); cs thrown at logic 36 (t 34) in its packing up; healed each frame meanwhile (the shotgun's damage
+# Molotovs pack up (PackTime 1 s, the power has no reload) is not called off by the throw (6F6040's exception: sdt_enter's cs). CSE_RA3_KNOCK_CANCEL_ABILITY_OLD=1 (the HEAD's): the tent and the snipe go on (after the
+# knock-down's PARALYZED with CSE_RA3_KNOCKDOWN_NODISABLE_OLD=1 too: the o run sets every switch of the package to 1).
+# The Peacekeepers (enemy, holding fire) told to attack at 22 / 16 / 32; the calibration e226kk1 (CSE_RA3_KNOCK_LOG=1, CSE_RA3_TOGGLE_LOG=1,
+# CSE_RA3_ABILITY=1): ae thrown at logic 26 (t 24), its toggle called off there (d); cs thrown at logic 36 (t 34) in its packing up; healed each frame meanwhile (the shotgun's damage
 # is not this test's).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -39,13 +39,13 @@ every 10: report ae a2 cs n1 g1
 22: pe attack ae
 24: pe stop
 22: expect ae condition UNPACKING
-27: ifr4new GGC_RA3_KNOCK_CANCEL_ABILITY_OLD expect ae nocondition UNPACKING
-27: ifr4new GGC_RA3_KNOCK_CANCEL_ABILITY_OLD expect ae nostatus SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING
-27: ifr4old GGC_RA3_KNOCK_CANCEL_ABILITY_OLD expect ae condition UNPACKING
+27: ifr4new CSE_RA3_KNOCK_CANCEL_ABILITY_OLD expect ae nocondition UNPACKING
+27: ifr4new CSE_RA3_KNOCK_CANCEL_ABILITY_OLD expect ae nostatus SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING
+27: ifr4old CSE_RA3_KNOCK_CANCEL_ABILITY_OLD expect ae condition UNPACKING
 35: expect a2 modified AttributeModifier_EngineerHealTent
 35: expect ae unmodified AttributeModifier_EngineerHealTent
-120: ifr4new GGC_RA3_KNOCK_CANCEL_ABILITY_OLD expect ae unmodified AttributeModifier_EngineerHealTent
-120: ifr4old GGC_RA3_KNOCK_CANCEL_ABILITY_OLD expect ae modified AttributeModifier_EngineerHealTent
+120: ifr4new CSE_RA3_KNOCK_CANCEL_ABILITY_OLD expect ae unmodified AttributeModifier_EngineerHealTent
+120: ifr4old CSE_RA3_KNOCK_CANCEL_ABILITY_OLD expect ae modified AttributeModifier_EngineerHealTent
 # (2) Natasha's snipe from 10 (unpacking from 12); shot at 18, not thrown (e226kk1): the snipe goes on both ways
 10: n1 ability RA3_SpecialPower_PilotSnipe g1
 16: pn attack n1

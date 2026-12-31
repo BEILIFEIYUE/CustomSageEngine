@@ -67,10 +67,10 @@ RA3RecallUnitsSpecialPower::~RA3RecallUnitsSpecialPower()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_RECALL_POWER_OLD=1, and Command & Conquer 3's games: the aircraft return by themselves, disabled ones not
+/// CSE_RA3_RECALL_POWER_OLD=1, and Command & Conquer 3's games: the aircraft return by themselves, disabled ones not
 static Bool ownSteps()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_RECALL_POWER_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_RECALL_POWER_OLD" );
 	return TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -82,10 +82,10 @@ static Bool atField( const Object *aircraft )
 		( jet != nullptr && jet->friend_isTakeoffOrLandingInProgress() );
 }
 
-/// (70A0B0, E1) one that is counted against its field, and is not disabled. GGC_RA3_RECALL_WHO_OLD=1: any aircraft, disabled too, as before
+/// (70A0B0, E1) one that is counted against its field, and is not disabled. CSE_RA3_RECALL_WHO_OLD=1: any aircraft, disabled too, as before
 static Bool isCalled( const Object *aircraft )
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_RECALL_WHO_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_RECALL_WHO_OLD" );
 	if( !Sage::isRedAlert3Family() || ( old != nullptr && old[0] == '1' ) )
 		return aircraft->isKindOf( KINDOF_AIRCRAFT );
 	static const Int counted = RA3GameObjectTemplate::kindOfBit( "LIMITED_PRODUCTION_AIRCRAFT" );
@@ -107,7 +107,7 @@ std::vector<Object *> RA3RecallUnitsSpecialPower::outside( Int most ) const
 		{
 			Search &s = *static_cast<Search *>( with );
 			const RA3JetAIUpdate *jet = RA3JetAIUpdate::of( obj );
-			// (70A0B0: AI+1344) GGC_RA3_JET_FIELD_OLD=1: what made it (which was then the one it went to last)
+			// (70A0B0: AI+1344) CSE_RA3_JET_FIELD_OLD=1: what made it (which was then the one it went to last)
 			if( jet != nullptr && ( RA3JetAIUpdate::ra3OwnFields() ? jet->ra3LandedAt() : obj->getProducerID() ) == s.field->getID() && !obj->isEffectivelyDead() &&
 				isCalled( obj ) && !atField( obj ) && RA3JetAIUpdate::ra3FieldTakes( s.field, obj ) )
 				s.found.push_back( obj );
@@ -165,8 +165,8 @@ void RA3RecallUnitsSpecialPower::onTriggerSpecialPower( const Coord3D * )
 
 	const RA3RecallUnitsSpecialPowerModuleData *recallData = getRA3RecallUnitsSpecialPowerModuleData();
 	const Bool fsmNew = RA3Pathfinder::ra3Rules4Game() &&
-		!(GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD") && GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD")[0] == '1');
-	const char *recallParkOld = GGC_LOGIC_ENV("GGC_RA3_RECALL_PARKABLE_ONLY_OLD");
+		!(CSE_LOGIC_ENV("CSE_RAU_AI_FSM_OLD") && CSE_LOGIC_ENV("CSE_RAU_AI_FSM_OLD")[0] == '1');
+	const char *recallParkOld = CSE_LOGIC_ENV("CSE_RA3_RECALL_PARKABLE_ONLY_OLD");
 	const Bool recallParkOnly = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(recallParkOld != nullptr && recallParkOld[0] == '1');
 	const RA3ParkingPlaceBehavior *airfieldPPB = nullptr;

@@ -5,7 +5,7 @@
 # StructureSellUpdate's 7BC6E0 -> 7AC220 -> 79ECB0 runs the die modules, 6E3C00 among them, and only starts the timer after that.
 # So a sold airfield's LimitedProductionAircraftSpots (4) are gone with the order. Three Allied airfields (12 spots) and eight
 # Vindicators of the player's (spawned off the pads): a3 sold, one more asked of a1 while a3 is being sold: refused (8 of 8), and
-# when a3 is gone too. GGC_RA3_AIRCRAFT_COUNT_OLD=1: they count till it is gone (8 of 12; then 9 of 8). GGC_RA3_SOLD_SPOTS_OLD=1:
+# when a3 is gone too. CSE_RA3_AIRCRAFT_COUNT_OLD=1: they count till it is gone (8 of 12; then 9 of 8). CSE_RA3_SOLD_SPOTS_OLD=1:
 # not from SOLD on (8 of 8). That there were 12 before: 187_sale_takes_places. Frames of the calibration (E81 cal 2, e81tsc2):
 # a3 SOLD from t 21, gone by t 60.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start's bay, as padlimit.txt); without graphics.
@@ -30,15 +30,15 @@ every 20: report a1 a3 v1 v8
 20: a3 sell
 21: expect a3 status SOLD
 22: a1 produce AlliedAntiGroundAircraft
-24: ifr4new GGC_RA3_AIRCRAFT_COUNT_OLD ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
-24: ifr4old GGC_RA3_AIRCRAFT_COUNT_OLD ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 1
-24: ifr4old GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
+24: ifr4new CSE_RA3_AIRCRAFT_COUNT_OLD ifr4new CSE_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
+24: ifr4old CSE_RA3_AIRCRAFT_COUNT_OLD ifr4new CSE_RA3_SOLD_SPOTS_OLD expect a1 queue = 1
+24: ifr4old CSE_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
 40: expect a3 status SOLD
 60: expect a3 gone
 62: a1 produce AlliedAntiGroundAircraft
 # (7BA770, E1: with more planes than places, those being made too, the one it works on is given back: 9 of 8 when a3 is gone)
-64: ifr4new GGC_RA3_PRODUCTION_STEPS_OLD ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
-64: ifr4old GGC_RA3_PRODUCTION_STEPS_OLD ifr4old GGC_RA3_AIRCRAFT_COUNT_OLD ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 1
-64: ifr4old GGC_RA3_PRODUCTION_STEPS_OLD ifr4new GGC_RA3_AIRCRAFT_COUNT_OLD ifr4new GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
-64: ifr4old GGC_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
+64: ifr4new CSE_RA3_PRODUCTION_STEPS_OLD ifr4new CSE_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
+64: ifr4old CSE_RA3_PRODUCTION_STEPS_OLD ifr4old CSE_RA3_AIRCRAFT_COUNT_OLD ifr4new CSE_RA3_SOLD_SPOTS_OLD expect a1 queue = 1
+64: ifr4old CSE_RA3_PRODUCTION_STEPS_OLD ifr4new CSE_RA3_AIRCRAFT_COUNT_OLD ifr4new CSE_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
+64: ifr4old CSE_RA3_SOLD_SPOTS_OLD expect a1 queue = 0
 65: quit

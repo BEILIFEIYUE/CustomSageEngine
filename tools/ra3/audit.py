@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-r"""audit.py -- OpenCNC R11.1: what Red Alert 3's data asks for, against what OpenCNC reads.
+r"""audit.py -- CustomSageEngine R11.1: what Red Alert 3's data asks for, against what CustomSageEngine reads.
 
     python audit.py fields   --xml <SageXml> --src <repository> [--out <folder>]
         Every element and attribute of the units', buildings' and effects' data (the SDK's SageXml: the three
         factions, Neutral, BaseObjects, Includes, Civilian, FXParticleSystems and the GlobalData files the objects
-        use), and whether OpenCNC's code that reads Red Alert 3's data names it (as a quoted string). An element or
+        use), and whether CustomSageEngine's code that reads Red Alert 3's data names it (as a quoted string). An element or
         attribute the code never names is never read: what the data asks for there does not happen in the game.
         Writes fields.tsv (all of them) and unread.tsv (the ones not named, the most used first).
 
     python audit.py statuses --xml <SageXml> --src <repository> --names <ObjectStatus names> [--xsd <Schemas/xsd>]
                              [--out <folder>]
-        Every ObjectStatus the data uses, where it uses it (as a condition or setting it), and whether OpenCNC sets
-        it (a RA3WeaponStatuses::set with the name in the code, or data that sets it through a field OpenCNC reads).
+        Every ObjectStatus the data uses, where it uses it (as a condition or setting it), and whether CustomSageEngine sets
+        it (a RA3WeaponStatuses::set with the name in the code, or data that sets it through a field CustomSageEngine reads).
         --names: a file with the 223 names, one per line or "bit,name" lines. --xsd <Schemas/xsd>: also what a
         module sets by its schema's default (a field it leaves out: every EngineerContain's NO_REFUND). A setter
         counts as read where the code names the field near where it names the element.
@@ -23,7 +23,7 @@ r"""audit.py -- OpenCNC R11.1: what Red Alert 3's data asks for, against what Op
 
     python audit.py commands --xml <SageXml> [--out <folder>]
         The LogicCommand types of the command sets the three factions' objects use: how many objects have each, and
-        whether OpenCNC's interface (GeneralsMD/RA3Base/Data/Lua/hud) has a button for it.
+        whether CustomSageEngine's interface (GeneralsMD/RA3Base/Data/Lua/hud) has a button for it.
 
 The SDK's XML is the source of the game's data (1.12; a few assets differ in patches, see R8.1). The report has
 Electronic Arts' names in it: it goes in build/ (not committed).
@@ -94,7 +94,7 @@ def walk(path):
 
 
 def source_names(src):
-    """Every quoted identifier in OpenCNC's code (the engine's and the SAGE games' readers; not the generated tables
+    """Every quoted identifier in CustomSageEngine's code (the engine's and the SAGE games' readers; not the generated tables
     of every field's name). A name built from pieces ("FirstHeight" + "Min") is not found: such a field shows as
     unread, check it by hand."""
     names = set()
@@ -212,7 +212,7 @@ def xsd_status_defaults(xsd):
 
 
 def source_index(src):
-    """quoted identifier -> [(file, line)] in OpenCNC's code (as source_names): whether a field is read for an
+    """quoted identifier -> [(file, line)] in CustomSageEngine's code (as source_names): whether a field is read for an
     element is whether the code names the field near where it names the element"""
     index = collections.defaultdict(list)
     for r in (os.path.join(src, "Core"), os.path.join(src, "GeneralsMD")):
@@ -343,7 +343,7 @@ def cmd_statuses(args):
             set_by.append("engine's own status of that name")
         check_set = [s for s in sets_data if s[2] == 2]
         verdict = "set" if set_by else ("set by data a shared reader may read: check by hand" if check_set else
-                                        "set only by data OpenCNC does not read" if unread_set else
+                                        "set only by data CustomSageEngine does not read" if unread_set else
                                         "never set by data: the original engine sets it")
         if set_by == ["engine's own status of that name"]:
             verdict = "the engine's own (only where the check falls back to it)"

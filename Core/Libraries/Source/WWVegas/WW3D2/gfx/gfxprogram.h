@@ -25,7 +25,7 @@ bool GfxDrawingToBackBuffer();
 /// goes straight onto the screen.  Without a call this happens at Present.
 void GfxEndScene();
 
-/// (OpenCNC, R11) The 3D scene in 16-bit floats (linear colours, blended in linear space, kept above 1: Red Alert 3's
+/// (CustomSageEngine, R11) The 3D scene in 16-bit floats (linear colours, blended in linear space, kept above 1: Red Alert 3's
 /// HDR frame target), when the device can; set before the device is made (VK8_SetHdrScene).
 void GfxSetHdrScene(bool on);
 

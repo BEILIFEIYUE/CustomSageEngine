@@ -76,7 +76,7 @@ local steps = {
       local tSpec = game.template("AlliedBaseDefenseAdvanced")
       local gx1, gy1 = game.snap("AlliedBaseDefense", 1420, 2080, tTur and tTur.placementAngle or 0)
       local gx2, gy2 = game.snap("AlliedBaseDefenseAdvanced", 1420, 2080, tSpec and tSpec.placementAngle or 0)
-      if swNew("GGC_RA3_SPECTRUM_SNAP_OLD") then
+      if swNew("CSE_RA3_SPECTRUM_SNAP_OLD") then
         if not (gx1 and gx2 and math.abs(gx1 - gx2) < 0.05 and math.abs(gy1 - gy2) < 0.05) then
           memo.log = string.format("A5 snap mismatch tur=(%s,%s) spec=(%s,%s)", tostring(gx1), tostring(gy1), tostring(gx2), tostring(gy2))
           return false
@@ -91,7 +91,7 @@ local steps = {
       -- A14: 768p-proportional message font scaling
       local pt768 = game.messageFontPointSize and game.messageFontPointSize(768)
       local pt1080 = game.messageFontPointSize and game.messageFontPointSize(1080)
-      if swNew("GGC_RA3_MSG_FONT_SCALE_OLD") then
+      if swNew("CSE_RA3_MSG_FONT_SCALE_OLD") then
         if not (pt768 == 9 and pt1080 == 13) then
           memo.log = string.format("A14 font size pt768=%s pt1080=%s", tostring(pt768), tostring(pt1080))
           return false
@@ -102,7 +102,7 @@ local steps = {
       local okG, _, hasRally = game.ghost("AlliedRefinery", 1520, 1820, -45, true)
       local rallyAng = game.ghostRallyAngle and game.ghostRallyAngle()
       game.ghost()
-      if swNew("GGC_RA3_REFINERY_RALLY_OLD") then
+      if swNew("CSE_RA3_REFINERY_RALLY_OLD") then
         if not (okG and hasRally and rallyAng ~= nil and math.abs(rallyAng) < 0.05) then
           memo.log = string.format("A19 ghost rally ok=%s has=%s ang=%s", tostring(okG), tostring(hasRally), tostring(rallyAng))
           return false
@@ -130,7 +130,7 @@ local steps = {
       local timeBg = timeClip and timeClip:child("background")
       local energyBg = energyClip and energyClip:child("background")
       local a8Ok = true
-      if swNew("GGC_RA3_HELPBOX_ENERGY_BG_OLD") then
+      if swNew("CSE_RA3_HELPBOX_ENERGY_BG_OLD") then
         a8Ok = spec ~= nil and (spec.energy or 0) > 0 and hasCost and hasTime and hasEnergy
           and costBg ~= nil and costBg.scaleX > 2.0
           and (not timeBg or timeBg.visible == false)
@@ -161,7 +161,7 @@ local steps = {
       local pipShown, pipCount = game.containPips(rip.id)
       local shieldR = ath.shieldRatio
       local tbR = tb.timeBombRatio
-      if swNew("GGC_RA3_TIMEBOMB_BAR_OLD") and not memo.tbR0 then
+      if swNew("CSE_RA3_TIMEBOMB_BAR_OLD") and not memo.tbR0 then
         memo.tbR0 = tbR
         memo.log = "sampled initial timeBombRatio=" .. tostring(tbR)
         return false
@@ -181,13 +181,13 @@ local steps = {
       if not (user6 == true and pipShown == true and (pipCount or 0) >= 1) then
         return false
       end
-      if swNew("GGC_RA3_SHIELD_BAR_OLD") and not (shieldR and shieldR > 0.5 and shieldR <= 1.0) then
+      if swNew("CSE_RA3_SHIELD_BAR_OLD") and not (shieldR and shieldR > 0.5 and shieldR <= 1.0) then
         return false
       end
-      if swNew("GGC_RA3_TIMEBOMB_BAR_OLD") and not (tbR and tbR > memo.tbR0 and tbR < 1.0) then
+      if swNew("CSE_RA3_TIMEBOMB_BAR_OLD") and not (tbR and tbR > memo.tbR0 and tbR < 1.0) then
         return false
       end
-      if swNew("GGC_RA3_TIMER_ZERO_TEXT_OLD") and not (csTimer and csTimer.text == "0:00") then
+      if swNew("CSE_RA3_TIMER_ZERO_TEXT_OLD") and not (csTimer and csTimer.text == "0:00") then
         return false
       end
       scenario.log("allies_playtest20 A1/A2/A7/A17/A20 ok: " .. memo.log)
@@ -239,7 +239,7 @@ local steps = {
         tostring(overWorld), tostring(curWorld1), tostring(overHud), tostring(curHud),
         tostring(overWorld2), tostring(curWorld2), tostring(curRepairWorld), tostring(curRepairHud))
       scenario.log("allies_playtest20 A6 cursor: " .. memo.log)
-      if swNew("GGC_RA3_HUD_CURSOR_RESET_OLD") then
+      if swNew("CSE_RA3_HUD_CURSOR_RESET_OLD") then
         return overWorld == false and overHud == true and overWorld2 == false
           and curHud == "Arrow" and curRepairHud == "Arrow"
           and curRepairWorld ~= nil and curRepairWorld ~= "Arrow"
@@ -257,7 +257,7 @@ local steps = {
         memo.log = "techstore did not open"
         return false
       end
-      if swNew("GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD") then
+      if swNew("CSE_RA3_TECHSTORE_MULTI_CONFIRM_OLD") then
         local st0_ht, buy0_ht = techstore.state("PlayerTech_Allied_HighTechnology")
         local st0_cs, buy0_cs = techstore.state("PlayerTech_Allied_ChronoSwap")
         if not (st0_ht == "available" and buy0_ht and st0_cs == "locked" and not buy0_cs) then
@@ -294,7 +294,7 @@ local steps = {
     end, 16 },
 
   { "A12 (part 2): All 3 chained protocols purchased", function()
-      if not swNew("GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD") then
+      if not swNew("CSE_RA3_TECHSTORE_MULTI_CONFIRM_OLD") then
         return true
       end
       local ok = hasProtocol("PlayerTech_Allied_HighTechnology")
@@ -336,7 +336,7 @@ local steps = {
       for _, entry in ipairs(hl or {}) do
         mapHl[entry.id] = entry.outline
       end
-      if swNew("GGC_RA3_CANAFFECT_HIGHLIGHT_OLD") then
+      if swNew("CSE_RA3_CANAFFECT_HIGHLIGHT_OLD") then
         if not (mapHl[swapA.id] == "hover" and mapHl[enTank.id] == "attack" and mapHl[enBldg.id] == nil) then
           aim.cancel()
           memo.log = string.format("A13 highlights swapA=%s enTank=%s enBldg=%s",
@@ -354,7 +354,7 @@ local steps = {
       ui.input.click(rx, ry)
       local cam1 = game.camera()
       local stillAiming = (aim.what() == csPower.name)
-      if swNew("GGC_RA3_RADAR_AIM_PAN_OLD") then
+      if swNew("CSE_RA3_RADAR_AIM_PAN_OLD") then
         local movedCam = cam0 and cam1 and (math.abs(cam1.x - cam0.x) > 50 or math.abs(cam1.y - cam0.y) > 50)
         if not (stillAiming and movedCam) then
           aim.cancel()
@@ -384,7 +384,7 @@ local steps = {
       if not memo.a3CancelledStage2 then
         local csPower = findPower("Chronosphere")
         timers.update(500)
-        if swNew("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD") then
+        if swNew("CSE_RA3_CHRONO_STAGE1_CANCEL_OLD") then
           if not (csPower and (csPower.ready or 0) >= 1) then
             aim.cancel()
             memo.log = "A3 Chronosphere entered cooldown prematurely after stage 1: ready=" .. tostring(csPower and csPower.ready)
@@ -397,7 +397,7 @@ local steps = {
         return false
       end
       local csAfter = findPower("Chronosphere")
-      if swNew("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD") then
+      if swNew("CSE_RA3_CHRONO_STAGE1_CANCEL_OLD") then
         if not (csAfter and (csAfter.ready or 0) >= 1 and aim.what() == nil) then
           memo.log = "A3 Chronosphere not ready after cancelling stage 2: ready=" .. tostring(csAfter and csAfter.ready)
           return false
@@ -433,7 +433,7 @@ local steps = {
         memo.log = string.format("waiting for 4 subgroups: subs=%d btns=%d", #subs, #btns)
         return false
       end
-      if swNew("GGC_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD") then
+      if swNew("CSE_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD") then
         -- Combat units have higher priority (smaller SubGroupPriority) than AlliedEngineer, and selection/commandbar must match 1:1
         if subs[1] == "AlliedEngineer" or activeIdx ~= 1 then
           memo.log = string.format("unexpected first subgroup=%s activeIdx=%s", tostring(subs[1]), tostring(activeIdx))
@@ -458,7 +458,7 @@ local steps = {
     end, 16 },
 
   { "A16: ChronoTargetMarker beacon is elevated above ground by target geometry height", function()
-      if not swNew("GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD") then
+      if not swNew("CSE_RA3_TECHSTORE_MULTI_CONFIRM_OLD") then
         return true
       end
       local ctm = unit("ctm1")
@@ -469,7 +469,7 @@ local steps = {
       local gz = game.ground(ctm.x, ctm.y)
       local dz = ctm.z - gz
       memo.log = string.format("ctm1 z=%.2f ground=%.2f dz=%.2f", ctm.z, gz, dz)
-      if swNew("GGC_RA3_CHRONOSWAP_BEACON_OLD") then
+      if swNew("CSE_RA3_CHRONOSWAP_BEACON_OLD") then
         if dz < 10.0 then
           return false
         end
@@ -488,7 +488,7 @@ local steps = {
       powers.update(500)
       local csSwap = findPower("ChronoSwap")
       local tbPow = findPower("TimeBomb")
-      if swNew("GGC_RA3_POWERS_MCV_PACK_GREY_OLD") and swNew("GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD") then
+      if swNew("CSE_RA3_POWERS_MCV_PACK_GREY_OLD") and swNew("CSE_RA3_TECHSTORE_MULTI_CONFIRM_OLD") then
         if not (csSwap and tbPow) then
           memo.log = string.format("protocol disappeared after MCV pack: swap=%s tb=%s", tostring(csSwap ~= nil), tostring(tbPow ~= nil))
           return false

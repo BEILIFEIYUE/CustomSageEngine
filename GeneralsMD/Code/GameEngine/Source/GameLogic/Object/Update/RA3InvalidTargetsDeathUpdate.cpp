@@ -59,7 +59,7 @@ RA3InvalidTargetsDeathUpdate::~RA3InvalidTargetsDeathUpdate() {}
 
 Bool RA3InvalidTargetsDeathUpdate::ra3BeaconDeathOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PP_BEACONDEATH_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PP_BEACONDEATH_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 

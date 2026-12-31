@@ -448,8 +448,8 @@ void PlayerList::crc( Xfer *xfer )
 {
 	xfer->xferInt( &m_playerCount );
 
-	// OpenCNC: GGC_CRC_SECTIONS=1 also prints the CRC after each player (GameLogic::getCRC)
-	static const Bool s_print = getenv("GGC_CRC_SECTIONS") != nullptr;
+	// CustomSageEngine: CSE_CRC_SECTIONS=1 also prints the CRC after each player (GameLogic::getCRC)
+	static const Bool s_print = getenv("CSE_CRC_SECTIONS") != nullptr;
 	for( Int i = 0; i < m_playerCount; ++i )
 	{
 		xfer->xferSnapshot( m_players[ i ] );

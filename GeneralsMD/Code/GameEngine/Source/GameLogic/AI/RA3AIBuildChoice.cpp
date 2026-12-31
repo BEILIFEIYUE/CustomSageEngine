@@ -251,7 +251,7 @@ Real RA3AIBuild::thingScore( const BuildEntry &e, const Producer &p )
 	// (89FCA0, 894220 -> 894020, E1) the campaign's rebuilding: only where one of that kind stood before
 	if (m_ai.m_useRebuildSystem && (t->isKindOf( KINDOF_STRUCTURE ) || (unpacksOf( t ).building && RA3AI::skaiOf( t ).blockIfCannotRebuild)))
 	{
-		const char *rebOld = GGC_LOGIC_ENV("GGC_RA3_AI_REBUILD_PLACE_OLD");
+		const char *rebOld = CSE_LOGIC_ENV("CSE_RA3_AI_REBUILD_PLACE_OLD");
 		const Bool reb112 = !Sage::tiberiumGame() && !(rebOld != nullptr && rebOld[0] == '1');
 		const ThingTemplate *building = standingOf( t );
 		const Bool core = !t->isKindOf( KINDOF_STRUCTURE );
@@ -299,7 +299,7 @@ Real RA3AIBuild::upgradeScore( const BuildEntry &e, const Producer &p )
 		: RA3ObjectExtension::hasUpgrade( at, u ) || pu->isRA3UpgradeInQueue( u );
 	if (there || !u->allows( at ))
 		return 0.0f;		// (8ADA60 -> 4D8C80 -> 779470: not cached)
-	const char *cacheOld = GGC_LOGIC_ENV("GGC_RA3_AI_UPGRADE_CACHE_OLD");
+	const char *cacheOld = CSE_LOGIC_ENV("CSE_RA3_AI_UPGRADE_CACHE_OLD");
 	const Bool cache112 = !Sage::tiberiumGame() && !(cacheOld != nullptr && cacheOld[0] == '1');
 	if (!cache112 && pu->canQueueRA3Upgrade( u ) != CANMAKE_OK)
 		return 0.0f;

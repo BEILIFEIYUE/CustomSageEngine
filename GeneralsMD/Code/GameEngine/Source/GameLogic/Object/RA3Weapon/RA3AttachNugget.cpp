@@ -22,7 +22,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3AttachNugget.h"
 
 #include "Common/GlobalData.h"
@@ -67,10 +67,10 @@ void RA3AttachNugget::strikeObject(const RA3WeaponHitContext &hit, Object *victi
 /** 75AD70 (E1): the shooter's first AttachUpdate takes the first one there is about the place, in the order the queries find them (9970F0
 	* unsorted: whose it is, nobody's first, then the square it is in), not the nearest: not UNATTACKABLE, INERT, INSIDE_GARRISON, a
 	* bridge's part, nor the shooter without SELF. Neither its SpecialObjectFilter nor anything of slot 1 is asked; one that does not do is
-	* not followed by the next. GGC_RA3_ATTACH_PLACE_OLD=1: the nearest its filter takes and that will do, as before */
+	* not followed by the next. CSE_RA3_ATTACH_PLACE_OLD=1: the nearest its filter takes and that will do, as before */
 void RA3AttachNugget::strikePlace(const RA3WeaponHitContext &hit) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_PLACE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ATTACH_PLACE_OLD");
 	if (old != nullptr && old[0] == '1')
 	{
 		executeOnImpact(hit);
@@ -84,11 +84,11 @@ void RA3AttachNugget::strikePlace(const RA3WeaponHitContext &hit) const
 	static const Int s_bridge[] = { RA3GameObjectTemplate::kindOfBit("BRIDGE"), RA3GameObjectTemplate::kindOfBit("BRIDGE_ENDCAP"),
 		RA3GameObjectTemplate::kindOfBit("BRIDGE_GATEHOUSE"), RA3GameObjectTemplate::kindOfBit("BRIDGE_SEGMENT") };
 	// (75AD70) not the shot's target, which 75A5D0 leaves in place when the weapon may not hit it. 55 and 89 are KindOfs, UNATTACKABLE and INERT: their
-	// filter, C1CC34 -> 6FE340, looks at the template's +192 (E1); C20728's 61 and 63 are statuses. GGC_RA3_ATTACH_KINDS_OLD=1: 55 and 89 as the
-	// statuses NOT_IN_WORLD and BUILD_BEING_CANCELED, as before (and with GGC_RA3_ATTACH_WHO_OLD=1 too the kinds, and the target not passed over)
-	const char *whoOld = GGC_LOGIC_ENV("GGC_RA3_ATTACH_WHO_OLD");
+	// filter, C1CC34 -> 6FE340, looks at the template's +192 (E1); C20728's 61 and 63 are statuses. CSE_RA3_ATTACH_KINDS_OLD=1: 55 and 89 as the
+	// statuses NOT_IN_WORLD and BUILD_BEING_CANCELED, as before (and with CSE_RA3_ATTACH_WHO_OLD=1 too the kinds, and the target not passed over)
+	const char *whoOld = CSE_LOGIC_ENV("CSE_RA3_ATTACH_WHO_OLD");
 	const Bool whoBefore = whoOld != nullptr && whoOld[0] == '1';
-	const Bool byKind = !whoBefore && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ATTACH_KINDS_OLD"));
+	const Bool byKind = !whoBefore && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_ATTACH_KINDS_OLD"));
 	const Bool byStatus = !byKind && Sage::isRedAlert3Family() && !whoBefore;
 	for (Object *o : ra3AllWithin(*hit.impactPos, m_radius, m_partitionFilterTestType))
 	{
@@ -109,8 +109,8 @@ void RA3AttachNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	Object *source = TheGameLogic->findObjectByID(hit.sourceID);
 	RA3AttachUpdate *attach = RA3AttachUpdate::ofId(source, m_attachModuleId);
-	// GGC_RA3_ATTACH=1: every Attach effect in the log
-	static const bool log = getenv("GGC_RA3_ATTACH") && getenv("GGC_RA3_ATTACH")[0] == '1';
+	// CSE_RA3_ATTACH=1: every Attach effect in the log
+	static const bool log = getenv("CSE_RA3_ATTACH") && getenv("CSE_RA3_ATTACH")[0] == '1';
 	if (log)
 		fprintf(stderr, "[ra3attach] frame %u source %u (%s) victim %u: %s\n", TheGameLogic->getFrame(), (unsigned)hit.sourceID,
 			source ? source->getTemplate()->getName().str() : "-", (unsigned)hit.primaryVictimID, attach ? "has AttachUpdate" : "no AttachUpdate");

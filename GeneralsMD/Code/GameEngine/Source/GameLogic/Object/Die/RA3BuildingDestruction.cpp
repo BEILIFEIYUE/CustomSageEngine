@@ -63,7 +63,7 @@
 #include <vector>
 #include <cstdio>
 #include <cstdlib>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 #include "GameClient/RA3DrawableExtension.h"
 
 // --- RA3BuildingDestruction ----------------------------------------------------------------------
@@ -111,39 +111,39 @@ void RA3BuildingDestructionModuleData::parseDebris(INI *ini, void * /*instance*/
 	all->push_back(d);
 }
 
-// OpenCNC (rules 4, E48 11-27, M-31 = base package 2b; claude_docs/base2b_1127.md; R39-01 / R39-02 (r39_result_A.md), E1 +
+// CustomSageEngine (rules 4, E48 11-27, M-31 = base package 2b; claude_docs/base2b_1127.md; R39-01 / R39-02 (r39_result_A.md), E1 +
 // t39b / t22g-2 E3) the original's BuildingDestructionBehavior is a damage module too (6E1BA0; C20ED0: 74B900 onDamage,
 // 7C3860 onHealing): the building is cut into pieces, one at each bone <BonePrefix>01, 02 ... of each Item (at most 28 an
 // Item), set up as it is made (703200), each with its initial health / (pieces + 1); damage goes to the nearest piece with
 // health left (from the hit point), the rest of it to the next; a piece emptied breaks and makes its Item's CreationObject
 // at its bone (a neutral logic object: an ObjectID), unless the building made one fewer than trunc(15 /
 // MaxDebrisCloudsPerSecond) frames ago (7: the piece breaks, no debris, none made later); healing fills the pieces in
-// their order and kills the debris of a piece full again, in the same call. GGC_RA3_BUILDING_DEBRIS_OLD=1 (or not rules
+// their order and kills the debris of a piece full again, in the same call. CSE_RA3_BUILDING_DEBRIS_OLD=1 (or not rules
 // 4): none of it, as before (the pieces are still set up: data only)
 static Bool debrisNew()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_BUILDING_DEBRIS_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_BUILDING_DEBRIS_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
-/// OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200 / 6E1E20, E1; claude_docs/pkg10_1205.md) the pieces' bones from the
+/// CustomSageEngine (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200 / 6E1E20, E1; claude_docs/pkg10_1205.md) the pieces' bones from the
 /// draw module the AssociatedModule names (RA3DebrisDraw; none: the first) in its default states (all-zero conditions), in the logic's
-/// pose; GGC_RA3_DEBRIS_BONES_OLD=1 (or not rules 4): the Drawable's first module with them in its state now, as before
+/// pose; CSE_RA3_DEBRIS_BONES_OLD=1 (or not rules 4): the Drawable's first module with them in its state now, as before
 static Bool debrisBonesNew()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEBRIS_BONES_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_DEBRIS_BONES_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 /// (71BFD0, E1) an Item's FX where and when one of its pieces breaks, none as the building dies: the original's module is no die module (6E1BA0:
-/// it hears of damage and healing). GGC_RA3_PIECE_FX_OLD=1 (and Command & Conquer 3, Kane's Wrath): every Item's at all its bones as it dies
+/// it hears of damage and healing). CSE_RA3_PIECE_FX_OLD=1 (and Command & Conquer 3, Kane's Wrath): every Item's at all its bones as it dies
 static Bool pieceFxOn()
 {
-	static const Bool s_old = getenv("GGC_RA3_PIECE_FX_OLD") != nullptr && getenv("GGC_RA3_PIECE_FX_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_PIECE_FX_OLD") != nullptr && getenv("CSE_RA3_PIECE_FX_OLD")[0] == '1';
 	return !s_old && debrisNew() && !Sage::tiberiumGame();
 }
-/// GGC_RA3_DESTRUCTION=1: the pieces set up ([ra3pieces]), broken, healed and their debris ([ra3destruction])
+/// CSE_RA3_DESTRUCTION=1: the pieces set up ([ra3pieces]), broken, healed and their debris ([ra3destruction])
 static Bool logDestruction()
 {
-	const char *v = getenv("GGC_RA3_DESTRUCTION");
+	const char *v = getenv("CSE_RA3_DESTRUCTION");
 	return v && v[0] == '1';
 }
 
@@ -223,7 +223,7 @@ void RA3BuildingDestruction::onDie( const DamageInfo *damageInfo )
 			continue;
 		Coord3D bones[MAX_BONES];
 		const Int n = draw->getPristineBonePositions(item.bonePrefix.str(), 1, bones, nullptr, MAX_BONES);
-		if (getenv("GGC_RA3_DESTRUCTION"))
+		if (getenv("CSE_RA3_DESTRUCTION"))
 			fprintf(stderr, "[ra3destruction] %s: %d bones %s\n", obj->getTemplate()->getName().str(), (int)n, item.bonePrefix.str());
 		const Matrix3D *mtx = obj->getTransformMatrix();
 		for (Int i = 0; i < n; ++i)
@@ -288,7 +288,7 @@ void RA3BuildingDestruction::setUp()
 			continue;
 		Coord3D pos[MAX_BONES];
 		Matrix3D mtx[MAX_BONES];
-		// OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9) the AssociatedModule's draw module, its default states
+		// CustomSageEngine (rules 4, E154 12-05, the package 10 A2: DRW-9) the AssociatedModule's draw module, its default states
 		const Int n = debrisBonesNew()
 			? RA3DrawableExtension::defaultBonePositions(draw, getRA3BuildingDestructionModuleData()->m_debrisDraw, items[k].bonePrefix.str(), pos, mtx, MAX_BONES)
 			: draw->getPristineBonePositions(items[k].bonePrefix.str(), 1, pos, mtx, MAX_BONES);
@@ -305,7 +305,7 @@ void RA3BuildingDestruction::setUp()
 	m_pieceHealth = body->getInitialHealth() / (Real)(m_pieces.size() + 1);
 	for (Piece &p : m_pieces)
 		p.health = m_pieceHealth;
-	// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 703200 -> 6E1C40, E1) on initial setup all pieces are intact:
+	// CustomSageEngine (Phase 6, CSE_RA3_DRAW_PARITY_P6_OLD: 703200 -> 6E1C40, E1) on initial setup all pieces are intact:
 	// reset piece bone visibility to shown and hide FillerMesh on the associated draw module (0-CRC client visual).
 	if (!m_pieces.empty() && RA3VisualSettings6::drawParityOn() && RA3DrawableExtension::s_destructionVisual)
 	{
@@ -344,7 +344,7 @@ void RA3BuildingDestruction::onDamage( DamageInfo *damageInfo )
 		return;
 	const Object *obj = getObject();
 	// a sale breaks no piece: it is a death alone, without damage (7BC6E0 -> 7AC220 -> 79ECB0, RA3StructureSellUpdate::begin), and a dead
-	// building takes none. The older sale (GGC_RA3_SELL_STEPS_OLD=1, Command & Conquer 3) ends in a blow: not of the pieces
+	// building takes none. The older sale (CSE_RA3_SELL_STEPS_OLD=1, Command & Conquer 3) ends in a blow: not of the pieces
 	if (!RA3StructureSellUpdate::diesAtOrder() && obj->testStatus(OBJECT_STATUS_SOLD))
 		return;
 	Vector3 world(0.0f, 0.0f, 0.0f), local;
@@ -423,7 +423,7 @@ void RA3BuildingDestruction::breakPiece( Int index )
 	const Bool wall = RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_WALL_PIECE);
 	if (pieceFxOn() && !wall)
 		playPieceFx(p, at);
-	// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 71BFD0 lines 514-515 before rate check, E1):
+	// CustomSageEngine (Phase 6, CSE_RA3_DRAW_PARITY_P6_OLD: 71BFD0 lines 514-515 before rate check, E1):
 	// hide the broken piece bone (<BonePrefix><NN>, visibility=0) and show FillerMesh (6E1C40(..., 0), 0-CRC).
 	if (RA3VisualSettings6::drawParityOn() && RA3DrawableExtension::s_destructionVisual)
 	{
@@ -505,7 +505,7 @@ void RA3BuildingDestruction::onHealing( DamageInfo *damageInfo )
 			return;
 		}
 		p.health = m_pieceHealth;
-		// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 7A0810 -> 6D4250 -> 6E1C40, E1):
+		// CustomSageEngine (Phase 6, CSE_RA3_DRAW_PARITY_P6_OLD: 7A0810 -> 6D4250 -> 6E1C40, E1):
 		// restore healed piece bone visibility (1.0f), and once all pieces are back at full health hide FillerMesh again (0-CRC).
 		if (RA3VisualSettings6::drawParityOn() && RA3DrawableExtension::s_destructionVisual)
 		{

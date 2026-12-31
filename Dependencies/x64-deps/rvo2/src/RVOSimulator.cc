@@ -196,7 +196,7 @@ std::size_t RVOSimulator::addObstacle(const std::vector<Vector2> &vertices) {
 void RVOSimulator::doStep() {
   kdTree_->buildAgentTree();
 
-  /* OpenCNC local change: inactive agents keep their velocity; the per-agent
+  /* CustomSageEngine local change: inactive agents keep their velocity; the per-agent
    * work may be split over threads (parallelFor_). */
   const std::function<void(std::size_t, std::size_t)> solve =
       [this](std::size_t begin, std::size_t end) {

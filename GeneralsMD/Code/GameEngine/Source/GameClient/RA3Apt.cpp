@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Apt.cpp -- OpenCNC (Red Alert 3, R7.3, R7.4): see RA3Apt.h.
+// RA3Apt.cpp -- CustomSageEngine (Red Alert 3, R7.3, R7.4): see RA3Apt.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3Apt.h"
@@ -332,13 +332,13 @@ const Character *RA3AptObject::character_() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (E264 12-15: the user's report; the movies' data, E2) whether a clip has the factions' pictures and goes to the
+/// CustomSageEngine (E264 12-15: the user's report; the movies' data, E2) whether a clip has the factions' pictures and goes to the
 /// player's by itself: its first frame is labelled with a faction and has a script (the original's: gotoAndPlay of
 /// _root.GetCurrentFaction(), E1). The clips others put at a player's faction (the pause menu's, the unit profile's flag) have
 /// the labels and no script there: left alone.
 static bool cc3TacticalHudOn()
 {
-	const char *v = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+	const char *v = getenv("CSE_CC3_TACTICAL_HUD_OLD");
 	return Sage::tiberiumGame() && !(v != nullptr && v[0] == '1');
 }
 
@@ -380,7 +380,7 @@ RA3AptClip::RA3AptClip(RA3AptPlayer &player, const Screen *screen, const Charact
 	runControls(0);
 	// (E264 12-15) a new instance starts at its first frame, the Allies': to the player's faction's at once, as its own script does
 	// (the tabs' and sub-tabs' icons are made anew at each of their states). No skin set (no in-game interface, or
-	// GGC_RA3_HUD_CLIP_SKIN_OLD=1: RA3UI.cpp, apt.skin): as before
+	// CSE_RA3_HUD_CLIP_SKIN_OLD=1: RA3UI.cpp, apt.skin): as before
 	if (!player.skin().empty() && ra3SkinsItself(sprite))
 		gotoLabel(player.skin().c_str());
 }
@@ -723,9 +723,9 @@ RA3AptPlayer::RA3AptPlayer()
 	{
 		m_db.reset(new Sage::AssetDatabase(TheSageAssetManager->files()));
 		m_library.reset(new Library(*m_db));
-		// (R7.8 C2) OPENCNC_APT_FOLDER=<folder>: screens of loose files too (Command & Conquer 3's, EA's build output),
+		// (R7.8 C2) CSE_APT_FOLDER=<folder>: screens of loose files too (Command & Conquer 3's, EA's build output),
 		// found under the folder by name before the streams' screens
-		if (const char *folder = getenv("OPENCNC_APT_FOLDER"))
+		if (const char *folder = getenv("CSE_APT_FOLDER"))
 			dumpLine("%u screens of loose files under %s", (unsigned)m_library->addFolder(folder), folder);
 	}
 	if (const char *d = getenv("RA3_APT_DUMP"))
@@ -1371,7 +1371,7 @@ bool RA3AptPlayer::drawIn3D(RA3AptCanvas &canvas, const RA3AptObject &o, const M
 	flat.m00 = flat.m11 = scale;
 	flat.tx = 1 - x0 * scale;
 	flat.ty = 1 - y0 * scale;
-	// OpenCNC: the picture's origin moves by whole pixels only (up to one further in, where there is room). x0 / y0 are those of
+	// CustomSageEngine: the picture's origin moves by whole pixels only (up to one further in, where there is room). x0 / y0 are those of
 	// what is drawn now: the light running along a chosen item of the main menu moves them a part of a pixel each frame, and
 	// the text, drawn on whole pixels, was rounded differently from frame to frame: it shook
 	if ((x1 - x0) * scale + room + 1 <= m_width)
@@ -1885,12 +1885,12 @@ bool RA3AptPlayer::hitClip(const RA3AptClip &clip, const Matrix &m, float x, flo
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (E225 12-11, UI-1: UI6-16, the playtest 12-09 issues 9 / 12) whether the mouse finds an object: enabled, or disabled but
+// CustomSageEngine (E225 12-11, UI-1: UI6-16, the playtest 12-09 issues 9 / 12) whether the mouse finds an object: enabled, or disabled but
 // marked hoverDisabled by its script (its enter and leave only: mouseButton / mouseRightButton press and click nothing disabled).
-// GGC_RA3_APT_HOVER_DISABLED_OLD=1: enabled only, as before
+// CSE_RA3_APT_HOVER_DISABLED_OLD=1: enabled only, as before
 static bool ra3HoverDisabledOn()
 {
-	static const bool old = getenv("GGC_RA3_APT_HOVER_DISABLED_OLD") && getenv("GGC_RA3_APT_HOVER_DISABLED_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_APT_HOVER_DISABLED_OLD") && getenv("CSE_RA3_APT_HOVER_DISABLED_OLD")[0] == '1';
 	return !old;
 }
 
@@ -1902,12 +1902,12 @@ static bool ra3MouseOn(const RA3AptObject &o)
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (E227 12-11, UI-2: the playtest 12-09 issues 13 / 18) a disabled object marked clickDisabled by its script: found by the
+// CustomSageEngine (E227 12-11, UI-2: the playtest 12-09 issues 13 / 18) a disabled object marked clickDisabled by its script: found by the
 // mouse and pressed, clicked, right clicked as an enabled one, its look left as the script set it (showState: not for a disabled
-// one); the original's command buttons send OnClicked whether enabled or not (E2). GGC_RA3_APT_CLICK_DISABLED_OLD=1: not used
+// one); the original's command buttons send OnClicked whether enabled or not (E2). CSE_RA3_APT_CLICK_DISABLED_OLD=1: not used
 bool RA3AptObject::clickDisabledOn()
 {
-	static const bool old = getenv("GGC_RA3_APT_CLICK_DISABLED_OLD") && getenv("GGC_RA3_APT_CLICK_DISABLED_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_APT_CLICK_DISABLED_OLD") && getenv("CSE_RA3_APT_CLICK_DISABLED_OLD")[0] == '1';
 	return !old;
 }
 
@@ -2066,7 +2066,7 @@ bool RA3AptPlayer::mouseButton(bool down)
 		setHover(hit.target);
 		if (!hit.target)
 			return hit.content;
-		// OpenCNC (E225 12-11, UI-1: UI6-16) a disabled object under the mouse for its help box only (ra3MouseOn): not pressed
+		// CustomSageEngine (E225 12-11, UI-1: UI6-16) a disabled object under the mouse for its help box only (ra3MouseOn): not pressed
 		if (!object(hit.target) || !ra3Pressable(*object(hit.target)))	// (E227 12-11: clickDisabled pressed too)
 			return true;
 		m_pressed = hit.target;
@@ -2541,9 +2541,9 @@ void RA3AptPlayer::drawCharacter(RA3AptCanvas &canvas, const Screen *screen, uin
 			float gutter = (cc3NativeText || (object && object->noGutter)) ? 0.0f : (2.0f * scaleOf(m));
 			if (x1 - x0 <= 2 * gutter || y1 - y0 <= 2 * gutter)
 				gutter = 0;
-			// OpenCNC (Playtest-6 #6: the help box's Chinese lines touched, Flash's EditText lines 2 units apart) a wrapped
-			// field's lines its leading apart; GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD=1: none, as before
-			static const bool leadingOld = getenv("GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD") && getenv("GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD")[0] == '1';
+			// CustomSageEngine (Playtest-6 #6: the help box's Chinese lines touched, Flash's EditText lines 2 units apart) a wrapped
+			// field's lines its leading apart; CSE_RA3_HELPBOX_HEIGHT_LEADING_OLD=1: none, as before
+			static const bool leadingOld = getenv("CSE_RA3_HELPBOX_HEIGHT_LEADING_OLD") && getenv("CSE_RA3_HELPBOX_HEIGHT_LEADING_OLD")[0] == '1';
 			if ((c >> 24) != 0 && TheGlobalData && TheGlobalData->m_ra3Only && !leadingOld && (ch.wordWrap || ch.multiline))
 				canvas.textLeading(2.0f * scaleOf(m));
 			const bool wrapText = cc3NativeText ? ch.wordWrap : (ch.wordWrap || ch.multiline);
@@ -2555,11 +2555,11 @@ void RA3AptPlayer::drawCharacter(RA3AptCanvas &canvas, const Screen *screen, uin
 			if ((c >> 24) != 0)
 				canvas.text(text, font, height, c, x0 + gutter, y0 + gutter, x1 - gutter, y1 - gutter, ch.align,
 				            wrapText, style);
-			// OpenCNC (E182 12-07, the interface package: the tooltip's blocks) how tall its text came out, in its own units
+			// CustomSageEngine (E182 12-07, the interface package: the tooltip's blocks) how tall its text came out, in its own units
 			float drawnWidth = 0, drawnHeight = 0;
 			if (object && (c >> 24) != 0 && canvas.lastTextSize(drawnWidth, drawnHeight) && scaleOf(m) > 0)
 				object->textHeight = drawnHeight / scaleOf(m) + 4.0f;
-			// OpenCNC (E225 12-11, UI-1) ... and how wide (hud/helpbox.lua: a title's hot key after it)
+			// CustomSageEngine (E225 12-11, UI-1) ... and how wide (hud/helpbox.lua: a title's hot key after it)
 			if (object && (c >> 24) != 0 && canvas.lastTextSize(drawnWidth, drawnHeight) && scaleOf(m) > 0)
 				object->textWidth = drawnWidth / scaleOf(m);
 			break;

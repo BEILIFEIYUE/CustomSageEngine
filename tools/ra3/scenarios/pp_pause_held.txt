@@ -32,12 +32,12 @@ faction: Allies Soviet
 170: expect c1 enabled HELD
 2699: expect c0 notready RA3_SpecialPowerChronosphereObjectSelect
 2700: expect c0 ready RA3_SpecialPowerChronosphereObjectSelect
-2759: ifr4new GGC_RA3_PP_DISABLEPAUSE_OLD expect c1 notready RA3_SpecialPowerChronosphereObjectSelect
-2760: ifr4new GGC_RA3_PP_DISABLEPAUSE_OLD expect c1 ready RA3_SpecialPowerChronosphereObjectSelect
-2789: ifr4old GGC_RA3_PP_DISABLEPAUSE_OLD expect c1 notready RA3_SpecialPowerChronosphereObjectSelect
-2790: ifr4old GGC_RA3_PP_DISABLEPAUSE_OLD expect c1 ready RA3_SpecialPowerChronosphereObjectSelect
-2699: ifr4new GGC_RA3_PP_DISABLEPAUSE_OLD expect c2 notready RA3_SpecialPowerChronosphereObjectSelect
-2700: ifr4new GGC_RA3_PP_DISABLEPAUSE_OLD expect c2 ready RA3_SpecialPowerChronosphereObjectSelect
-2759: ifr4old GGC_RA3_PP_DISABLEPAUSE_OLD expect c2 notready RA3_SpecialPowerChronosphereObjectSelect
-2760: ifr4old GGC_RA3_PP_DISABLEPAUSE_OLD expect c2 ready RA3_SpecialPowerChronosphereObjectSelect
+2759: ifr4new CSE_RA3_PP_DISABLEPAUSE_OLD expect c1 notready RA3_SpecialPowerChronosphereObjectSelect
+2760: ifr4new CSE_RA3_PP_DISABLEPAUSE_OLD expect c1 ready RA3_SpecialPowerChronosphereObjectSelect
+2789: ifr4old CSE_RA3_PP_DISABLEPAUSE_OLD expect c1 notready RA3_SpecialPowerChronosphereObjectSelect
+2790: ifr4old CSE_RA3_PP_DISABLEPAUSE_OLD expect c1 ready RA3_SpecialPowerChronosphereObjectSelect
+2699: ifr4new CSE_RA3_PP_DISABLEPAUSE_OLD expect c2 notready RA3_SpecialPowerChronosphereObjectSelect
+2700: ifr4new CSE_RA3_PP_DISABLEPAUSE_OLD expect c2 ready RA3_SpecialPowerChronosphereObjectSelect
+2759: ifr4old CSE_RA3_PP_DISABLEPAUSE_OLD expect c2 notready RA3_SpecialPowerChronosphereObjectSelect
+2760: ifr4old CSE_RA3_PP_DISABLEPAUSE_OLD expect c2 ready RA3_SpecialPowerChronosphereObjectSelect
 2800: quit

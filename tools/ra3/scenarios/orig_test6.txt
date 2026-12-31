@@ -4,7 +4,7 @@
 # Hydrofoil (f2453), the spy's bribe (f2639) and his force attack on a dog (f2754: he disguises as it). His commands
 # from the replay (tools/ra3/ra3orig.py: tools/ra3/ref/test6_orders.txt) at their original frames; the ids:
 # tools/ra3/ref/test6_ids.txt, the map's: tools/ra3/ref/feasel1_mapids_1p.txt. Start money 40000.
-# Map: -ra3skirmish map_mp_2_feasel1, windowed; GGC_RA3_ORIG_SHOTS=<n>: a picture every n logic frames.
+# Map: -ra3skirmish map_mp_2_feasel1, windowed; CSE_RA3_ORIG_SHOTS=<n>: a picture every n logic frames.
 timebase: 15
 messages: on
 faction: Allies

@@ -94,7 +94,7 @@ Real RA3TrackDamage::damageOf( UnsignedInt frames, Bool all )
 //-------------------------------------------------------------------------------------------------
 Bool RA3TrackDamage::knowsShots()
 {
-	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TRACK_INSTANT_OLD"));
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_TRACK_INSTANT_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -103,7 +103,7 @@ void RA3TrackDamage::onDamage( DamageInfo *damageInfo )
 	if (damageInfo == nullptr || TheGameLogic == nullptr)
 		return;
 	// 768FF0 (E1): the old ones out; what another weapon than the fired one does (a warhead) is no instant hit, and not kept with InstantWeaponsOnly;
-	// the damage as it was dealt out, before its armor. GGC_RA3_TRACK_INSTANT_OLD=1: every hit that hurt, by what it lost
+	// the damage as it was dealt out, before its armor. CSE_RA3_TRACK_INSTANT_OLD=1: every hit that hurt, by what it lost
 	if (knowsShots())
 	{
 		dropOld();

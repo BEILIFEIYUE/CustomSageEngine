@@ -26,7 +26,7 @@
 namespace RA3ContextOrders
 {
 
-Bool on();		///< GGC_RA3_CONTEXT_ORDER_OLD=1 (and Command & Conquer 3, Kane's Wrath): Zero Hour's list
+Bool on();		///< CSE_RA3_CONTEXT_ORDER_OLD=1 (and Command & Conquer 3, Kane's Wrath): Zero Hour's list
 
 /// the first of the list that has something to do with it. draw: what is under the mouse, or nullptr
 CommandXlatExtension::ContextOrder at( const Drawable *draw, const Coord3D *pos, Bool selects );
@@ -43,7 +43,7 @@ struct RememberedEntry
 };
 Bool rememberedEntry( RememberedEntry &entry );
 
-/// GGC_RA3_GUEST_ORDERS_OLD=1: FALSE. One of the local player's in an ally's GARRISON that is selected (A8D0D0)
+/// CSE_RA3_GUEST_ORDERS_OLD=1: FALSE. One of the local player's in an ally's GARRISON that is selected (A8D0D0)
 Bool commandsGuests();
 
 }

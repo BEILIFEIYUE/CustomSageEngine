@@ -45,7 +45,7 @@ namespace
 {
 Bool ra3OclNuggetOrderOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_OCL_NUGGET_ORDER_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_OCL_NUGGET_ORDER_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 

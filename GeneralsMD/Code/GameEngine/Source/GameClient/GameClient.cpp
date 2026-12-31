@@ -327,10 +327,10 @@ void GameClient::init()
 		TheFontLibrary->init();
 
 	// create the mouse
-	InGameUIExtension::get().beforeMouseMade();	// OpenCNC
+	InGameUIExtension::get().beforeMouseMade();	// CustomSageEngine
 	TheMouse = TheGlobalData->m_headless ? NEW MouseDummy : createMouse();
 	TheMouse->parseIni();
-	InGameUIExtension::get().onMouseMade();	// OpenCNC
+	InGameUIExtension::get().onMouseMade();	// CustomSageEngine
 	TheMouse->initCursorResources();
  	TheMouse->setName("TheMouse");
 
@@ -437,7 +437,7 @@ void GameClient::init()
 	TheEva = Eva::create();
 	TheEva->init();
  	TheEva->setName("TheEva");
-	InGameUIExtension::get().onEvaMade();	// OpenCNC
+	InGameUIExtension::get().onEvaMade();	// CustomSageEngine
 
 	TheDisplayStringManager->postProcessLoad();
 
@@ -560,12 +560,12 @@ void GameClient::update()
 		}
 	}
 
-	InGameUIExtension::get().onClientUpdate();	// OpenCNC
+	InGameUIExtension::get().onClientUpdate();	// CustomSageEngine
 
-	// OpenCNC test hooks (-testSaveAtFrame, -testResaveAfterLoad, -testQuitAtFrame)
+	// CustomSageEngine test hooks (-testSaveAtFrame, -testResaveAfterLoad, -testQuitAtFrame)
 	TestSkirmish::clientUpdate();
 
-	// OpenCNC (R10.13) the debug mode: its window, Ctrl+Shift+D (GameClient/DebugMode.h)
+	// CustomSageEngine (R10.13) the debug mode: its window, Ctrl+Shift+D (GameClient/DebugMode.h)
 	DebugMode::update();
 
 	//Update snow particles.
@@ -706,7 +706,7 @@ void GameClient::update()
 							ss = OBJECTSHROUD_CLEAR;
 						}
 					}
-					// OpenCNC: a game may show it in the fog as it is
+					// CustomSageEngine: a game may show it in the fog as it is
 					if (ss == OBJECTSHROUD_FOGGED && InGameUIExtension::get().showsInFog(object, localPlayerIndex))
 						ss = OBJECTSHROUD_CLEAR;
 					draw->setFullyObscuredByShroud(ss >= OBJECTSHROUD_FOGGED);

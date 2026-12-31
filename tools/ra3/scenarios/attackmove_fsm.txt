@@ -4,11 +4,11 @@
 # with the goal type 0: the current victim): h1 stops and fires until g1 is gone, then 10 fails (no replacement: 2040
 # -> 8 -> failure) -> 1: h1 drives on to its point. h2 attack-moves 300 west with nothing on its way: it arrives and never
 # fires. Status 153 (our list's SPECIALABILITY_ACTIVE, F4 stand-in 2) is on while 33 runs, off once it ends:
-# GGC_RA3_ATTACKMOVE_MC153_OLD=1 only (ifr4old); rules 4 (ifr4new, result-A package 1, approved 11-28 under the standing permission: R40A-1 /
+# CSE_RA3_ATTACKMOVE_MC153_OLD=1 only (ifr4old); rules 4 (ifr4new, result-A package 1, approved 11-28 under the standing permission: R40A-1 /
 # R41A-4, E2: the original's 8019C0 / 801A40 set and clear the model condition 153 ATTACK_MOVING; the status 153 is the
 # abilities' only, 73F6E0 / 773E10) the model condition ATTACK_MOVING instead.
-# Switches: GGC_RA3_ATTACKMOVE_OLD=1 (Generals' AIAttackMoveToState: the status lines fail, the rest should hold),
-# GGC_RA3_ATTACKMOVE_STATUS_OFF=1 (the status lines fail only).
+# Switches: CSE_RA3_ATTACKMOVE_OLD=1 (Generals' AIAttackMoveToState: the status lines fail, the rest should hold),
+# CSE_RA3_ATTACKMOVE_STATUS_OFF=1 (the status lines fail only).
 # Expectations: ours, ESTIMATES before the first native run (no original recording of an attack-move with a fight: the
 # test10 decode has only the order, f925): the times from F3-1's attack_obj run (f3q1: the same two tanks, g1 gone 195
 # frames after h1 first fired) plus the drive; replace them with the first f459 run's numbers (f459ee.sh, the _log run's
@@ -28,20 +28,20 @@ messages: on
 15: h2 attackmove near start -300 -200
 every 15: report h1 h2 g1
 45: expect h1 moving
-45: ifr4old GGC_RA3_ATTACKMOVE_MC153_OLD expect h1 status SPECIALABILITY_ACTIVE
-45: ifr4old GGC_RA3_ATTACKMOVE_MC153_OLD expect h2 status SPECIALABILITY_ACTIVE
-45: ifr4new GGC_RA3_ATTACKMOVE_MC153_OLD expect h1 condition ATTACK_MOVING
-45: ifr4new GGC_RA3_ATTACKMOVE_MC153_OLD expect h2 condition ATTACK_MOVING
+45: ifr4old CSE_RA3_ATTACKMOVE_MC153_OLD expect h1 status SPECIALABILITY_ACTIVE
+45: ifr4old CSE_RA3_ATTACKMOVE_MC153_OLD expect h2 status SPECIALABILITY_ACTIVE
+45: ifr4new CSE_RA3_ATTACKMOVE_MC153_OLD expect h1 condition ATTACK_MOVING
+45: ifr4new CSE_RA3_ATTACKMOVE_MC153_OLD expect h2 condition ATTACK_MOVING
 300: expect h2 distance near start -300 -200 < 40
 300: expect h2 shots = 0
 300: expect h2 nostatus SPECIALABILITY_ACTIVE
-300: ifr4new GGC_RA3_ATTACKMOVE_MC153_OLD expect h2 nocondition ATTACK_MOVING
+300: ifr4new CSE_RA3_ATTACKMOVE_MC153_OLD expect h2 nocondition ATTACK_MOVING
 300: expect h1 shots > 0
 270: expect h1 distance g1 < 300   # (11-07: the first native run, ours: h1 stops 189 from g1 at 105 and fires; g1 gone between 285 and 300)
 600: expect g1 gone
 900: expect h1 distance near start 800 0 < 40
 900: expect h1 still
 900: expect h1 nostatus SPECIALABILITY_ACTIVE
-900: ifr4new GGC_RA3_ATTACKMOVE_MC153_OLD expect h1 nocondition ATTACK_MOVING
+900: ifr4new CSE_RA3_ATTACKMOVE_MC153_OLD expect h1 nocondition ATTACK_MOVING
 900: expect h1 healthpct = 100
 901: quit

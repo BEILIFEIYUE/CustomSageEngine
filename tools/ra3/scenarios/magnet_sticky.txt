@@ -1,5 +1,5 @@
-# magnet_sticky (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 MAGNET_STICKY; diag/e242; GGC_RA3_MAGNET_STICKY_OLD under
-# GGC_RA3_MAGNET_PULL_OLD's new way; R50-33 / R50-35, E2; t50a b = R50TB-9, E3). The original: a damage to a unit an Assault
+# magnet_sticky (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 MAGNET_STICKY; diag/e242; CSE_RA3_MAGNET_STICKY_OLD under
+# CSE_RA3_MAGNET_PULL_OLD's new way; R50-33 / R50-35, E2; t50a b = R50TB-9, E3). The original: a damage to a unit an Assault
 # destroyer's black hole armor protects, by an attacker outside it, is negated (770CC0) and the attacker's weapon marked (757060:
 # +0x3C = the destroyer); its shots go to the destroyer while marked (75A5D0, its range not asked, the armor on or off); the mark goes
 # only at the weapon's Ready entry (75A460, once a clip: its head) and only when the attacker is not MAGNETIZED and its target not
@@ -13,7 +13,7 @@
 # gd 100%); then on gd. =1: negated about each shot (cal: 9 by 90), ad not hurt by cs.
 # (cal e242lk1: [magnetsticky] kept at logic 51 / 72 / 99 (clip heads 49 / 70 / 97), let go at 126 (its Reload over at 124): cs on ad
 # 24 .. 123 (t = logic - 2), on gd from 124.)
-# The process (rule 11-3): GGC_RA3_MAGNET_STICKY_LOG=1's [magnetsticky] lines: d: "Ready entered ... (its Reload over ...): kept" at each
+# The process (rule 11-3): CSE_RA3_MAGNET_STICKY_LOG=1's [magnetsticky] lines: d: "Ready entered ... (its Reload over ...): kept" at each
 # clip head while gd is protected (none between a clip's shots), "let go" at the first clip head after 100; none in o.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor; the
 # Assault destroyer is amphibious); without graphics: -headless -noFPSLimit.
@@ -33,11 +33,11 @@ every 10: report ad gd cs
 every 1: within 20 98 expect cs attacking gd
 every 1: within 20 180 expect cs nostatus MAGNETIZED   # (out of the armor's 200: never drawn)
 every 10: within 20 94 expect gd healthpct = 100   # (both ways: negated, or turned on ad)
-every 1: within 24 100 ifr4new GGC_RA3_MAGNET_STICKY_OLD expect cs turnedto ad   # (new: held from its first negation)
-90: ifr4new GGC_RA3_MAGNET_STICKY_OLD expect ad magnetnegated = 1
-90: ifr4old GGC_RA3_MAGNET_STICKY_OLD expect ad magnetnegated >= 9
-98: ifr4new GGC_RA3_MAGNET_STICKY_OLD expect ad healthpct < 100   # (new: cs's shots on ad, out of its range)
-98: ifr4old GGC_RA3_MAGNET_STICKY_OLD expect ad healthpct = 100   # (=1: each of cs's shots on gd, negated)
+every 1: within 24 100 ifr4new CSE_RA3_MAGNET_STICKY_OLD expect cs turnedto ad   # (new: held from its first negation)
+90: ifr4new CSE_RA3_MAGNET_STICKY_OLD expect ad magnetnegated = 1
+90: ifr4old CSE_RA3_MAGNET_STICKY_OLD expect ad magnetnegated >= 9
+98: ifr4new CSE_RA3_MAGNET_STICKY_OLD expect ad healthpct < 100   # (new: cs's shots on ad, out of its range)
+98: ifr4old CSE_RA3_MAGNET_STICKY_OLD expect ad healthpct = 100   # (=1: each of cs's shots on gd, negated)
 95: ad ability RA3_SpecialPower_ToggleMagneticArmor
 97: expect ad nostatus GENERIC_TOGGLE_STATE
 97: expect gd nostatus IN_SHIELD_SPHERE
@@ -46,7 +46,7 @@ every 1: within 24 100 ifr4new GGC_RA3_MAGNET_STICKY_OLD expect cs turnedto ad  
 # or at 120 so far, by the reloads that are drawn (0.3 to 0.5 s, 75A460); asked from 130. Should this go red
 # with another program, look first where the clip's shots fall: "report cs" with RA3_REPORT_AI=1, AMMO
 every 1: within 130 180 expect cs turnedto none
-every 1: within 98 180 ifr4old GGC_RA3_MAGNET_STICKY_OLD expect cs turnedto none
+every 1: within 98 180 ifr4old CSE_RA3_MAGNET_STICKY_OLD expect cs turnedto none
 180: expect gd healthpct < 100
 180: expect cs attacking gd
 181: quit

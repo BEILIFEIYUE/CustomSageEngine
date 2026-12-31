@@ -93,7 +93,7 @@ static GameWindow *		comboBoxLANIP		= nullptr;
 static NameKeyType    comboBoxAntiAliasingID   = NAMEKEY_INVALID;
 static GameWindow *   comboBoxAntiAliasing     = nullptr;
 
-// OpenCNC: the anti-aliasing modes the combo box can offer, with their Options.ini
+// CustomSageEngine: the anti-aliasing modes the combo box can offer, with their Options.ini
 // "AntiAliasing" values (MSAA keeps the upstream sample-count values).  Modes the
 // device cannot use are left out of the list.
 struct AntiAliasingChoice
@@ -263,7 +263,7 @@ WindowLayout *OptionsLayout = nullptr;
 static OptionPreferences *pref = nullptr;
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC: the graphics panel -- anti-aliasing, render resolution, upscaler, frame generation and
+// CustomSageEngine: the graphics panel -- anti-aliasing, render resolution, upscaler, frame generation and
 // low latency.  The game's OptionsMenu.wnd has neither the controls nor the room for them (its
 // anti-aliasing combo box is hidden), so the panel is made here: in the place of the advanced
 // display options window, its controls copying the look of the menu's own (that window, the detail
@@ -582,9 +582,9 @@ static void createGraphicsPanel()
 	s_graphicsOpenButton = nullptr;
 	for (Int s = 0; s < s_graphicsSettingCount; ++s)
 		s_graphicsSettings[s].combo = nullptr;
-	s_graphicsOpenID = NAMEKEY("OptionsMenu.wnd:ButtonOpenCNCGraphics");
-	s_graphicsAcceptID = NAMEKEY("OptionsMenu.wnd:ButtonOpenCNCGraphicsAccept");
-	s_graphicsBackID = NAMEKEY("OptionsMenu.wnd:ButtonOpenCNCGraphicsBack");
+	s_graphicsOpenID = NAMEKEY("OptionsMenu.wnd:ButtonCustomSageEngineGraphics");
+	s_graphicsAcceptID = NAMEKEY("OptionsMenu.wnd:ButtonCustomSageEngineGraphicsAccept");
+	s_graphicsBackID = NAMEKEY("OptionsMenu.wnd:ButtonCustomSageEngineGraphicsBack");
 
 	GameWindow *labelLook = TheWindowManager->winGetWindowFromId(nullptr, NAMEKEY("OptionsMenu.wnd:DetailLabel"));
 	GameWindow *buttonLook = TheWindowManager->winGetWindowFromId(nullptr, NAMEKEY("OptionsMenu.wnd:ButtonDefaults"));
@@ -646,11 +646,11 @@ static void createGraphicsPanel()
 	}
 	const Row rows[] =
 	{
-		{ "GUI:AntiAliasing", L"\x6297\x92F8\x9F52", L"Anti-aliasing", &s_graphicsAntiAliasing, "OptionsMenu.wnd:ComboBoxOpenCNCAntiAliasing" },
-		{ nullptr, L"\x6E32\x67D3\x89E3\x6790\x5EA6", L"Render resolution", &s_graphicsSettings[0].combo, "OptionsMenu.wnd:ComboBoxOpenCNCRenderScale" },
-		{ nullptr, L"\x8D85\x89E3\x6790\x5EA6", L"Upscaler", &s_graphicsSettings[1].combo, "OptionsMenu.wnd:ComboBoxOpenCNCUpscaler" },
-		{ nullptr, L"\x756B\x683C\x751F\x6210", L"Frame generation", &s_graphicsSettings[2].combo, "OptionsMenu.wnd:ComboBoxOpenCNCFrameGeneration" },
-		{ nullptr, nullptr, nullptr, &s_graphicsSettings[3].combo, "OptionsMenu.wnd:ComboBoxOpenCNCLowLatency" },
+		{ "GUI:AntiAliasing", L"\x6297\x92F8\x9F52", L"Anti-aliasing", &s_graphicsAntiAliasing, "OptionsMenu.wnd:ComboBoxCustomSageEngineAntiAliasing" },
+		{ nullptr, L"\x6E32\x67D3\x89E3\x6790\x5EA6", L"Render resolution", &s_graphicsSettings[0].combo, "OptionsMenu.wnd:ComboBoxCustomSageEngineRenderScale" },
+		{ nullptr, L"\x8D85\x89E3\x6790\x5EA6", L"Upscaler", &s_graphicsSettings[1].combo, "OptionsMenu.wnd:ComboBoxCustomSageEngineUpscaler" },
+		{ nullptr, L"\x756B\x683C\x751F\x6210", L"Frame generation", &s_graphicsSettings[2].combo, "OptionsMenu.wnd:ComboBoxCustomSageEngineFrameGeneration" },
+		{ nullptr, nullptr, nullptr, &s_graphicsSettings[3].combo, "OptionsMenu.wnd:ComboBoxCustomSageEngineLowLatency" },
 	};
 	const Int rowCount = (Int)(sizeof(rows) / sizeof(rows[0]));
 	for (Int r = rowCount - 1; r >= 0; --r)
@@ -1055,7 +1055,7 @@ static void saveOptions()
 
 	//-------------------------------------------------------------------------------------------------
 	// antialiasing
-	// OpenCNC: the entry stands for one of s_antiAliasingChoices.  MSAA modes keep the
+	// CustomSageEngine: the entry stands for one of s_antiAliasingChoices.  MSAA modes keep the
 	// upstream sample-count value (and m_antiAliasLevel); the others are stored by
 	// name.  The new mode is used from the next frame on.
 	// The graphics panel's combo box when there is one (the window file's is hidden).
@@ -1070,7 +1070,7 @@ static void saveOptions()
 		if (TheDisplay)
 			TheDisplay->setAntiAliasing(choice.value);
   }
-	// OpenCNC: render resolution, upscaler, frame generation, low latency
+	// CustomSageEngine: render resolution, upscaler, frame generation, low latency
 	saveGraphicsPanel();
 
 	//-------------------------------------------------------------------------------------------------
@@ -1595,7 +1595,7 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 
 	WinAdvancedDisplay->winHide(TRUE);
 
-	// OpenCNC: the graphics panel (anti-aliasing, render resolution, upscaler, frame generation, low latency)
+	// CustomSageEngine: the graphics panel (anti-aliasing, render resolution, upscaler, frame generation, low latency)
 	createGraphicsPanel();
 
 	Color color =  GameMakeColor(255,255,255,255);
@@ -1702,7 +1702,7 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	}
 
 	// populate anti aliasing modes
-	// OpenCNC: off, FXAA, SMAA, TAA and MSAA 2x/4x/8x -- those the device can use.
+	// CustomSageEngine: off, FXAA, SMAA, TAA and MSAA 2x/4x/8x -- those the device can use.
 	// The current mode is the -aa command line choice, else Options.ini's.
 	AsciiString selectedAliasingMode = TheGlobalData->m_antiAliasing.isEmpty() ? (*pref)["AntiAliasing"] : TheGlobalData->m_antiAliasing;
 	const Int selectedChoice = findAntiAliasingChoice(selectedAliasingMode);
@@ -1955,10 +1955,10 @@ void OptionsMenuInit( WindowLayout *layout, void *userData )
 	TheWindowManager->winSetModal(parent);
 	ignoreSelected = FALSE;
 
-	// OpenCNC test hook (see MainMenu.cpp): OPENCNC_TEST_OPTIONS=graphics shows the graphics panel;
+	// CustomSageEngine test hook (see MainMenu.cpp): CSE_TEST_OPTIONS=graphics shows the graphics panel;
 	// graphics:<n> also drops down its n-th list (0 = anti-aliasing ... 4 = low latency).
 	char testValue[32];
-	if (GetEnvironmentVariableA("OPENCNC_TEST_OPTIONS", testValue, sizeof(testValue)) > 0 && strstr(testValue, "graphics"))
+	if (GetEnvironmentVariableA("CSE_TEST_OPTIONS", testValue, sizeof(testValue)) > 0 && strstr(testValue, "graphics"))
 	{
 		showGraphicsPanel();
 		const char *colon = strchr(testValue, ':');

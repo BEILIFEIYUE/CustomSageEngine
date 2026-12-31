@@ -1,6 +1,6 @@
 # pick_stanceless: what has no StancesBehavior has no stance (its +896 is 0): 80E700 then lets it take one IN_SPIDER_HOLE (221), which on any stance
 # but AGGRESSIVE it would leave alone (E1). BB_EuropeCoastalGun's XML has a target chooser and no StancesBehavior (as DefensiveStructureTechStructure and eleven more, all buildings).
-# GGC_RA3_NO_STANCE_OLD=1: it counts as on GUARD and leaves it alone.
+# CSE_RA3_NO_STANCE_OLD=1: it counts as on GUARD and leaves it alone.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -14,8 +14,8 @@ faction: Allies Soviet
 0: far setstatus IN_SPIDER_HOLE
 0: tk stance HOLD_FIRE
 0: far stance HOLD_FIRE
-40: ifr4new GGC_RA3_NO_STANCE_OLD expect ts attacking tk
-40: ifr4old GGC_RA3_NO_STANCE_OLD expect ts attacking none
+40: ifr4new CSE_RA3_NO_STANCE_OLD expect ts attacking tk
+40: ifr4old CSE_RA3_NO_STANCE_OLD expect ts attacking none
 # (one that has a stance, on GUARD)
 40: expect gun attacking none
 41: quit

@@ -5,7 +5,7 @@
 # Japanese refinery at node nj's placement spot (its transform x SuggestedOffset 180: 5629 1604, facing it), its free miner
 # back loaded goes straight to the dock (into 14 at t 83: 14>2010), its gun out at 86 (3 frames after, as 992): from that
 # frame on it stands (5692.7 1541.3), root 6; at 93 (86 + 7) the pile, its load 0. The package's switches do not touch it
-# (d = o = w1..w5); with GGC_RA3_TOGGLE_FLOW_OLD=1 too it stands (E103 cal c3: the decode's "=1 drives on" is no longer so).
+# (d = o = w1..w5); with CSE_RA3_TOGGLE_FLOW_OLD=1 too it stands (E103 cal c3: the decode's "=1 drives on" is no longer so).
 # The frames: E103's calibrations (cal_mt11b / cal_mt11c, ablc2 / ablc3). Map: -ra3skirmish map_mp_2_feasel1; without
 # graphics: -headless -noFPSLimit.
 timebase: 15
@@ -24,8 +24,8 @@ every 30: report m
 86: measure m
 # (172, 12-26: 80FD40, 609B20, E1 + E2) 6 is asked for (t39g f1783) but a miner's root has none: no state till its next order. t39g f1784 to f1800 has no change
 # of its state any more, which a 6 without a way would have made at once
-87: ifr4new GGC_RA3_MINER_WAY_OLD expect m fsm 10:-
-87: ifr4old GGC_RA3_MINER_WAY_OLD expect m fsm 10:6
+87: ifr4new CSE_RA3_MINER_WAY_OLD expect m fsm 10:-
+87: ifr4old CSE_RA3_MINER_WAY_OLD expect m fsm 10:6
 93: expect m cargo = 250
 93: expect objects DroppedOrePile = 0
 94: expect m cargo = 0
@@ -34,6 +34,6 @@ every 30: report m
 102: expect m moved < 0.1
 102: expect m still
 102: expect m distance at 5692.7 1541.3 < 0.5
-102: ifr4new GGC_RA3_MINER_WAY_OLD expect m fsm 10:-
-102: ifr4old GGC_RA3_MINER_WAY_OLD expect m fsm 10:6
+102: ifr4new CSE_RA3_MINER_WAY_OLD expect m fsm 10:-
+102: ifr4old CSE_RA3_MINER_WAY_OLD expect m fsm 10:6
 103: quit

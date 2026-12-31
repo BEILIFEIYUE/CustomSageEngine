@@ -1,4 +1,4 @@
--- cafe/scrollbar.lua -- OpenCNC (R7.7): Red Alert 3's scroll bar (std_mouseScrollbar, a Cafe2 component), as the list
+-- cafe/scrollbar.lua -- CustomSageEngine (R7.7): Red Alert 3's scroll bar (std_mouseScrollbar, a Cafe2 component), as the list
 -- boxes use it (cafe/listbox.lua).
 --
 -- The movie (std_mouseScrollbarSymbol) and what its class did (done here): "arrowTopMC", "arrowBottomMC" (each with

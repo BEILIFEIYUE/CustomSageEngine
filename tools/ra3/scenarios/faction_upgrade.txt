@@ -4,10 +4,10 @@
 # New: both players have their faction's upgrade from the start (frame 0); what is made for them runs the ModelConditionUpgrades waiting
 # for it as it is made: an Allied infantryman a1 of mine looks Soviet (USER_9, Upgrade_SovietFaction), the enemy's j1 (Allied) looks
 # Japanese (USER_8, Upgrade_JapanFaction), my own Soviet conscript s1 neither; a tech building t1 I own from its start flies my flag
-# (BaseTechStructure: USER_2). GGC_RA3_FACTION_UPGRADE_OLD=1 (the HEAD's): no upgrade, none of those looks.
+# (BaseTechStructure: USER_2). CSE_RA3_FACTION_UPGRADE_OLD=1 (the HEAD's): no upgrade, none of those looks.
 # GarrisonContain's flag (a building whose first owner is not a playable side: the neutral hotel h1) stays the occupant's side by its
 # STAND-IN either way (the upgrade path never reaches it: no re-run on capture): my conscript s2 in -> USER_2, out -> none (decisions 3).
-# The process: GGC_RA3_ASSIST_LOG=1, the [factionupgrade] lines at the start (new: one a playable player, "given at its start"; =1: none).
+# The process: CSE_RA3_ASSIST_LOG=1, the [factionupgrade] lines at the start (new: one a playable player, "given at its start"; =1: none).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 faction: Soviet Japan
@@ -21,22 +21,22 @@ faction: Soviet Japan
 0: everyone stance HOLD_FIRE
 3: all stop
 every 15: report a1 j1 t1 h1 s2
-2: ifr4new GGC_RA3_FACTION_UPGRADE_OLD expect a1 upgraded RA3_Upgrade_SovietFaction
-2: ifr4old GGC_RA3_FACTION_UPGRADE_OLD expect a1 notupgraded RA3_Upgrade_SovietFaction
-2: ifr4new GGC_RA3_FACTION_UPGRADE_OLD expect j1 upgraded RA3_Upgrade_JapanFaction
-2: ifr4old GGC_RA3_FACTION_UPGRADE_OLD expect j1 notupgraded RA3_Upgrade_JapanFaction
+2: ifr4new CSE_RA3_FACTION_UPGRADE_OLD expect a1 upgraded RA3_Upgrade_SovietFaction
+2: ifr4old CSE_RA3_FACTION_UPGRADE_OLD expect a1 notupgraded RA3_Upgrade_SovietFaction
+2: ifr4new CSE_RA3_FACTION_UPGRADE_OLD expect j1 upgraded RA3_Upgrade_JapanFaction
+2: ifr4old CSE_RA3_FACTION_UPGRADE_OLD expect j1 notupgraded RA3_Upgrade_JapanFaction
 2: expect a1 notupgraded RA3_Upgrade_AlliesFaction
 2: expect j1 notupgraded RA3_Upgrade_SovietFaction
-2: ifr4new GGC_RA3_FACTION_UPGRADE_OLD expect a1 condition USER_9
-2: ifr4old GGC_RA3_FACTION_UPGRADE_OLD expect a1 nocondition USER_9
+2: ifr4new CSE_RA3_FACTION_UPGRADE_OLD expect a1 condition USER_9
+2: ifr4old CSE_RA3_FACTION_UPGRADE_OLD expect a1 nocondition USER_9
 2: expect a1 nocondition USER_8
-2: ifr4new GGC_RA3_FACTION_UPGRADE_OLD expect j1 condition USER_8
-2: ifr4old GGC_RA3_FACTION_UPGRADE_OLD expect j1 nocondition USER_8
+2: ifr4new CSE_RA3_FACTION_UPGRADE_OLD expect j1 condition USER_8
+2: ifr4old CSE_RA3_FACTION_UPGRADE_OLD expect j1 nocondition USER_8
 2: expect j1 nocondition USER_9
 2: expect s1 nocondition USER_8
 2: expect s1 nocondition USER_9
-2: ifr4new GGC_RA3_FACTION_UPGRADE_OLD expect t1 condition USER_2
-2: ifr4old GGC_RA3_FACTION_UPGRADE_OLD expect t1 nocondition USER_2
+2: ifr4new CSE_RA3_FACTION_UPGRADE_OLD expect t1 condition USER_2
+2: ifr4old CSE_RA3_FACTION_UPGRADE_OLD expect t1 nocondition USER_2
 2: expect t1 nocondition USER_1
 2: expect t1 nocondition USER_3
 # the neutral hotel: the occupant's flag by GarrisonContain's STAND-IN, both ways
@@ -51,6 +51,6 @@ every 15: report a1 j1 t1 h1 s2
 120: expect h1 nocondition USER_2
 # made later: the same at its making
 130: spawn a2 me AlliedAntiVehicleInfantry near start 300 -60 facing 0
-132: ifr4new GGC_RA3_FACTION_UPGRADE_OLD expect a2 condition USER_9
-132: ifr4old GGC_RA3_FACTION_UPGRADE_OLD expect a2 nocondition USER_9
+132: ifr4new CSE_RA3_FACTION_UPGRADE_OLD expect a2 condition USER_9
+132: ifr4old CSE_RA3_FACTION_UPGRADE_OLD expect a2 nocondition USER_9
 133: quit

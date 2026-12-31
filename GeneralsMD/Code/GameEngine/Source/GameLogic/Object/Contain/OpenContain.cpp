@@ -88,7 +88,7 @@ OpenContainModuleData::OpenContainModuleData()
 
 namespace
 {
-// (OpenCNC, R5.8) PassengerFilter = <Red Alert 3 ObjectFilter> (GameLogic/WeaponEffect.h)
+// (CustomSageEngine, R5.8) PassengerFilter = <Red Alert 3 ObjectFilter> (GameLogic/WeaponEffect.h)
 void parsePassengerFilter(INI *ini, void *, void *store, const void *)
 {
 	static_cast<WeaponObjectFilter *>(store)->parse(ini);
@@ -1021,7 +1021,7 @@ Bool OpenContain::isValidContainerFor(const Object* obj, Bool checkCapacity) con
  			return FALSE;
 
  	}
- 	// (OpenCNC, Red Alert 3: AllowOwnPlayerInsideOverride) the own player's units get in all the same
+ 	// (CustomSageEngine, Red Alert 3: AllowOwnPlayerInsideOverride) the own player's units get in all the same
  	if( relationshipRestricted == TRUE &&
  			!(modData->m_allowOwnPlayerInside && obj->getControllingPlayer() == us->getControllingPlayer()) )
  		return FALSE;

@@ -514,7 +514,7 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 				{
 					case VK_ESCAPE:
 					{
-						// OpenCNC (E263 12-14, the tester's report 9): no PostQuitMessage here. The engine's loop does
+						// CustomSageEngine (E263 12-14, the tester's report 9): no PostQuitMessage here. The engine's loop does
 						// not look at WM_QUIT, but any other loop on this thread (a system dialog's) would take each Esc
 						// for the end of the program
 						break;
@@ -611,7 +611,7 @@ LRESULT CALLBACK WndProc( HWND hWnd, UINT message,
 #if 0
 					::SetTextColor(dc, RGB(255,255,255));
 					::SetBkColor(dc, RGB(0,0,0));
-					::TextOut(dc, 30, 30, "Loading Command & Conquer Generals...", 37);
+					::TextOut(dc, 30, 30, "Loading CustomSageEngine...", 27);
 #endif
 					if (gLoadScreenBitmap!=nullptr) {
 						Int savContext = ::SaveDC(dc);
@@ -713,7 +713,7 @@ static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWin
 	if (runWindowed)
 		windowStyle |= WS_MINIMIZEBOX | WS_SYSMENU | WS_DLGFRAME | WS_CAPTION;
 	else
-		// OpenCNC (E263 12-14, the tester's report 11): no WS_EX_TOPMOST here (an extended style's bit, of no meaning in
+		// CustomSageEngine (E263 12-14, the tester's report 11): no WS_EX_TOPMOST here (an extended style's bit, of no meaning in
 		// the style), and the full-screen window is not made topmost below: without Direct3D's exclusive mode nothing
 		// took it from the top when another window was switched to (it hid every other window)
 		windowStyle |= WS_SYSMENU;
@@ -733,7 +733,7 @@ static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWin
 	gInitializing = true;
 
   HWND hWnd = CreateWindow( TEXT("Game Window"),
-                            TEXT("Command and Conquer Generals"),
+                            TEXT("CustomSageEngine"),
                             windowStyle,
 														(GetSystemMetrics( SM_CXSCREEN ) / 2) - (startWidth / 2), // original position X
 														(GetSystemMetrics( SM_CYSCREEN ) / 2) - (startHeight / 2),// original position Y
@@ -776,7 +776,7 @@ static Bool initializeAppWindows( HINSTANCE hInstance, Int nCmdShow, Bool runWin
 // Necessary to allow memory managers and such to have useful critical sections
 static CriticalSection critSec1, critSec2, critSec3, critSec4;
 
-// OpenCNC: GGC_EXIT_TRACE=1: an access violation after GameMain has returned (the process's exit: the crash dumper is
+// CustomSageEngine: CSE_EXIT_TRACE=1: an access violation after GameMain has returned (the process's exit: the crash dumper is
 // already shut down) writes the faulting code addresses to stderr, as module+offset, to find the exit crash (DEVLOG to-do)
 static volatile LONG g_exitTraceArmed = 0;
 static void exitTraceWrite(const char *text)
@@ -825,7 +825,7 @@ static LONG WINAPI exitTraceHandler(EXCEPTION_POINTERS *e)
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
-// OpenCNC: GGC_CRASH_TRACE=1: the first access violations while the game runs write the faulting code addresses to stderr
+// CustomSageEngine: CSE_CRASH_TRACE=1: the first access violations while the game runs write the faulting code addresses to stderr
 // with their functions and lines (DbgHelp, from the .pdb next to the exe), to find a crash without a debugger
 static volatile LONG g_crashTraces = 0;
 static LONG WINAPI crashTraceHandler(EXCEPTION_POINTERS *e)
@@ -922,7 +922,7 @@ static LONG WINAPI crashTraceHandler(EXCEPTION_POINTERS *e)
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
-// OpenCNC (the recorder's writes, the coordinator 11-14): the replay's buffered rest on a crash (Recorder.cpp sets it while
+// CustomSageEngine (the recorder's writes, the coordinator 11-14): the replay's buffered rest on a crash (Recorder.cpp sets it while
 // it records); guarded, as the heap may be broken by then
 extern void (*g_ggcReleaseCrashFlush)();
 static void crashFlushReplay()
@@ -973,7 +973,7 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 	try {
 
 		SetUnhandledExceptionFilter( UnHandledExceptionFilter );
-		if (getenv("GGC_CRASH_TRACE"))
+		if (getenv("CSE_CRASH_TRACE"))
 			AddVectoredExceptionHandler(1, crashTraceHandler);
 		//
 		// there is something about checkin in and out the .dsp and .dsw files
@@ -1087,7 +1087,7 @@ Int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		// run the game main loop
 		exitcode = GameMain();
 
-		if (getenv("GGC_EXIT_TRACE"))
+		if (getenv("CSE_EXIT_TRACE"))
 		{
 			AddVectoredExceptionHandler(1, exitTraceHandler);
 			g_exitTraceArmed = 1;

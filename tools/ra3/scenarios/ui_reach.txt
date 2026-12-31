@@ -1,6 +1,6 @@
 # ui_reach (P-F PF-10 UI-1, E6 2026-11-18; claude_docs 寻路状态机收尾清单_p2 PF-10, r33_results_B 2-1 .. 2-5, r34_results_D_p3 4;
 # the layout: T20-2a / F1, r32_trace_F1.md 2 and r32_F1_tools/data/plants.txt, E3): the interface refuses a move on the ground
-# nobody selected can reach (rules 4; GGC_RA3_UI_REACH_OLD=1: as before, the order always given). The original (E3, F1): with
+# nobody selected can reach (rules 4; CSE_RA3_UI_REACH_OLD=1: as before, the order always given). The original (E3, F1): with
 # the Conscript C selected the cursor over the room the 22 power plants close was the red forbidden one for ~530 frames and
 # no move was sent. The sea and the cliff: 6AF940 by the same test (E2); the original's cursor there not recorded (E0).
 # "expect <unit> uimove <where> issued | refused": the cursor (DO_HINT); "uimove <unit> <where>": the click (DO_COMMAND), the

@@ -10,7 +10,7 @@
 # (the two slots' meaning not known: E0, a free pad / a place in the queue). Ours: Generals' findSuitableAirfield, one
 # pass, the nearest own or allied with a parking place for it (JetAIUpdate::ra3Airfield).
 # Expectations: OURS, written from the IDA description above; no recording; the frames are this scenario's first run
-# (2026-11-10): the cannon empty at 740 (54), down on a2's pad by 840 (GGC_RA3_AIRCRAFT_OLD=1: Generals' return for
+# (2026-11-10): the cannon empty at 740 (54), down on a2's pad by 840 (CSE_RA3_AIRCRAFT_OLD=1: Generals' return for
 # landing finds a2 too, down by 900: the lines pass in both).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
 timebase: 15

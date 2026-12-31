@@ -1,5 +1,5 @@
 #version 450
-// The scene's grade (OpenCNC, R10.5): Red Alert 3's picture as its PostFX_Bloom and
+// The scene's grade (CustomSageEngine, R10.5): Red Alert 3's picture as its PostFX_Bloom and
 // PostFX_LookupTable leave it, written for this backend.  The scene's colours back to
 // linear, the bloom added (times its intensity), times the exposure, then Red Alert 3's
 // resolve curve to the screen's colours -- c' = 6c, c' (1 + c' / 36) / (1 + c') -- in place

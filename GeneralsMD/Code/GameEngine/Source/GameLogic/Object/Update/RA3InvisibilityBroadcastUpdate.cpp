@@ -59,10 +59,10 @@ void RA3InvisibilityBroadcastUpdateModuleData::buildFieldParse(MultiIniFieldPars
 
 //-------------------------------------------------------------------------------------------------
 /// (C2A390's slot 8: 6EAA50, what CDBC90 holds; nothing writes it, so 0: no kind of disabling; 4F8792, E2) the module does not run while its object is disabled
-/// in any way, HELD too. GGC_RA3_INVIS_FIELD_MASK_OLD=1: it runs under all of them and gives nothing but under HELD (6EAA50 read the wrong way round)
+/// in any way, HELD too. CSE_RA3_INVIS_FIELD_MASK_OLD=1: it runs under all of them and gives nothing but under HELD (6EAA50 read the wrong way round)
 static Bool standsStill()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_INVIS_FIELD_MASK_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_INVIS_FIELD_MASK_OLD"));
 }
 
 RA3InvisibilityBroadcastUpdate::RA3InvisibilityBroadcastUpdate( Thing *thing, const ModuleData *moduleData )
@@ -80,10 +80,10 @@ RA3InvisibilityBroadcastUpdate::~RA3InvisibilityBroadcastUpdate()
 
 //-------------------------------------------------------------------------------------------------
 /// (6EAA50, 6DA1B0, 6DA1C0, E2) it goes on under any disabling, and gives nothing under any but HELD (3). (There the end of one lets it go on, though
-/// another is left.) GGC_RA3_INVIS_FIELD_HELD_OLD=1: it stands still under all of them
+/// another is left.) CSE_RA3_INVIS_FIELD_HELD_OLD=1: it stands still under all of them
 static Bool goesOnHeld()
 {
-	return !standsStill() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_INVIS_FIELD_HELD_OLD"));
+	return !standsStill() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_INVIS_FIELD_HELD_OLD"));
 }
 
 DisabledMaskType RA3InvisibilityBroadcastUpdate::getDisabledTypesToProcess() const
@@ -110,8 +110,8 @@ UpdateSleepTime RA3InvisibilityBroadcastUpdate::update()
 	const RA3AIUpdateInterface *ai = goesOnHeld() ? RA3AIUpdateInterface::of(obj) : nullptr;	// (TEMPORARILY_BUSY, 8, is the AI's here)
 	if (stops.any() || (ai != nullptr && ai->ra3FrozenNow()))
 		return UPDATE_SLEEP(period);
-	// OpenCNC (rules 4, E92 11-30, AM-11; R42B-21: 6F2800, E1) its radius times its BROADCAST_RANGE fold when it has one (the
-	// Shrink ray's 0.5). GGC_RA3_ATTRMOD_BROADCAST_OLD=1: BroadcastRange alone, as before
+	// CustomSageEngine (rules 4, E92 11-30, AM-11; R42B-21: 6F2800, E1) its radius times its BROADCAST_RANGE fold when it has one (the
+	// Shrink ray's 0.5). CSE_RA3_ATTRMOD_BROADCAST_OLD=1: BroadcastRange alone, as before
 	Real range = d->m_range;
 	if (SageAttributeModifierPool::broadcastOn())
 		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(obj))

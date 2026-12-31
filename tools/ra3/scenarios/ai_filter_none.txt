@@ -1,8 +1,8 @@
-# ai_filter_none (rules 4, the KindOf readers package B1, E88 11-29; GGC_RA3_AI_FILTER_NONE_OLD; claude_docs/kindofb_1129.md):
+# ai_filter_none (rules 4, the KindOf readers package B1, E88 11-29; CSE_RA3_AI_FILTER_NONE_OLD; claude_docs/kindofb_1129.md):
 # R41C-6. The computer's ObjectFilter (RA3AIData.cpp ObjectFilter::matchesTemplate, by Red Alert 3's KindOfs) has the original's
 # rule (4DC740, E1; ObjectFilterRule by the schema: UNPARSED 0, ALL 1, ANY 2, NONE 3, NONE the default): an Exclude kind rejects;
 # ALL takes it, ANY one of the Include kinds, NONE something included and every one of it, UNPARSED none.
-# GGC_RA3_AI_FILTER_NONE_OLD=1 (as before): NONE and UNPARSED as ANY. Checked on a Guardian tank's template (its KindOf: SELECTABLE
+# CSE_RA3_AI_FILTER_NONE_OLD=1 (as before): NONE and UNPARSED as ANY. Checked on a Guardian tank's template (its KindOf: SELECTABLE
 # CAN_ATTACK CAN_CAST_REFLECTIONS SCORE VEHICLE CAN_BE_FAVORITE_UNIT T2_UNIT) with the test "expect <unit> aifilter <rule> yes|no
 # <KIND> ... (-<KIND>: excluded)". The shipped SkirmishAI data writes Rule on every filter; its 8 NONE filters name things only
 # (IncludeThing, no Include kinds): the computer plays as before.
@@ -18,9 +18,9 @@ timebase: 15
 2: expect gt aifilter NONE no INFANTRY STRUCTURE
 2: expect gt aifilter NONE no VEHICLE CAN_ATTACK -T2_UNIT
 # NONE: all of them (it is no INFANTRY); =1: one of them, as ANY
-2: ifr4new GGC_RA3_AI_FILTER_NONE_OLD expect gt aifilter NONE no VEHICLE INFANTRY
-2: ifr4old GGC_RA3_AI_FILTER_NONE_OLD expect gt aifilter NONE yes VEHICLE INFANTRY
+2: ifr4new CSE_RA3_AI_FILTER_NONE_OLD expect gt aifilter NONE no VEHICLE INFANTRY
+2: ifr4old CSE_RA3_AI_FILTER_NONE_OLD expect gt aifilter NONE yes VEHICLE INFANTRY
 # UNPARSED: none; =1: as ANY
-2: ifr4new GGC_RA3_AI_FILTER_NONE_OLD expect gt aifilter UNPARSED no VEHICLE
-2: ifr4old GGC_RA3_AI_FILTER_NONE_OLD expect gt aifilter UNPARSED yes VEHICLE
+2: ifr4new CSE_RA3_AI_FILTER_NONE_OLD expect gt aifilter UNPARSED no VEHICLE
+2: ifr4old CSE_RA3_AI_FILTER_NONE_OLD expect gt aifilter UNPARSED yes VEHICLE
 5: quit

@@ -33,17 +33,17 @@ class Snapshot;
 namespace RA3GroupOrders
 {
 
-/// Red Alert 3's (and Uprising's) rules, the formations' data, and not GGC_RA3_GROUPORDER_OLD=1 (Generals' group moves, as before)
+/// Red Alert 3's (and Uprising's) rules, the formations' data, and not CSE_RA3_GROUPORDER_OLD=1 (Generals' group moves, as before)
 Bool on();
-Bool appendsOwn();		///< and not GGC_RA3_GROUPAPPEND_OLD=1
-Bool dragsOwn();		///< and not GGC_RA3_DRAGFORM_OLD=1
-Bool teamsOwn();		///< and not GGC_RA3_TEAMMOVE_OLD=1 (the map scripts' teams)
-Bool attacksOwn();		///< and not GGC_RA3_GROUPATTACK_OLD=1
-Bool entersOwn();		///< and not GGC_RA3_GROUPENTER_OLD=1
-Bool stopsOwn();		///< and not GGC_RA3_GROUPSTOP_OLD=1
-Bool evacuatesOwn();	///< and not GGC_RA3_GROUPEVAC_OLD=1
-Bool guardsOwn();		///< and not GGC_RA3_GROUPGUARD_OLD=1
-/// all of the above, and not GGC_RA3_SELECTION_GROUP_OLD=1: nothing makes an AIGroup, the orders go by the units' IDs
+Bool appendsOwn();		///< and not CSE_RA3_GROUPAPPEND_OLD=1
+Bool dragsOwn();		///< and not CSE_RA3_DRAGFORM_OLD=1
+Bool teamsOwn();		///< and not CSE_RA3_TEAMMOVE_OLD=1 (the map scripts' teams)
+Bool attacksOwn();		///< and not CSE_RA3_GROUPATTACK_OLD=1
+Bool entersOwn();		///< and not CSE_RA3_GROUPENTER_OLD=1
+Bool stopsOwn();		///< and not CSE_RA3_GROUPSTOP_OLD=1
+Bool evacuatesOwn();	///< and not CSE_RA3_GROUPEVAC_OLD=1
+Bool guardsOwn();		///< and not CSE_RA3_GROUPGUARD_OLD=1
+/// all of the above, and not CSE_RA3_SELECTION_GROUP_OLD=1: nothing makes an AIGroup, the orders go by the units' IDs
 Bool withoutGroups();
 
 enum How { MOVE, ATTACK_MOVE, REVERSE_MOVE };
@@ -83,11 +83,11 @@ void scatter( const std::vector<ObjectID> &ids );
 void evacuate( const std::vector<ObjectID> &ids, CommandSourceType source = CMD_FROM_PLAYER );
 
 /** (804CC0) a script tells these to go a way as one: from then on each keeps to the slowest one's speed, but for who cannot move, is held in
-	something, or is slowed by its wounds. GGC_RA3_TEAM_SPEED_OLD=1: everyone his own */
+	something, or is slowed by its wounds. CSE_RA3_TEAM_SPEED_OLD=1: everyone his own */
 void noteTeam( const std::vector<Object *> &units );
 Real teamSpeedOf( const Object *obj );
 /// (804A00, 81AB30, 81ADD0) how far from the middle of those it was sent with it stood then; none: nothing.
-/// GGC_RA3_TEAM_WAY_PLACES_OLD=1: the place its formation gives it, none without one
+/// CSE_RA3_TEAM_WAY_PLACES_OLD=1: the place its formation gives it, none without one
 void teamPlaceOf( const Object *obj, Coord2D &place );
 Bool teamPlacesOn();
 

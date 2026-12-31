@@ -1,7 +1,7 @@
 # rau_look_ragdoll (Uprising): bodies held together by joints (0x8A69C0, 0xA32650, 0xA2DCA0) let go where they stand: they go down in a heap, in one piece,
-# and lie on the ground. On Yuriko's third mission's map: only her maps have them. Pictures look_ragdoll0..4 in VK8_DUMP_DIR; GGC_RA3_DYNAMICS_LOG=1:
+# and lie on the ground. On Yuriko's third mission's map: only her maps have them. Pictures look_ragdoll0..4 in VK8_DUMP_DIR; CSE_RA3_DYNAMICS_LOG=1:
 # the places, how far the joints are pulled apart.
-#   CAMPAIGN_MISSION=13 CAMPAIGN_FRAMES=170 generalszh.exe ... -raugame <Uprising dir> -win -noFPSLimit -ra3ui tests/campaign/rau_one
+#   CAMPAIGN_MISSION=13 CAMPAIGN_FRAMES=170 customsageengine.exe ... -raugame <Uprising dir> -win -noFPSLimit -ra3ui tests/campaign/rau_one
 #     -ra3scenario <this file>		(RA3_CAMERA=50,90: close)
 timebase: 15
 faction: Japan Soviet

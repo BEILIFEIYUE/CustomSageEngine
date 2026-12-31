@@ -1392,7 +1392,7 @@ void WaterRenderObjClass::loadSetting( Setting *setting, TimeOfDay timeOfDay )
 
 	// texelss per unit
 	setting->skyTexelsPerUnit = WaterSettings[ timeOfDay ].m_skyTexelsPerUnit;
-	if ( setting->waterTexture )	// OpenCNC: Red Alert 3 mode has no WaterSet (its water comes in R3)
+	if ( setting->waterTexture )	// CustomSageEngine: Red Alert 3 mode has no WaterSet (its water comes in R3)
 	{
 		setting->waterTexture->Get_Level_Description( surfaceDesc, 0 );
 		setting->skyTexelsPerUnit /= (Real)surfaceDesc.Width;
@@ -1572,7 +1572,7 @@ void WaterRenderObjClass::Render(RenderInfoClass & rinfo)
 		return;
 	}
 
-	if (W3DWorldExtension::get().drawWater(rinfo.Camera))	// OpenCNC
+	if (W3DWorldExtension::get().drawWater(rinfo.Camera))	// CustomSageEngine
 		return;
 
 	switch(m_waterType)

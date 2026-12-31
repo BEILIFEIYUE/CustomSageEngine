@@ -1,5 +1,5 @@
 # Rules 4, the locomotor package (E102 11-30; claude_docs/locopkg_1130.md; r42_result_C-continued five-1, LC-1 / R42C-4):
-# GGC_RA3_AIRBORNE_ATH_OLD: AIRBORNE_TARGET (an air target, for the anti-air weapons) by every locomotor's
+# CSE_RA3_AIRBORNE_ATH_OLD: AIRBORNE_TARGET (an air target, for the anti-air weapons) by every locomotor's
 # AirborneTargetingHeight (73AEA0, E1: the compiled data gives each one: 30, the Sea-Wing's water ones 2 and 5; the importer
 # wrote it only for what flies, the rest kept Zero Hour's INT_MAX: never an air target), each AI update after the machine and
 # before the move (7D9F10: 73AEA0 before 7215B0), from the height the last frame's move left.
@@ -10,7 +10,7 @@
 # C. v1, an IFV the Magnetic Satellite lifts (as kindof_filter.txt; taken at 53, 23.5 up, 46.7 after 54's move): the new way
 #    an air target from 55; =1 never. The lift's own status 7 at once (7CDEB0, r42_result_C two-Q3) is not this package's.
 # Calibrated on 25bc1c24c + the package (E102 lcpc2, lcc2_ath): d, o and each switch alone.
-# (E210 12-08, 9-8 SEA_Z744: 744630 / 6FAF10 E1 + E2, t33c E's 1282 E3) with GGC_RA3_SEA_Z744_OLD unset a1 drops into the water as the
+# (E210 12-08, 9-8 SEA_Z744: 744630 / 6FAF10 E1 + E2, t33c E's 1282 E3) with CSE_RA3_SEA_Z744_OLD unset a1 drops into the water as the
 # original's: -10 a frame from 350 while 50 or more is left, then 0.2 of it (100 over at 275, 10 at 284, 1 at 285, -23.2 at 290): an air
 # target till 285, -34.5 by 305; the lines of the fall with gravity: behind =1.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -41,8 +41,8 @@ every 30: report a1 t1 v1
 30: expect a1 grounded
 41: expect a1 grounded
 # (199, 12-27: 7D9F10, E1: 7A9870 mover first, 73AEA0 after it, as at 285 below: airborne at 42, =1 at 43)
-42: ifr4new GGC_RA3_AFTER_MOVE_OLD expect a1 airborne
-42: ifr4old GGC_RA3_AFTER_MOVE_OLD expect a1 grounded
+42: ifr4new CSE_RA3_AFTER_MOVE_OLD expect a1 airborne
+42: ifr4old CSE_RA3_AFTER_MOVE_OLD expect a1 grounded
 43: expect a1 airborne
 44: expect a1 airborne
 100: expect a1 locomotorset SET_SUPERSONIC
@@ -51,37 +51,37 @@ every 30: report a1 t1 v1
 100: expect a1 height > 110
 265: expect a1 height > 148
 270: expect a1 locomotorset SET_NORMAL
-275: ifr4old GGC_RA3_SEA_Z744_OLD expect a1 height < 100
-275: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 height > 98
-275: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 height < 100.1
-275: ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect a1 airborne
-275: ifr4old GGC_RA3_AIRBORNE_ATH_OLD expect a1 grounded
-283: ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect a1 airborne
-283: ifr4old GGC_RA3_AIRBORNE_ATH_OLD expect a1 grounded
-284: ifr4old GGC_RA3_SEA_Z744_OLD expect a1 grounded
-284: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect a1 airborne
-284: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_AIRBORNE_ATH_OLD expect a1 grounded
+275: ifr4old CSE_RA3_SEA_Z744_OLD expect a1 height < 100
+275: ifr4new CSE_RA3_SEA_Z744_OLD expect a1 height > 98
+275: ifr4new CSE_RA3_SEA_Z744_OLD expect a1 height < 100.1
+275: ifr4new CSE_RA3_AIRBORNE_ATH_OLD expect a1 airborne
+275: ifr4old CSE_RA3_AIRBORNE_ATH_OLD expect a1 grounded
+283: ifr4new CSE_RA3_AIRBORNE_ATH_OLD expect a1 airborne
+283: ifr4old CSE_RA3_AIRBORNE_ATH_OLD expect a1 grounded
+284: ifr4old CSE_RA3_SEA_Z744_OLD expect a1 grounded
+284: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_AIRBORNE_ATH_OLD expect a1 airborne
+284: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_AIRBORNE_ATH_OLD expect a1 grounded
 # (7D9F10, E1: 7A9870 with the mover first, 73AEA0 after it) by this frame's height, not the last one's: a frame sooner
-285: ifr4new GGC_RA3_AFTER_MOVE_OLD ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect a1 grounded
-285: ifr4old GGC_RA3_AFTER_MOVE_OLD ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect a1 airborne
-286: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 grounded
-290: ifr4old GGC_RA3_SEA_Z744_OLD expect a1 height < -34
-290: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 height > -23.6
-290: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 height < -23.1
-305: ifr4new GGC_RA3_SEA_Z744_OLD expect a1 height < -34.5
+285: ifr4new CSE_RA3_AFTER_MOVE_OLD ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_AIRBORNE_ATH_OLD expect a1 grounded
+285: ifr4old CSE_RA3_AFTER_MOVE_OLD ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_AIRBORNE_ATH_OLD expect a1 airborne
+286: ifr4new CSE_RA3_SEA_Z744_OLD expect a1 grounded
+290: ifr4old CSE_RA3_SEA_Z744_OLD expect a1 height < -34
+290: ifr4new CSE_RA3_SEA_Z744_OLD expect a1 height > -23.6
+290: ifr4new CSE_RA3_SEA_Z744_OLD expect a1 height < -23.1
+305: ifr4new CSE_RA3_SEA_Z744_OLD expect a1 height < -34.5
 # B. the tank
 60: expect t1 grounded
 60: expect t1 height < 1
 290: expect t1 grounded
 # C. the lifted IFV
 # (7CF340, 7CF3B0 - 7CF3EC, E2) sucked up: AIRBORNE_TARGET and the condition SUCKED_UP_HIGH, not LIFTED_INTO_AIR
-53: ifr4new GGC_RA3_SUCK_STATUS_OLD expect v1 nostatus LIFTED_INTO_AIR
-53: ifr4old GGC_RA3_SUCK_STATUS_OLD expect v1 status LIFTED_INTO_AIR
-54: ifr4new GGC_RA3_SUCK_STATUS_OLD expect v1 airborne
-54: ifr4old GGC_RA3_SUCK_STATUS_OLD expect v1 grounded
+53: ifr4new CSE_RA3_SUCK_STATUS_OLD expect v1 nostatus LIFTED_INTO_AIR
+53: ifr4old CSE_RA3_SUCK_STATUS_OLD expect v1 status LIFTED_INTO_AIR
+54: ifr4new CSE_RA3_SUCK_STATUS_OLD expect v1 airborne
+54: ifr4old CSE_RA3_SUCK_STATUS_OLD expect v1 grounded
 54: expect v1 height > 30
-55: ifr4new GGC_RA3_SUCK_STATUS_OLD ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect v1 airborne
-55: ifr4old GGC_RA3_AIRBORNE_ATH_OLD expect v1 grounded
-60: ifr4new GGC_RA3_SUCK_STATUS_OLD ifr4new GGC_RA3_AIRBORNE_ATH_OLD expect v1 airborne
-60: ifr4old GGC_RA3_AIRBORNE_ATH_OLD expect v1 grounded
+55: ifr4new CSE_RA3_SUCK_STATUS_OLD ifr4new CSE_RA3_AIRBORNE_ATH_OLD expect v1 airborne
+55: ifr4old CSE_RA3_AIRBORNE_ATH_OLD expect v1 grounded
+60: ifr4new CSE_RA3_SUCK_STATUS_OLD ifr4new CSE_RA3_AIRBORNE_ATH_OLD expect v1 airborne
+60: ifr4old CSE_RA3_AIRBORNE_ATH_OLD expect v1 grounded
 295: quit

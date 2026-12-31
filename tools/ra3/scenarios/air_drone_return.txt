@@ -1,4 +1,4 @@
-# Rules 4, F-18 (GGC_RA3_RETURN_NOBRAKE_OLD; IDA round 37 B R37-18, E1: mode 14's 54 ReturnToSourceAndEnter, 804220 =
+# Rules 4, F-18 (CSE_RA3_RETURN_NOBRAKE_OLD; IDA round 37 B R37-18, E1: mode 14's 54 ReturnToSourceAndEnter, 804220 =
 # 1 JetAIMoveToGoal (no braking; 86's 7F6940 the arrival) -> 1010 Land (81EB30 / 800410 / 7F3980 / 7F3660: over the
 # pad at its height, then the pad, taken again each frame; the next point within 1.0 (10.0 for a moving carrier) of the
 # current one; both reached: done) -> 15 into the carrier). The carrier's drones going back as the original's test21 R1
@@ -9,9 +9,9 @@
 # about +6). The lines hold for the new way and the old (=1: braking for the path's end kept, 1010 as before: the
 # slide and the drop, done the frame it is down); e32's diagnosis scenario has the frame-by-frame numbers.
 # Map: -ra3skirmish map_mp_2_feasel1 (as carrier.txt: the sea west of the first start position, the shore east of it);
-# without graphics: -headless -noFPSLimit. GGC_RA3_DRONES=1: the drones' attacks and returns in the log.
+# without graphics: -headless -noFPSLimit. CSE_RA3_DRONES=1: the drones' attacks and returns in the log.
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 0
 0: spawn wf enemy SovietWarFactory at 1100 2280 facing 180
 3: cv attack wf

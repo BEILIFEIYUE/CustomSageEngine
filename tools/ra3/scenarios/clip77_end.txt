@@ -6,12 +6,12 @@
 # at 19: 77 on through the clip, off on its last shot's deadline (t 30; before: t 31), the kept move run then (moving from
 # t 46; before: 47). The Century bomber (4 bombs from t 155) told to move at 156: 77 on to its last bomb's deadline, off on it
 # (t 171; before: t 172: its weapon due again and its unit attacking, so not before its machine has run: no bomb came, off
-# then); the move runs the next frame both ways. Before (GGC_RA3_CLIP77_END_OLD=1, the package's o run; and the HEAD): off
+# then); the move runs the next frame both ways. Before (CSE_RA3_CLIP77_END_OLD=1, the package's o run; and the HEAD): off
 # the frame after each deadline.
 # The frames: E103's calibrations (cal_clip, ablc1 / ablc2, d / o / w4). Map: -ra3skirmish map_mp_2_feasel1 (land and the sea
 # west of the first start position, as empty_clip); without graphics: -headless -noFPSLimit.
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 0: spawn cb me AlliedBomberAircraft near start -600 -400 facing 90
 0: spawn tg enemy SovietAntiVehicleVehicleTech1 near start -600 200 facing 0
@@ -29,39 +29,39 @@ every 15: report cb tg sg e1
 19: sg move at 345 1700
 24: expect sg status IGNORE_AI_COMMAND
 29: expect sg status IGNORE_AI_COMMAND
-30: ifr4new GGC_RA3_CLIP77_END_OLD expect sg nostatus IGNORE_AI_COMMAND
-30: ifr4old GGC_RA3_CLIP77_END_OLD expect sg status IGNORE_AI_COMMAND
+30: ifr4new CSE_RA3_CLIP77_END_OLD expect sg nostatus IGNORE_AI_COMMAND
+30: ifr4old CSE_RA3_CLIP77_END_OLD expect sg status IGNORE_AI_COMMAND
 31: expect sg nostatus IGNORE_AI_COMMAND
 # (E254 12-14, SLOT_TURRET_AIM: R51-29, 759DF0 -> 6DBFF0 -> 835540, E2; e254rk2) the Shogun's second turret (180 +- 120) cannot turn to
-# its target ahead: one gun's shots, 3; the HEAD's 6 behind ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD
-40: ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD expect sg shots = 6
-40: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD expect sg shots = 3
+# its target ahead: one gun's shots, 3; the HEAD's 6 behind ifr4old CSE_RA3_SLOT_TURRET_AIM_OLD
+40: ifr4old CSE_RA3_SLOT_TURRET_AIM_OLD expect sg shots = 6
+40: ifr4new CSE_RA3_SLOT_TURRET_AIM_OLD expect sg shots = 3
 40: expect sg still
 # (E192 12-07, the fire round package; R48A-17, E1 + E3 pattern; e192dg1) the kept move is given back only at the next AI update
-# (7DA034, 77 already off in phase 2 by 742510): moving from 47 with GGC_RA3_FIRE_ROUND_CLIPBACK_OLD unset; =1: 46 as before
-46: ifr4new GGC_RA3_CLIP77_END_OLD ifr4old GGC_RA3_FIRE_ROUND_CLIPBACK_OLD expect sg moving
-46: ifr4new GGC_RA3_CLIP77_END_OLD ifr4new GGC_RA3_FIRE_ROUND_CLIPBACK_OLD expect sg still
-47: ifr4new GGC_RA3_CLIP77_END_OLD ifr4new GGC_RA3_FIRE_ROUND_CLIPBACK_OLD expect sg moving
-46: ifr4old GGC_RA3_CLIP77_END_OLD expect sg still
+# (7DA034, 77 already off in phase 2 by 742510): moving from 47 with CSE_RA3_FIRE_ROUND_CLIPBACK_OLD unset; =1: 46 as before
+46: ifr4new CSE_RA3_CLIP77_END_OLD ifr4old CSE_RA3_FIRE_ROUND_CLIPBACK_OLD expect sg moving
+46: ifr4new CSE_RA3_CLIP77_END_OLD ifr4new CSE_RA3_FIRE_ROUND_CLIPBACK_OLD expect sg still
+47: ifr4new CSE_RA3_CLIP77_END_OLD ifr4new CSE_RA3_FIRE_ROUND_CLIPBACK_OLD expect sg moving
+46: ifr4old CSE_RA3_CLIP77_END_OLD expect sg still
 50: expect sg moving
 300: expect sg distance at 345 1700 < 60
 # the Century bomber
 75: cb attack tg
 # (172, 12-26: 80F710, 8377B0, 812610, E1) one made in the air climbs in its own state and circles meanwhile, so it is on its way to the tank 17 frames sooner: the order
 # to leave goes with it, to come between the bombs as before
-139: ifr4new GGC_RA3_BORN_RISE_OLD cb move near start -600 -700
-156: ifr4old GGC_RA3_BORN_RISE_OLD cb move near start -600 -700
-143: ifr4new GGC_RA3_BORN_RISE_OLD expect cb status IGNORE_AI_COMMAND
-160: ifr4old GGC_RA3_BORN_RISE_OLD expect cb status IGNORE_AI_COMMAND
+139: ifr4new CSE_RA3_BORN_RISE_OLD cb move near start -600 -700
+156: ifr4old CSE_RA3_BORN_RISE_OLD cb move near start -600 -700
+143: ifr4new CSE_RA3_BORN_RISE_OLD expect cb status IGNORE_AI_COMMAND
+160: ifr4old CSE_RA3_BORN_RISE_OLD expect cb status IGNORE_AI_COMMAND
 # (E192 12-07, the fire round package; R48T-1 / R48T-2, E3; e192dg1) the range asked after the move: its bombs a frame sooner
-# (logic 156..168), the last bomb's deadline a frame sooner, 77 off on it at 170 with GGC_RA3_FIRE_ROUND_OLD unset; =1: 171 as before
-170: ifr4old GGC_RA3_FIRE_ROUND_OLD expect cb status IGNORE_AI_COMMAND
-# (172) now: five bombs 4 frames apart, the last at 143; 77 on for the 4 frames after it, off at 146 (GGC_RA3_BORN_RISE_OLD=1: the last at 171, off at 174)
-145: ifr4new GGC_RA3_BORN_RISE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect cb status IGNORE_AI_COMMAND
-146: ifr4new GGC_RA3_BORN_RISE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_CLIP77_END_OLD expect cb nostatus IGNORE_AI_COMMAND
-173: ifr4old GGC_RA3_BORN_RISE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect cb status IGNORE_AI_COMMAND
-174: ifr4old GGC_RA3_BORN_RISE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_CLIP77_END_OLD expect cb nostatus IGNORE_AI_COMMAND
-146: ifr4new GGC_RA3_BORN_RISE_OLD ifr4old GGC_RA3_CLIP77_END_OLD expect cb status IGNORE_AI_COMMAND
+# (logic 156..168), the last bomb's deadline a frame sooner, 77 off on it at 170 with CSE_RA3_FIRE_ROUND_OLD unset; =1: 171 as before
+170: ifr4old CSE_RA3_FIRE_ROUND_OLD expect cb status IGNORE_AI_COMMAND
+# (172) now: five bombs 4 frames apart, the last at 143; 77 on for the 4 frames after it, off at 146 (CSE_RA3_BORN_RISE_OLD=1: the last at 171, off at 174)
+145: ifr4new CSE_RA3_BORN_RISE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD expect cb status IGNORE_AI_COMMAND
+146: ifr4new CSE_RA3_BORN_RISE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_CLIP77_END_OLD expect cb nostatus IGNORE_AI_COMMAND
+173: ifr4old CSE_RA3_BORN_RISE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD expect cb status IGNORE_AI_COMMAND
+174: ifr4old CSE_RA3_BORN_RISE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_CLIP77_END_OLD expect cb nostatus IGNORE_AI_COMMAND
+146: ifr4new CSE_RA3_BORN_RISE_OLD ifr4old CSE_RA3_CLIP77_END_OLD expect cb status IGNORE_AI_COMMAND
 175: expect cb nostatus IGNORE_AI_COMMAND
 200: expect cb shots = 5
 420: expect cb distance near start -600 -700 < 250

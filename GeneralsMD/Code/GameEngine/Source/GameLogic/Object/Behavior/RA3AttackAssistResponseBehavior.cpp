@@ -38,13 +38,13 @@
 
 static Bool ra3AttackAssistOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACK_ASSIST_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ATTACK_ASSIST_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static Bool ra3AssistLog()
 {
-	static const Bool on = getenv("GGC_RA3_ASSIST_LOG") != nullptr && getenv("GGC_RA3_ASSIST_LOG")[0] == '1';
+	static const Bool on = getenv("CSE_RA3_ASSIST_LOG") != nullptr && getenv("CSE_RA3_ASSIST_LOG")[0] == '1';
 	return on;
 }
 
@@ -87,7 +87,7 @@ Bool RA3AttackAssistResponseBehavior::hasAssist(const Object *obj)
 	allies takes one without. Before (=1): command 12 alone */
 static void orderToAssist( Object *responder, AIUpdateInterface *ai, Object *initiator )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSIST_ORDER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ASSIST_ORDER_OLD");
 	RA3AIUpdateInterface *own = RA3AIUpdateInterface::fromAI( ai );
 	if (own == nullptr || !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
 	{
@@ -103,15 +103,15 @@ static void orderToAssist( Object *responder, AIUpdateInterface *ai, Object *ini
 
 Bool RA3AttackAssistResponseBehavior::ra3AssistExactOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSIST_EXACT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ASSIST_EXACT_OLD");
 	return ra3AttackAssistOn() && !(old != nullptr && old[0] == '1');
 }
 
 /// (7C34D0, E1) whether it is at the caller already is asked of its AI's target, then of its weapon slots' (829810, 6F7D90); a caller without power is turned on
-/// (7C2E80: said to its player, its scripts told), and is IGNORING_POWER_DOWN after that. GGC_RA3_ASSIST_START_OLD=1: its AI's target alone, the power silently
+/// (7C2E80: said to its player, its scripts told), and is IGNORING_POWER_DOWN after that. CSE_RA3_ASSIST_START_OLD=1: its AI's target alone, the power silently
 static Bool startsAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSIST_START_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ASSIST_START_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -122,7 +122,7 @@ static const Object *targetOf( const AIUpdateInterface *ai )
 }
 
 /// (E1) 7C34D0 reads neither WeaponSlotID nor WeaponSlotType: its statuses and its target choose the weapon. A lock is Command & Conquer 3's, and
-/// GGC_RA3_WEAPON_LOCK_OLD=1's (RA3WeaponSet::setWeaponLock does nothing else)
+/// CSE_RA3_WEAPON_LOCK_OLD=1's (RA3WeaponSet::setWeaponLock does nothing else)
 static void oldLock( Object *responder, Int slotType )
 {
 	if (slotType >= 0 && slotType < RA3_WEAPONSLOT_COUNT)
@@ -241,8 +241,8 @@ Bool RA3AttackAssistResponseBehavior::assistOff(Object *responder)
 	if (ra3AssistLog())
 		fprintf(stderr, "[assist] f%u %u: off (its target %u cleared)\n", TheGameLogic->getFrame(), (unsigned)responder->getID(),
 			(unsigned)(v ? v->getID() : INVALID_ID));
-	// (717480, E1) every slot's too, and their count of shots begins anew. GGC_RA3_ASSIST_OFF_TARGET_OLD=1: its own and its turrets' only
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSIST_OFF_TARGET_OLD");
+	// (717480, E1) every slot's too, and their count of shots begins anew. CSE_RA3_ASSIST_OFF_TARGET_OLD=1: its own and its turrets' only
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ASSIST_OFF_TARGET_OLD");
 	RA3AIUpdateInterface *its = Sage::tiberiumGame() || (old != nullptr && old[0] == '1') ? nullptr : RA3AIUpdateInterface::fromAI(ai);
 	if (its != nullptr)
 	{

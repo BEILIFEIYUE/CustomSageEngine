@@ -47,10 +47,10 @@ void RA3FXParticleWind::initFromAsset(const Sage::Asset &a, uint32_t offset)
 }
 
 // The wind of 1.12 (E1): 6C3900 begins it with the system, 6B6BA0 is a client frame of it, 6C39E0 what it does to one particle.
-// GGC_RA3_WIND_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath: as before (RA3FXParticleWindOld.inl)
+// CSE_RA3_WIND_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath: as before (RA3FXParticleWindOld.inl)
 static bool ownStepsOn()
 {
-	static const bool old = getenv("GGC_RA3_WIND_STEPS_OLD") && getenv("GGC_RA3_WIND_STEPS_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_WIND_STEPS_OLD") && getenv("CSE_RA3_WIND_STEPS_OLD")[0] == '1';
 	return !old && Sage::isRedAlert3Family();
 }
 

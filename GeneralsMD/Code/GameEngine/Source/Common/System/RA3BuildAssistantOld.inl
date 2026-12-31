@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3BuildAssistantOld.inl -- RA3BuildAssistant before its steps were Red Alert 3's own (GGC_RA3_BUILD_STEPS_OLD=1 and the older switches),
+// RA3BuildAssistantOld.inl -- RA3BuildAssistant before its steps were Red Alert 3's own (CSE_RA3_BUILD_STEPS_OLD=1 and the older switches),
 // and Command & Conquer 3's and Kane's Wrath's. Part of RA3BuildAssistant.cpp; to go with the switches
 
 #define FRAMES_TO_ALLOW_SCAFFOLD ((Real)(LOGICFRAMES_PER_SECOND * 1.5f))
@@ -905,7 +905,7 @@ CanMakeType RA3BuildAssistant::canMakeUnitOld( Object *builder, const ThingTempl
 	if (builder->testScriptStatusBit(OBJECT_STATUS_SCRIPT_DISABLED) || builder->testScriptStatusBit(OBJECT_STATUS_SCRIPT_UNPOWERED))
 		return CANMAKE_FACTORY_IS_DISABLED;
 
-	if (builder->isEffectivelyDead() && isRuleOn(GGC_LOGIC_ENV("GGC_RA3_MAKE_DEAD_OLD")))
+	if (builder->isEffectivelyDead() && isRuleOn(CSE_LOGIC_ENV("CSE_RA3_MAKE_DEAD_OLD")))
 		return CANMAKE_FACTORY_IS_DISABLED;
 
 	if( isFactoryBusy( builder ) )
@@ -956,7 +956,7 @@ void RA3BuildAssistant::clearRemovableForConstructionOld( const ThingTemplate *w
 		// trip any of the other side effects of placing them in isRemovableForConstruction()
 		if( ownRulesOn() && RA3WeaponStatuses::isOn( them, "DONT_CLEAR_FOR_BUILD" ) )
 			continue;
-		if( isRuleOn( GGC_LOGIC_ENV("GGC_RA3_CLEAR_TOPPLE_OLD") ) )
+		if( isRuleOn( CSE_LOGIC_ENV("CSE_RA3_CLEAR_TOPPLE_OLD") ) )
 		{
 			// a tree falls away from the building's middle (7AE580); one that cannot goes. The rest of what goes dies (79EA50: UNRESISTABLE, TOPPLED).
 			// Nothing else does: not a dead unit
@@ -1096,7 +1096,7 @@ void RA3BuildAssistant::sellObjectOld( Object *obj )
 		// (nothing about its unpacking: that is the button's, 83AFE0)
 		if( obj->isEffectivelyDead() || obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->testStatus( OBJECT_STATUS_SOLD ) )
 			return;
-		const char *all = GGC_LOGIC_ENV("GGC_RA3_SELLALL");
+		const char *all = CSE_LOGIC_ENV("CSE_RA3_SELLALL");
 		if( !( all != nullptr && all[0] == '1' ) && TheSageAssetManager && TheSageAssetManager->gameObjectKindOf( obj->getTemplate()->getName().str(), "NOT_SELLABLE" ) )
 			return;
 	}

@@ -1,11 +1,11 @@
--- tests/game/v1look.lua -- OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 "the look and the front end's small items":
+-- tests/game/v1look.lua -- CustomSageEngine (E243 12-13, the third cycle's group 2 no. 16 V1 "the look and the front end's small items":
 -- diag/e243; the playtest 12-09 issues 43 and 1): as the scenario tools/ra3/scenarios/v1_look.txt sets it up (without graphics; read back
 -- by game.object(id).createFx: 0 its drawable not updated yet, 1 nothing played, 2 its onCreate effects played):
 --   (43) the time bomb's seed "s1" (AlliedTimeBombLvl1Seed: BaseTimeBombSeed's FX_TimeBombChrono), the Final Squadron's seed "s2"
 --   (FX_JAP_FinalSquadron_FlareAudio), the vacuum implosion bomb's seed "s3" (FX_SOV_VacuumImploder_FlareAudio), the satellite sweep's
---   reveal object "s4" (FX_SurvGrid): 2 (GGC_RA3_CREATE_FX_OLD=1: 1); an engineer "en" (no onCreate event): 1;
+--   reveal object "s4" (FX_SurvGrid): 2 (CSE_RA3_CREATE_FX_OLD=1: 1); an engineer "en" (no onCreate event): 1;
 --   (1) the skirmish's setup kept: game.saveSkirmish(setup, true) writes the tests' own file (the user's data folder,
---   RA3SkirmishTest.ini), game.skirmishSaved(true) reads it back as written (GGC_RA3_SKIRMISH_REMEMBER_OLD=1: false and nil).
+--   RA3SkirmishTest.ini), game.skirmishSaved(true) reads it back as written (CSE_RA3_SKIRMISH_REMEMBER_OLD=1: false and nil).
 -- With the switches =1 (o: tests/game/v1lookold.lua sets V1LOOK_OLD): every createFx 1; the setup not kept.
 
 local OLD = rawget(_G, "V1LOOK_OLD") == true

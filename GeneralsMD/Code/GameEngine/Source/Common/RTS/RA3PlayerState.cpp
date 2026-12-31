@@ -52,7 +52,7 @@ static const Color NO_TEMPLATE_COLOR = 0xffffffff;
 //=============================================================================
 Bool RA3Player::startsAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PLAYER_INIT_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_PLAYER_INIT_OLD" );
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -105,7 +105,7 @@ void RA3Player::init( const PlayerTemplate *pt )
 #endif
 
 	// (8557A0 makes both relation tables anew, and forgets who attacked him: +252, +256, +269) for the neutral player and those the next
-	// game does not have, nobody else does it. GGC_RA3_PLAYER_INIT_OLD=1: they keep the last game's
+	// game does not have, nobody else does it. CSE_RA3_PLAYER_INIT_OLD=1: they keep the last game's
 	if (again && startsAsOriginal())
 	{
 		m_playerRelations->m_map.clear();
@@ -128,10 +128,10 @@ void RA3Player::init( const PlayerTemplate *pt )
 
 //=============================================================================
 /** (8557A0 -> 8523D0, E1) only a template with StartingMoney has any: its Amount, or in a match (GameLogic's modes 1, 2 and 4) what the match
-	* was set up with. GGC_RA3_START_MONEY_OLD=1, and the other games: every template, the match's or the default when it has none itself */
+	* was set up with. CSE_RA3_START_MONEY_OLD=1, and the other games: every template, the match's or the default when it has none itself */
 static UnsignedInt startingMoney( const PlayerTemplate &pt )
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_START_MONEY_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_START_MONEY_OLD" );
 	if (Sage::isRedAlert3Family() && TheRA3PlayerTemplateStore != nullptr && !(old != nullptr && old[0] == '1'))
 	{
 		const RA3PlayerTemplate *data = TheRA3PlayerTemplateStore->findByName( pt.getName() );
@@ -228,7 +228,7 @@ Bool RA3Player::isInScriptsTeam( const Object *obj )
 
 //=============================================================================
 /** (844D10 with the set 15, E1; 4F93E0: a set ordered by the ID) the data's UNITS_AND_STRUCTURES of his: SELECTABLE, STRUCTURE or BEACON.
-	* GGC_RA3_PLAYER_INIT_OLD=1, and without the registered sets: each of his objects, team by team, as before */
+	* CSE_RA3_PLAYER_INIT_OLD=1, and without the registered sets: each of his objects, team by team, as before */
 void RA3Player::forUnitsAndBuildings( ObjectIterateFunc func, void *userData ) const
 {
 	using namespace RA3GlobalSettings1C;
@@ -246,12 +246,12 @@ void RA3Player::forUnitsAndBuildings( ObjectIterateFunc func, void *userData ) c
 
 //=============================================================================
 /// Our client's option: a command when it is not what the logic has, looked at once a second. Never the neutral player's.
-/// Not in Red Alert 3: 4F23E0 has no such order (its cases read, E1), who is hurt answers by his stance (7D2310), and only GGC_RA3_RETALIATE_OLD=1 asks for it.
-/// GGC_RA3_RETALIATE_ORDER_OLD=1: it is given all the same, as before (nobody goes by it then, but each one makes an AI group, whose numbers are in the checksum)
+/// Not in Red Alert 3: 4F23E0 has no such order (its cases read, E1), who is hurt answers by his stance (7D2310), and only CSE_RA3_RETALIATE_OLD=1 asks for it.
+/// CSE_RA3_RETALIATE_ORDER_OLD=1: it is given all the same, as before (nobody goes by it then, but each one makes an AI group, whose numbers are in the checksum)
 void RA3Player::postRetaliationMode()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RETALIATE_OLD");
-	const char *oldOrder = GGC_LOGIC_ENV("GGC_RA3_RETALIATE_ORDER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RETALIATE_OLD");
+	const char *oldOrder = CSE_LOGIC_ENV("CSE_RA3_RETALIATE_ORDER_OLD");
 	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && !(oldOrder != nullptr && oldOrder[0] == '1'))
 		return;
 	if (ThePlayerList->getLocalPlayer() != this || this == ThePlayerList->getNeutralPlayer() || TheGameLogic->getFrame() % LOGICFRAMES_PER_SECOND != 0)

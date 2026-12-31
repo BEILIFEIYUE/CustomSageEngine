@@ -379,7 +379,7 @@ WorldHeightMap::~WorldHeightMap()
 {
 	delete[](m_data);
 	m_data = nullptr;
-	delete[](m_fineData);	// OpenCNC (rules 4, P-E PF-11)
+	delete[](m_fineData);	// CustomSageEngine (rules 4, P-E PF-11)
 	m_fineData = nullptr;
 
 	delete[](m_tileNdxes);
@@ -514,7 +514,7 @@ WorldHeightMap::WorldHeightMap(ChunkInputStream *pStrm, Bool logicalDataOnly):
 		PolygonTrigger::deleteTriggers(); // just in case.
 		TheSidesList->emptySides();
 		file.registerParser("SidesList", AsciiString::TheEmptyString,	SidesList::ParseSidesDataChunk );
-		// OpenCNC: the later SAGE games keep the teams, trigger areas and water areas in top-level chunks
+		// CustomSageEngine: the later SAGE games keep the teams, trigger areas and water areas in top-level chunks
 		file.registerParser("Teams", AsciiString::TheEmptyString, SidesList::ParseTeamsListDataChunk );
 		file.registerParser("StandingWaterAreas", AsciiString::TheEmptyString, PolygonTrigger::ParseStandingWaterAreasDataChunk );
 		file.registerParser("TriggerAreas", AsciiString::TheEmptyString, PolygonTrigger::ParseTriggerAreasDataChunk );
@@ -745,7 +745,7 @@ Bool WorldHeightMap::getCliffState(Int xIndex, Int yIndex) const
 	return m_cellCliffState[yIndex*m_flipStateWidth + (xIndex >> 3)] & (1<<(xIndex&0x7));
 }
 
-/** OpenCNC (rules 4, terrain package R40C-3) whether the buildability plane forbids building at the vertex (false without the
+/** CustomSageEngine (rules 4, terrain package R40C-3) whether the buildability plane forbids building at the vertex (false without the
 	* plane) */
 Bool WorldHeightMap::getNoBuildState(Int xIndex, Int yIndex) const
 {
@@ -816,7 +816,7 @@ Bool WorldHeightMap::ParseWorldDictDataChunk(DataChunkInput &file, DataChunkInfo
 Bool WorldHeightMap::ParseLightingDataChunk(DataChunkInput &file, DataChunkInfo *info, void *userData)
 {
 	if (info->version > K_LIGHTING_VERSION_3 && info->version != K_LIGHTING_VERSION_CNC3) {
-		// OpenCNC: Red Alert 3's maps (version 11; Tiberian Twilight: 12): the time of day, then for each of the four times of day (morning,
+		// CustomSageEngine: Red Alert 3's maps (version 11; Tiberian Twilight: 12): the time of day, then for each of the four times of day (morning,
 		// afternoon, evening, night) three lights -- the sun and two accent lights, each an ambient and a diffuse
 		// colour and the direction it shines in -- for the ground and the objects alike; then a shadow colour and more.
 		// (R10.5: read before as one set of three terrain and three object lights: the morning's for the ground, the
@@ -909,7 +909,7 @@ Bool WorldHeightMap::ParseLightingDataChunk(DataChunkInput &file, DataChunkInfo 
 					TheWritableGlobalData->m_terrainLighting[i+TIME_OF_DAY_FIRST][j].lightPos.z = file.readReal();
 				}
 			}
-			// OpenCNC: Command & Conquer 3 and Kane's Wrath (version 9): then a sun and two accent lights for the infantry
+			// CustomSageEngine: Command & Conquer 3 and Kane's Wrath (version 9): then a sun and two accent lights for the infantry
 			// (the engine has no lights of their own for them: skipped)
 			if (info->version == K_LIGHTING_VERSION_CNC3) {
 				for (Int k = 0; k < 3*9; k++)
@@ -1002,7 +1002,7 @@ static Int readHeightSamples(DataChunkInput &file, Int version, HeightSampleType
 		for (Int i = 0; i < count; ++i)
 		{
 			if (fine != nullptr)
-				fine[i] = data[i];	// OpenCNC (rules 4, P-E PF-11): as read
+				fine[i] = data[i];	// CustomSageEngine (rules 4, P-E PF-11): as read
 			const Int h = ((Int)data[i] + 8) >> 4;
 			data[i] = (HeightSampleType)(h > K_MAX_HEIGHT_WIDE ? K_MAX_HEIGHT_WIDE : h);
 		}
@@ -1073,7 +1073,7 @@ Bool WorldHeightMap::ParseHeightMapData(DataChunkInput &file, DataChunkInfo *inf
   fillSeismicZVelocities( 0 );
 
 
-	// OpenCNC (rules 4, P-E PF-11): a 16-bit map keeps its samples as read too (the logic's heights: BaseHeightMap's
+	// CustomSageEngine (rules 4, P-E PF-11): a 16-bit map keeps its samples as read too (the logic's heights: BaseHeightMap's
 	// fineHeights)
 	delete[](m_fineData);
 	m_fineData = nullptr;
@@ -1187,7 +1187,7 @@ void WorldHeightMap::readTexClass(TXTextureClass *texClass, TileData **tileData)
 	char texturePath[ _MAX_PATH ];
 	if (terrain==nullptr && W3DWorldExtension::get().hasMapTextures())
 	{
-		// OpenCNC: the map names its textures, the pictures are the game's own: width x width tiles of 64x64, bottom row first
+		// CustomSageEngine: the map names its textures, the pictures are the game's own: width x width tiles of 64x64, bottom row first
 		const Int width = texClass->width;
 		std::vector<uint8_t> px;
 		if (width > 0 && width <= 10 && texClass->firstTile >= 0 && texClass->numTiles >= width*width &&
@@ -1291,7 +1291,7 @@ Bool WorldHeightMap::ParseBlendTileData(DataChunkInput &file, DataChunkInfo *inf
 		file.readArrayOfBytes((char*)m_cliffInfoNdxes, m_dataSize*sizeof(Short));
 	}
 	if (info->version > K_BLEND_TILE_VERSION_8) {
-		// OpenCNC: the later SAGE games: Command & Conquer 3 and Kane's Wrath (version 24), Red Alert 3 and
+		// CustomSageEngine: the later SAGE games: Command & Conquer 3 and Kane's Wrath (version 24), Red Alert 3 and
 		// Tiberian Twilight (27). After the four index arrays come planes: bit planes, a row of (width+7)/8
 		// bytes per line like the engine's cliff flags, and byte planes, a byte per vertex. Impassable comes
 		// first (taken as the cliff flags: impassable to ground units), then impassable to players, passage
@@ -1323,7 +1323,7 @@ Bool WorldHeightMap::ParseBlendTileData(DataChunkInput &file, DataChunkInfo *inf
 			if (i == extraPassability || i == moreBitPlanes - 1)
 				for (Int b = 0; b < planeSize; ++b)
 					m_cellNoTiberiumState[b] |= (UnsignedByte)skipped[b];
-			// OpenCNC (rules 4, terrain package R40C-3; IDA round 40 4D9550 / 8E5530, E1; R31-1's order, E2) versions 25 / 27: the
+			// CustomSageEngine (rules 4, terrain package R40C-3; IDA round 40 4D9550 / 8E5530, E1; R31-1's order, E2) versions 25 / 27: the
 			// 6th plane (the 5th of these) is the buildability plane: kept (TerrainLogic::isNoBuildCell)
 			if ((i == 0 || i == 2) && info->version != K_BLEND_TILE_VERSION_CNC3)
 			{

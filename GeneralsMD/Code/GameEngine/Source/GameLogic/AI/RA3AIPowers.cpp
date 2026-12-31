@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3AIPowers.cpp -- OpenCNC (R8.8): Red Alert 3's skirmish AI, its secret protocols, its player's powers and its red
+// RA3AIPowers.cpp -- CustomSageEngine (R8.8): Red Alert 3's skirmish AI, its secret protocols, its player's powers and its red
 // alert:
 //   - The protocols (the personality's PowerChoices): every PROTOCOL_FRAMES, while it has the points for one of them it
 //     may buy now (Player::isCapableOfPurchasingScience: the protocols before it, its rank), it buys one of those at
@@ -70,7 +70,7 @@
 #include <set>
 #include <string>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
-#include "Common/LogicSwitch.h"    // (E132 12-01) GGC_LOGIC_ENV
+#include "Common/LogicSwitch.h"    // (E132 12-01) CSE_LOGIC_ENV
 #include "GameLogic/RA3Pathfinder.h"    // (E132 12-01) RA3Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/RA3Visibility.h"    // (E132 12-01) the stealthed
@@ -163,42 +163,42 @@ const char *nameOf(const Player *p)
 	return TheNameKeyGenerator->keyToName(p->getPlayerNameKey()).str();
 }
 
-/// OpenCNC (rules 4, E132 12-01, the computer's powers package: claude_docs/aipwrpkg_1201.md) the package's switches here (unset: the
+/// CustomSageEngine (rules 4, E132 12-01, the computer's powers package: claude_docs/aipwrpkg_1201.md) the package's switches here (unset: the
 /// original's way, under rules 4 only)
 Bool r4On(const char *v)
 {
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 /// (STP-19 / STP-21, R44B-4 / R44B-11) the player's powers every second, the original's choice of where
-Bool playerPowerSpotNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_PLAYERPOWER_SPOT_OLD")); }
+Bool playerPowerSpotNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_PLAYERPOWER_SPOT_OLD")); }
 /// (LCM-4 / R44B-8) MaxUpdatables
-Bool maxUpdatablesNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MAXUPDATABLES_OLD")); }
+Bool maxUpdatablesNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_MAXUPDATABLES_OLD")); }
 /// (R43A-15) a player power's source
-Bool powerSourceNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_POWER_SOURCE_OLD")); }
-/// OpenCNC (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md) the package's switches here (unset: the original's
+Bool powerSourceNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_POWER_SOURCE_OLD")); }
+/// CustomSageEngine (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md) the package's switches here (unset: the original's
 /// way, under rules 4 only). (spec E, R46A-16: 8A5B10 / 896F50 / 87FDD0 / 8A5AA0, E1) its magnetic satellites' records go with their
-/// beam (found once there), never found: once more than 90 frames went by; not when their target dies (GGC_RA3_AI_UPDATABLE_LIFE_OLD)
-Bool updatableLifeNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_UPDATABLE_LIFE_OLD")); }
-/// (899060, E1) the sweep's two places as the original pairs them (GGC_RA3_AI_SWEEP_PAIR_OLD)
-Bool sweepPairNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_SWEEP_PAIR_OLD")); }
-/// OpenCNC (rules 4, E198 12-07, the AI small package 8a of the 12-07 order) its switches (unset: the original's way, under rules 4
-/// only). (R47B-30: 898BF0, E1 + E2) the magnetic satellite aimed as 898BF0 does (GGC_RA3_AI_MAGSAT_OLD)
-Bool magsatNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MAGSAT_OLD")); }
-/// (R47B-31: 891390 / 899060, E1 + E2) the sweep's places, four or more: shuffled, not sorted (GGC_RA3_AI_PAIR_SHUFFLE_OLD)
-Bool pairShuffleNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_PAIR_SHUFFLE_OLD")); }
-/// OpenCNC (rules 4, E220 12-08, the 10' leftovers 10'-e WEAPON_NONUGGET: WPN-NONUGGET-1; 898BF0, E1; the +160 SpecialPowerWeapon, E2) the
-/// records' weapons no object made are imported (RA3Game::prepareMap): the magnetic satellite asks for its weapon (GGC_RA3_WEAPON_NONUGGET_OLD)
-Bool weaponNonuggetNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_WEAPON_NONUGGET_OLD")); }
-/// OpenCNC (rules 4, E230 12-12, the third cycle's L4, the computer's second small package) its switches (unset: the original's way,
+/// beam (found once there), never found: once more than 90 frames went by; not when their target dies (CSE_RA3_AI_UPDATABLE_LIFE_OLD)
+Bool updatableLifeNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_UPDATABLE_LIFE_OLD")); }
+/// (899060, E1) the sweep's two places as the original pairs them (CSE_RA3_AI_SWEEP_PAIR_OLD)
+Bool sweepPairNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_SWEEP_PAIR_OLD")); }
+/// CustomSageEngine (rules 4, E198 12-07, the AI small package 8a of the 12-07 order) its switches (unset: the original's way, under rules 4
+/// only). (R47B-30: 898BF0, E1 + E2) the magnetic satellite aimed as 898BF0 does (CSE_RA3_AI_MAGSAT_OLD)
+Bool magsatNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_MAGSAT_OLD")); }
+/// (R47B-31: 891390 / 899060, E1 + E2) the sweep's places, four or more: shuffled, not sorted (CSE_RA3_AI_PAIR_SHUFFLE_OLD)
+Bool pairShuffleNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_PAIR_SHUFFLE_OLD")); }
+/// CustomSageEngine (rules 4, E220 12-08, the 10' leftovers 10'-e WEAPON_NONUGGET: WPN-NONUGGET-1; 898BF0, E1; the +160 SpecialPowerWeapon, E2) the
+/// records' weapons no object made are imported (RA3Game::prepareMap): the magnetic satellite asks for its weapon (CSE_RA3_WEAPON_NONUGGET_OLD)
+Bool weaponNonuggetNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_WEAPON_NONUGGET_OLD")); }
+/// CustomSageEngine (rules 4, E230 12-12, the third cycle's L4, the computer's second small package) its switches (unset: the original's way,
 /// under rules 4 only). (R49-09: 8A5AA0 / 8A58D0 / 888DD0 / 883210 / 896DC0, E1 + E2) its magnetic satellites' beams steered on the beat
-/// as a player steers one: selected, moved to a point (GGC_RA3_AI_MAGSAT_STEER_OLD)
-Bool magsatSteerNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MAGSAT_STEER_OLD")); }
+/// as a player steers one: selected, moved to a point (CSE_RA3_AI_MAGSAT_STEER_OLD)
+Bool magsatSteerNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_MAGSAT_STEER_OLD")); }
 /// (R49-27 (1) = R46A-17, R50-41: 8C34E0 -> 8B8ED0 -> 8AD9F0, E1 + E2) the records updated on every beat, after its powers
-/// (GGC_RA3_AI_UPDATABLE_BEAT_OLD)
-Bool updatableBeatNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_UPDATABLE_BEAT_OLD")); }
-/// OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 AI_PAIR_ORDER: R51-01 = R51A-1..-5, E2; proposed 482, drafted by E230 and held
-/// for round 51's 88FE40) AIEnemyManager's table made and walked as the original's (GGC_RA3_AI_PAIR_ORDER_OLD)
-Bool pairOrderNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_PAIR_ORDER_OLD")); }
+/// (CSE_RA3_AI_UPDATABLE_BEAT_OLD)
+Bool updatableBeatNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_UPDATABLE_BEAT_OLD")); }
+/// CustomSageEngine (rules 4, E259 12-14, the fourth cycle's no. 9 AI_PAIR_ORDER: R51-01 = R51A-1..-5, E2; proposed 482, drafted by E230 and held
+/// for round 51's 88FE40) AIEnemyManager's table made and walked as the original's (CSE_RA3_AI_PAIR_ORDER_OLD)
+Bool pairOrderNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_PAIR_ORDER_OLD")); }
 #define UPDATABLE_LIFE_FRAMES ((UnsignedInt)90)	///< (882FF0 +0x28: (int64)(G x 15 x 6.0), G 1) an updatable that never found its object
 #define PLAYER_POWER_FRAMES_R4 ((UnsignedInt)(LOGICFRAMES_PER_SECOND))	///< (8C34E0) how often then
 #define MAGSAT_FIND_RADIUS 10000.0f	///< (rules 4, E230 12-12; 8A58D0: Query_mid0(beam, 10000.0, 1, ...), E1) where a beam looks for a target
@@ -213,10 +213,10 @@ Coord3D velocityOf(const Object *o)
 	const PhysicsBehavior *p = o->getPhysics();
 	if (p != nullptr)
 		v = *p->getVelocity();
-	// OpenCNC (rules 4, E257 12-14, NOPHYS_LOCO: R51-30 = R51C-30-3, 6FD340 the moved place over the frames, E1 + E2; E274 12-18,
+	// CustomSageEngine (rules 4, E257 12-14, NOPHYS_LOCO: R51-30 = R51C-30-3, 6FD340 the moved place over the frames, E1 + E2; E274 12-18,
 	// NOPHYS_MOVER: R52-21 = R52A-35, 78E560 saves pose each frame so 6FD340 returns 0 at S+2 after stopping at S, at most 1 frame from
 	// ours -- E257-D2 promoted final, E2) one with no physics its locomotor moves (the magnetic satellite's beam): its mover speed (or top
-	// speed under GGC_RA3_NOPHYS_MOVER_OLD=1) toward its path's end while its AI moves, none while it stands. =1: zero, as before
+	// speed under CSE_RA3_NOPHYS_MOVER_OLD=1) toward its path's end while its AI moves, none while it stands. =1: zero, as before
 	else if (RA3Locomotor::ra3NoPhysicsMoveOn())
 		if (AIUpdateInterface *ai = const_cast<Object *>(o)->getAI())
 			if (ai->isMoving() && ai->getPath() != nullptr && ai->getPath()->getLastNode() != nullptr)
@@ -304,13 +304,13 @@ Bool hiddenFromUs(const Object *target, const Player *us)
 	return RA3Visibility::hiddenFrom(target, us);
 }
 
-/// (rules 4, E132 12-01, 8970C0; GGC_RA3_AI_PLAYERPOWER_SPOT_OLD) a player's power sent as its TargetType says: LOCATION (and
+/// (rules 4, E132 12-01, 8970C0; CSE_RA3_AI_PLAYERPOWER_SPOT_OLD) a player's power sent as its TargetType says: LOCATION (and
 /// OBJECT_OR_LOCATION: its point first) at its point (two for a power with NumTargets 2), LOCATION_AND_
 /// ANGLE there turned a drawn angle (87FD20), OBJECT (NumTargets 1) at the object, NONE none
 void sendPlayerPowerR4(Object *source, RA3SpecialPowerModule *spm, const RA3AI::AbilityDef &a, Coord3D at, Object *target,
 					   const Coord3D *second = nullptr)
 {
-	const char *zOld = GGC_LOGIC_ENV("GGC_RA3_AI_POWER_Z_OLD");
+	const char *zOld = CSE_LOGIC_ENV("CSE_RA3_AI_POWER_Z_OLD");
 	const Bool snapGround = !Sage::isRedAlert3Family() || !RA3Pathfinder::ra3Rules4Game() || (zOld != nullptr && zOld[0] == '1');
 	if (snapGround)
 		at.z = TheTerrainLogic->getGroundHeight(at.x, at.y);
@@ -318,7 +318,7 @@ void sendPlayerPowerR4(Object *source, RA3SpecialPowerModule *spm, const RA3AI::
 	{
 		case 0:
 		case 3:
-			// OpenCNC (rules 4, E149 12-05; 8A5670: NumTargets > 1, one 562 with all its places, E1; GGC_RA3_AI_SWEEP_TWOPOINT_OLD) the
+			// CustomSageEngine (rules 4, E149 12-05; 8A5670: NumTargets > 1, one 562 with all its places, E1; CSE_RA3_AI_SWEEP_TWOPOINT_OLD) the
 			// sweep's two places (aimPowerR4's pair) in one order (RA3Orders::aiPlayerPowerAtLocations; SWP12's exception gone)
 			if (second != nullptr && a.numTargets > 1 && RA3Orders::aiSweepTwoPointOn())
 			{
@@ -418,25 +418,25 @@ void RA3AIPlayer::noticeStrike( const Coord3D &at, Real radius )
 	m_nextDodge = 0;
 }
 
-/// GGC_RA3_AI_RED_ALERT_OLD=1, and the other games: RA3AIPowersOld.inl
+/// CSE_RA3_AI_RED_ALERT_OLD=1, and the other games: RA3AIPowersOld.inl
 static Bool redAlertAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_RED_ALERT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_RED_ALERT_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /// (8825E0, 8826C0, 8826B0, E1) the first look its player's index after the computer began, then one second after each.
-/// GGC_RA3_AI_RED_ALERT_PHASE_OLD=1: in the frames where the frame and the index together are whole seconds, as before
+/// CSE_RA3_AI_RED_ALERT_PHASE_OLD=1: in the frames where the frame and the index together are whole seconds, as before
 static Bool redAlertClock112()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_RED_ALERT_PHASE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_RED_ALERT_PHASE_OLD");
 	return redAlertAsOriginal() && !(old != nullptr && old[0] == '1');
 }
 
-/// GGC_RA3_AI_PROTOCOL_OLD=1, and the other games: a look every five seconds, a protocol the data have twice is one with both weights
+/// CSE_RA3_AI_PROTOCOL_OLD=1, and the other games: a look every five seconds, a protocol the data have twice is one with both weights
 static Bool protocolsAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_PROTOCOL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_PROTOCOL_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -449,7 +449,7 @@ void RA3AIPlayer::updatePowers()
 		m_nextProtocols = now + PROTOCOL_FRAMES;
 		buyProtocols();
 	}
-	const char *pauseOld = GGC_LOGIC_ENV("GGC_RA3_AI_POWERS_PAUSE_OLD");
+	const char *pauseOld = CSE_LOGIC_ENV("CSE_RA3_AI_POWERS_PAUSE_OLD");
 	const Bool pauseHoldsTimer = Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(pauseOld != nullptr && pauseOld[0] == '1');
 	if (now >= m_nextPowers && (!pauseHoldsTimer || !RA3Scripts::computerPowersPaused()))
 	{
@@ -460,8 +460,8 @@ void RA3AIPlayer::updatePowers()
 			steerBeamsOld();		// (the new way: in usePlayerPowers)
 	}
 	// (8D5650, 8CC130, E1/E2) SkirmishAI never constructs or calls AIRedAlertManager (895D70 is dead code in 1.12).
-	// GGC_RA3_AI_CUT_RED_ALERT_OLD=1: ticks updateRedAlert()
-	const char *cutRedOld = GGC_LOGIC_ENV("GGC_RA3_AI_CUT_RED_ALERT_OLD");
+	// CSE_RA3_AI_CUT_RED_ALERT_OLD=1: ticks updateRedAlert()
+	const char *cutRedOld = CSE_LOGIC_ENV("CSE_RA3_AI_CUT_RED_ALERT_OLD");
 	if (Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(cutRedOld != nullptr && cutRedOld[0] == '1'))
 		return;
 	if (m_nextRedAlert == 0 && redAlertClock112())
@@ -683,7 +683,7 @@ Bool RA3AIPlayer::aimPower( const RA3AI::AbilityDef &a, const Object *source, co
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER) a player's start (its "Player_%d_Start" waypoint by its start index + 1), FALSE: none
+/// CustomSageEngine (rules 4, E259 12-14, AI_PAIR_ORDER) a player's start (its "Player_%d_Start" waypoint by its start index + 1), FALSE: none
 static Bool ra3StartOf( Player *p, Coord3D &at )
 {
 	if (p == nullptr || TheTerrainLogic == nullptr || p->getMpStartIndex() < 0)
@@ -697,10 +697,10 @@ static Bool ra3StartOf( Player *p, Coord3D &at )
 	return TRUE;
 }
 
-/// GGC_RA3_AI_START_CENTER_OLD=1, and the other games: a computer's centre is its main base, and its start is looked for by the start index alone
+/// CSE_RA3_AI_START_CENTER_OLD=1, and the other games: a computer's centre is its main base, and its start is looked for by the start index alone
 static Bool startAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_START_CENTER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_START_CENTER_OLD");
 	return !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
@@ -773,7 +773,7 @@ static void ra3AddWorth( const Object *o, void *userData )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 AI_PAIR_ORDER: R50-40 = R50B-32, 8BD690, E2) not itself, in play (838E70: ours
+/** CustomSageEngine (rules 4, E259 12-14, the fourth cycle's no. 9 AI_PAIR_ORDER: R50-40 = R50B-32, 8BD690, E2) not itself, in play (838E70: ours
 	* isPlayerActive), not the neutral player (838E50), not "PlyrCreeps", an enemy (839170's relation 4, and 844680: enemies).
 	* (Its +0x107, 855C2C, is an observer's: 838E70 has left him out already) */
 Bool RA3AIPlayer::ra3EnemyValid( const Player *p ) const
@@ -786,7 +786,7 @@ Bool RA3AIPlayer::ra3EnemyValid( const Player *p ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: R51-01 = R51A-1, 88FE40-88FFE7 with its table 88FFEC, E2) 88FE40: 0 / 1: 0xFFFFFFEB -
+/** CustomSageEngine (rules 4, E259 12-14, AI_PAIR_ORDER: R51-01 = R51A-1, 88FE40-88FFE7 with its table 88FFEC, E2) 88FE40: 0 / 1: 0xFFFFFFEB -
 	* trunc(the 3-D distance squared of the two players' centres / 1e6) (single precision; unsigned: the nearer the higher, a whole
 	* million's band one score); the centres are "Player_%d_Start" (88DC30), a computer's too: 892EC0 begins with it.
 	* each player's start waypoint (its yard is put there at the start; these modes' table is made then and kept); none: 1e12 (C5A170).
@@ -827,7 +827,7 @@ UnsignedInt RA3AIPlayer::ra3EnemyScore( Player *p, Int mode ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: R51-01 = R51A-3, 8BD690-8BD84E, E2) 8BD690: emptied; the enemy players in their slots'
+/** CustomSageEngine (rules 4, E259 12-14, AI_PAIR_ORDER: R51-01 = R51A-3, 8BD690-8BD84E, E2) 8BD690: emptied; the enemy players in their slots'
 	* order (839120), each put before the first whose score is at least its (unsigned: by the score up, a tie the later first); modes 1 / 4
 	* only: from the head the first two neighbours of one score -> Rand_rangeInt(0, 1) of the logic (8BD856, 600A80): 1 the earlier, 0 the
 	* later taken out, its score + 1, put back the same way, again till no tie (one draw a tie; a tie may follow from the + 1); the next
@@ -874,10 +874,10 @@ void RA3AIPlayer::ra3MakeEnemyTable()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_SCRIPT_ENEMY_JOIN_OLD=1: the table is not told when a script changes who is whose enemy
+/// CSE_RA3_SCRIPT_ENEMY_JOIN_OLD=1: the table is not told when a script changes who is whose enemy
 Bool RA3AI::enemyJoinOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_ENEMY_JOIN_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SCRIPT_ENEMY_JOIN_OLD");
 	return !Sage::tiberiumGame() && enemyPrioNew() && !(old != nullptr && old[0] == '1');
 }
 
@@ -924,7 +924,7 @@ void RA3AIPlayer::ra3RelationChanged( Player *other, Bool enemyNow )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: R51-01 = R51A-2 / -4, 880720 / 8C9F10 / 8BD910, E2; GGC_RA3_AI_PAIR_ORDER_OLD) first (its
+/** CustomSageEngine (rules 4, E259 12-14, AI_PAIR_ORDER: R51-01 = R51A-2 / -4, 880720 / 8C9F10 / 8BD910, E2; CSE_RA3_AI_PAIR_ORDER_OLD) first (its
 	* start): the mode by its difficulty (880720: easy / medium / hard / brutal = the personality's EnemySortingEasyDifficulty +0x98 /
 	* Medium +0x94 / Hard +0x90 / Brutal +0x8C, read by RA3AILayout.inl; beyond brutal: hard; BasePersonality: brutal / hard 1, medium 2,
 	* easy 3), the table made at once. Else (each update, 8BD910): the players no longer valid taken out; made again only when (its mode
@@ -976,10 +976,10 @@ void RA3AIPlayer::ra3EnemyTable( Bool first )
 //--- the player's powers (AISpecialPowerManager, 8B8ED0, each second: 8C34E0)
 //-------------------------------------------------------------------------------------------------
 
-/// GGC_RA3_AI_PLAYER_POWERS_OLD=1, one of the switches that RA3AIPowersOld.inl alone still tells apart at 1, and the other games: that file's
+/// CSE_RA3_AI_PLAYER_POWERS_OLD=1, one of the switches that RA3AIPowersOld.inl alone still tells apart at 1, and the other games: that file's
 Bool RA3AIPlayer::playerPowersAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_PLAYER_POWERS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_PLAYER_POWERS_OLD");
 	return tacticsAsOriginal() && !(old != nullptr && old[0] == '1') && magsatNew() && magsatSteerNew() && maxUpdatablesNew() && updatableLifeNew() &&
 		updatableBeatNew() && sweepPairNew() && pairShuffleNew() && pairOrderNew() && RA3Orders::aiSweepTwoPointOn();
 }
@@ -1009,17 +1009,17 @@ static Real widthOf( const RA3AI::AbilityDef &a )
 	return std::max(std::max(a.powerRadius, weapon), a.searchRadius);
 }
 
-/// GGC_RA3_AI_UNCOVER_SEEN_OLD=1: only what it does not see is uncovered
+/// CSE_RA3_AI_UNCOVER_SEEN_OLD=1: only what it does not see is uncovered
 static Bool uncoversSeen()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_UNCOVER_SEEN_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_UNCOVER_SEEN_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
-/// (87FDD0) GGC_RA3_AI_BEAM_LOST_OLD=1: a record without its beam is always given up after UPDATABLE_LIFE_FRAMES
+/// (87FDD0) CSE_RA3_AI_BEAM_LOST_OLD=1: a record without its beam is always given up after UPDATABLE_LIFE_FRAMES
 static Bool lostBeamStays()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_BEAM_LOST_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_BEAM_LOST_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -1471,7 +1471,7 @@ void RA3AIPlayer::updateRedAlert()
 			p.real("RedAlertIncome", 50.0f) > RA3Player::of(m_player)->getIncomeOfLate() / 90.0f &&
 			static_cast<Int>(playerObjectSet(me, UNIT_FACTORIES).size()) >= p.integer("RedAlertProductionBuildings", 2);
 	}
-	static const Bool diag = getenv("GGC_DIAG_REDALERT") != nullptr;	// (prints only)
+	static const Bool diag = getenv("CSE_DIAG_REDALERT") != nullptr;	// (prints only)
 	if (diag)
 	{
 		using namespace RA3GlobalSettings1C;

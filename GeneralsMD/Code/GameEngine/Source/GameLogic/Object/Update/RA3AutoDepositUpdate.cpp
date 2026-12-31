@@ -55,7 +55,7 @@ Bool ra3AutoDepositParityOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AUTODEPOSIT_PARITY_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AUTODEPOSIT_PARITY_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
@@ -67,21 +67,21 @@ UnsignedInt ra3AutoDepositIntervalFrames(const RA3AutoDepositUpdateModuleData *d
 
 //-------------------------------------------------------------------------------------------------
 /// Red Alert 3's own steps (798390, 7982D0);
-/// GGC_RA3_DEPOSIT_STEPS_OLD=1: RA3AutoDepositUpdateOld.inl
+/// CSE_RA3_DEPOSIT_STEPS_OLD=1: RA3AutoDepositUpdateOld.inl
 static Bool ownStepsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DEPOSIT_STEPS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_DEPOSIT_STEPS_OLD");
 	return Sage::isRedAlert3Family() && ra3AutoDepositParityOn() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 /// (8493A0, E1: its v15) what he has got of it himself, after a computer's cheat, his allies' shares and the cap: that is what his score has.
-/// GGC_RA3_DEPOSIT_GOT_OLD=1: the data's amount, whatever he got
+/// CSE_RA3_DEPOSIT_GOT_OLD=1: the data's amount, whatever he got
 static Int depositTo(Player *player, Int amount, Int category)
 {
 	const UnsignedInt before = player->getMoney()->countMoney();
 	RA3Player::of(player)->depositRA3Category(amount, category);
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DEPOSIT_GOT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_DEPOSIT_GOT_OLD");
 	const Int got = old != nullptr && old[0] == '1' ? amount : (Int)(player->getMoney()->countMoney() - before);
 	player->getScoreKeeper()->addMoneyEarned(got);
 	return got;
@@ -155,8 +155,8 @@ UpdateSleepTime RA3AutoDepositUpdate::update()
 		return UPDATE_SLEEP_NONE;
 
 	Player *owner = us->getControllingPlayer();
-	// (7880A0 -> 83BCF0, E1) a side nobody plays, the civilians', gets no money; the rest of it goes on. GGC_RA3_DEPOSIT_SIDE_OLD=1: it does, as before
-	if (d->m_isActualMoney && (owner->isPlayableSide() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DEPOSIT_SIDE_OLD"))))
+	// (7880A0 -> 83BCF0, E1) a side nobody plays, the civilians', gets no money; the rest of it goes on. CSE_RA3_DEPOSIT_SIDE_OLD=1: it does, as before
+	if (d->m_isActualMoney && (owner->isPlayableSide() || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DEPOSIT_SIDE_OLD"))))
 		depositTo(owner, d->m_depositAmount, 4);
 	RA3ExperienceTracker *tracker = d->m_giveNoXP ? nullptr : RA3ObjectExtension::experienceTracker(us);
 	if (tracker != nullptr && tracker->isAcceptingExperiencePoints())
@@ -193,5 +193,5 @@ void RA3AutoDepositUpdate::loadPostProcess()
 }
 
 //-------------------------------------------------------------------------------------------------
-// GGC_RA3_DEPOSIT_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+// CSE_RA3_DEPOSIT_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
 #include "RA3AutoDepositUpdateOld.inl"

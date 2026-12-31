@@ -75,7 +75,7 @@
 #define DEFAULT_TERRAIN_SIZE 1024 //assumed size of largest terrain possible (in vertices)
 #define DEFAULT_VISIBLE_TERRAIN 96	//assumed size of visible terrain cells.
 
-// OpenCNC (R11.4): Red Alert 3 mode's smoothed shroud texture: a cell (40 units) drawn with this many texels each way,
+// CustomSageEngine (R11.4): Red Alert 3 mode's smoothed shroud texture: a cell (40 units) drawn with this many texels each way,
 // each texel the cells about it weighed by a cubic B-spline (the fog's edge a smooth curve, not the cells' steps); the
 // changed cells are tracked in tiles of this many cells each way
 #define SMOOTH_TEXELS 4
@@ -181,7 +181,7 @@ void W3DShroud::init(WorldHeightMap *pMap, Real worldCellSizeX, Real worldCellSi
 		memset(m_shroudData,0,srcWidth*srcHeight*sizeof(UnsignedShort));
 		m_dataChanged = TRUE;
 
-		// OpenCNC (R11.4)
+		// CustomSageEngine (R11.4)
 		m_tilesX = (srcWidth + SMOOTH_TILE - 1) / SMOOTH_TILE;
 		m_tilesY = (srcHeight + SMOOTH_TILE - 1) / SMOOTH_TILE;
 		delete [] m_dirtyTiles;
@@ -362,7 +362,7 @@ void W3DShroud::setShroudLevel(Int x, Int y, W3DShroudLevel level, Bool textureO
 //			}
 
 			const UnsignedShort pixel = ( ((bluepixel&0xf8) >> 3) | ((greenpixel&0xfc)<<3) | ((redpixel&0xf8)<<8));
-			// OpenCNC (R7.8 (4)): only a change is copied into the texture again (W3DShroud::render)
+			// CustomSageEngine (R7.8 (4)): only a change is copied into the texture again (W3DShroud::render)
 			if (*texel != pixel)
 			{
 				*texel = pixel;
@@ -653,7 +653,7 @@ void W3DShroud::render(CameraClass *cam)
 		m_pDstTexture->Get_Filter().Set_Min_Filter(m_shroudFilter);
 	}
 
-	// OpenCNC (R7.8 (4)): the texture keeps what was copied into it; it is copied again only when the shroud has changed
+	// CustomSageEngine (R7.8 (4)): the texture keeps what was copied into it; it is copied again only when the shroud has changed
 	// since (setShroudLevel, fillShroudData) or the texture is new (in a big Red Alert 3 map the copy of the whole shroud
 	// every drawn frame took 1-3 ms)
 	{
@@ -699,7 +699,7 @@ void W3DShroud::render(CameraClass *cam)
 		m_allDirty = TRUE;
 	}
 
-	// OpenCNC (R11.4): Red Alert 3 mode's smoothed texture
+	// CustomSageEngine (R11.4): Red Alert 3 mode's smoothed texture
 	if (m_texelsPerCell > 1)
 	{
 		copySmoothed(pDestSurface);
@@ -761,7 +761,7 @@ void W3DShroud::dumpTexture(SurfaceClass *pDestSurface)
 }
 
 //-----------------------------------------------------------------------------
-/// OpenCNC (R11.4): a cell changed: its tile is written again (and the texels of the next tiles it reaches: copySmoothed
+/// CustomSageEngine (R11.4): a cell changed: its tile is written again (and the texels of the next tiles it reaches: copySmoothed
 /// grows each tile by the B-spline's reach)
 void W3DShroud::markDirty(Int x, Int y)
 {
@@ -773,7 +773,7 @@ void W3DShroud::markDirty(Int x, Int y)
 }
 
 //-----------------------------------------------------------------------------
-/** OpenCNC (R11.4): Red Alert 3 mode: the texels of the changed tiles (every one after a fill), m_texelsPerCell of them
+/** CustomSageEngine (R11.4): Red Alert 3 mode: the texels of the changed tiles (every one after a fill), m_texelsPerCell of them
 	* each way a cell, after the texture's one-texel border. A texel at cell coordinate c (its centre: (t + 0.5) / n - 0.5)
 	* is the cells about it weighed by the uniform cubic B-spline (four cells each way; at the map's edge its last cell
 	* again), each colour channel of the 5-6-5 cells on its own: the fog's edge a smooth curve, its fully clear and fully

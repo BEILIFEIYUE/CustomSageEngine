@@ -1,5 +1,5 @@
 # The skirmish AI's team attacks what does nobody any harm and stands by its way (8CDA90, 8A4A20, E1): the nearest passive one in sight (HARVESTER, ENGINEER, a STRUCTURE that is
-# no GARRISON and no base defense) while its operation's own target is not in sight. GGC_RA3_AI_MICRO_STATE_OLD=1: nobody touches it.
+# no GARRISON and no base defense) while its operation's own target is not in sight. CSE_RA3_AI_MICRO_STATE_OLD=1: nobody touches it.
 # (182, 12-27) Rewritten: the old lines asked at what moment one course of the match got there, and each correction moved them. The same for the seeds 1234 and 1 to 7.
 # (t: the logic frame; a line's time is twice that.) Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 # Twelve Hammers on their way to Peacekeepers far behind. At t 1200 an oil derrick (tc) comes before them, another (tb) well off their way. tc is healed until t 2200, so it
@@ -33,7 +33,7 @@ every 2: k4 heal
 every 2: within 2401 4400 tc heal
 every 600: report h1 tb tc
 4390: expect tc alive
-6000: ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect tc dead
-6000: ifr4old GGC_RA3_AI_MICRO_STATE_OLD expect tc healthpct = 100
-6000: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect tb healthpct = 100
+6000: ifr4new CSE_RA3_AI_MICRO_STATE_OLD ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect tc dead
+6000: ifr4old CSE_RA3_AI_MICRO_STATE_OLD expect tc healthpct = 100
+6000: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect tb healthpct = 100
 6010: quit

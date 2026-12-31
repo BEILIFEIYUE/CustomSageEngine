@@ -11,7 +11,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$REPO/build/steerbench"
 RA3GAME="${RA3GAME:?set RA3GAME to the Red Alert 3 installation}"
 MAP="${STEER_MAP:-map_mp_2_feasel1}"
-EXE="$REPO/build/xmake/GeneralsMD/generalszh.exe"
+EXE="$REPO/build/xmake/GeneralsMD/customsageengine.exe"
 mkdir -p "$OUT"
 for s in "${@:-open choke column}"; do
   echo "== steer_$s =="

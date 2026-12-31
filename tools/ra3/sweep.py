@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""sweep.py -- OpenCNC R11.3 (2): the player's operations on every unit and building, with the real mouse.
+r"""sweep.py -- CustomSageEngine R11.3 (2): the player's operations on every unit and building, with the real mouse.
 
     python sweep.py gen    --facts <facts.txt> --out build/sweep --win-out C:/personal/GeneralsGameCode/build/sweep
                            [--size 1280x720] [--only name,name]
@@ -12,7 +12,7 @@ start position's bay (on the sea west of it: what goes only on water, a naval ya
 Riptide ACV: tr), its power plant (pw), the enemy's tank (eu, holding its fire) and barracks (eb), a neutral oil derrick
 (od), the map's house nearest the start (hs) and ore node (ore), healed every 5 s. Data/Lua/tests/game/sweep.lua does the
 operations and logs each; and job.sh (through ~/runwin.sh, on Windows) runs them windowed at that size, the game's
-GGC_MSG_LOG and GGC_RA3_GAP on, the pictures in shots/<size>/. When one crashes (an exit code but the timeout's, or a new
+CSE_MSG_LOG and CSE_RA3_GAP on, the pictures in shots/<size>/. When one crashes (an exit code but the timeout's, or a new
 ReleaseCrashInfo.txt / crash dump), the crash report and the last action begun go to logs/<scenario>.crash<k>.txt and
 it runs again without that action (up to 4 times).
 
@@ -117,10 +117,10 @@ def cmd_gen(args):
     job = r'''# sweep.py gen: each scenario windowed (%(size)s) on map_mp_2_feasel1 (through runwin.sh); a crash: again without
 # the action begun last (up to 4 times)
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-EXE="$REPO/build/xmake/GeneralsMD/generalszh.exe"
+EXE="$REPO/build/xmake/GeneralsMD/customsageengine.exe"
 OUT="$REPO/build/sweep"
 DATA="$USERPROFILE/Documents/Command and Conquer Generals Zero Hour Data"
-export MILES_EMU_MUTE=1 GGC_MSG_LOG=1 GGC_RA3_GAP=1 GGC_RA3_LOGIC_CLOCK=1
+export MILES_EMU_MUTE=1 CSE_MSG_LOG=1 CSE_RA3_GAP=1 CSE_RA3_LOGIC_CLOCK=1
 export VK8_DUMP_DIR='%(win)s/shots/%(size)s'
 # (an earlier run's logs and pictures kept aside: <dir>.<when>)
 stamp="$(date +%%Y%%m%%d-%%H%%M%%S)"

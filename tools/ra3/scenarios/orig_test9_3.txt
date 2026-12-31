@@ -4,7 +4,7 @@
 # moved next to it first: how far the shotgun's MetaImpact knocks infantry back, how long they lie. His commands from the
 # replay (tools/ra3/ra3orig.py: tools/ra3/ref/test9_3_orders.txt) at their original frames; the ids:
 # tools/ra3/ref/test9_3_ids.txt. Start money 40000. The video (70.1 s, live) starts about 1.9 s before f0.
-# Map: -ra3skirmish map_mp_2_feasel1; GGC_RA3_ORIG_SHOTS=<n>,<from>,<to>: pictures (windowed).
+# Map: -ra3skirmish map_mp_2_feasel1; CSE_RA3_ORIG_SHOTS=<n>,<from>,<to>: pictures (windowed).
 timebase: 15
 messages: on
 faction: Allies

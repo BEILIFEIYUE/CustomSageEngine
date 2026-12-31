@@ -1,11 +1,11 @@
-# ocl_angle (rules 4, the OCL package 1, E128 12-01; claude_docs/oclpkg1_1201.md; OC-4; GGC_RA3_OCL_ANGLE_OLD): the facings
+# ocl_angle (rules 4, the OCL package 1, E128 12-01; claude_docs/oclpkg1_1201.md; OC-4; CSE_RA3_OCL_ANGLE_OLD): the facings
 # of what an OCL makes (7BF320, E1): ON_GROUND_ALIGNED sets its height and layer only (no draw); its facing by LIKE_EXISTING,
 # ABSOLUTE_ANGLE (DispositionAngle), RELATIVE_ANGLE (it + the primary's facing) or none (not set: 0).
 # (A building's survivor, OCL_GenericAlliedBuildingDestruction, ON_GROUND_ALIGNED alone: no survivor made here, HEAD neither;
 # not looked at.)
 # B the Allied time bomb (rank 1): its seed (OCL_TimeBombLvl1Seed, ABSOLUTE_ANGLE 0d) faces 0.
 # C the Cryo Satellite (rank 1): its spawner (OCL_CryoSatelliteSpawnerLvl1, RELATIVE_ANGLE 72d) faces 72 + the spell book's.
-# Before (GGC_RA3_OCL_ANGLE_OLD=1, the o run): a random facing each (one draw): not looked at.
+# Before (CSE_RA3_OCL_ANGLE_OLD=1, the o run): a random facing each (one draw): not looked at.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 faction: Allies Soviet
@@ -21,7 +21,7 @@ faction: Allies Soviet
 20: spellbook ability RA3_SpecialPowerTimeBombLvl1 near start 300 -300
 22: find sd AlliedTimeBombLvl1Seed near start 300 -300
 22: report sd
-22: ifr4new GGC_RA3_OCL_ANGLE_OLD expect sd facing = 0
+22: ifr4new CSE_RA3_OCL_ANGLE_OLD expect sd facing = 0
 # C
 30: expect spellbook canuse RA3_SpecialPowerCryoSatelliteLvl1
 30: spellbook ability RA3_SpecialPowerCryoSatelliteLvl1 near start 300 300
@@ -29,5 +29,5 @@ faction: Allies Soviet
 32: find cr AlliedCryoSatelliteEffectSpawnerLvl1 near start 300 300
 32: report cr spellbook
 32: expect spellbook facing = 0
-32: ifr4new GGC_RA3_OCL_ANGLE_OLD expect cr facing = 72
+32: ifr4new CSE_RA3_OCL_ANGLE_OLD expect cr facing = 72
 40: quit

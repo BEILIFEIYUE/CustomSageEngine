@@ -1,4 +1,4 @@
--- shell/shell.lua -- OpenCNC (R7.7): the front end's screens, one shown at a time (feg_m_main's shell screen).
+-- shell/shell.lua -- CustomSageEngine (R7.7): the front end's screens, one shown at a time (feg_m_main's shell screen).
 --
 -- shell.go(name [, args]) goes to a screen of the front end: the one shown fades out (its alpha down 25 every 30 ms, as
 -- feg_m_main's screen transition), the next one is shown and fades in. The screens, by name: "main" (the main menu,

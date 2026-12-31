@@ -37,7 +37,7 @@ enum
 };
 
 //-------------------------------------------------------------------------------------------------
-/// Legacy GGC_CC3_INVISIBILITY_OLD=1 module data isolating CC3/KW fields out of ZH StealthUpdate
+/// Legacy CSE_CC3_INVISIBILITY_OLD=1 module data isolating CC3/KW fields out of ZH StealthUpdate
 class CC3StealthUpdateOldModuleData : public StealthUpdateModuleData
 {
 public:

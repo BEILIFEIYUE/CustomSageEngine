@@ -1,4 +1,4 @@
-# kirov_first_bomb (E232 12-12; the third cycle's L6 "the Kirov's first bomb", GGC_RA3_BLINDFIRE_NORANGE_OLD: the plan of 12-11,
+# kirov_first_bomb (E232 12-12; the third cycle's L6 "the Kirov's first bomb", CSE_RA3_BLINDFIRE_NORANGE_OLD: the plan of 12-11,
 # group 1 no. 4). The original (t24's Kirov 1025, E3): R49T-1 f6297 (the power plant 1056: 101.00 off its middle
 # before that frame's move, 99.00 after: its first bomb in that frame) and f6218 (the sentry gun 2: 101.15 / 99.34), R50A-18 f5617 (the
 # plant 1026: 100.71 / 98.72): PRE / FIRE / 79BDE0 / the bomb made in that frame (r27 D S-5b (b), E1: 79BDE0 asks no range), the bomb
@@ -8,12 +8,12 @@
 # BlindFireDistance (100) of its target's middle, flat, after that frame's move; the target's size does not matter (the sentry gun
 # as the plant). Ours before (the diagnosis D0, diag/e223, E3 ours): that shot was range tested (the bomb's AttackRange 5 between
 # the two bounding spheres): no bomb at 98, the clip and the reload spent (an empty shot), the first bomb a reload later, 66 off.
-# GGC_RA3_BLINDFIRE_NORANGE_OLD=1 (as before): no bomb at the first shot.
-# Frames: predicted from D0's trial run (GGC_E223_BLINDIGN=1 on 2c858a70a, diag/e223/logs/bomb_ign.txt: the plant's Kirov alone,
+# CSE_RA3_BLINDFIRE_NORANGE_OLD=1 (as before): no bomb at the first shot.
+# Frames: predicted from D0's trial run (CSE_E223_BLINDIGN=1 on 2c858a70a, diag/e223/logs/bomb_ign.txt: the plant's Kirov alone,
 # drops at t 252 / 267 / 283 / 299 / 314, the plant dead at t 321, the Kirov's XP 1601 at t 336); the values here: the calibration
 # e232kk1 / e232kk2 (two Kirovs share the reload draws: drops at logic 254 / 268 / 284 / 301 / 317).
-# Process prints (the calibration): GGC_RA3_BLINDFIRE_LOG=1 "[blindfire] ... BlindFire shot at <id>, flat <d> from its aim point";
-# GGC_RA3_EFFECTS=2 "[ra3projectile] ... falls from" (the bomb in the shot's frame, under the Kirov).
+# Process prints (the calibration): CSE_RA3_BLINDFIRE_LOG=1 "[blindfire] ... BlindFire shot at <id>, flat <d> from its aim point";
+# CSE_RA3_EFFECTS=2 "[ra3projectile] ... falls from" (the bomb in the shot's frame, under the Kirov).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
 # without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
@@ -39,44 +39,44 @@ every 3: report kv pp kv2 sg
 252: expect kv distance pp >= 100
 252: expect kv shots = 0
 253: expect kv distance pp < 100
-254: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shots = 1
-254: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotframe = 253
-254: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shotlag < 0.01
-254: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv shots = 1   # (as before: an empty shot, the weapon's shot counted but no bomb falls; e232kk2 o)
+254: ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD expect kv shots = 1
+254: ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD expect kv shotframe = 253
+254: ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD expect kv shotlag < 0.01
+254: ifr4old CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD expect kv shots = 1   # (as before: an empty shot, the weapon's shot counted but no bomb falls; e232kk2 o)
 # the sentry gun (a small target, the same rule: its middle, not its sphere; the same way in: the same frames, e232kk1)
 252: expect kv2 distance sg >= 100
 252: expect kv2 shots = 0
 253: expect kv2 distance sg < 100
-254: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv2 shots = 1
-254: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv2 shotframe = 253
-254: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD expect kv2 shots = 1
+254: ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD expect kv2 shots = 1
+254: ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD expect kv2 shotframe = 253
+254: ifr4old CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD expect kv2 shots = 1
 # the first bomb (97.7 off, gone off at t 274) hurts nothing: the plant whole until the second goes off (t 288, e232kk1)
-286: ifr4new GGC_RA3_BOMB_FALL_OLD expect pp health = 1000   # (=1: the bombs home on it)
+286: ifr4new CSE_RA3_BOMB_FALL_OLD expect pp health = 1000   # (=1: the bombs home on it)
 # (c) the next one a reload (12-15) + FiringDuration (2) later: a shot counted a frame on: one at t 266 (to logic 267, F + 13), two at t 270 (to logic 271, F + 17); e232kk1: logic
 # 254 / 268 / 284 / 301 / 317 (14 / 16 / 17 / 16)
-266: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD expect kv shots = 1
-270: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD expect kv shots = 2
-266: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD expect kv2 shots = 1
-270: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD expect kv2 shots = 2
+266: ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD expect kv shots = 1
+270: ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD expect kv shots = 2
+266: ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD expect kv2 shots = 1
+270: ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD expect kv2 shots = 2
 # (d) the plant dead 22 frames after its 4th bomb (logic 301 + 22 = 323: t 321), 5 dropped before; =1: its 3rd real bomb (logic 301:
 # the first shot empty) + 22, t 321 as well (e232kk1 o)
-320: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive
-321: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive
-321: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp dead
-322: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp dead
-322: ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect kv shots = 5
-320: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp alive
-321: ifr4old GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect pp dead
+320: ifr4old CSE_RA3_BIRTH_RELOAD_ALL_OLD ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect pp alive
+321: ifr4new CSE_RA3_BIRTH_RELOAD_ALL_OLD ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect pp alive
+321: ifr4old CSE_RA3_BIRTH_RELOAD_ALL_OLD ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect pp dead
+322: ifr4new CSE_RA3_BIRTH_RELOAD_ALL_OLD ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect pp dead
+322: ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect kv shots = 5
+320: ifr4old CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect pp alive
+321: ifr4old CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect pp dead
 # (E253 12-14, BIRTH_RELOAD_ALL: R51-02 = R51A-8, 742470 -> 725830 -> 7BDF60, E2: the Kirov enters its Reload as it is made, its 0.8-1.0 s
 # drawn, the logic random numbers one on after it; e253wd4 d) the plant dead at t 322 (alive at 321), kv at 1601 from t 339; the HEAD's
-# frames behind ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD
+# frames behind ifr4old CSE_RA3_BIRTH_RELOAD_ALL_OLD
 # (f) a later bomb kills the Conscript out of the plant: +100 (the 5th, logic 317 + 22 = 339: t 337; t24's Conscript died at 6380 = the
 # 5th's 6358 + 22)
-336: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect kv experience < 1601
+336: ifr4old CSE_RA3_BIRTH_RELOAD_ALL_OLD ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect kv experience < 1601
 # (from bomb to bomb 14 to 17 frames, drawn, 22 down: the 5th, the first at 253, goes off at 331 to 343)
-330: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect kv experience < 1601
-337: ifr4old GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect kv experience >= 1601
-344: ifr4new GGC_RA3_BIRTH_RELOAD_ALL_OLD ifr4new GGC_RA3_BLINDFIRE_NORANGE_OLD ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_BOMB_FALL_OLD expect kv experience >= 1601
+330: ifr4new CSE_RA3_BIRTH_RELOAD_ALL_OLD ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect kv experience < 1601
+337: ifr4old CSE_RA3_BIRTH_RELOAD_ALL_OLD ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect kv experience >= 1601
+344: ifr4new CSE_RA3_BIRTH_RELOAD_ALL_OLD ifr4new CSE_RA3_BLINDFIRE_NORANGE_OLD ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_BOMB_FALL_OLD expect kv experience >= 1601
 360: measure kv report
 360: measure kv2 report
 451: quit

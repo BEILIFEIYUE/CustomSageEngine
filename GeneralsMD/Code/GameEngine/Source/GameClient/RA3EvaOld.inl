@@ -18,7 +18,7 @@
 
 // FILE: RA3EvaOld.inl ////////////////////////////////////////////////////////////////////////////
 // Desc:   the announcements' queue as it was: Command & Conquer 3's and Kane's Wrath's, and with
-//         GGC_RA3_EVA_QUEUE_OLD=1 everybody's; what is called out of what one sees and can build (GGC_RA3_EVA_LOOKS_OLD=1)
+//         CSE_RA3_EVA_QUEUE_OLD=1 everybody's; what is called out of what one sees and can build (CSE_RA3_EVA_LOOKS_OLD=1)
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 //-------------------------------------------------------------------------------------------------
@@ -26,7 +26,7 @@ void RA3Eva::processPlayingMessagesOld(UnsignedInt currentFrame)
 {
 	// First pass, remove all the objects that can check after this frame.
 	EvaCheckVecIt it;
-	const char *evaFixOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+	const char *evaFixOld = CSE_LOGIC_ENV("CSE_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
 	const Bool ra3EvaFix = RA3Pathfinder::ra3Rules4Game() &&
 		!(evaFixOld != nullptr && evaFixOld[0] == '1');
 	for (it = m_checks.begin(); it != m_checks.end(); /* empty */) {
@@ -58,12 +58,12 @@ void RA3Eva::processPlayingMessagesOld(UnsignedInt currentFrame)
 		return;
 	}
 
-	// OpenCNC (Red Alert 3): nor while a line of the map scripts' is
+	// CustomSageEngine (Red Alert 3): nor while a line of the map scripts' is
 	if (RA3Scripts::speaking()) {
 		return;
 	}
 
-	// OpenCNC (Red Alert 3, R6.8 (2)): nor while it is quiet after one (QuietTime)
+	// CustomSageEngine (Red Alert 3, R6.8 (2)): nor while it is quiet after one (QuietTime)
 	if (m_quietUntil > currentFrame) {
 		return;
 	}
@@ -73,7 +73,7 @@ void RA3Eva::processPlayingMessagesOld(UnsignedInt currentFrame)
 
 	UnsignedInt highestPriority = 0;
 	for (it = m_checks.begin(); it != m_checks.end(); ++it) {
-		// (OpenCNC: not before its time, TimeToWaitBeforePlaying)
+		// (CustomSageEngine: not before its time, TimeToWaitBeforePlaying)
 		if (it->m_evaInfo->m_priority > highestPriority && !it->m_alreadyPlayed && it->m_triggeredOnFrame <= currentFrame) {
 			storedIt = it;
 			highestPriority = it->m_evaInfo->m_priority;
@@ -125,7 +125,7 @@ void RA3Eva::processPlayingMessagesOld(UnsignedInt currentFrame)
 
 	m_evaSpeech.setPlayingHandle(TheAudio->addAudioEvent(&m_evaSpeech));
 
-	// OpenCNC (Red Alert 3, R6.8 (2)): quiet for a while after it; the ones it blocks are no longer waiting
+	// CustomSageEngine (Red Alert 3, R6.8 (2)): quiet for a while after it; the ones it blocks are no longer waiting
 	const RA3EvaCheckInfo *played = static_cast<const RA3EvaCheckInfo *>(storedIt->m_evaInfo);	// (all of m_checks are playRA3's)
 	const AsciiString playedName = played->m_ra3Name;
 	if (TheRA3EvaObserver)
@@ -177,15 +177,15 @@ void RA3Eva::playRA3Old(const AsciiString &name)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E260 12-14, EVA_DETECTED) a game of rules 4 with GGC_RA3_EVA_DETECTED_OLD unset (the client's)
+/// CustomSageEngine (rules 4, E260 12-14, EVA_DETECTED) a game of rules 4 with CSE_RA3_EVA_DETECTED_OLD unset (the client's)
 static Bool ra3EvaDetectedOn()
 {
-	static const Bool old = getenv("GGC_RA3_EVA_DETECTED_OLD") && getenv("GGC_RA3_EVA_DETECTED_OLD")[0] == '1';
+	static const Bool old = getenv("CSE_RA3_EVA_DETECTED_OLD") && getenv("CSE_RA3_EVA_DETECTED_OLD")[0] == '1';
 	return !old && RA3Pathfinder::ra3Rules4Game();
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R6.10 (3)): what the local player sees and can build (Eva.h) */
+/** CustomSageEngine (Red Alert 3, R6.10 (3)): what the local player sees and can build (Eva.h) */
 //-------------------------------------------------------------------------------------------------
 void RA3Eva::updateLooksOld(UnsignedInt frame)
 {
@@ -232,10 +232,10 @@ void RA3Eva::updateLooksOld(UnsignedInt frame)
 				}
 			}
 		}
-		// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 EVA_DETECTED: R51-09 = R51B-30, E2: the three readers of an object's
+		// CustomSageEngine (rules 4, E260 12-14, the fourth cycle's no. 10 EVA_DETECTED: R51-09 = R51B-30, E2: the three readers of an object's
 		// EvaEventArray (533100, 52FD40 / 531A50) are never asked for 17 detectedEnemy, 18 detectedAlly, 19 detectedOwner; a StealthDetectorUpdate
 		// (774B20 -> 4F9A00 -> 4DC260) plays its ping, its FX and soundStealthOff only) the original never announces a detected stealth unit:
-		// not played (EnemyStealthUnitDiscovered). The client's only. GGC_RA3_EVA_DETECTED_OLD=1 (and rules 2 / 3): as before
+		// not played (EnemyStealthUnitDiscovered). The client's only. CSE_RA3_EVA_DETECTED_OLD=1 (and rules 2 / 3): as before
 		if (ra3EvaDetectedOn())
 			continue;
 		if (detected && m_ra3Detected.insert(o->getID()).second && !first)
@@ -244,7 +244,7 @@ void RA3Eva::updateLooksOld(UnsignedInt frame)
 	// what he can build now: what one of his finished buildings that make things (a factory, a construction yard) has a
 	// command for, its prerequisites there (BuildAssistant::isPossibleToMakeUnit; not counting money or how many of it he
 	// may have)
-	const char *evaFixOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+	const char *evaFixOld = CSE_LOGIC_ENV("CSE_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
 	const Bool ra3EvaFix = RA3Pathfinder::ra3Rules4Game() && !(evaFixOld != nullptr && evaFixOld[0] == '1');
 	std::vector<Object *> producers;
 	for (Object *o = TheGameLogic->getFirstObject(); o; o = o->getNextObject())
@@ -287,8 +287,8 @@ void RA3Eva::updateLooksOld(UnsignedInt frame)
 			}
 	m_ra3Available.swap(now);
 
-	// OpenCNC (rules 4, Phase 1B-2: PlayerPowerManagerBehavior::OnAvailableEvaEvent 0x71CF70, client-only 0-CRC)
-	const char *visOld = GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD");
+	// CustomSageEngine (rules 4, Phase 1B-2: PlayerPowerManagerBehavior::OnAvailableEvaEvent 0x71CF70, client-only 0-CRC)
+	const char *visOld = CSE_LOGIC_ENV("CSE_RA3_CLIENT_VISUAL_1B2_OLD");
 	if (RA3Pathfinder::ra3Rules4Game() && !(visOld && visOld[0] == '1') && TheRA3PlayerTechStore)
 	{
 		const Object *book = RA3Player::of(m_localPlayer)->getRA3SpellBook() != INVALID_ID

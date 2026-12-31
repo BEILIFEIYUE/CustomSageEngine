@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// WindowSlotRows.h -- OpenCNC: rows for slots 9-16 on screens laid out for 8 slots.
+// WindowSlotRows.h -- CustomSageEngine: rows for slots 9-16 on screens laid out for 8 slots.
 //
 // The game's screens (.wnd files, EA data that we neither change nor ship) have one row of
 // windows per slot, 8 rows.  When such a layout is read, the rows of slots 9-16 are added to it:

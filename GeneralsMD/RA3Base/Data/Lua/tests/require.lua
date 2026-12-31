@@ -1,4 +1,4 @@
--- tests/require.lua -- OpenCNC (R7.1): require loads Data/Lua/<name>.lua once.
+-- tests/require.lua -- CustomSageEngine (R7.1): require loads Data/Lua/<name>.lua once.
 
 local test = require("test")
 

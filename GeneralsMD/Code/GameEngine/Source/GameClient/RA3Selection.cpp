@@ -97,7 +97,7 @@ void clickToo( Drawable *draw )
 /// B11AD0 (E1). With the orders on the left button too, what AB5180 asks before the selection comes first
 CommandXlatExtension::SelectAnswer RA3Selection::click( const std::list<Drawable *> &under )
 {
-	if (!RA3ObjectExtension::isNew( getenv("GGC_RA3_SELECT_CLICK_OLD") ))
+	if (!RA3ObjectExtension::isNew( getenv("CSE_RA3_SELECT_CLICK_OLD") ))
 		return CommandXlatExtension::SELECT_NOT_SAID;
 	Drawable *draw = under.empty() ? nullptr : under.front();
 	if (draw == nullptr || draw->getObject() == nullptr || !CanSelectDrawable( draw, FALSE ))
@@ -117,7 +117,7 @@ CommandXlatExtension::SelectAnswer RA3Selection::click( const std::list<Drawable
 	* unless the PreferSelection key is held */
 CommandXlatExtension::SelectAnswer RA3Selection::box( const std::list<Drawable *> &inside )
 {
-	if (!RA3ObjectExtension::isNew( getenv("GGC_RA3_SELECT_BOX_OLD") ))
+	if (!RA3ObjectExtension::isNew( getenv("CSE_RA3_SELECT_BOX_OLD") ))
 		return CommandXlatExtension::SELECT_NOT_SAID;
 	std::vector<Drawable *> units, harvesters;
 	for (Drawable *draw : inside)
@@ -132,7 +132,7 @@ CommandXlatExtension::SelectAnswer RA3Selection::box( const std::list<Drawable *
 	* the one the first click left, and with the PreferSelection key held those before him too */
 CommandXlatExtension::SelectAnswer RA3Selection::doubleClick( const ICoord2D &at )
 {
-	if (!RA3ObjectExtension::isNew( getenv("GGC_RA3_SELECT_ALIKE_OLD") ))
+	if (!RA3ObjectExtension::isNew( getenv("CSE_RA3_SELECT_ALIKE_OLD") ))
 		return CommandXlatExtension::SELECT_NOT_SAID;
 	if (TheInGameUI->getGUICommand() != nullptr || TheInGameUI->isInAttackMoveToMode() || TheInGameUI->isInForceMoveToMode()
 		|| ( RA3InGameUI::get() != nullptr && RA3InGameUI::get()->isInReverseMoveMode() ))
@@ -219,7 +219,7 @@ void showSelected( const std::vector<Object *> &members )
 	* it are still selected. ABC450: the group is added; its key again shows it */
 Bool RA3Selection::groupKey( CommandXlatExtension::GroupKey key, Int group )
 {
-	if (!RA3ObjectExtension::isNew( getenv("GGC_RA3_GROUP_KEYS_OLD") ) || group < 0 || group > 9)
+	if (!RA3ObjectExtension::isNew( getenv("CSE_RA3_GROUP_KEYS_OLD") ) || group < 0 || group > 9)
 		return FALSE;
 	const UnsignedInt now = timeGetTime();
 	switch (key)
@@ -302,7 +302,7 @@ Bool isOfAll( const Object *obj )
 	* who with the message of any selection; the original's logic finds them itself) */
 Bool RA3Selection::all()
 {
-	if (!RA3ObjectExtension::isNew( getenv("GGC_RA3_SELECT_ALL_OLD") ))
+	if (!RA3ObjectExtension::isNew( getenv("CSE_RA3_SELECT_ALL_OLD") ))
 		return FALSE;
 	std::vector<Drawable *> draws;
 	for (const Object *obj = TheGameLogic->getFirstObject(); obj != nullptr; obj = obj->getNextObject())
@@ -320,14 +320,14 @@ Bool RA3Selection::all()
 //-------------------------------------------------------------------------------------------------
 Bool RA3Selection::asksWindows()
 {
-	return !RA3ObjectExtension::isNew( getenv("GGC_RA3_SELECT_WINDOW_OLD") );
+	return !RA3ObjectExtension::isNew( getenv("CSE_RA3_SELECT_WINDOW_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3Selection::refuses( const Drawable *draw )
 {
 	const Object *obj = draw->getObject();
-	if (obj == nullptr || !RA3ObjectExtension::isNew( getenv("GGC_RA3_SELECT_BRIDGE_OLD") ))
+	if (obj == nullptr || !RA3ObjectExtension::isNew( getenv("CSE_RA3_SELECT_BRIDGE_OLD") ))
 		return FALSE;
 	if (hasKind( obj, "MOVE_ONLY" ))
 		return TRUE;

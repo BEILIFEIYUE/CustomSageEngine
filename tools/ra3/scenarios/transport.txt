@@ -53,25 +53,25 @@ every 30: report rt st p1 p6 t1 hm
 420: expect p1 distance rt < 120
 # the Hammer tank (550), 130 off, in the Tankbusters' reach (175 from edge to edge): nobody in the Sudden Transport shoots at it: its data's CHASSIS is no bone
 # of its model, so it has no seats and those in it have NO_ATTACK (7B4CD0; the player, 12-26: no transport lets anybody fire out).
-# GGC_RA3_TRANSPORT_HOLD_OLD=1: the last to get in does. GGC_RA3_PASSENGER_SEATS_OLD=1: all of them
-200: ifr4new GGC_RA3_PASSENGER_SEATS_OLD expect t1 status NO_ATTACK
-200: ifr4old GGC_RA3_PASSENGER_SEATS_OLD expect t1 nostatus NO_ATTACK
-200: ifr4new GGC_RA3_PASSENGER_SEATS_OLD ifr4new GGC_RA3_TRANSPORT_HOLD_OLD expect t2 status NO_ATTACK
-200: ifr4new GGC_RA3_PASSENGER_SEATS_OLD ifr4old GGC_RA3_TRANSPORT_HOLD_OLD expect t2 nostatus NO_ATTACK
-200: ifr4old GGC_RA3_PASSENGER_SEATS_OLD expect t2 nostatus NO_ATTACK
-300: ifr4new GGC_RA3_PASSENGER_SEATS_OLD expect t1 shots = 0
-300: ifr4old GGC_RA3_PASSENGER_SEATS_OLD expect t1 shots > 2
-300: ifr4new GGC_RA3_PASSENGER_SEATS_OLD ifr4new GGC_RA3_TRANSPORT_HOLD_OLD expect t2 shots = 0
-300: ifr4new GGC_RA3_PASSENGER_SEATS_OLD ifr4old GGC_RA3_TRANSPORT_HOLD_OLD expect t2 shots > 2
-300: ifr4old GGC_RA3_PASSENGER_SEATS_OLD expect t2 shots > 2
-300: ifr4new GGC_RA3_PASSENGER_SEATS_OLD ifr4new GGC_RA3_TRANSPORT_HOLD_OLD expect hm health = 550
-300: ifr4new GGC_RA3_PASSENGER_SEATS_OLD ifr4old GGC_RA3_TRANSPORT_HOLD_OLD expect hm health > 300
-300: ifr4new GGC_RA3_PASSENGER_SEATS_OLD ifr4old GGC_RA3_TRANSPORT_HOLD_OLD expect hm health < 400
-300: ifr4old GGC_RA3_PASSENGER_SEATS_OLD expect hm health < 300
-420: ifr4new GGC_RA3_PASSENGER_SEATS_OLD ifr4new GGC_RA3_TRANSPORT_HOLD_OLD expect hm health = 550
-420: ifr4new GGC_RA3_PASSENGER_SEATS_OLD ifr4old GGC_RA3_TRANSPORT_HOLD_OLD expect hm health > 100
-420: ifr4new GGC_RA3_PASSENGER_SEATS_OLD ifr4old GGC_RA3_TRANSPORT_HOLD_OLD expect hm health < 200
-420: ifr4old GGC_RA3_PASSENGER_SEATS_OLD expect hm dead
+# CSE_RA3_TRANSPORT_HOLD_OLD=1: the last to get in does. CSE_RA3_PASSENGER_SEATS_OLD=1: all of them
+200: ifr4new CSE_RA3_PASSENGER_SEATS_OLD expect t1 status NO_ATTACK
+200: ifr4old CSE_RA3_PASSENGER_SEATS_OLD expect t1 nostatus NO_ATTACK
+200: ifr4new CSE_RA3_PASSENGER_SEATS_OLD ifr4new CSE_RA3_TRANSPORT_HOLD_OLD expect t2 status NO_ATTACK
+200: ifr4new CSE_RA3_PASSENGER_SEATS_OLD ifr4old CSE_RA3_TRANSPORT_HOLD_OLD expect t2 nostatus NO_ATTACK
+200: ifr4old CSE_RA3_PASSENGER_SEATS_OLD expect t2 nostatus NO_ATTACK
+300: ifr4new CSE_RA3_PASSENGER_SEATS_OLD expect t1 shots = 0
+300: ifr4old CSE_RA3_PASSENGER_SEATS_OLD expect t1 shots > 2
+300: ifr4new CSE_RA3_PASSENGER_SEATS_OLD ifr4new CSE_RA3_TRANSPORT_HOLD_OLD expect t2 shots = 0
+300: ifr4new CSE_RA3_PASSENGER_SEATS_OLD ifr4old CSE_RA3_TRANSPORT_HOLD_OLD expect t2 shots > 2
+300: ifr4old CSE_RA3_PASSENGER_SEATS_OLD expect t2 shots > 2
+300: ifr4new CSE_RA3_PASSENGER_SEATS_OLD ifr4new CSE_RA3_TRANSPORT_HOLD_OLD expect hm health = 550
+300: ifr4new CSE_RA3_PASSENGER_SEATS_OLD ifr4old CSE_RA3_TRANSPORT_HOLD_OLD expect hm health > 300
+300: ifr4new CSE_RA3_PASSENGER_SEATS_OLD ifr4old CSE_RA3_TRANSPORT_HOLD_OLD expect hm health < 400
+300: ifr4old CSE_RA3_PASSENGER_SEATS_OLD expect hm health < 300
+420: ifr4new CSE_RA3_PASSENGER_SEATS_OLD ifr4new CSE_RA3_TRANSPORT_HOLD_OLD expect hm health = 550
+420: ifr4new CSE_RA3_PASSENGER_SEATS_OLD ifr4old CSE_RA3_TRANSPORT_HOLD_OLD expect hm health > 100
+420: ifr4new CSE_RA3_PASSENGER_SEATS_OLD ifr4old CSE_RA3_TRANSPORT_HOLD_OLD expect hm health < 200
+420: ifr4old CSE_RA3_PASSENGER_SEATS_OLD expect hm dead
 420: expect st distance t1 < 5
 420: expect st moved < 1
 430: p1 enter rt

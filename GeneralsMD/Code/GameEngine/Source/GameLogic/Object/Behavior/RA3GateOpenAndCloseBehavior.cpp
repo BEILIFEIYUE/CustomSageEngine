@@ -79,10 +79,10 @@ void RA3GateOpenAndCloseBehaviorModuleData::buildFieldParse(MultiIniFieldParse &
 	p.add(dataFieldParse);
 }
 
-/// GGC_RA3_GATE_MODULE_OLD=1: the gate as it was: friends open it by touching it, it closes by itself, no script reaches it
+/// CSE_RA3_GATE_MODULE_OLD=1: the gate as it was: friends open it by touching it, it closes by itself, no script reaches it
 static Bool gateNew()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_GATE_MODULE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_GATE_MODULE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
@@ -107,7 +107,7 @@ RA3GateOpenAndCloseBehavior::~RA3GateOpenAndCloseBehavior() {}
 
 static Bool ra3GateClosedGeomOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_GATE_CLOSED_GEOM_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_GATE_CLOSED_GEOM_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
@@ -130,7 +130,7 @@ void RA3GateOpenAndCloseBehavior::start(GateState state)
 	m_ready = FALSE;
 	m_openPercent = 0.0f;
 	m_startFrame = TheGameLogic->getFrame();
-	static const Bool s_log = getenv("GGC_RA3_SCRIPT_TRACE") != nullptr;
+	static const Bool s_log = getenv("CSE_RA3_SCRIPT_TRACE") != nullptr;
 	if (s_log)
 		fprintf(stderr, "[gate] f%u %s '%s' %s\n", m_startFrame, getObject()->getTemplate()->getName().str(), getObject()->getName().str(),
 			state == GATE_IS_OPENING ? "opens" : "closes");
@@ -318,7 +318,7 @@ void RA3GateOpenAndCloseBehavior::applyPassableState(Bool passable)
 	m_passable = passable;
 	Object *obj = getObject();
 	obj->setStatus(MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_NO_COLLISIONS), passable);
-	// OpenCNC (rules 4, Phase 1B-2: GateOpenAndCloseBehavior 0x7A1120 -> 0x77C090, E1/E2)
+	// CustomSageEngine (rules 4, Phase 1B-2: GateOpenAndCloseBehavior 0x7A1120 -> 0x77C090, E1/E2)
 	if (ra3GateClosedGeomOn() && TheAI && TheAI->pathfinder())
 	{
 		if (passable)

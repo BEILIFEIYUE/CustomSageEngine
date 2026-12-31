@@ -98,7 +98,7 @@ bool ground(const Mat &inverseViewProj, float x, float y, float h, float out[3])
 
 void render(CameraClass *camera, float (*groundHeight)(float x, float y))
 {
-	static const bool enabled = !getenv("GGC_RA3_SHADOWS") || getenv("GGC_RA3_SHADOWS")[0] != '0';
+	static const bool enabled = !getenv("CSE_RA3_SHADOWS") || getenv("CSE_RA3_SHADOWS")[0] != '0';
 	RA3Render::setShadow(nullptr);      // (the casters do not look the map up; it is being drawn)
 	if (!enabled || g_failed || !camera || !RA3Render::ready())
 		return;
@@ -193,7 +193,7 @@ void render(CameraClass *camera, float (*groundHeight)(float x, float y))
 		return;
 	RA3Render::View light = view;
 	light.viewProj = lightViewProj;
-	const char *tibRenderOld = getenv("GGC_CC3_TIBERIUM_RENDER_OLD");
+	const char *tibRenderOld = getenv("CSE_CC3_TIBERIUM_RENDER_OLD");
 	if (Sage::tiberiumGame() && !(tibRenderOld != nullptr && tibRenderOld[0] == '1'))
 	{
 		light.viewMat = lightView;

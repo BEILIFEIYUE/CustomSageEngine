@@ -20,13 +20,13 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"	// (rules 4, E228 12-11, L3 TOGGLE_BIRTH_UNMADE) ruleSetOf
+#include "Common/CustomSageRules.h"	// (rules 4, E228 12-11, L3 TOGGLE_BIRTH_UNMADE) ruleSetOf
 
 #define DEFINE_LOCOMOTORSET_NAMES
 
 #include "Common/AudioEventRTS.h"
 #include "Common/GameAudio.h"
-#include "Common/ThingTemplate.h"	// (rules 4, R40D-5) GGC_RA3_TOGGLE_LOG's names
+#include "Common/ThingTemplate.h"	// (rules 4, R40D-5) CSE_RA3_TOGGLE_LOG's names
 #include "Common/Xfer.h"
 #include "GameLogic/RA3ArmorTemplateSet.h"
 #include "GameLogic/RA3SpecialPowerTemplate.h"
@@ -206,10 +206,10 @@ void RA3ToggleAbilityUpdate::luaEventsOf( const Object *obj, std::vector<AsciiSt
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E145 12-04, the weapon package one: T26B-4 / B-2; claude_docs/wpnpkg_1204.md) GGC_RA3_SPIDER_NOCOLL_OLD (=1: as before)
+/// CustomSageEngine (rules 4, E145 12-04, the weapon package one: T26B-4 / B-2; claude_docs/wpnpkg_1204.md) CSE_RA3_SPIDER_NOCOLL_OLD (=1: as before)
 static Bool ra3SpiderNoCollOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SPIDER_NOCOLL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SPIDER_NOCOLL_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -218,12 +218,12 @@ static Bool ra3SpiderNoCollOn()
 //-------------------------------------------------------------------------------------------------
 static Bool rauToggleOn()
 {
-	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-	const char *toggleOld = GGC_LOGIC_ENV("GGC_RAU_TOGGLE_OLD");
+	const char *compatOld = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
+	const char *toggleOld = CSE_LOGIC_ENV("CSE_RAU_TOGGLE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(compatOld && compatOld[0] == '1') && !(toggleOld && toggleOld[0] == '1');
 }
 
-/** OpenCNC (rules 4, E168 12-06, the Sea-wing package FIRSTMODULE; r47_result_C 3-3, E1 + E2: 7CB660 old[26] / new[26]) the AI module a
+/** CustomSageEngine (rules 4, E168 12-06, the Sea-wing package FIRSTMODULE; r47_result_C 3-3, E1 + E2: 7CB660 old[26] / new[26]) the AI module a
 	state names (the data's AIUpdateModuleId: AIMODULE:<our tag>), when made (RA3AIUpdateInterface::ra3FirstModuleOn); nullptr none */
 AIUpdateInterface *RA3ToggleAbilityUpdate::ra3StateAI( Int state )
 {
@@ -239,11 +239,11 @@ AIUpdateInterface *RA3ToggleAbilityUpdate::ra3StateAI( Int state )
 
 //-------------------------------------------------------------------------------------------------
 /** (745030, 7CBA40, E1) the first toggle of an object that is put into a container goes to its first state: no packing, no order kept, as one
-	* that comes out of a spider hole. GGC_RA3_TOGGLE_ENTER_OLD=1: it stays as it is */
+	* that comes out of a spider hole. CSE_RA3_TOGGLE_ENTER_OLD=1: it stays as it is */
 void RA3ToggleAbilityUpdate::entered( Object *obj )
 {
 	static const NameKeyType key = NAMEKEY("RA3ToggleAbilityUpdate");
-	if (!RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_TOGGLE_ENTER_OLD") ))
+	if (!RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_TOGGLE_ENTER_OLD") ))
 		return;
 	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
 	{
@@ -272,10 +272,10 @@ static Bool rauForceIdleOn(const RA3ToggleAbilityUpdateModuleData *d)
 /// (rules 4, R40D-5) status 73 while it unpacks or packs up (758730 / 774230)
 static const char *const RA3_FLOW_STATUS = "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING";
 
-/// (rules 4, R40D-5) GGC_RA3_TOGGLE_LOG=1: each step (prints only)
+/// (rules 4, R40D-5) CSE_RA3_TOGGLE_LOG=1: each step (prints only)
 static Bool toggleLog()
 {
-	static const Bool on = getenv("GGC_RA3_TOGGLE_LOG") != nullptr && getenv("GGC_RA3_TOGGLE_LOG")[0] == '1';
+	static const Bool on = getenv("CSE_RA3_TOGGLE_LOG") != nullptr && getenv("CSE_RA3_TOGGLE_LOG")[0] == '1';
 	return on;
 }
 
@@ -283,7 +283,7 @@ static Bool toggleLog()
 
 //-------------------------------------------------------------------------------------------------
 /** The toggle is a special ability (C44DE0): its trigger puts it into its next state (7CB9A0), its states are its data's. All else, the order, the
-	* unpacking and packing, the command given back, is the ability's. GGC_RA3_ABILITY_KINDS_OLD=1: RA3ToggleAbilityUpdateOld.inl */
+	* unpacking and packing, the command given back, is the ability's. CSE_RA3_ABILITY_KINDS_OLD=1: RA3ToggleAbilityUpdateOld.inl */
 Bool RA3ToggleAbilityUpdate::initiateIntentToDoSpecialPower( const RA3SpecialPowerTemplate *power, const Object *target, const Coord3D *at,
 	const Waypoint *way, UnsignedInt options )
 {
@@ -448,18 +448,18 @@ void RA3ToggleAbilityUpdate::ra3ListWake( Int state, Bool on )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E228 12-11, the third cycle's L3: R49-25 (4)) TOGGLE_RELOAD_UNMADE's switch: TOGGLE_BIRTH_RELOAD's on (the weapons made
-/// before the state 0's reload) and GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD not 1
+/// CustomSageEngine (rules 4, E228 12-11, the third cycle's L3: R49-25 (4)) TOGGLE_RELOAD_UNMADE's switch: TOGGLE_BIRTH_RELOAD's on (the weapons made
+/// before the state 0's reload) and CSE_RA3_TOGGLE_RELOAD_UNMADE_OLD not 1
 static Bool ra3ReloadUnmadeOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TOGGLE_RELOAD_UNMADE_OLD");
 	return RA3ToggleAbilityUpdate::ra3BirthReloadOn() && !(old != nullptr && old[0] == '1');
 }
 
-/// (E228, L3) TOGGLE_BIRTH_UNMADE's switch: TOGGLE_BIRTH_RELOAD's on and GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD not 1
+/// (E228, L3) TOGGLE_BIRTH_UNMADE's switch: TOGGLE_BIRTH_RELOAD's on and CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD not 1
 static Bool ra3BirthUnmadeOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD");
 	return RA3ToggleAbilityUpdate::ra3BirthReloadOn() && !(old != nullptr && old[0] == '1');
 }
 
@@ -480,12 +480,12 @@ static Weapon *ra3TakeMade(Object *obj, const AsciiString &name, Bool taken[RA3_
 
 /// (E228, L3: R49-25 (4)) the draw an entry the engine has not made takes entering its Reload: at a switch as Weapon::ra3ToggleReload (an
 /// InstantLoadClip weapon's, one without a clip or without its own reload: none), at birth as Weapon::ra3StartNew's first (an aircraft's,
-/// GGC_RA3_INSTANT_CLIP_OLD=1's, a Generals rule set's: none); its reload time drawn and dropped (WeaponTemplate::getClipReloadTimeForReload:
-/// no draw for a fixed time). For GGC_RA3_BIRTH_WEAPONS_OLD=1: else every weapon is made with its unit (78B830, RA3WeaponSet::ra3MakeAll) and none is missing
+/// CSE_RA3_INSTANT_CLIP_OLD=1's, a Generals rule set's: none); its reload time drawn and dropped (WeaponTemplate::getClipReloadTimeForReload:
+/// no draw for a fixed time). For CSE_RA3_BIRTH_WEAPONS_OLD=1: else every weapon is made with its unit (78B830, RA3WeaponSet::ra3MakeAll) and none is missing
 static void ra3UnmadeDraw(Object *obj, const AsciiString &name, Bool birth)
 {
 	const WeaponTemplate *t = TheWeaponStore != nullptr ? TheWeaponStore->findWeaponTemplate(name) : nullptr;
-	// OpenCNC (rules 4, E253 12-14, BIRTH_RELOAD_ALL: R51A-8, 725830 reads neither AutoReloadsClip nor the aircraft, E2) at birth as
+	// CustomSageEngine (rules 4, E253 12-14, BIRTH_RELOAD_ALL: R51A-8, 725830 reads neither AutoReloadsClip nor the aircraft, E2) at birth as
 	// Weapon::ra3StartNew's (Weapon::ra3BirthReloads: with it on a RETURN_TO_BASE / NONE entry's and an aircraft's draws too; =1 as before); at
 	// a switch as before (Weapon::ra3ToggleReload's: none without its own reload)
 	if (t == nullptr || (birth ? !RA3Weapon::ra3BirthReloads(&RA3WeaponTemplate::of(t), obj) : (RA3WeaponTemplate::of(t).isRA3InstantLoadClip() || t->getClipSize() <= 0 || !t->getAutoReloadsClip())))
@@ -497,25 +497,25 @@ static void ra3UnmadeDraw(Object *obj, const AsciiString &name, Bool birth)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E145 12-04, the weapon package one: BHR-1 / T26B-2 / T26B-3; claude_docs/wpnpkg_1204.md) 7CB660's tail jump to
+/** CustomSageEngine (rules 4, E145 12-04, the weapon package one: BHR-1 / T26B-2 / T26B-3; claude_docs/wpnpkg_1204.md) 7CB660's tail jump to
 	7A8420 (R45C-1 / R45C-2, E1 + E2; test26 W / J, E3): each switch, either way (and the state 0 put on as the unit is made), with
 	ReloadAllWeaponsOnToggle (every toggle's but the Tesla trooper's) reloads every weapon of its unit from this frame
 	(Weapon::ra3ToggleReload): the Peacekeeper's first shot 15-16 frames after its shield goes down, the Guardian's cannon 27-28
 	after its painter is off, the Tank Bounty Hunter's reload begun again as it digs in and again as it comes out. One reloading or
 	loaded already starts again (the original's bug B-1, kept: wpnpkg_1204.md). Every weapon of every slot (79A980), those of other weapon
-	sets too (below). GGC_RA3_TOGGLE_RELOAD_OLD=1: none, as before */
+	sets too (below). CSE_RA3_TOGGLE_RELOAD_OLD=1: none, as before */
 void RA3ToggleAbilityUpdate::ra3ReloadAll()
 {
 	if (!RA3Weapon::ra3ToggleReloadOn() || !getRA3ToggleAbilityUpdateModuleData()->m_ra3ReloadAll)
 		return;
 	Object *obj = getObject();
-	// OpenCNC (rules 4, E228 12-11, the third cycle's L3 TOGGLE_RELOAD_UNMADE: R49-25 (4), r49_result_C 2 (4); 79B860 -> 78B830 makes every
+	// CustomSageEngine (rules 4, E228 12-11, the third cycle's L3 TOGGLE_RELOAD_UNMADE: R49-25 (4), r49_result_C 2 (4); 79B860 -> 78B830 makes every
 	// entry of its slots' data at the start, upgrades and statuses not looked at, and 7A8420 -> 79A980 reloads them all, E1 + E2; R47T3-12,
 	// E3: the Hammer's 17 weapons, 5 draws a switch) every entry of its weapon slots in the original's order (RA3ReloadEntry): one of its
 	// weapon set reloaded as before; one the engine has not made (another status's, an upgrade's) the draw its reload would take
 	// (ra3UnmadeDraw); its weapon set's weapons no entry
-	// names after them, as before. Not with GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD=1 (its birth reload then comes before its weapons are made).
-	// GGC_RA3_TOGGLE_RELOAD_UNMADE_OLD=1: those of its weapon set now alone, as before
+	// names after them, as before. Not with CSE_RA3_TOGGLE_BIRTH_RELOAD_OLD=1 (its birth reload then comes before its weapons are made).
+	// CSE_RA3_TOGGLE_RELOAD_UNMADE_OLD=1: those of its weapon set now alone, as before
 	const std::vector<AsciiString> &ra3Entries = getRA3ToggleAbilityUpdateModuleData()->m_ra3ReloadEntries;
 	if (ra3ReloadUnmadeOn() && !ra3Entries.empty())
 	{
@@ -531,9 +531,9 @@ void RA3ToggleAbilityUpdate::ra3ReloadAll()
 					fprintf(stderr, "[ra3ability] frame %u %s %u: toggle reloads %s (entry, slot %d): next shot %u\n", TheGameLogic->getFrame(),
 					  obj->getTemplate()->getName().str(), (unsigned)obj->getID(), w->getName().str(), (int)slot, w->getPossibleNextShotFrame());
 			}
-			// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28, 7AD200 keeps every weapon of the slots going;
+			// CustomSageEngine (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28, 7AD200 keeps every weapon of the slots going;
 			// R49-25 (4): 7A8420 reloads every entry) an entry not in its weapon set now but made before and parked (WEAPON_CACHE): that
-			// weapon reloaded, its state kept. GGC_RA3_PARKED_STEP_OLD=1: the draw only
+			// weapon reloaded, its state kept. CSE_RA3_PARKED_STEP_OLD=1: the draw only
 			else if (Weapon *ra3P = RA3WeaponSet::of(obj).ra3ParkedTake(name, ra3ParkedTaken))
 			{
 				RA3Weapon::orNone(ra3P).ra3ToggleReload(obj);
@@ -583,17 +583,17 @@ void RA3ToggleAbilityUpdate::onObjectCreated()
 	// (rules 4, E153 12-05, BHR-4 / BHR-5; R45C-6 E1) the state 0 put on as it is made: the last state's list asleep, then state 0's
 	ra3ListWake((Int)getRA3ToggleAbilityUpdateModuleData()->m_states.size() - 1, FALSE);
 	ra3ListWake(m_state, TRUE);
-	// OpenCNC (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD) with it on, the state 0's reload once the weapons are made (ra3BirthReload)
+	// CustomSageEngine (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD) with it on, the state 0's reload once the weapons are made (ra3BirthReload)
 	if (!ra3BirthReloadOn())
 		ra3ReloadAll();    // (rules 4, E145 12-04, BHR-1: its state 0 put on as it is made, 7CB660 too; its weapons not made yet mostly)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD) see RA3ToggleAbilityUpdate.h */
+/** CustomSageEngine (rules 4, E203 12-07, 8c TOGGLE_BIRTH_RELOAD) see RA3ToggleAbilityUpdate.h */
 //-------------------------------------------------------------------------------------------------
 Bool RA3ToggleAbilityUpdate::ra3BirthReloadOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TOGGLE_BIRTH_RELOAD_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -602,13 +602,13 @@ void RA3ToggleAbilityUpdate::ra3BirthReload( Object *obj )
 	if (obj == nullptr || !ra3BirthReloadOn() || RA3Weapon::ra3ScenarioLoadedClipsOn())
 		return;
 	static const NameKeyType key = NAMEKEY("RA3ToggleAbilityUpdate");
-	// OpenCNC (rules 4, E228 12-11, the third cycle's L3 TOGGLE_BIRTH_UNMADE: R49-25 (4), 79B860 -> 78B830 makes every entry at the start and
+	// CustomSageEngine (rules 4, E228 12-11, the third cycle's L3 TOGGLE_BIRTH_UNMADE: R49-25 (4), 79B860 -> 78B830 makes every entry at the start and
 	// each new weapon enters its Reload (742470), E1 + E2; R47T3-11, E3: the Conscript's 4 draws in its frame, its AK47's and Molotov's
 	// twice) before its state 0's reload, each entry the engine has not made the draw of its first Reload (ra3UnmadeDraw), in the entries'
 	// order, once an object (its first toggle with entries). They come after its weapon set's own first reloads (Weapon::ra3StartNew in
 	// updateWeaponSet), not among them in the entries' order (the same order when they come first: the data's toggles' default weapons
 	// are their slots' first); a toggle unit's only (the original's every unit's, 79B860: a weapons package's). Not with "loadclips"
-	// (above). GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD=1: none, as before
+	// (above). CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD=1: none, as before
 	if (ra3BirthUnmadeOn())
 		for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
 			if ((*m)->getModuleNameKey() == key)
@@ -618,7 +618,7 @@ void RA3ToggleAbilityUpdate::ra3BirthReload( Object *obj )
 				if (entries.empty())
 					continue;
 				Bool taken[RA3_WEAPONSLOT_COUNT] = {};
-				std::vector<RA3Weapon *> parked;	// (78B830: made with the unit, each has drawn its own already. None with GGC_RA3_BIRTH_WEAPONS_OLD=1)
+				std::vector<RA3Weapon *> parked;	// (78B830: made with the unit, each has drawn its own already. None with CSE_RA3_BIRTH_WEAPONS_OLD=1)
 				for (const AsciiString &name : entries)
 				{
 					Int slot = -1;
@@ -630,7 +630,7 @@ void RA3ToggleAbilityUpdate::ra3BirthReload( Object *obj )
 	for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
 		if ((*m)->getModuleNameKey() == key)
 		{
-			if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+			if (getenv("CSE_RA3_DRAW_ENTER_LOG") != nullptr && getenv("CSE_RA3_DRAW_ENTER_LOG")[0] == '1')
 				fprintf(stderr, "[drawenter] f%u %u %s: born: its toggle's state 0 reload\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
 					obj->getTemplate()->getName().str());
 			static_cast<RA3ToggleAbilityUpdate *>(*m)->ra3ReloadAll();
@@ -667,7 +667,7 @@ void RA3ToggleAbilityUpdate::crc( Xfer *xfer )
 	xfer->xferInt( &m_state );
 	xfer->xferInt( &m_pending );
 	xfer->xferUnsignedInt( &m_pendingFrame );
-	// (rules 4, R40D-5) the sequence's step (none with GGC_RA3_TOGGLE_FLOW_OLD=1: as before)
+	// (rules 4, R40D-5) the sequence's step (none with CSE_RA3_TOGGLE_FLOW_OLD=1: as before)
 	if (toggleFlowOn())
 	{
 		xfer->xferInt( &m_flowStage );
@@ -725,7 +725,7 @@ void RA3ToggleAbilityUpdate::loadPostProcess()
 	const std::vector<RA3ToggleAbilityUpdateModuleData::State> &states = getRA3ToggleAbilityUpdateModuleData()->m_states;
 	if (m_state > 0 && m_state < (Int)states.size())
 		RA3ObjectScripts::genericEvent(getObject(), states[m_state].luaEvent);
-	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the object's AI module is the one its state names (the other asleep); saved before
+	// CustomSageEngine (rules 4, E168 12-06, FIRSTMODULE) the object's AI module is the one its state names (the other asleep); saved before
 	// version 5: the one it had then (not the marked first one, made now beside it)
 	Object *obj = getObject();
 	AIUpdateInterface *want = m_ra3LoadedOld ? nullptr : ra3StateAI(m_state);

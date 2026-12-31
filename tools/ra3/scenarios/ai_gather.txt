@@ -44,7 +44,7 @@ every 2: h10 heal
 every 2: h11 heal
 every 2: h12 heal
 every 600: report h1 v1
-2390: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamnotseen GATHER
-4000: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamseen GATHER
-4000: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h7 teamseen GATHER
+2390: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect h1 teamnotseen GATHER
+4000: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect h1 teamseen GATHER
+4000: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect h7 teamseen GATHER
 4010: quit

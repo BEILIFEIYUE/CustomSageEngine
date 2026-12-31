@@ -64,26 +64,26 @@ Real groundUnder(const Object *o)
 /// (2026-10-30, test5) as the original: up to MaxElevationFromGround while she holds it (the warrior she held from f3746
 /// was about 45 up by f3770), marked LIFTED_INTO_AIR (an air target then, but one her crush still takes and her
 /// AirborneKiller does not: ANTI_LIFTED_GROUND_UNIT); let go, it falls (the warrior: down in about 10 frames from there,
-/// 225 units/s^2). GGC_RA3_LIFT_OLD=1: as before (25 up at most, lowered as fast as it rose)
+/// 225 units/s^2). CSE_RA3_LIFT_OLD=1: as before (25 up at most, lowered as fast as it rose)
 bool liftOld()
 {
-	const bool old = GGC_LOGIC_ENV("GGC_RA3_LIFT_OLD") && GGC_LOGIC_ENV("GGC_RA3_LIFT_OLD")[0] == '1';
+	const bool old = CSE_LOGIC_ENV("CSE_RA3_LIFT_OLD") && CSE_LOGIC_ENV("CSE_RA3_LIFT_OLD")[0] == '1';
 	return old;
 }
 
 bool liftAaFlailOld()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_LIFT_AA_FLAIL_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_LIFT_AA_FLAIL_OLD");
 	return liftOld() || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1');
 }
 
-/// OpenCNC (Empire Playtest-2 E4, IDA 0x007D6100 + JapanCommandoTech1.xml:577-591, 692-702 + Weapon.xml:372-441):
+/// CustomSageEngine (Empire Playtest-2 E4, IDA 0x007D6100 + JapanCommandoTech1.xml:577-591, 692-702 + Weapon.xml:372-441):
 /// JapanCommandoTech1AirborneKiller targets any airborne unit (RequiredAntiMask="ANTI_AIRBORNE_VEHICLE ANTI_AIRBORNE_INFANTRY",
 /// ForbiddenAntiMask="ANTI_LIFTED_GROUND_UNIT", SpecialObjectFilter="TRANSFORMER INFANTRY VEHICLE STRUCTURE"), NOT just KINDOF_AIRCRAFT
 /// (zero Empire airborne units -- Rocket Angel, Jet Tengu, Chopper-VX, Sky-Wing, Burst Drone -- have KINDOF_AIRCRAFT).
 bool ykAirborneKillOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_YURIKO_AIRBORNE_KILL_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_YURIKO_AIRBORNE_KILL_OLD");
 	return !liftAaFlailOld() && !(v != nullptr && v[0] == '1');
 }
 
@@ -167,7 +167,7 @@ void setLifted(Object *o, Bool on)
 }
 
 /// (P2) the ballistic flight's way (claude/P2 ballistic motion spec sec. 2): what it holds rises LiftVelocity a frame, held while its
-/// holds last, thrown when let go; not with GGC_RA3_LIFT_OLD=1
+/// holds last, thrown when let go; not with CSE_RA3_LIFT_OLD=1
 RA3PhysicsBehavior *ballisticPhysics(Object *o)
 {
 	if (!o || liftOld() || !RA3PhysicsBehavior::ra3Ballistic(o))
@@ -177,7 +177,7 @@ RA3PhysicsBehavior *ballisticPhysics(Object *o)
 
 Bool ballisticLog()
 {
-	static const Bool on = getenv("GGC_RA3_BALLISTICLOG") != nullptr && getenv("GGC_RA3_BALLISTICLOG")[0] == '1';
+	static const Bool on = getenv("CSE_RA3_BALLISTICLOG") != nullptr && getenv("CSE_RA3_BALLISTICLOG")[0] == '1';
 	return on;
 }
 } // namespace
@@ -450,11 +450,11 @@ void fall(Object *obj, RA3PhysicsBehavior *physics, Object *holder, Real speed, 
 }
 } // namespace
 
-/// GGC_RA3_LIFT_RECORDS_OLD=1: one at a time, as before; GGC_RAU_LIFT_RECORDS_OLD=1: Uprising's as before
+/// CSE_RA3_LIFT_RECORDS_OLD=1: one at a time, as before; CSE_RAU_LIFT_RECORDS_OLD=1: Uprising's as before
 /*static*/ Bool RA3LiftObjectUpdate::holdsMany()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_LIFT_RECORDS_OLD") ) &&
-		(Sage::currentGame() == Sage::Game::RedAlert3 || (isUprising() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RAU_LIFT_RECORDS_OLD") )));
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_LIFT_RECORDS_OLD") ) &&
+		(Sage::currentGame() == Sage::Game::RedAlert3 || (isUprising() && RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RAU_LIFT_RECORDS_OLD") )));
 }
 
 /// (Uprising 7D5FC0, 7EF1F0) its holder shows that entry of ModelStateObjectFilters, no longer the one before; -1: none
@@ -470,7 +470,7 @@ void RA3LiftObjectUpdate::showEntry( Int entry )
 	getObject()->clearAndSetModelConditionFlags( clear, set );
 }
 
-/** (Uprising 7EF430) that one is let down (letDown); its record goes at the next look. (OpenCNC) drop FALSE: another object takes its place, or its
+/** (Uprising 7EF430) that one is let down (letDown); its record goes at the next look. (CustomSageEngine) drop FALSE: another object takes its place, or its
 	* dynamics move it: only let go */
 Bool RA3LiftObjectUpdate::takeHeld( ObjectID id, Bool drop )
 {

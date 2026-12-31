@@ -4,7 +4,7 @@
 # Flags) are what its target must have, must not have. The Stingray's Tesla nova needs OVER_WATER (its water locomotor's
 # ActiveObjectStatus): on the sea it goes off, on land it is refused (still ready). The engineer's medic tent is not
 # for an engineer on the water (PreventConditions AIRBORNE_TARGET OVER_WATER UNDER_FROZEN): on land it goes up
-# (GENERIC_TOGGLE_STATE), on the sea it does not. GGC_RA3_SPCOND_OLD=1: as before (none of it).
+# (GENERIC_TOGGLE_STATE), on the sea it does not. CSE_RA3_SPCOND_OLD=1: as before (none of it).
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, the flat grass north of the bay, as
 #   naval.txt); without graphics: -headless -noFPSLimit.
 

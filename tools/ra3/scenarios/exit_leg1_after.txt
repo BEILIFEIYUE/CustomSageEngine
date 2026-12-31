@@ -1,13 +1,13 @@
-# exit_leg1_after (E265 12-16, the fifth cycle's no. 1 "the exit path", GGC_RA3_EXIT_LEG1_OLD; rules 4; r52_result_TA 2: R52TA-1 / -2):
+# exit_leg1_after (E265 12-16, the fifth cycle's no. 1 "the exit path", CSE_RA3_EXIT_LEG1_OLD; rules 4; r52_result_TA 2: R52TA-1 / -2):
 # a command given once status 93 is off (the exit path's first leg done) is run in its own frame, the unit still on its way to the
 # rally point. The original (t52a, E3): 1172's move at 16236 (+23, 93 off since 16235) runs at once (and takes the kept one's place);
 # 1169's move 73 frames after its birth, on its second leg, the same.
 # Here: exit_leg1's Hammer and rally point (1600, 1721); one move to (1500, 2000) at t 190 (+27 of its birth at 163: past the
 # calibrated end of 93 in the new way; the calibration checks, and moves it if ours' first leg is longer). New: it turns for (1500,
-# 2000) from 190, never near the rally point. =1 (GGC_RA3_EXIT_LEG1_OLD): 93 still on at 190, the move kept to the rally point (the
+# 2000) from 190, never near the rally point. =1 (CSE_RA3_EXIT_LEG1_OLD): 93 still on at 190, the move kept to the rally point (the
 # HEAD's).
 # The process (rule 11-3): 93 at the frame before the move (off new, on old); the distance to the rally point on every frame; no
-# "kept" line of [ra3stored] for the move in the new way (the calibration's log, GGC_RA3_STORED_LOG).
+# "kept" line of [ra3stored] for the move in the new way (the calibration's log, CSE_RA3_STORED_LOG).
 # Scenario t = logic frame - 2. Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
 timebase: 15
 players: 1
@@ -23,16 +23,16 @@ messages: on
 163: find hm SovietAntiVehicleVehicleTech1 near sw 0 0
 every 1: within 163 260 report hm
 every 10: within 261 520 report hm
-189: ifr4new GGC_RA3_EXIT_LEG1_OLD expect hm nostatus IS_LEAVING_FACTORY
-189: ifr4new GGC_RA3_LEAVING93_OLD ifr4old GGC_RA3_EXIT_LEG1_OLD expect hm status IS_LEAVING_FACTORY
+189: ifr4new CSE_RA3_EXIT_LEG1_OLD expect hm nostatus IS_LEAVING_FACTORY
+189: ifr4new CSE_RA3_LEAVING93_OLD ifr4old CSE_RA3_EXIT_LEG1_OLD expect hm status IS_LEAVING_FACTORY
 190: hm move at 1500 2000
-every 1: within 163 520 ifr4new GGC_RA3_EXIT_LEG1_OLD expect hm distance at 1600 1721 > 150
+every 1: within 163 520 ifr4new CSE_RA3_EXIT_LEG1_OLD expect hm distance at 1600 1721 > 150
 # run at once: nearer its place a few frames on than where the move found it (new); still on its way to the rally point (old)
 190: measure hm
-230: ifr4new GGC_RA3_EXIT_LEG1_OLD expect hm distance at 1500 2000 < 200
-260: ifr4new GGC_RA3_EXIT_LEG1_OLD expect hm distance at 1500 2000 < 60
-260: ifr4new GGC_RA3_LEAVING93_OLD ifr4old GGC_RA3_EXIT_LEG1_OLD expect hm distance at 1600 1721 < 40
-300: ifr4new GGC_RA3_EXIT_LEG1_OLD expect hm distance at 1500 2000 < 40
-300: ifr4new GGC_RA3_EXIT_LEG1_OLD expect hm still
+230: ifr4new CSE_RA3_EXIT_LEG1_OLD expect hm distance at 1500 2000 < 200
+260: ifr4new CSE_RA3_EXIT_LEG1_OLD expect hm distance at 1500 2000 < 60
+260: ifr4new CSE_RA3_LEAVING93_OLD ifr4old CSE_RA3_EXIT_LEG1_OLD expect hm distance at 1600 1721 < 40
+300: ifr4new CSE_RA3_EXIT_LEG1_OLD expect hm distance at 1500 2000 < 40
+300: ifr4new CSE_RA3_EXIT_LEG1_OLD expect hm still
 520: expect hm distance at 1500 2000 < 40
 530: quit

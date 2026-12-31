@@ -51,14 +51,14 @@ public:
 	static const RA3StructureUnpackUpdateModuleData *dataOf(const ThingTemplate *t);
 	virtual Bool isUnitUnpack() const { return FALSE; }
 	/// it has just been put down (under construction): it unpacks (for its UnpackTime, or that many frames)
-	/// OpenCNC (rules 4, E147 12-04, the RP11 package 12; 758F70 / 775270 leave the health, E1) whose unpack it is, for its health:
-	/// RA3_FULLHP_SOVIET a BuildTime 0 building put down by its yard or crane (the user's test 12-04, E3; GGC_RA3_UNPACK_FULLHP_OLD),
-	/// RA3_FULLHP_OTHER a BuildTime > 0 one put down, or what a ReplaceSelf becomes (GGC_RA3_UNPACK_FULLHP_ALL_OLD): its health
+	/// CustomSageEngine (rules 4, E147 12-04, the RP11 package 12; 758F70 / 775270 leave the health, E1) whose unpack it is, for its health:
+	/// RA3_FULLHP_SOVIET a BuildTime 0 building put down by its yard or crane (the user's test 12-04, E3; CSE_RA3_UNPACK_FULLHP_OLD),
+	/// RA3_FULLHP_OTHER a BuildTime > 0 one put down, or what a ReplaceSelf becomes (CSE_RA3_UNPACK_FULLHP_ALL_OLD): its health
 	/// as made (full) through the unpack, not from 1 up; RA3_FULLHP_NONE (or the switch =1) as before
 	enum { RA3_FULLHP_NONE, RA3_FULLHP_SOVIET, RA3_FULLHP_OTHER };
-	/// OpenCNC (rules 4, E218 12-08, 10'-c; R47B-8: the bunker's 7C6690 -> 7694F0 Object_create writes no health, E1; R48C-27: the wall
+	/// CustomSageEngine (rules 4, E218 12-08, 10'-c; R47B-8: the bunker's 7C6690 -> 7694F0 Object_create writes no health, E1; R48C-27: the wall
 	/// pieces' 7CE3C0 -> 7AB840 none either, E1) RA3_FULLHP_ASSEMBLE the bunker an AssembleStructure ability puts up
-	/// (GGC_RA3_ASSEMBLE_FULLHP_OLD), RA3_FULLHP_WALL a wall piece a yard puts down along a line (GGC_RA3_WALL_FULLHP_OLD): full too
+	/// (CSE_RA3_ASSEMBLE_FULLHP_OLD), RA3_FULLHP_WALL a wall piece a yard puts down along a line (CSE_RA3_WALL_FULLHP_OLD): full too
 	enum { RA3_FULLHP_ASSEMBLE = RA3_FULLHP_OTHER + 1, RA3_FULLHP_WALL };
 	void begin(Object *builder, UnsignedInt frames = 0, Int ra3FullHealth = RA3_FULLHP_NONE);
 	/// a building put down under construction is finished (as a dozer finishes one)
@@ -83,7 +83,7 @@ public:
 	void ra3YardPause();
 	void ra3YardResume();
 	Bool ra3YardPaused() const { return m_paused; }
-	/// OpenCNC (Phase 1B-3, GGC_RA3_UNPACK_LOWPOWER_OLD: 6F6E80 / 6F6F20 / 83B0C0, E1 + E2) recompute active unpack duration and start frame by power rate
+	/// CustomSageEngine (Phase 1B-3, CSE_RA3_UNPACK_LOWPOWER_OLD: 6F6E80 / 6F6F20 / 83B0C0, E1 + E2) recompute active unpack duration and start frame by power rate
 	void ra3RecomputeForPower();
 	/// (E134) the health it would have now undamaged: all of it (758F70 / 775270 do not touch it, r35 B R35-07), or with one of the =1
 	/// switches of begin's ra3FullHealth what it has grown to from 1; the cancel's health ratio against it (7ABA60's current / full)
@@ -93,7 +93,7 @@ public:
 	void ra3NoteStatusCleared() { m_ra3StatusCleared = TRUE; }
 	/// (7C6690 -> 7694F0 -> 4D8420, E1 + E2) what an AssembleStructure ability puts up is made and unpacks, but none of 552920's rest is done for it:
 	/// its player and his AI are not told (84A0B0, 838AB0), and its time is not reckoned anew by his power (727270 -> 7411C0).
-	/// GGC_RA3_ASSEMBLE_TOLD_OLD=1: like one a yard puts down
+	/// CSE_RA3_ASSEMBLE_TOLD_OLD=1: like one a yard puts down
 	static Bool assembledUntold();
 	/// obj is such a one
 	static Bool wasAssembled(const Object *obj);

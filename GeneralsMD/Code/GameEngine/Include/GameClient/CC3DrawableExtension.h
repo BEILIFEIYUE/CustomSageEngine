@@ -32,10 +32,10 @@ public:
 	/// True when the primary loaded game is CC3 / Kane's Wrath.
 	static Bool isActive();
 
-	/// True when isActive() and GGC_CC3_SELECTION_FEEDBACK_OLD != '1'.
+	/// True when isActive() and CSE_CC3_SELECTION_FEEDBACK_OLD != '1'.
 	static Bool selectionFeedbackOn();
 
-	/// True when isActive() and GGC_CC3_MODEL_ANIM_OLD != '1'.
+	/// True when isActive() and CSE_CC3_MODEL_ANIM_OLD != '1'.
 	static Bool modelAnimOn();
 
 	explicit CC3DrawableExtension(Drawable *draw) : RA3DrawableExtension(draw) {}

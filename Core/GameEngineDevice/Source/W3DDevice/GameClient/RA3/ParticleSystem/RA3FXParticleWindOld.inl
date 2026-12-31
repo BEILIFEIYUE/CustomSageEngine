@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3FXParticleWindOld.inl -- the wind before 1.12's own steps: Command & Conquer 3's, Kane's Wrath's and GGC_RA3_WIND_STEPS_OLD=1's.
+// RA3FXParticleWindOld.inl -- the wind before 1.12's own steps: Command & Conquer 3's, Kane's Wrath's and CSE_RA3_WIND_STEPS_OLD=1's.
 
 void RA3FXParticleWind::initSystemStateOld(RA3FXParticleSystem &sys) const
 {
@@ -39,7 +39,7 @@ void RA3FXParticleWind::initSystemStateOld(RA3FXParticleSystem &sys) const
 void RA3FXParticleWind::stepSystemOld(RA3FXParticleSystem &sys, float dtFrames, float clockFrame) const
 {
 	const RA3FXParticleSystemTemplate &t = *sys.t;
-	static const bool particleParityOld = getenv("GGC_RA3_PARTICLE_PARITY_OLD") && getenv("GGC_RA3_PARTICLE_PARITY_OLD")[0] == '1';
+	static const bool particleParityOld = getenv("CSE_RA3_PARTICLE_PARITY_OLD") && getenv("CSE_RA3_PARTICLE_PARITY_OLD")[0] == '1';
 	if ((sys.windMotion != RA3_FXWIND_PING_PONG && sys.windMotion != RA3_FXWIND_CIRCULAR) ||
 	    t.attachToBone || (m_strength == 0.0f && m_turbAmp <= 0.0f) ||
 	    !(particleParityOld || (m_zeroDist > 0.0f && t.type != RA3_FXPARTICLE_GPU_PARTICLE)))

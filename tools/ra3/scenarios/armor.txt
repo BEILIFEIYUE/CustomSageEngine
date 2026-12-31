@@ -4,7 +4,7 @@
 # front, the side, behind, and 50 degrees off its facing (the side: the engine's 60 degree sectors made that
 # the front). The Apocalypse tank heals itself (AutoHealBehavior: 2 every 0.5 s, 1 s after it was hurt).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
-#   -headless -noFPSLimit; GGC_RA3_DAMAGE=1 logs every hit.
+#   -headless -noFPSLimit; CSE_RA3_DAMAGE=1 logs every hit.
 
 # (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
 # the flat grass north of the bay: "start" is this point)

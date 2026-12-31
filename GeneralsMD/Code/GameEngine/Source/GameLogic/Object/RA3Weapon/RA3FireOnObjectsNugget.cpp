@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3FireOnObjectsNugget.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
@@ -61,7 +61,7 @@ void RA3FireOnObjectsNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 
 static Bool ra3FireOnVictimObjOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIREON_VICTIM_OBJ_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_FIREON_VICTIM_OBJ_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
@@ -115,7 +115,7 @@ void RA3FireOnObjectsNugget::executeOnImpact(const RA3WeaponHitContext &hit) con
 		return;
 	// (the objects first: what the weapon does may make or kill some)
 	std::vector<ObjectID> victims;
-	RA3VictimTestScope ra3Test((m_hasPartitionFilterTestType ? m_partitionFilterTestType : -1));	// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) by its test type
+	RA3VictimTestScope ra3Test((m_hasPartitionFilterTestType ? m_partitionFilterTestType : -1));	// CustomSageEngine (rules 4, E204 12-08, 8f-1: NUGGET_TESTTYPE) by its test type
 	forEachVictim(hit, m_radius, m_filter, 360.0f, FALSE, [&](Object *victim, Real, Object *, ObjectID, const Coord3D *)
 	{
 		if (!m_aliveOnly || !victim->isEffectivelyDead())

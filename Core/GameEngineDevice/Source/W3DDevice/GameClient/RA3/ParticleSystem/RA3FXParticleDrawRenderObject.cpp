@@ -177,7 +177,7 @@ unsigned RA3FXParticleDrawRenderObject::drawSingleBudgeted(const RA3FXParticleSy
 		for (int k = 0; k < 3; ++k)
 			angle[k] = rnd(t.angle3[k]) + rnd(t.angularRate3[k]) * RA3FXBinary::dampedSum(angularDamping, age);
 
-		static const bool particleParityOld = getenv("GGC_RA3_PARTICLE_PARITY_OLD") && getenv("GGC_RA3_PARTICLE_PARITY_OLD")[0] == '1';
+		static const bool particleParityOld = getenv("CSE_RA3_PARTICLE_PARITY_OLD") && getenv("CSE_RA3_PARTICLE_PARITY_OLD")[0] == '1';
 		const float moved = (particleParityOld || t.hasPhysics) ? RA3FXBinary::dampedSum(rnd(t.damping), age) : 0.0f;
 		RA3Render::Xform w;
 		for (int k = 0; k < 3; ++k)
@@ -198,7 +198,7 @@ unsigned RA3FXParticleDrawRenderObject::drawSingleBudgeted(const RA3FXParticleSy
 		RA3Render::qmul(qy, qx, qyx);
 		RA3Render::qmul(qz, qyx, turn);
 
-		static const bool turnOld = getenv("GGC_RA3_DRAWABLE_TURN_OLD") && getenv("GGC_RA3_DRAWABLE_TURN_OLD")[0] == '1';
+		static const bool turnOld = getenv("CSE_RA3_DRAWABLE_TURN_OLD") && getenv("CSE_RA3_DRAWABLE_TURN_OLD")[0] == '1';
 		if (turnOld || t.rotationType == RA3_FXROT_IN_WORLD_SPACE)
 		{
 			memcpy(w.q, turn, sizeof(w.q));

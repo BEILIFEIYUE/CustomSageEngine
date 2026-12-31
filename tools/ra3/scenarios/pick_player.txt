@@ -1,6 +1,6 @@
 # pick_player: whom a unit takes by itself is one whose player is an enemy of its player (836CBD: 7FE750 -> 839170 with 4, 6DE920, E1 / E2), not one
 # only its team is made an enemy of (TEAM_SET_OVERRIDE_RELATION_TO_PLAYER): that one it may be ordered to attack.
-# GGC_RA3_PICK_PLAYER_OLD=1: it takes it by itself.
+# CSE_RA3_PICK_PLAYER_OLD=1: it takes it by itself.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -16,8 +16,8 @@ faction: Soviet Allies
 3: campaign5 act NAMED_TRANSFER_OWNERSHIP_PLAYER Unit_Tank PlyrCivilian
 4: campaign5 act TEAM_SET_OVERRIDE_RELATION_TO_PLAYER Player_1/teamPlayer_1 PlyrCivilian Enemy
 5: ham stance GUARD
-50: ifr4new GGC_RA3_PICK_PLAYER_OLD expect ham attacking none
-50: ifr4old GGC_RA3_PICK_PLAYER_OLD expect ham attacking tk
+50: ifr4new CSE_RA3_PICK_PLAYER_OLD expect ham attacking none
+50: ifr4old CSE_RA3_PICK_PLAYER_OLD expect ham attacking tk
 51: ham attack tk
 55: expect ham attacking tk
 56: quit

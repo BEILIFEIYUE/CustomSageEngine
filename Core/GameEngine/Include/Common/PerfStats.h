@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// PerfStats.h -- OpenCNC: performance statistics of a game, for long test runs.
+// PerfStats.h -- CustomSageEngine: performance statistics of a game, for long test runs.
 //
 //   -perfReport <n>   every n logic frames of a game, a "[perf]" line on stderr; when the game
 //                     ends (or the program quits), a "[perf] summary" of the whole game.
@@ -34,11 +34,11 @@
 //  - logic frames a second of wall-clock time (30 = the normal game speed; with -noFPSLimit and
 //    -headless the logic runs as fast as it can).
 //  - objects, process memory (private bytes), memory pools (bytes in use / allocated).
-//  - in the summary: the memory pools that use the most; with GGC_PERF_MODULES=1 also the update
+//  - in the summary: the memory pools that use the most; with CSE_PERF_MODULES=1 also the update
 //    modules that took the most time (by module class).  Timing every module update makes the
 //    object updates about 10% slower, so it is off by default.
 //  - each period and the summary also give the slowest logic frame: its sections, whether the
-//    pathfind zones were computed in it, and (with GGC_PERF_MODULES=1) its slowest module update.
+//    pathfind zones were computed in it, and (with CSE_PERF_MODULES=1) its slowest module update.
 //  - (R7.8 (4)) the drawn frames: the time between two of them (50th / 99th percentile, besides the
 //    longest), and the parts of drawing one (Part below), each its CPU time ("cpu_<part>", the time
 //    the game spends recording it) and its GPU time ("gpu_<part>", timestamps on the GPU, from the
@@ -49,12 +49,12 @@
 //  - (P5, the four-line plan) two parts of the partition manager's time, not in the sums of the sections:
 //    "contacts" (the cells of the objects that moved, the possible collisions found) and "collide" (those pairs tested
 //    and handled: onCollide, the physics' pushes and crushes). The physics itself (PhysicsBehavior) is an update
-//    module: GGC_PERF_MODULES=1 gives its time.
+//    module: CSE_PERF_MODULES=1 gives its time.
 //  - (e12_ai, the coordinator 11-14) beside the wall times, in the summary: the sections' CPU cycles of the thread
 //    (QueryThreadCycleTime, millions: "summary cycles"; not the time the thread waited for the processor), and counts that
 //    do not depend on the machine's load ("summary counts": the AI's commands, path requests queued, the 20-unit
 //    search's cells, the AI's heuristic values, objects its look went through, states scored, strategy looks)
-//  - (R11 perf) GGC_PERF_SHELL=1: outside a game too (the front end), every n drawn frames a "[perf] shell"
+//  - (R11 perf) CSE_PERF_SHELL=1: outside a game too (the front end), every n drawn frames a "[perf] shell"
 //    line with the same keys as the "draw" line of a game; it stops while a game is played.
 //
 // Reads only: the game logic does not depend on it (logic CRC unaffected).  Without -perfReport
@@ -80,7 +80,7 @@ namespace PerfStats
 	};
 
 	extern Bool g_enabled;	///< -perfReport given
-	extern Bool g_modules;	///< -perfReport and GGC_PERF_MODULES=1: time every module update
+	extern Bool g_modules;	///< -perfReport and CSE_PERF_MODULES=1: time every module update
 
 	/// GameEngine::init: read -perfReport
 	void init();

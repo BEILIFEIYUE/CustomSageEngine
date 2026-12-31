@@ -117,11 +117,11 @@ void RA3PassiveAreaEffectModuleData::buildFieldParse(MultiIniFieldParse &p)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_PASSIVE_HEAL_OLD=1: the whole map's and the non-stacking ones every 15 frames, all on the same; several heal one patient at a time; hurt
+/// CSE_RA3_PASSIVE_HEAL_OLD=1: the whole map's and the non-stacking ones every 15 frames, all on the same; several heal one patient at a time; hurt
 /// in the last 3 seconds; not itself
 static Bool healsAs112()
 {
-	return !Sage::tiberiumGame() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_PASSIVE_HEAL_OLD" ) );
+	return !Sage::tiberiumGame() && RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_PASSIVE_HEAL_OLD" ) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -168,7 +168,7 @@ Bool RA3PassiveAreaEffect::isOn() const
 
 /** (7A2080, 994740, E1 + E2) what it is attached to, when close enough, whatever the filter says of it; then, with a radius (between the middles, height too; below 0: the whole map), all the filter
 	* takes, but not itself, nor one that is IGNORED_IN_GUI (7A2289, 7A2292, E2); with AffectContained those directly inside what the container filter takes, whoever
-	* they are. Each once. MaxBeneficiaries: the first so many. GGC_RA3_PASSIVE_SELF_OLD=1: itself too: an engineer in his tent healed himself */
+	* they are. Each once. MaxBeneficiaries: the first so many. CSE_RA3_PASSIVE_SELF_OLD=1: itself too: an engineer in his tent healed himself */
 void RA3PassiveAreaEffect::findPatients( std::vector<Object *> &patients ) const
 {
 	const RA3PassiveAreaEffectModuleData *d = getRA3PassiveAreaEffectModuleData();
@@ -198,7 +198,7 @@ void RA3PassiveAreaEffect::findPatients( std::vector<Object *> &patients ) const
 				around.push_back( o );
 	}
 	const auto takes = [obj]( const WeaponObjectFilter &filter, const Object *o ) { return !filter.isSet() || filter.matches( o, obj ); };
-	const Bool notItself = RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_PASSIVE_SELF_OLD" ) );
+	const Bool notItself = RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_PASSIVE_SELF_OLD" ) );
 	static const Int s_ignored = RA3GameObjectTemplate::kindOfBit( "IGNORED_IN_GUI" );
 	for (Object *o : around)
 	{
@@ -272,13 +272,13 @@ UpdateSleepTime RA3PassiveAreaEffect::update()
 	}
 	// (R6.9 (4)) the whole map's and the non-stacking ones heal on the same frames, more rarely
 	const Bool aligned = d->m_radius < 0 || d->m_nonStackable;
-	// OpenCNC (rules 4, M-36; IDA round 39 B R39B-21 / R39B-33, E1 + E3: 763BA0 / 7A2080 / 74C640) a local one (not the whole
+	// CustomSageEngine (rules 4, M-36; IDA round 39 B R39B-21 / R39B-33, E1 + E3: 763BA0 / 7A2080 / 74C640) a local one (not the whole
 	// map's, not a non-stacking one) looks every SurveyDelayFrames (20; its own phase, not set again when it attaches: t22b-1
 	// 983 0, 981 10, 982 5 (mod 20)), each time healing (HealingPercentPerSecond x the maximum + HealingPointsPerSecond) / 15
 	// x that (the repair drone's 26.67 a pulse); AffectAttached only a parent within CloseEnoughRange (73B730).
-	// GGC_RA3_PASSIVE_PULSE_OLD=1: every HEAL_FRAMES (5), as before
+	// CSE_RA3_PASSIVE_PULSE_OLD=1: every HEAL_FRAMES (5), as before
 	const Bool pulseNew = !aligned && RA3Pathfinder::ra3Rules4Game() &&
-		!(GGC_LOGIC_ENV("GGC_RA3_PASSIVE_PULSE_OLD") && GGC_LOGIC_ENV("GGC_RA3_PASSIVE_PULSE_OLD")[0] == '1');
+		!(CSE_LOGIC_ENV("CSE_RA3_PASSIVE_PULSE_OLD") && CSE_LOGIC_ENV("CSE_RA3_PASSIVE_PULSE_OLD")[0] == '1');
 	const UnsignedInt local = pulseNew ? std::max<UnsignedInt>(d->m_surveyDelayFrames, 1) : HEAL_FRAMES;
 	const UnsignedInt frames = aligned ? MAP_HEAL_FRAMES : local;
 	const UpdateSleepTime again = UPDATE_SLEEP(aligned ? toNextMapHeal() : local);
@@ -311,10 +311,10 @@ UpdateSleepTime RA3PassiveAreaEffect::update()
 			if (hurt && now >= *hurt && now - *hurt < UNDER_ATTACK_FRAMES)
 				return;
 		}
-		// OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) HealingPercentPerSecond as the data holds it;
-		// GGC_RA3_RAWPCT_HEALPCT_OLD=1: the percent read back, as before
+		// CustomSageEngine (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) HealingPercentPerSecond as the data holds it;
+		// CSE_RA3_RAWPCT_HEALPCT_OLD=1: the percent read back, as before
 		const Bool rawPct = d->m_ra3PercentRaw >= 0.0f && RA3Pathfinder::ra3Rules4Game() &&
-			!(GGC_LOGIC_ENV("GGC_RA3_RAWPCT_HEALPCT_OLD") && GGC_LOGIC_ENV("GGC_RA3_RAWPCT_HEALPCT_OLD")[0] == '1');
+			!(CSE_LOGIC_ENV("CSE_RA3_RAWPCT_HEALPCT_OLD") && CSE_LOGIC_ENV("CSE_RA3_RAWPCT_HEALPCT_OLD")[0] == '1');
 		const Real amount = (d->m_pointsPerSecond + (rawPct ? d->m_ra3PercentRaw : d->m_percentPerSecond) * body->getMaxHealth()) * (Real)frames / (Real)LOGICFRAMES_PER_SECOND;
 		if (amount <= 0)
 			return;

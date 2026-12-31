@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Movie.cpp -- OpenCNC (Red Alert 3, R11.3): see RA3Movie.h.
+// RA3Movie.cpp -- CustomSageEngine (Red Alert 3, R11.3): see RA3Movie.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3Movie.h"

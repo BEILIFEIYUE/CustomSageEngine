@@ -64,8 +64,8 @@ static UnsignedInt theGameLogicSeed[6] =
 
 static UnsignedInt theGameLogicBaseSeed = 0;
 
-// OpenCNC (diagnosis, E113 2026-11-30, SD-8 of claude_docs/seed_1130.md): GGC_RANDOM_LOG=<last frame> with
-// GGC_RANDOM_LOG_WORDS=1: each logic draw's "[rnd]" line (logLogicRandom) also has its kind and range, its number since
+// CustomSageEngine (diagnosis, E113 2026-11-30, SD-8 of claude_docs/seed_1130.md): CSE_RANDOM_LOG=<last frame> with
+// CSE_RANDOM_LOG_WORDS=1: each logic draw's "[rnd]" line (logLogicRandom) also has its kind and range, its number since
 // the last seeding (n=, from 0) and the six words of the logic stream before it (w=, hex, comma-separated); each seeding
 // writes "[rndseed] <seed, unsigned> w=<the six words after it>" (whatever the frame), each logic frame up to the last one
 // "[rndf] f<frame> n=<draws so far> w=<the six words>" (GameLogic::update). For claude_docs/seed_tools/cmp_draws.py and
@@ -75,8 +75,8 @@ static UnsignedInt theGameLogicFrameLogged = ~0u;	// the last frame "[rndf]" was
 
 struct RandomLogSwitches
 {
-	UnsignedInt last;	// GGC_RANDOM_LOG: the last frame logged (0: no log)
-	Bool words;			// GGC_RANDOM_LOG_WORDS=1 (with GGC_RANDOM_LOG)
+	UnsignedInt last;	// CSE_RANDOM_LOG: the last frame logged (0: no log)
+	Bool words;			// CSE_RANDOM_LOG_WORDS=1 (with CSE_RANDOM_LOG)
 };
 
 static const RandomLogSwitches &randomLogSwitches()
@@ -84,8 +84,8 @@ static const RandomLogSwitches &randomLogSwitches()
 	static const RandomLogSwitches s_switches = []()
 	{
 		RandomLogSwitches s;
-		const char *last = getenv("GGC_RANDOM_LOG");
-		const char *words = getenv("GGC_RANDOM_LOG_WORDS");
+		const char *last = getenv("CSE_RANDOM_LOG");
+		const char *words = getenv("CSE_RANDOM_LOG_WORDS");
 		s.last = last ? (UnsignedInt)atoi(last) : 0u;
 		s.words = s.last != 0u && words != nullptr && words[0] == '1';
 		return s;
@@ -310,9 +310,9 @@ Real GetGameClientRandomValueReal( Real lo, Real hi, const char *file, int line 
 	return rval;
 }
 
-// OpenCNC (diagnosis, 2026-11-04): GGC_RANDOM_LOG=<last frame>: each logic random number to stderr up to that frame
+// CustomSageEngine (diagnosis, 2026-11-04): CSE_RANDOM_LOG=<last frame>: each logic random number to stderr up to that frame
 // ("[rnd] f<frame> <file>:<line>"), to see where two runs' sequences part. Changes nothing
-// (E113, SD-8) with GGC_RANDOM_LOG_WORDS=1 (randomLogSwitches above): "[rnd] f<frame> <file>:<line> int|real <lo> <hi>
+// (E113, SD-8) with CSE_RANDOM_LOG_WORDS=1 (randomLogSwitches above): "[rnd] f<frame> <file>:<line> int|real <lo> <hi>
 // n=<the draw's number since the seeding> w=<the six words before it>"; before: those words (nullptr: the line as before)
 static void logLogicRandom(const char *file, int line, const UnsignedInt *before, UnsignedInt n, const char *range)
 {
@@ -336,7 +336,7 @@ static void logLogicRandom(const char *file, int line, const UnsignedInt *before
 	fprintf(stderr, "[rnd] f%u %s:%d\n", frame, base, line);
 }
 
-// OpenCNC (diagnosis, E113 2026-11-30, SD-8 / SD-1 of claude_docs/seed_1130.md: the scenario tool's "expect randomstream",
+// CustomSageEngine (diagnosis, E113 2026-11-30, SD-8 / SD-1 of claude_docs/seed_1130.md: the scenario tool's "expect randomstream",
 // GameLogic::update's "[rndf]"): nothing of these is in the CRC or the save
 UnsignedInt GetGameLogicRandomDrawCount()
 {
@@ -367,7 +367,7 @@ void LogGameLogicRandomFrame( UnsignedInt frame )
 	fprintf(stderr, "[rndf] f%u n=%u w=%s\n", frame, theGameLogicDrawCount, w);
 }
 
-// OpenCNC (diagnosis, E131 2026-12-01): "[rndload]" (RandomValue.h); "[rndf] f0" is written again after it
+// CustomSageEngine (diagnosis, E131 2026-12-01): "[rndload]" (RandomValue.h); "[rndf] f0" is written again after it
 void LogGameLogicRandomLoaded()
 {
 	const RandomLogSwitches &s = randomLogSwitches();
@@ -379,7 +379,7 @@ void LogGameLogicRandomLoaded()
 	fprintf(stderr, "[rndload] n=%u w=%s\n", theGameLogicDrawCount, w);
 }
 
-// OpenCNC (rules 4, E131 2026-12-01, SD-3 / R44A-2; seed_1130.md 4.2 (5), E2): 613160 / 61B770 call 6008D0 inline and take the
+// CustomSageEngine (rules 4, E131 2026-12-01, SD-3 / R44A-2; seed_1130.md 4.2 (5), E2): 613160 / 61B770 call 6008D0 inline and take the
 // word % n: a draw even for n = 1 (not through 600A80's lo >= hi test, RI-1); whoever has one choice only does not ask (613702, 61BB2C). n 0 taken as 1
 Int GetGameLogicRandomModulo( UnsignedInt n, const char *file, int line )
 {
@@ -405,7 +405,7 @@ Int GetGameLogicRandomModulo( UnsignedInt n, const char *file, int line )
 Int GetGameLogicRandomValue( int lo, int hi, const char *file, int line )
 {
 #if RETAIL_COMPATIBLE_CRC
-	// OpenCNC: where one value is no draw in the game's rules
+	// CustomSageEngine: where one value is no draw in the game's rules
 	if (lo >= hi && TheGameLogic != nullptr && !GameLogicExtension::current().drawsForOneValue())
 		return lo;
 	const UnsignedInt delta = hi - lo + 1;

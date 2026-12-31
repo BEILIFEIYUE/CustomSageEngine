@@ -417,7 +417,7 @@ AudioHandle AudioManager::addAudioEvent(const AudioEventRTS *eventToAdd)
 		return AHSV_NoSound;
 	}
 
-	// OpenCNC (AssetTypeAudio.xsd): Red Alert 3 / Uprising Multisound (+MultisoundOverridable)
+	// CustomSageEngine (AssetTypeAudio.xsd): Red Alert 3 / Uprising Multisound (+MultisoundOverridable)
 	// supports Control="PLAY_ONE" (weighted random pick avoiding immediate repeat), Control="LOOP",
 	// and per-subsound overrides (Volume, VolumeShift, PlayPercent, PitchShiftLow/High).
 	if (!info->m_subsoundEntries.empty())

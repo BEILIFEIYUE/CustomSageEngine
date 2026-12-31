@@ -36,7 +36,7 @@
 
 RA3GameObjectStore *TheRA3GameObjectStore = nullptr;
 
-/// OpenCNC (Red Alert 3, rules 4 M3): RA3GameObjectTemplate::RA3KindOfExtra's names (Red Alert 3's KindOf names)
+/// CustomSageEngine (Red Alert 3, rules 4 M3): RA3GameObjectTemplate::RA3KindOfExtra's names (Red Alert 3's KindOf names)
 static const char *const TheRA3KindOfExtraNames[] = { "MOVE_FOR_NOONE", "PATH_THROUGH_INFANTRY", "HORDE",
 	"PATH_THROUGH_EACH_OTHER", "OPTIMIZED_PROP", "OPTIMIZED_SOUND",
 	"COMMANDO", "CAN_PLACE_CHARGE", "SNIPER",	// (bridges, commit 4) 7D1030's three
@@ -223,13 +223,13 @@ Bool RA3GameObjectTemplate::canPossiblyHaveAnyWeapon() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (M-45; R34-11, 7E43F0) whether its EquivalentTo has that name (GGC_RA3_EQUIV_OLD=1: not) */
+/** (M-45; R34-11, 7E43F0) whether its EquivalentTo has that name (CSE_RA3_EQUIV_OLD=1: not) */
 //-------------------------------------------------------------------------------------------------
 Bool RA3GameObjectTemplate::namesEquivalent(const AsciiString &name) const
 {
 	if (m_equivalentTo.empty())
 		return FALSE;
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_EQUIV_OLD") && GGC_LOGIC_ENV("GGC_RA3_EQUIV_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_EQUIV_OLD") && CSE_LOGIC_ENV("CSE_RA3_EQUIV_OLD")[0] == '1';
 	if (old || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	for (const AsciiString &other : m_equivalentTo)
@@ -376,7 +376,7 @@ void RA3GameObjectTemplate::setKindOf(const std::vector<AsciiString> &names)
 //-------------------------------------------------------------------------------------------------
 /*static*/ Bool RA3GameObjectTemplate::cc3KindOfModelCondOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_KINDOF_MODELCOND_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_KINDOF_MODELCOND_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 

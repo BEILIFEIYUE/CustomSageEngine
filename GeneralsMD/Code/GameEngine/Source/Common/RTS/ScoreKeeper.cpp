@@ -129,7 +129,7 @@ Bool ra3DoNotScore(const Object *o)
 
 Bool ScoreKeeper::ra3PostGameStatsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_POSTGAME_STATS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_POSTGAME_STATS_OLD");
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game()
 		&& !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }

@@ -1,14 +1,14 @@
 # Rules 4, the locomotor package (E102 11-30; claude_docs/locopkg_1130.md; r42_result_C-continued five-4, R42C-3):
-# GGC_RA3_RESUBMERGE_HOLD_OLD: ResubmergeDelay is a lock in the sea-level step against going down (744630, E1): each frame at
+# CSE_RA3_RESUBMERGE_HOLD_OLD: ResubmergeDelay is a lock in the sea-level step against going down (744630, E1): each frame at
 # the surface (within 0.1 of the water and its WaterSurfaceHeightOffset) locks it for trunc(15 x 3 s) = 45 frames; a step down
 # before that is not taken (nor its SUBMERGED / SURFACED); a new set's locomotor keeps the lock (7A9750). Before: none (the
 # set's change after the last shot was the delay).
-# ak, an Akula, goes after a Naginata at full health (65), is up from 117 (86 with GGC_RA3_ATTACKSET_AIM_OLD=1) and is
+# ak, an Akula, goes after a Naginata at full health (65), is up from 117 (86 with CSE_RA3_ATTACKSET_AIM_OLD=1) and is
 # stopped at 140. The new way: NORMAL at once (attackset_aim.txt), at -9 and SURFACED till 184 (at the surface last at
 # 140: 140 + 45 = 185), down to -40 at 185 (its NORMAL locomotor at once); =1: NORMAL at 147 (its last shot + 45) and down
-# at once. With the lock and GGC_RA3_ATTACKSET_AIM_OLD=1: NORMAL at 147, down at 191 (146 + 45).
+# at once. With the lock and CSE_RA3_ATTACKSET_AIM_OLD=1: NORMAL at 147, down at 191 (146 + 45).
 # Calibrated on 25bc1c24c + the package (E102 lcpc2, lcc2_res): d, o and each switch alone.
-# (E210 12-08, 9-8 SEA_Z744: 744630 / 6FAF10 E1, the Akula's data E2; no recording) with GGC_RA3_SEA_Z744_OLD and GGC_RA3_SEA_Z744_AKULA_OLD unset the Akula's NORMAL
+# (E210 12-08, 9-8 SEA_Z744: 744630 / 6FAF10 E1, the Akula's data E2; no recording) with CSE_RA3_SEA_Z744_OLD and CSE_RA3_SEA_Z744_AKULA_OLD unset the Akula's NORMAL
 # step is what is left / 30 a frame, its ATTACKING one 1.5 halved within 1: up later than 120, down after the lock / 30 a frame; the
 # lines of "at once": behind either =1.
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, as sub.txt); without graphics:
@@ -25,34 +25,34 @@ timebase: 15
 65: ak attack tg
 140: ak stop
 every 30: report ak tg
-120: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -9
-120: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -9
-120: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -10.1757
-120: ifr4old GGC_RA3_SEA_Z744_OLD expect ak status SURFACED
-120: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak status SURFACED
-120: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak status SUBMERGED
-125: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak status SURFACED
-140: ifr4new GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
-140: ifr4old GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_ATTACKING
+120: ifr4old CSE_RA3_SEA_Z744_OLD expect ak height = -9
+120: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -9
+120: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -10.1757
+120: ifr4old CSE_RA3_SEA_Z744_OLD expect ak status SURFACED
+120: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD expect ak status SURFACED
+120: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak status SUBMERGED
+125: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak status SURFACED
+140: ifr4new CSE_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
+140: ifr4old CSE_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_ATTACKING
 150: expect ak locomotorset SET_NORMAL
-150: ifr4old GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -9
-150: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -9
-150: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -8.9189
-150: ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak status SURFACED
-150: ifr4old GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -40
-150: ifr4old GGC_RA3_RESUBMERGE_HOLD_OLD expect ak status SUBMERGED
-184: ifr4old GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -9
-184: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -9
-184: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -22.5337
-185: ifr4old GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_ATTACKSET_AIM_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -40
-185: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD ifr4new GGC_RA3_ATTACKSET_AIM_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -40
-185: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD ifr4new GGC_RA3_ATTACKSET_AIM_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -23.1159
-185: ifr4new GGC_RA3_ATTACKSET_AIM_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak status SUBMERGED
-190: ifr4old GGC_RA3_ATTACKSET_AIM_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -9
-191: ifr4old GGC_RA3_ATTACKSET_AIM_OLD ifr4new GGC_RA3_RESUBMERGE_HOLD_OLD expect ak height = -40
-200: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -40
-200: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
-200: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -29.8462
+150: ifr4old CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_RESUBMERGE_HOLD_OLD expect ak height = -9
+150: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD ifr4new CSE_RA3_RESUBMERGE_HOLD_OLD expect ak height = -9
+150: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD ifr4new CSE_RA3_RESUBMERGE_HOLD_OLD expect ak height = -8.9189
+150: ifr4new CSE_RA3_RESUBMERGE_HOLD_OLD expect ak status SURFACED
+150: ifr4old CSE_RA3_RESUBMERGE_HOLD_OLD expect ak height = -40
+150: ifr4old CSE_RA3_RESUBMERGE_HOLD_OLD expect ak status SUBMERGED
+184: ifr4old CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_RESUBMERGE_HOLD_OLD expect ak height = -9
+184: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD ifr4new CSE_RA3_RESUBMERGE_HOLD_OLD expect ak height = -9
+184: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD ifr4new CSE_RA3_RESUBMERGE_HOLD_OLD expect ak height = -22.5337
+185: ifr4old CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_ATTACKSET_AIM_OLD ifr4new CSE_RA3_RESUBMERGE_HOLD_OLD expect ak height = -40
+185: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD ifr4new CSE_RA3_ATTACKSET_AIM_OLD ifr4new CSE_RA3_RESUBMERGE_HOLD_OLD expect ak height = -40
+185: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD ifr4new CSE_RA3_ATTACKSET_AIM_OLD ifr4new CSE_RA3_RESUBMERGE_HOLD_OLD expect ak height = -23.1159
+185: ifr4new CSE_RA3_ATTACKSET_AIM_OLD ifr4new CSE_RA3_RESUBMERGE_HOLD_OLD expect ak status SUBMERGED
+190: ifr4old CSE_RA3_ATTACKSET_AIM_OLD ifr4new CSE_RA3_RESUBMERGE_HOLD_OLD expect ak height = -9
+191: ifr4old CSE_RA3_ATTACKSET_AIM_OLD ifr4new CSE_RA3_RESUBMERGE_HOLD_OLD expect ak height = -40
+200: ifr4old CSE_RA3_SEA_Z744_OLD expect ak height = -40
+200: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
+200: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -29.8462
 200: expect ak status SUBMERGED
 260: measure ak report
 260: expect ak shots > 0

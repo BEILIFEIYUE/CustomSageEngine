@@ -868,7 +868,7 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 	// (gth) CNC3 Flush the shader meshes
 	SHD_FLUSH;
 
-	W3DWorldExtension::get().drawOpaque(rinfo.Camera);	// OpenCNC: what is no W3D render object
+	W3DWorldExtension::get().drawOpaque(rinfo.Camera);	// CustomSageEngine: what is no W3D render object
 
 	// Draw the trees last so they alpha blend onto everything correctly.
 	DoTrees(rinfo);
@@ -885,7 +885,7 @@ void RTS3DScene::Flush(RenderInfoClass & rinfo)
 	{
 		//USE_PERF_TIMER(translucentRender)
 
-		W3DWorldExtension::get().drawBlended(rinfo.Camera, m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE);	// OpenCNC
+		W3DWorldExtension::get().drawBlended(rinfo.Camera, m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE);	// CustomSageEngine
 
 		//don't draw transparent in this mode because they interfere with destination alpha
 		if (m_customPassMode == SCENE_PASS_DEFAULT && Get_Extra_Pass_Polygon_Mode() == EXTRA_PASS_DISABLE)
@@ -1351,7 +1351,7 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 {
 	RenderObjClass *robj;
 	Drawable *draw;
-	// OpenCNC: static, at 32 players this is 128 KB (too much for the stack); only the render thread uses it.
+	// CustomSageEngine: static, at 32 players this is 128 KB (too much for the stack); only the render thread uses it.
 	static RenderObjClass *playerObjects[MAX_PLAYER_COUNT][MAX_VISIBLE_OCCLUDED_PLAYER_OBJECTS];
 	RenderObjClass **lastPlayerObject[MAX_PLAYER_COUNT];
 	Int playerColorIndex[MAX_PLAYER_COUNT];
@@ -1421,7 +1421,7 @@ void RTS3DScene::flushOccludedObjectsIntoStencil(RenderInfoClass & rinfo)
 				//this player has some objects so draw them using his color index.
 				if (playerColorIndex[k]==-1 && usedPlayerColorIndex >= (1<<NUMBER_PLAYER_COLOR_BITS))
 				{
-					// OpenCNC: the stencil holds 4 bits of colour index (15 colours).  With more
+					// CustomSageEngine: the stencil holds 4 bits of colour index (15 colours).  With more
 					// players than that on screen behind buildings, the rest get no silhouette.
 					playerColorIndex[k]=0;
 				}

@@ -1,4 +1,4 @@
-# random_faction (GGC_RA3_FACTION_ORDER_OLD): the faction a random slot gets. 1.12: 61B770 takes the word % 1001 % the number of factions of
+# random_faction (CSE_RA3_FACTION_ORDER_OLD): the faction a random slot gets. 1.12: 61B770 takes the word % 1001 % the number of factions of
 # Type PLAYABLE, in the store's order, which 853370 sorts by the hash of the name (839720): Japan 3D6743E8, Allies 86051F0D, Soviet B610276B.
 # No "faction:" line: both slots are random; their start positions and colours are set, so the first two words after the seeding are
 # theirs. Seed 1234 (the default; no -skirmishSeed): 6008D0 / 600970 give 559A6ED9 and 274F0D2F, % 1001 % 3 = 1 and 1: Allies twice.

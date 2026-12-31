@@ -30,10 +30,10 @@
 
 #include "GameLogic/ZHPathfinder.h"
 #include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
-#include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
-#include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2
-#include "GameLogic/AI/FlowField/FlowFieldCache.h" // OpenCNC nav redesign P3
-#include "Common/OpenCNCRules.h"
+#include "GameLogic/AI/Steering/SteeringSystem.h" // CustomSageEngine nav redesign P1
+#include "GameLogic/AI/NavMesh/NavMeshSystem.h" // CustomSageEngine nav redesign P2
+#include "GameLogic/AI/FlowField/FlowFieldCache.h" // CustomSageEngine nav redesign P3
+#include "Common/CustomSageRules.h"
 #include "GameLogic/Pathfinder/PathfindConstants.h"
 
 #include "Common/PerfStats.h"
@@ -79,9 +79,9 @@
 
 #include "Common/Xfer.h"
 #include <algorithm>
-#include <map>	// (OpenCNC push E, round 26 B 8.1: ra3MoveAwaySearch)
-#include <functional>	// (OpenCNC e6_r30: the route searches' bridge context)
-#include <set>	// (OpenCNC e4_r28: the hierarchical route, ra3G20Route)
+#include <map>	// (CustomSageEngine push E, round 26 B 8.1: ra3MoveAwaySearch)
+#include <functional>	// (CustomSageEngine e6_r30: the route searches' bridge context)
+#include <set>	// (CustomSageEngine e4_r28: the hierarchical route, ra3G20Route)
 #include "Common/XferCRC.h"
 
 //------------------------------------------------------------------------------ Performance Timers
@@ -450,7 +450,7 @@ void ZHPathfinder::classifyObjectFootprint( Object *obj, Bool insert )
 		return;  // It is important to not abuse bridge towers.
 	}
 
-	// OpenCNC nav redesign P1-S3: the same structure (its true geometry, not the
+	// CustomSageEngine nav redesign P1-S3: the same structure (its true geometry, not the
 	// grid's rasterisation of it) as an ORCA obstacle. No-ops when the steering
 	// layer is off; structures only (registerObstacle filters the rest).
 	if (TheSteering)
@@ -461,11 +461,11 @@ void ZHPathfinder::classifyObjectFootprint( Object *obj, Bool insert )
 			TheSteering->unregisterObstacle(obj->getID());
 	}
 
-	// OpenCNC nav redesign P2-4 / audit A4: the navmesh tiles under the object are rebuilt and the flow fields cleared.
+	// CustomSageEngine nav redesign P2-4 / audit A4: the navmesh tiles under the object are rebuilt and the flow fields cleared.
 	// (2026-11-01) Only when its cells change: a fence, or a structure's footprint (below, where the grid is changed);
 	// before, every object removed (each unit dying in battle5k: 2.4 ms a frame of tiles rebuilt from an unchanged
-	// grid). GGC_NAVMESH_DIRTY_OLD=1: every object, as before
-	const Bool s_dirtyOld = GGC_LOGIC_ENV("GGC_NAVMESH_DIRTY_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_DIRTY_OLD")[0] == '1';
+	// grid). CSE_NAVMESH_DIRTY_OLD=1: every object, as before
+	const Bool s_dirtyOld = CSE_LOGIC_ENV("CSE_NAVMESH_DIRTY_OLD") && CSE_LOGIC_ENV("CSE_NAVMESH_DIRTY_OLD")[0] == '1';
 	if (s_dirtyOld)
 		noteWalkabilityChange(obj, insert);
 
@@ -549,7 +549,7 @@ void ZHPathfinder::classifyObjectFootprint( Object *obj, Bool insert )
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC nav redesign P2-4 / audit A4: an object's cells are about to change (classifyObjectFootprint): the navmesh
+// CustomSageEngine nav redesign P2-4 / audit A4: an object's cells are about to change (classifyObjectFootprint): the navmesh
 // tiles under it are rebuilt, the cached flow fields cleared (a new wall would still be routed through; they rebuild
 // lazily on the next update() of a group that needs one)
 //-------------------------------------------------------------------------------------------------
@@ -557,8 +557,8 @@ void ZHPathfinder::noteWalkabilityChange( Object *obj, Bool insert )
 {
 	if (TheNavMesh)
 	{
-		// (2026-11-01) GGC_NAVMESH_STATS=2: which objects make tiles dirty (reads only)
-		static const Bool s_dirtyLog = getenv("GGC_NAVMESH_STATS") && getenv("GGC_NAVMESH_STATS")[0] == '2';
+		// (2026-11-01) CSE_NAVMESH_STATS=2: which objects make tiles dirty (reads only)
+		static const Bool s_dirtyLog = getenv("CSE_NAVMESH_STATS") && getenv("CSE_NAVMESH_STATS")[0] == '2';
 		if (s_dirtyLog)
 			fprintf(stderr, "[navmesh] f%u dirty: %s %u %s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
 				obj->getTemplate()->getName().str(), (unsigned)obj->getID(), insert ? "in" : "out");
@@ -887,11 +887,11 @@ void ZHPathfinder::newMap()
 {
 	SteeringBaseline::reset(); // P1-S1 baseline instrumentation
 	if (TheSteering)
-		TheSteering->reset(); // OpenCNC nav redesign P1
+		TheSteering->reset(); // CustomSageEngine nav redesign P1
 	if (TheNavMesh)
-		TheNavMesh->reset(); // OpenCNC nav redesign P2
+		TheNavMesh->reset(); // CustomSageEngine nav redesign P2
 	if (TheFlowField)
-		TheFlowField->reset(); // OpenCNC nav redesign P3
+		TheFlowField->reset(); // CustomSageEngine nav redesign P3
 	m_wallHeight = TheAI->getAiData()->m_wallHeight; // may be updated by map.ini.
 	Region3D terrainExtent;
 	TheTerrainLogic->getMaximumPathfindExtent( &terrainExtent );
@@ -1030,9 +1030,9 @@ void ZHPathfinder::forceMapRecalculation()
 {
 	classifyMap();
 	if (TheNavMesh)
-		TheNavMesh->markAllDirty(); // OpenCNC nav redesign P2-4
+		TheNavMesh->markAllDirty(); // CustomSageEngine nav redesign P2-4
 	if (TheFlowField)
-		TheFlowField->reset(); // OpenCNC nav redesign P3: the map changed
+		TheFlowField->reset(); // CustomSageEngine nav redesign P3: the map changed
 }
 
 /**
@@ -2225,7 +2225,7 @@ Path *ZHPathfinder::getAircraftPath( const Object *obj, const Coord3D *to )
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (GZ5 step 1, the coordinator 11-16) gzreads, reads only: each read of Generals' zones (PathfindZoneManager's
+// CustomSageEngine (GZ5 step 1, the coordinator 11-16) gzreads, reads only: each read of Generals' zones (PathfindZoneManager's
 // isPassable, clipIsPassable, getBlockZone, getEffectiveTerrainZone, getEffectiveZone: ggcGZRead) counted for the outermost user
 // tag (GZTag: Generals' path searches, the quick path's callers); a rules-4 game prints the counts at its end (reset) when any
 // is not 0. Not in the CRC. Step 2 (rules 4 without calculateZones) needs every rules-4 game at 0
@@ -2255,7 +2255,7 @@ static const char *const s_gzTagNames[Pathfinder::GZT_COUNT] =
 	"PartitionManager::findPositionAround",
 	"NavMeshSystem bridges",
 	"GameLogicDispatch rally point",
-	"ra3QuickReach (GGC_RA3_GZ_QUICK_OLD=1)",
+	"ra3QuickReach (CSE_RA3_GZ_QUICK_OLD=1)",
 	"gzNotedQuick (other)",
 	"internalFindPath",
 	"findHierarchicalPath",
@@ -2350,8 +2350,8 @@ void ZHPathfinder::processPathfindQueue()
 				const Bool slowWasStuck = ai->isBlockedAndStuck(), slowHadPath = ai->getPath() != nullptr;
 				ai->doPathfind(this);
 				pathsFound++;
-				// (C2 diagnosis) GGC_PATH_SLOWLOG=<cells>: who asked for a grid path that took that many cells or more
-				static const Int s_slowCells = getenv("GGC_PATH_SLOWLOG") ? atoi(getenv("GGC_PATH_SLOWLOG")) : 0;
+				// (C2 diagnosis) CSE_PATH_SLOWLOG=<cells>: who asked for a grid path that took that many cells or more
+				static const Int s_slowCells = getenv("CSE_PATH_SLOWLOG") ? atoi(getenv("CSE_PATH_SLOWLOG")) : 0;
 				if (s_slowCells > 0 && m_cumulativeCellsAllocated - cellsBefore >= s_slowCells)
 				{
 					const Coord3D *dest = ai->getGoalPosition();
@@ -2458,7 +2458,7 @@ bool ZHPathfinder::checkCellOutsideExtents(ICoord2D& cell) {
 	ZHPathfinder *pf = static_cast<ZHPathfinder *>(d->thePathfinder);
 	if (pf->m_isTunneling) return 1; // abort.
 	if (from && to) {
-		// OpenCNC (R9.5): the lines from the cells examined to the goal cross the same cells again and again (on Red Alert
+		// CustomSageEngine (R9.5): the lines from the cells examined to the goal cross the same cells again and again (on Red Alert
 		// 3's big maps a search of 29000 cells walked 2.3 million line cells, 140 ms); the checks up to the cliff below
 		// read only the cell and the search's settings (and its layer: on the ground only), so a cell that passed them
 		// once in this search passes again without them
@@ -2506,7 +2506,7 @@ bool ZHPathfinder::checkCellOutsideExtents(ICoord2D& cell) {
 				return 1;
 			}
 		}
-			// (OpenCNC R9.5: in integers: a cost so far is 16 bits, exact in a float, plus 0.5f * COST_ORTHOGONAL is plus 5)
+			// (CustomSageEngine R9.5: in integers: a cost so far is 16 bits, exact in a float, plus 0.5f * COST_ORTHOGONAL is plus 5)
 			static_assert(COST_ORTHOGONAL == 10, "0.5f * COST_ORTHOGONAL");
 			UnsignedInt newCostSoFar = from->getCostSoFar() + COST_ORTHOGONAL/2;
 
@@ -2521,7 +2521,7 @@ bool ZHPathfinder::checkCellOutsideExtents(ICoord2D& cell) {
 				}
 			}
 			if (lineMemo)
-				to->setLineChecked();	// OpenCNC (R9.5): passed
+				to->setLineChecked();	// CustomSageEngine (R9.5): passed
 			to->setBlockedByAlly(false);
 
 			// check if this neighbor cell is already on the open (waiting to be tried)
@@ -2534,7 +2534,7 @@ bool ZHPathfinder::checkCellOutsideExtents(ICoord2D& cell) {
 					return 0; // keep going.
 			}
 
-			// (OpenCNC R9.5: computed only when needed)
+			// (CustomSageEngine R9.5: computed only when needed)
 			Int costRemaining = 0;
 			costRemaining = to->costToGoal( d->goalCell );
 
@@ -2569,7 +2569,7 @@ Int ZHPathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell
 		}
 		Bool isCrusher = obj ? obj->getCrusherLevel() > 0 : false;
 		{
-			// OpenCNC (R9.5): the line checks passed (PathfindCell::isLineChecked) count for these settings only
+			// CustomSageEngine (R9.5): the line checks passed (PathfindCell::isLineChecked) count for these settings only
 			static const Object *s_lineObj = nullptr;
 			static LocomotorSurfaceTypeMask s_lineSurfaces = 0;
 			static Int s_lineRadius = -1;
@@ -2636,7 +2636,7 @@ Int ZHPathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell
 		Coord3D fromPos;
 		fromPos.x = parentCell->getXIndex() * PATHFIND_CELL_SIZE_F ;
 		fromPos.y = parentCell->getYIndex() * PATHFIND_CELL_SIZE_F ;
-		// OpenCNC (R9.5): its height only when needed (the downhill and cliff checks)
+		// CustomSageEngine (R9.5): its height only when needed (the downhill and cliff checks)
 		Bool haveFromZ = false;
 		auto fromZ = [&]() -> Real {
 			if (!haveFromZ) {
@@ -2669,7 +2669,7 @@ Int ZHPathfinder::examineNeighboringCells(PathfindCell *parentCell, PathfindCell
 			if ( newCell->hasInfo() && (newCell->getOpen() || newCell->getClosed()) )
 				continue;
 
-			// (OpenCNC R9.5: after the cells already looked at, which most neighbors are)
+			// (CustomSageEngine R9.5: after the cells already looked at, which most neighbors are)
 			Bool notZonePassable = false;
 			if ((newCell->getLayer()==LAYER_GROUND) && !m_zoneManager.isPassable(newCellCoord.x, newCellCoord.y)) {
 				notZonePassable = true;
@@ -6159,7 +6159,7 @@ void ZHPathfinder::getRadiusAndCenter(const Object *obj, Int &iRadius, Bool &cen
  */
 void ZHPathfinder::updateGoal( Object *obj, const Coord3D *newGoalPos, PathfindLayerEnum layer)
 {
-	// OpenCNC nav redesign P3-3: DISABLED (2026-10-30): retiring cell occupancy collapsed the choke scenario; revisit after P1-S5.
+	// CustomSageEngine nav redesign P3-3: DISABLED (2026-10-30): retiring cell occupancy collapsed the choke scenario; revisit after P1-S5.
 	if (obj->isKindOf(KINDOF_IMMOBILE)) {
 		// Only consider mobile.
 		return;
@@ -6376,7 +6376,7 @@ void ZHPathfinder::removeGoal( Object *obj)
  */
 void ZHPathfinder::updatePos( Object *obj, const Coord3D *newPos)
 {
-	// OpenCNC nav redesign P3-3: DISABLED (2026-10-30): retiring cell occupancy collapsed the choke scenario; revisit after P1-S5.
+	// CustomSageEngine nav redesign P3-3: DISABLED (2026-10-30): retiring cell occupancy collapsed the choke scenario; revisit after P1-S5.
 	if (obj->isKindOf(KINDOF_IMMOBILE))
 	{
 		// Only consider mobile.
@@ -7061,19 +7061,19 @@ Path *ZHPathfinder::patchPath( const Object *obj, const PathfindLocoProps& locom
 
 
 /** Find a short, valid path to a location that obj can attack victim from.  */
-// OpenCNC (new pathfinding, Red Alert 3 survey 2026-11-01): the attack path of a unit the navmesh serves (on the ground
+// CustomSageEngine (new pathfinding, Red Alert 3 survey 2026-11-01): the attack path of a unit the navmesh serves (on the ground
 // layer, its victim too, not blocked and stuck): the navmesh's path toward the victim, cut at its first point (every half
 // cell along it) from which the unit may attack: in range, its view not blocked by an obstacle, a spot it may stop on
 // (the three tests the grid's search makes cell by cell, up to 2500 cells and more). No such point: when the victim
 // cannot be reached, the navmesh's path as near as it goes (the caller moves the unit closer and tries again, as with
 // the grid's closest cell); else null, and the grid searches (the victim crowded round, or seen from nowhere on the
-// way). GGC_NAVMESH_ATTACK_OLD=1: always null (the grid, as before)
+// way). CSE_NAVMESH_ATTACK_OLD=1: always null (the grid, as before)
 Path *ZHPathfinder::findNavMeshAttackPath(const Object *obj, const Coord3D *from, const Object *victim,
 	const Coord3D *victimPos, const Weapon *weapon, Int radius, Bool centerInCell)
 {
-	const Bool s_old = GGC_LOGIC_ENV("GGC_NAVMESH_ATTACK_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_ATTACK_OLD")[0] == '1';
+	const Bool s_old = CSE_LOGIC_ENV("CSE_NAVMESH_ATTACK_OLD") && CSE_LOGIC_ENV("CSE_NAVMESH_ATTACK_OLD")[0] == '1';
 	if (s_old || obj == nullptr || weapon == nullptr || victimPos == nullptr || TheNavMesh == nullptr
-		|| !OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY))
+		|| !CustomSageRules::pathPart(CustomSageRules::PATH_NAVQUERY))
 		return nullptr;
 	if (NavMeshSystem::kindOf(obj) < 0 || obj->getLayer() != LAYER_GROUND
 		|| (victim != nullptr && victim->getLayer() != LAYER_GROUND))
@@ -7208,7 +7208,7 @@ Path *ZHPathfinder::findAttackPath( const Object *obj, const PathfindLocoProps& 
 		}
 	}
 
-	// OpenCNC (new pathfinding, Red Alert 3 survey 2026-11-01): a unit the navmesh serves goes along the navmesh's path
+	// CustomSageEngine (new pathfinding, Red Alert 3 survey 2026-11-01): a unit the navmesh serves goes along the navmesh's path
 	// and stops at its first point to attack from (see findNavMeshAttackPath); none such and the victim reachable: the
 	// grid's search below, as before
 	{

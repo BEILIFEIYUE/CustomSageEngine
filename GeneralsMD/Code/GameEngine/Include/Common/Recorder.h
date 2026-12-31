@@ -196,7 +196,7 @@ public:
 
 	void setArchiveEnabled(Bool enable) { m_archiveReplays = enable; } ///< Enable or disable replay archiving.
 	void stopRecording();															///< Stop recording and close m_file.
-	void flushReplay();																///< OpenCNC: what is waiting of the replay to the file now (a save, a crash)
+	void flushReplay();																///< CustomSageEngine: what is waiting of the replay to the file now (a save, a crash)
 protected:
 	void startRecording(GameDifficulty diff, GameMode originalGameMode, Int rankPoints, Int maxFPS);					///< Start recording to m_file.
 	void writeToFile(GameMessage *msg);								///< Write this GameMessage to m_file.

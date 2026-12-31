@@ -1,4 +1,4 @@
--- tests/window/aftergame.lua -- OpenCNC (R7.7): a skirmish played for a while and left, its statistics to look at
+-- tests/window/aftergame.lua -- CustomSageEngine (R7.7): a skirmish played for a while and left, its statistics to look at
 -- (-ra3ui tests/window/aftergame [-noFPSLimit]): from the main menu a skirmish on Rock Ridge starts (game.startSkirmish:
 -- the player, Allies, and three Hard computers, $10,000); after SECONDS of the game's time it is left (game.exitGame);
 -- the statistics show its graph of the units, after 3 s the money, after 6 s the table; then the game ends. The log has

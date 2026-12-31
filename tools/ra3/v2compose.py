@@ -4,7 +4,7 @@
   python v2compose.py --frames <dir of o%05u.jpg> --video <original's live video> --timeline <test2_timeline.md>
                       --out <dir> [--a 0.0661985] [--b 2.79] [--pad 2] [--budget 150] [--only <name>]
 
-Our pictures: one a logic frame (GGC_RA3_ORIG_SHOTS=1: o<frame>.jpg), from playing the original's replay in our engine
+Our pictures: one a logic frame (CSE_RA3_ORIG_SHOTS=1: o<frame>.jpg), from playing the original's replay in our engine
 with its camera (tools/ra3/scenarios/orig_test2.txt). The original's live video (recorded while playing; its camera
 is the replay's): its time of a replay frame f is a * f + b (tools/ra3/ref/test2_timeline.md, section 2).
 Out: side_by_side.mp4 (the whole game: the original left, ours right, 640x360 each, 15 frames a second; made in

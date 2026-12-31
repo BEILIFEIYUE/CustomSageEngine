@@ -1,5 +1,5 @@
 # Below the water (gap table, next step 2): a power plant and an airfield on the water and two ships near the start, the
-# camera on them (map_mp_2_feasel1, windowed). Pictures uw_* in VK8_DUMP_DIR; GGC_RA3_UNDERWATER=terrain: the sea bed only
+# camera on them (map_mp_2_feasel1, windowed). Pictures uw_* in VK8_DUMP_DIR; CSE_RA3_UNDERWATER=terrain: the sea bed only
 # (as before) to compare.
 faction: Allies Soviet
 0: anchor at 1520 1980

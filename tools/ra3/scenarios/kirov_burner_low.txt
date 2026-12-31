@@ -3,7 +3,7 @@
 # SwitchLocomotorUpdate puts NORMAL_UPGRADED on in the switch's frame, looks at the health the next frame and every 15 after:
 # MinimumHealth 10 % >= health / max -> NORMAL (the toggle and the burn stay on). BHR-5 (6F35F0 / 6F36D0 E1): LoseHealthUpdate asleep
 # from birth, woken the next frame by the list, 200 / 15 every frame (ours before: every 5 frames from birth, 200 x 5 / 15).
-# GGC_RA3_SWITCHLOCO_OLD=1 / GGC_RA3_LOSEHEALTH_TICK_OLD=1: as before. Lines marked (cal) take the first run's numbers.
+# CSE_RA3_SWITCHLOCO_OLD=1 / CSE_RA3_LOSEHEALTH_TICK_OLD=1: as before. Lines marked (cal) take the first run's numbers.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 
@@ -21,18 +21,18 @@ every 2: report kv kw
 12: expect kv status GENERIC_TOGGLE_STATE
 # (cal) the switch is t 5's (frame 10's command; the burn from t 6): kv's health is looked at the next frame (t 6), NORMAL again
 # already there (new; =1 fast); kw (full) stays fast
-12: ifr4new GGC_RA3_SWITCHLOCO_OLD expect kv locomotorset SET_NORMAL
-12: ifr4old GGC_RA3_SWITCHLOCO_OLD expect kv locomotorset SET_NORMAL_UPGRADED
+12: ifr4new CSE_RA3_SWITCHLOCO_OLD expect kv locomotorset SET_NORMAL
+12: ifr4old CSE_RA3_SWITCHLOCO_OLD expect kv locomotorset SET_NORMAL_UPGRADED
 12: expect kw locomotorset SET_NORMAL_UPGRADED
-14: ifr4new GGC_RA3_SWITCHLOCO_OLD expect kv locomotorset SET_NORMAL
-14: ifr4old GGC_RA3_SWITCHLOCO_OLD expect kv locomotorset SET_NORMAL_UPGRADED
+14: ifr4new CSE_RA3_SWITCHLOCO_OLD expect kv locomotorset SET_NORMAL
+14: ifr4old CSE_RA3_SWITCHLOCO_OLD expect kv locomotorset SET_NORMAL_UPGRADED
 14: expect kv status GENERIC_TOGGLE_STATE
 40: expect kw locomotorset SET_NORMAL_UPGRADED
 # (cal) kw's burn: new 200 / 15 a frame from the frame after the switch (t 5 -> t 6..21: 16 frames, 5786.7; at t 20 both are
 # 5800); =1 every 5 frames from birth (t 10, 15, 20: 5800)
-42: ifr4new GGC_RA3_LOSEHEALTH_TICK_OLD expect kw health > 5785
-42: ifr4new GGC_RA3_LOSEHEALTH_TICK_OLD expect kw health < 5788
-42: ifr4old GGC_RA3_LOSEHEALTH_TICK_OLD expect kw health = 5800
+42: ifr4new CSE_RA3_LOSEHEALTH_TICK_OLD expect kw health > 5785
+42: ifr4new CSE_RA3_LOSEHEALTH_TICK_OLD expect kw health < 5788
+42: ifr4old CSE_RA3_LOSEHEALTH_TICK_OLD expect kw health = 5800
 # both off again (kv burns 13.3 a frame: off before it dies)
 44: kv ability RA3_SpecialPower_ToggleAfterburners
 44: kw ability RA3_SpecialPower_ToggleAfterburners

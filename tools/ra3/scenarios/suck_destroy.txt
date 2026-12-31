@@ -1,10 +1,10 @@
-# suck_destroy (E257 12-14, the fourth cycle's no. 7 SUCK_DESTROY; diag/e257/dl/s_e257.py, GGC_RA3_SUCK_DESTROY_OLD; R51-83 = R51E-70:
+# suck_destroy (E257 12-14, the fourth cycle's no. 7 SUCK_DESTROY; diag/e257/dl/s_e257.py, CSE_RA3_SUCK_DESTROY_OLD; R51-83 = R51E-70:
 # 759260 destroys what it lifts to DeathHeight with what is attached to it (4EE150), never 79EA50 (no kill), E2 + E1; DEFERRED E241-D5).
 # Rules 4, as orbital_store.txt: the enemy IFV e1 (AlliedAntiAirVehicleTech1) under a magnetic satellite beam ms
 # (MagneticSatelliteEffectLvl1) spawned over it at t 100: lifted, gone by t 170 both ways (into our store first, E241);
 # new: destroyed: no death, so none of its die modules: no AlliedAntiAirVehicleTech1_Collapse (its CreateObjectDie's
 #   AUAntiAirVehicleTech1_Die_OCL), no death FX ([drawenter] "lifted to its death height: destroyed (759260)" with
-#   GGC_RA3_DRAW_ENTER_LOG=1);
+#   CSE_RA3_DRAW_ENTER_LOG=1);
 # =1 (the HEAD's kill()): its collapse object made where it died (e257qk2: lifted to its top at logic 138 = t 136, checked at t 138).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -18,6 +18,6 @@ every 10: report e1
 120: expect e1 alive
 170: expect e1 gone
 170: expect store = 1
-every 2: within 100 240 ifr4new GGC_RA3_SUCK_DESTROY_OLD expect objects AlliedAntiAirVehicleTech1_Collapse = 0
-138: ifr4old GGC_RA3_SUCK_DESTROY_OLD expect objects AlliedAntiAirVehicleTech1_Collapse >= 1
+every 2: within 100 240 ifr4new CSE_RA3_SUCK_DESTROY_OLD expect objects AlliedAntiAirVehicleTech1_Collapse = 0
+138: ifr4old CSE_RA3_SUCK_DESTROY_OLD expect objects AlliedAntiAirVehicleTech1_Collapse >= 1
 240: quit

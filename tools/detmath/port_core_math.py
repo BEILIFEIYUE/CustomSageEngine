@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""OpenCNC (M1, the four-line plan): make CORE-MATH's sources compile as C++ with MSVC.
+"""CustomSageEngine (M1, the four-line plan): make CORE-MATH's sources compile as C++ with MSVC.
 
     port_core_math.py <core-math checkout> <output dir>
 
@@ -63,12 +63,12 @@ PATCHES = {
     "binary64/pow/qint.h": [("bl = (k < 256) ? bh >> (k - 128) : 0;", "bl = (k < 256) ? bh >> (k - 128) : (u128) 0;"),
                             ("bh = (k >= 128) ? 0 : bh >> k;", "bh = (k >= 128) ? (u128) 0 : bh >> k;")],
     "binary64/pow/pow.h": [("  f64_u v = {.u = hi};\n  v.u |= a->sgn << 63;\n  ret = v.f;\n",
-                            "  { // OpenCNC: a block (C++: the goto above may not jump past the initialization)\n"
+                            "  { // CustomSageEngine: a block (C++: the goto above may not jump past the initialization)\n"
                             "  f64_u v = {.u = hi};\n  v.u |= a->sgn << 63;\n  ret = v.f;\n  }\n")],
-    "binary64/pow/pow.c": [("  uint64_t t = n << F;\n", "  { // OpenCNC: a block (C++: a goto may not jump past these initializations)\n  uint64_t t = n << F;\n"),
+    "binary64/pow/pow.c": [("  uint64_t t = n << F;\n", "  { // CustomSageEngine: a block (C++: a goto may not jump past these initializations)\n  uint64_t t = n << F;\n"),
                            ("  int64_t G = E * (n << F);\n  pow2(r, G);\n", "  int64_t G = E * (n << F);\n  pow2(r, G);\n  }\n")],
     "binary64/atan2/atan2.c": [("  double corr = __builtin_fma (t, x, -y);\n",
-                                "  { // OpenCNC: a block (C++: the gotos to end may not jump past these initializations)\n"
+                                "  { // CustomSageEngine: a block (C++: the gotos to end may not jump past these initializations)\n"
                                 "  double corr = __builtin_fma (t, x, -y);\n"),
                                ("  res = tint_tod (z, err, y, x);\n end:\n", "  res = tint_tod (z, err, y, x);\n  }\n end:\n")],
 }
@@ -153,7 +153,7 @@ def main():
     for rel in FILES:
         with open(os.path.join(src, "src", rel), encoding="utf-8") as fp:
             text = fp.read()
-        text, k = TYPEDEF.subn("#elif defined(OCN_CM_PORT) // OpenCNC: MSVC has no __int128 (see cm_port.h)\n"
+        text, k = TYPEDEF.subn("#elif defined(OCN_CM_PORT) // CustomSageEngine: MSVC has no __int128 (see cm_port.h)\n"
                                "typedef ocn_cm::u128 u128;\n#else\n\\1", text)
         text, z = ZERO_DIV.subn(r"ocn_cm::div_rt(\1, \2)", text)
         # "%"PRIx64: C++ reads a suffix right after a string literal as a user-defined literal

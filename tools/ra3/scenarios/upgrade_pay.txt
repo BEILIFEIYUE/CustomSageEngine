@@ -1,10 +1,10 @@
-# upgrade_pay (rules 4, the upgrade package, E83 11-29; GGC_RA3_UPGRADE_PAY_OLD; claude_docs/upgpkg_1129.md): UG-1. As the
+# upgrade_pay (rules 4, the upgrade package, E83 11-29; CSE_RA3_UPGRADE_PAY_OLD; claude_docs/upgpkg_1129.md): UG-1. As the
 # original (7898A0 / 70F440 / 799250, E1 + E2): an upgrade is queued without the money (its price only noted) and paid for
 # step by step as it is made: each update (int)(float)ceil((float)(price x next) x 0.01f) less what is paid, next = the
 # progress after the step; short of that money, no step (on hold where it is); a cancel gives back what was paid (t23c E3:
 # the same for units). A: Advanced Clearance (1500, 15 s: 226 updates) with 1000: 7 the first update, all of it gone at
 # update 151 (66.7 %), on hold; 5000 given at 230: it goes on, done at 306 with 4500 left. B: the Japanese dojo's tech level
-# (500, 30 s) researched at 401 and cancelled at 501: 112 paid (1888), given back (2000). GGC_RA3_UPGRADE_PAY_OLD=1 (as
+# (500, 30 s) researched at 401 and cancelled at 501: 112 paid (1888), given back (2000). CSE_RA3_UPGRADE_PAY_OLD=1 (as
 # before): A is refused (not enough money), B takes the 500 at once and gives the 500 back. The miners are killed (no
 # income). The numbers: E83's calibration (cal_pay, 11-29), as ugcalc.py (numpy float32) gives them.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -27,36 +27,36 @@ timebase: 15
 # A: queued with 1000 (new), refused (old)
 20: money 1000
 21: ay research RA3_Upgrade_AlliedTech2
-22: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect ay queue = 1
-22: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect money = 993
-22: ifr4old GGC_RA3_UPGRADE_PAY_OLD expect ay queue = 0
-22: ifr4old GGC_RA3_UPGRADE_PAY_OLD expect money = 1000
-121: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect money = 333
-121: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect ay making RA3_Upgrade_AlliedTech2 > 44
+22: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect ay queue = 1
+22: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect money = 993
+22: ifr4old CSE_RA3_UPGRADE_PAY_OLD expect ay queue = 0
+22: ifr4old CSE_RA3_UPGRADE_PAY_OLD expect money = 1000
+121: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect money = 333
+121: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect ay making RA3_Upgrade_AlliedTech2 > 44
 # the money gone at update 151: on hold at 66.7 %
-170: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect money = 6
-171: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect money = 0
-171: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect ay making RA3_Upgrade_AlliedTech2 > 66.6
-171: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect ay making RA3_Upgrade_AlliedTech2 < 66.7
-229: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect money = 0
-229: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect ay making RA3_Upgrade_AlliedTech2 < 66.7
-229: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect ay notupgraded RA3_Upgrade_AlliedTech2
+170: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect money = 6
+171: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect money = 0
+171: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect ay making RA3_Upgrade_AlliedTech2 > 66.6
+171: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect ay making RA3_Upgrade_AlliedTech2 < 66.7
+229: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect money = 0
+229: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect ay making RA3_Upgrade_AlliedTech2 < 66.7
+229: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect ay notupgraded RA3_Upgrade_AlliedTech2
 230: money 5000
-232: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect money = 4986
-232: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect ay making RA3_Upgrade_AlliedTech2 > 67.5
-305: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect ay notupgraded RA3_Upgrade_AlliedTech2
-306: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect ay upgraded RA3_Upgrade_AlliedTech2
-306: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect money = 4500
-306: ifr4old GGC_RA3_UPGRADE_PAY_OLD expect ay notupgraded RA3_Upgrade_AlliedTech2
-306: ifr4old GGC_RA3_UPGRADE_PAY_OLD expect money = 5000
+232: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect money = 4986
+232: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect ay making RA3_Upgrade_AlliedTech2 > 67.5
+305: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect ay notupgraded RA3_Upgrade_AlliedTech2
+306: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect ay upgraded RA3_Upgrade_AlliedTech2
+306: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect money = 4500
+306: ifr4old CSE_RA3_UPGRADE_PAY_OLD expect ay notupgraded RA3_Upgrade_AlliedTech2
+306: ifr4old CSE_RA3_UPGRADE_PAY_OLD expect money = 5000
 # B: what was paid given back
 400: money 2000
 401: jb research RA3_Upgrade_JapanBarracksTech2
 402: expect jb queue = 1
-402: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect money = 1998
-402: ifr4old GGC_RA3_UPGRADE_PAY_OLD expect money = 1500
-501: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect money = 1888
-501: ifr4old GGC_RA3_UPGRADE_PAY_OLD expect money = 1500
+402: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect money = 1998
+402: ifr4old CSE_RA3_UPGRADE_PAY_OLD expect money = 1500
+501: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect money = 1888
+501: ifr4old CSE_RA3_UPGRADE_PAY_OLD expect money = 1500
 501: jb cancelresearch RA3_Upgrade_JapanBarracksTech2
 502: expect jb queue = 0
 502: expect money = 2000

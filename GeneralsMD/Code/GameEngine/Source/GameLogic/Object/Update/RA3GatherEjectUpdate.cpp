@@ -155,7 +155,7 @@ void RA3GatherEjectUpdate::release(Bool crush)
 						pos.z = waterZ;
 				}
 				o->setPosition(&pos);
-				// OpenCNC (rules 4, IDA displacement package 1: 0x7700B0 / 0x7B8C30 -> 0x757840 -> 0x7BA340 -> 0x70CEB0, E1 + E2)
+				// CustomSageEngine (rules 4, IDA displacement package 1: 0x7700B0 / 0x7B8C30 -> 0x757840 -> 0x7BA340 -> 0x70CEB0, E1 + E2)
 				if (TheAI && !o->isEffectivelyDead())
 					RA3Pathfinder::get()->ra3CheckLandingSurfaceOrKill(o, getObject()->getID(), TRUE);
 			}
@@ -174,7 +174,7 @@ Real surfaceUnder(const Coord3D &pos)
 	return TheTerrainLogic->isUnderwater( pos.x, pos.y, &water ) ? water : TheTerrainLogic->getGroundHeight( pos.x, pos.y );
 }
 
-/** (70DFB0, 523A80, E2: two states, 144 and 231) what infantry stops showing as it gets to its place; it flails there. GGC_RA3_GATHER_POSES_OLD=1: all
+/** (70DFB0, 523A80, E2: two states, 144 and 231) what infantry stops showing as it gets to its place; it flails there. CSE_RA3_GATHER_POSES_OLD=1: all
 	* from the one to the other */
 static const ModelConditionFlags &posesThatEnd112()
 {
@@ -219,18 +219,18 @@ const ModelConditionFlags &posesThatEnd()
 const Real HALF_PI = 1.5707964f;
 } // namespace
 
-/// GGC_RA3_GATHER_STEPS_OLD=1: as before. Uprising's eleven functions are the same, byte for byte but for the offsets in an object (E2: 7ED850,
-/// 7EE420, 7D9A50, 7D56C0, 781E30, 7035F0, 7209E0, 720940, 7EDC90, 781A80, 781D00). GGC_RAU_GATHER_STEPS_OLD=1: Uprising's as before
+/// CSE_RA3_GATHER_STEPS_OLD=1: as before. Uprising's eleven functions are the same, byte for byte but for the offsets in an object (E2: 7ED850,
+/// 7EE420, 7D9A50, 7D56C0, 781E30, 7035F0, 7209E0, 720940, 7EDC90, 781A80, 781D00). CSE_RAU_GATHER_STEPS_OLD=1: Uprising's as before
 /*static*/ Bool RA3GatherEjectUpdate::stepsAsOriginal()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_GATHER_STEPS_OLD") ) &&
-		(Sage::currentGame() == Sage::Game::RedAlert3 || RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RAU_GATHER_STEPS_OLD") ));
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_GATHER_STEPS_OLD") ) &&
+		(Sage::currentGame() == Sage::Game::RedAlert3 || RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RAU_GATHER_STEPS_OLD") ));
 }
 
-/// GGC_RA3_GATHER_REST_OLD=1: it takes what is off the map too, a lifter it takes goes on lifting, and what it crushes stands still for its pieces
+/// CSE_RA3_GATHER_REST_OLD=1: it takes what is off the map too, a lifter it takes goes on lifting, and what it crushes stands still for its pieces
 static Bool gathersAsOriginal()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_GATHER_REST_OLD") );
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_GATHER_REST_OLD") );
 }
 
 /// (6F1D90)
@@ -348,7 +348,7 @@ Coord3D RA3GatherEjectUpdate::placeOf( Cell &cell, Object *obj, const Coord3D &t
 		{
 			ModelConditionFlags flails;
 			flails.set( MODELCONDITION_STUNNED_FLAILING );
-			obj->clearAndSetModelConditionFlags( RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_GATHER_POSES_OLD") ) ? posesThatEnd112() : posesThatEnd(), flails );
+			obj->clearAndSetModelConditionFlags( RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_GATHER_POSES_OLD") ) ? posesThatEnd112() : posesThatEnd(), flails );
 		}
 	}
 	Coord3D at = { cell.start.x + cell.part * way.x, cell.start.y + cell.part * way.y, cell.start.z + cell.part * way.z };

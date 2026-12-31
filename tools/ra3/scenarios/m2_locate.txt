@@ -1,7 +1,7 @@
 # m2_locate (the miner package 2, M4 / MR-7, E31 11-23; rules 4; claude_docs/miner2_1123.md; IDA round 38 R38-10, 812D10 /
 # 72CE80 / 6FB8D0, E1 + E2; D23's 981 went to 972, not to 979's 974, E3): a second miner made while the first loads at the
 # nearest mine goes to the next mine: the nearest's recent user (the last miner loaded there, within 450 frames) is an ally,
-# so it is only the fallback. The first keeps its mine (the node it was last loaded at, 81F430). GGC_RA3_LOCATENODE_OLD=1
+# so it is only the fallback. The first keeps its mine (the node it was last loaded at, 81F430). CSE_RA3_LOCATENODE_OLD=1
 # (as before: findBestSupplyWarehouse): both at the nearest, the west mine; the east one untouched.
 # DRAFT (E31): the frames wait for the diagnosis.
 # Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
@@ -17,6 +17,6 @@ messages: on
 200: spawn m2 me SovietMiner near rf 80 0 facing 270
 every 100: report m1 m2 nw ne
 # (checked 11-23 on m2d1_diag: new, m2 (spawned 200) goes to ne, its ore 119 at 700; old, m2 to nw, ne 120)
-700: ifr4new GGC_RA3_LOCATENODE_OLD expect ne ore < 120
-700: ifr4old GGC_RA3_LOCATENODE_OLD expect ne ore = 120
+700: ifr4new CSE_RA3_LOCATENODE_OLD expect ne ore < 120
+700: ifr4old CSE_RA3_LOCATENODE_OLD expect ne ore = 120
 800: quit

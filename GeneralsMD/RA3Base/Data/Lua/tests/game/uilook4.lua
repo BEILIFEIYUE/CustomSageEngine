@@ -1,9 +1,9 @@
--- tests/game/uilook4.lua -- OpenCNC (E231 12-12, the third round's UI-4 "outlines, the selection flash, health bars": diag/e231; the
+-- tests/game/uilook4.lua -- CustomSageEngine (E231 12-12, the third round's UI-4 "outlines, the selection flash, health bars": diag/e231; the
 -- playtest 12-09 issues 3, 4, 36, 10): as the scenario tools/ra3/scenarios/ui_look4.txt sets it up (without graphics; what the drawing
 -- takes, read back by game.object(id): healthBar, hoverWhite, flash, ore):
 --   (3) hovered with no order's cursor: white for one's own yard (as before), the neutral hotel "h1", oil derrick "od", the map's
 --   observation post "tp" (never seen: in the fog), the ore node "ne" (Q3) and the enemy's power plant "ep" (test29-1-p40: an enemy's
---   vehicle white too, what can be attacked red: r52_result_C, R52-52; not so with GGC_RA3_HOVER_ENEMY_OLD=1);
+--   vehicle white too, what can be attacked red: r52_result_C, R52-52; not so with CSE_RA3_HOVER_ENEMY_OLD=1);
 --   (36) the health bars' HealthBarTemplate Lengths: the yard and the prospector's outpost "op" the same (both structures: Q36-1), the
 --   engineer's shorter than the miner's, the miner's shorter than the yard's, the MCV's longer than the miner's;
 --   (4) the hotel selected by the scenario (its "select h1" line at 600): its flash at its peak 0.5 (52E80B, 52E8BA, E2: the

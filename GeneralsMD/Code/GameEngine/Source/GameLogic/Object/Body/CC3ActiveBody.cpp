@@ -58,7 +58,7 @@ CC3ActiveBody::~CC3ActiveBody()
 //-------------------------------------------------------------------------------------------------
 Bool CC3ActiveBody::cc3DamageFXOn( const SageAssetManager *mgr )
 {
-	const char *cc3FxOld = GGC_LOGIC_ENV("GGC_CC3_FX_PARTICLES_OLD");
+	const char *cc3FxOld = CSE_LOGIC_ENV("CSE_CC3_FX_PARTICLES_OLD");
 	return mgr != nullptr && Sage::structuredGame(mgr->game()) && !(cc3FxOld != nullptr && cc3FxOld[0] == '1');
 }
 
@@ -148,7 +148,7 @@ void CC3ActiveBody::playCC3ObjectDamageFX( UnsignedInt damageFX, Int fxType, Rea
 	if (!id)
 		id = group.id(which);
 
-	static const Bool log = getenv("GGC_RA3_DAMAGEFX") != nullptr;
+	static const Bool log = getenv("CSE_RA3_DAMAGEFX") != nullptr;
 	if (log)
 	{
 		const Sage::Asset *list = TheSageAssetManager->find(Sage::hash("FXList"), id);
@@ -162,7 +162,7 @@ void CC3ActiveBody::playCC3ObjectDamageFX( UnsignedInt damageFX, Int fxType, Rea
 	const GeometryInfo &geom = victim->getGeometryInfo();
 	Coord3D pos = *at;
 	Real angle = victim->getOrientation();
-	const char *hammerMgOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_MG_HITFX_OLD");
+	const char *hammerMgOld = CSE_LOGIC_ENV("CSE_RA3_HAMMER_MG_HITFX_OLD");
 	const Bool exactSurface = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(hammerMgOld != nullptr && hammerMgOld[0] == '1');
 	if (exactSurface)
@@ -216,7 +216,7 @@ void CC3ActiveBody::doCC3DamageFX( const Object *victim, const DamageInfo *damag
 	if (type < 0 || !damageFXId || !TheGlobalData || !TheGlobalData->m_ra3Only)
 		return;
 	const Object *source = TheGameLogic ? TheGameLogic->findObjectByID(damageInfo->in.m_sourceID) : nullptr;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 	Coord3D where;
 	const Bool placed = !source && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1') &&
 		RA3BuildingDestruction::HitScope::hitPointFor(damageInfo, where);
@@ -240,7 +240,7 @@ void CC3ActiveBody::doDamageFX( const DamageInfo *damageInfo )
 //-------------------------------------------------------------------------------------------------
 Bool CC3ActiveBody::tryPlayGroundDamageFX( Int fxType, Real amount, const Object *source, const Coord3D &pos )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_GROUND_DAMAGE_FX_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_GROUND_DAMAGE_FX_OLD");
 	if (old != nullptr && old[0] == '1')
 		return FALSE;
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
@@ -258,7 +258,7 @@ Bool CC3ActiveBody::tryPlayGroundDamageFX( Int fxType, Real amount, const Object
 	if (!layout)
 		return TRUE;
 	const Sage::Asset *dfxAsset = mgr->find(Sage::hash("DamageFX"), Sage::hash("GroundDamageFX"));
-	const char *hammerMgOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_MG_HITFX_OLD");
+	const char *hammerMgOld = CSE_LOGIC_ENV("CSE_RA3_HAMMER_MG_HITFX_OLD");
 	if (!dfxAsset && !(hammerMgOld != nullptr && hammerMgOld[0] == '1'))
 		dfxAsset = mgr->find(Sage::hash("DamageFX"), Sage::hash("VehicleDamageFX"));
 	const Sage::XmlView fx = Sage::XmlView::of(dfxAsset, *layout);

@@ -17,7 +17,7 @@
 */
 
 // FILE: RA3WeaponSounds.cpp //////////////////////////////////////////////////////////////////////
-// OpenCNC (Red Alert 3, R5.12): the sounds of Red Alert 3's weapons besides FireSound (RA3WeaponSounds.h).
+// CustomSageEngine (Red Alert 3, R5.12): the sounds of Red Alert 3's weapons besides FireSound (RA3WeaponSounds.h).
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h" // This must go first in EVERY cpp file in the GameEngine
@@ -54,7 +54,7 @@ std::map<std::pair<ObjectID, Int>, Loop> s_loopOf;
 
 Bool byWeaponState()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIRING_LOOP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_FIRING_LOOP_OLD");
 	return RA3Weapon::ra3MachineOn() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 

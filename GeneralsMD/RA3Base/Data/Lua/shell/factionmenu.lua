@@ -1,4 +1,4 @@
--- shell/factionmenu.lua -- OpenCNC: New Campaign Faction Select (fes_m_factionMenu), controller of
+-- shell/factionmenu.lua -- CustomSageEngine: New Campaign Faction Select (fes_m_factionMenu), controller of
 -- "fes_m_factionmenu".
 --
 -- Screen structure & behaviour (matching fes_m_factionMenu.5):

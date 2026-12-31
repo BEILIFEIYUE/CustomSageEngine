@@ -1,14 +1,14 @@
 # route3_campaign_ui_parity (Route 3: Campaign Difficulty/Personality & Phase 3/6 Client UI/Drawable 0-CRC Parity).
 # Verifies all 3 Route 3 switches across positive triggers, negative controls, and ALL_OLD=1 rollback:
-#  1. GGC_RA3_CAMPAIGN_MISSION_R3_OLD:
+#  1. CSE_RA3_CAMPAIGN_MISSION_R3_OLD:
 #     - 0x5959F0 + 0x56F720 Script difficulty gating (m_easy / m_normal / m_hard against getGlobalDifficulty());
 #     - 0x58A450 PLAYER_IS_HUMAN_OR_AI_PERSONALITY per-player resolution (no cross-slot leak from unoccupied slot 5,
 #       case-insensitive AIPersonalityDefinition prefix stripping on target player).
-#  2. GGC_RA3_UI_PLACE_QUEUE_R3_OLD (0-CRC client UI / placement / queue progress):
+#  2. CSE_RA3_UI_PLACE_QUEUE_R3_OLD (0-CRC client UI / placement / queue progress):
 #     - 0x4E0720 snapCorner multiplies MajorRadius/MinorRadius by ThingTemplate +0x90 AssetScale;
 #     - 0x5282A0 -> 0x717A60 -> 0x70F350 queueProgress scans past on-hold entries to report active production/research
 #       progress per queue row instead of freezing on a held head entry.
-#  3. GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD (0-CRC client drawable pose & decal envelope):
+#  3. CSE_RA3_DRAW_SMOOTH_DECAL_R3_OLD (0-CRC client drawable pose & decal envelope):
 #     - 0x525AA0 LABEL_17 centre normal fallback uses asinf(dot) (0.5236 at dot=0.5) instead of Zero Hour's
 #       dot * (PI / 2) small-angle approximation (0.7854 at dot=0.5).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -24,55 +24,55 @@ faction: Japan Soviet
 0: everyone stance HOLD_FIRE
 0: money 15000
 
-# 1. Switch 1 (GGC_RA3_CAMPAIGN_MISSION_R3_OLD): Script difficulty gating (0x5959F0) & per-player AI personality (0x58A450)
+# 1. Switch 1 (CSE_RA3_CAMPAIGN_MISSION_R3_OLD): Script difficulty gating (0x5959F0) & per-player AI personality (0x58A450)
 3: campaign5 scripts_on
 3: campaign5 set_difficulty easy
 3: expect campaign5 diff_script_easy = 1
-3: ifr4new GGC_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_normal = 0
-3: ifr4old GGC_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_normal = 1
-3: ifr4new GGC_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_hard = 0
-3: ifr4old GGC_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_hard = 1
+3: ifr4new CSE_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_normal = 0
+3: ifr4old CSE_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_normal = 1
+3: ifr4new CSE_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_hard = 0
+3: ifr4old CSE_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_hard = 1
 
 4: campaign5 set_difficulty hard
-4: ifr4new GGC_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_easy = 0
-4: ifr4old GGC_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_easy = 1
-4: ifr4new GGC_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_normal = 0
-4: ifr4old GGC_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_normal = 1
+4: ifr4new CSE_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_easy = 0
+4: ifr4old CSE_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_easy = 1
+4: ifr4new CSE_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_normal = 0
+4: ifr4old CSE_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_normal = 1
 4: expect campaign5 diff_script_hard = 1
 
 5: campaign5 set_difficulty normal
-5: ifr4new GGC_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_easy = 0
+5: ifr4new CSE_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_easy = 0
 5: expect campaign5 diff_script_normal = 1
-5: ifr4new GGC_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_hard = 0
+5: ifr4new CSE_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 diff_script_hard = 0
 
 # Negative control: personality set on unoccupied skirmish slot 5 must NOT match @enemy (slot 1 / player1)
 6: campaign5 set_skirmish_personality 5 Oleg
-6: ifr4new GGC_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy Oleg = 0
-6: ifr4new GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD ifr4old GGC_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy Oleg = 1
-6: ifr4old GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy Oleg = 0
+6: ifr4new CSE_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy Oleg = 0
+6: ifr4new CSE_RA3_CAMPAIGN_SCRIPTS_P5_OLD ifr4old CSE_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy Oleg = 1
+6: ifr4old CSE_RA3_CAMPAIGN_SCRIPTS_P5_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy Oleg = 0
 # Positive trigger: @enemy's own personality with AIPersonalityDefinition: prefix matches stripped name, rejects wrong name
 6: campaign5 set_personality @enemy AIPersonalityDefinition:AIP_S01_Coop_Oleg
-6: ifr4new GGC_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy AIP_S01_Coop_Oleg = 1
-6: ifr4old GGC_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy AIP_S01_Coop_Oleg = 0
+6: ifr4new CSE_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy AIP_S01_Coop_Oleg = 1
+6: ifr4old CSE_RA3_CAMPAIGN_MISSION_R3_OLD expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy AIP_S01_Coop_Oleg = 0
 6: expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy AIP_S02_Moskvin = 0
 6: campaign5 set_skirmish_personality 5 clear
 6: campaign5 set_personality @enemy clear
 
-# 2. Switch 2 (GGC_RA3_UI_PLACE_QUEUE_R3_OLD): 0x4E0720 snapCorner AssetScale & 0x5282A0 active queue overheadRows
+# 2. Switch 2 (CSE_RA3_UI_PLACE_QUEUE_R3_OLD): 0x4E0720 snapCorner AssetScale & 0x5282A0 active queue overheadRows
 # snapCorner(major=45, minor=45, scale=2.0, pos=(1000,1000), angle=0): scale=2 gives 988.9653 (< 990), scale=1 gives 991.5389 (> 990)
-7: ifr4new GGC_RA3_UI_PLACE_QUEUE_R3_OLD expect route3_ui snap_x 45 45 2.0 1000 1000 < 990.0
-7: ifr4old GGC_RA3_UI_PLACE_QUEUE_R3_OLD expect route3_ui snap_x 45 45 2.0 1000 1000 > 990.0
+7: ifr4new CSE_RA3_UI_PLACE_QUEUE_R3_OLD expect route3_ui snap_x 45 45 2.0 1000 1000 < 990.0
+7: ifr4old CSE_RA3_UI_PLACE_QUEUE_R3_OLD expect route3_ui snap_x 45 45 2.0 1000 1000 > 990.0
 
 # Produce Imperial Warrior on JapanBarracks (queue 2), hold it at ~11%, then research Tech2 so active progress reaches ~30%
 7: jb1 produce JapanAntiInfantryInfantry
 16: jb1 hold JapanAntiInfantryInfantry
 18: jb1 research RA3_Upgrade_JapanBarracksTech2
-160: ifr4new GGC_RA3_UI_PLACE_QUEUE_R3_OLD expect route3_ui row_ratio jb1 2 > 0.25
-160: ifr4old GGC_RA3_UI_PLACE_QUEUE_R3_OLD expect route3_ui row_ratio jb1 2 < 0.20
+160: ifr4new CSE_RA3_UI_PLACE_QUEUE_R3_OLD expect route3_ui row_ratio jb1 2 > 0.25
+160: ifr4old CSE_RA3_UI_PLACE_QUEUE_R3_OLD expect route3_ui row_ratio jb1 2 < 0.20
 
-# 3. Switch 3 (GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD): 0x525AA0 LABEL_17 asinf(0.5)=0.5236 vs Zero Hour 0.5*(PI/2)=0.7854
-161: ifr4new GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD expect route3_ui smooth_asin 0.5 > 0.52
-161: ifr4new GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD expect route3_ui smooth_asin 0.5 < 0.53
-161: ifr4old GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD expect route3_ui smooth_asin 0.5 > 0.78
-161: ifr4old GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD expect route3_ui smooth_asin 0.5 < 0.79
+# 3. Switch 3 (CSE_RA3_DRAW_SMOOTH_DECAL_R3_OLD): 0x525AA0 LABEL_17 asinf(0.5)=0.5236 vs Zero Hour 0.5*(PI/2)=0.7854
+161: ifr4new CSE_RA3_DRAW_SMOOTH_DECAL_R3_OLD expect route3_ui smooth_asin 0.5 > 0.52
+161: ifr4new CSE_RA3_DRAW_SMOOTH_DECAL_R3_OLD expect route3_ui smooth_asin 0.5 < 0.53
+161: ifr4old CSE_RA3_DRAW_SMOOTH_DECAL_R3_OLD expect route3_ui smooth_asin 0.5 > 0.78
+161: ifr4old CSE_RA3_DRAW_SMOOTH_DECAL_R3_OLD expect route3_ui smooth_asin 0.5 < 0.79
 162: quit

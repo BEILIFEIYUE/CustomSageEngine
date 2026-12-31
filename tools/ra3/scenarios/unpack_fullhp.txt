@@ -12,9 +12,9 @@
 #      the new object, E1), the HEAD's from 1 up (its own 10 s).
 #   E. An Allied MCV deployed where it stands: the yard at its full health (ALL), the HEAD's from 1 up (its 2 s).
 #   (Not here, as before either way: wall pieces, the combat engineer's bunker: the original's ways not read, E0.)
-# GGC_RA3_UNPACK_FULLHP_OLD=1 (ifr4old; the HEAD's): A / B from 1 up; GGC_RA3_UNPACK_FULLHP_ALL_OLD=1: D / E from 1 up.
+# CSE_RA3_UNPACK_FULLHP_OLD=1 (ifr4old; the HEAD's): A / B from 1 up; CSE_RA3_UNPACK_FULLHP_ALL_OLD=1: D / E from 1 up.
 # The money lines need the yard package's switches new
-# (GGC_RA3_YARD_PAY_OLD / GGC_RA3_YARD_UNPACK_OLD unset), as in the d and o runs of this package.
+# (CSE_RA3_YARD_PAY_OLD / CSE_RA3_YARD_UNPACK_OLD unset), as in the d and o runs of this package.
 #   (Frames as yard_soviet_pause_cancel's; A / B / D / E checked by the cal jobs e147rp1..rp3. C moved out: with the player
 #   Soviet its Allied power plant was "not where the player may build" at three places.)
 # Logic frames (timebase 15); "messages: on": carried out the frame after the line. Map: -ra3skirmish map_mp_2_feasel1;
@@ -31,10 +31,10 @@ every 30: report p1 p2 jp yy
 4: expect cy construct SovietPowerPlant ready
 6: cy place p1 SovietPowerPlant near start -250 300 facing 270
 7: expect p1 status UNDER_CONSTRUCTION
-7: ifr4new GGC_RA3_UNPACK_FULLHP_OLD expect p1 health >= 999
-7: ifr4old GGC_RA3_UNPACK_FULLHP_OLD expect p1 health < 20
-60: ifr4new GGC_RA3_UNPACK_FULLHP_OLD expect p1 health >= 999
-60: ifr4old GGC_RA3_UNPACK_FULLHP_OLD expect p1 health < 400
+7: ifr4new CSE_RA3_UNPACK_FULLHP_OLD expect p1 health >= 999
+7: ifr4old CSE_RA3_UNPACK_FULLHP_OLD expect p1 health < 20
+60: ifr4new CSE_RA3_UNPACK_FULLHP_OLD expect p1 health >= 999
+60: ifr4old CSE_RA3_UNPACK_FULLHP_OLD expect p1 health < 400
 82: expect money = 900
 82: cy hold SovietPowerPlant
 83: expect money = 894
@@ -49,16 +49,16 @@ every 30: report p1 p2 jp yy
 186: cy place p2 SovietPowerPlant near start 250 650 facing 270
 187: expect p2 status UNDER_CONSTRUCTION
 220: p2 health 70
-221: ifr4new GGC_RA3_UNPACK_FULLHP_OLD expect p2 health >= 699
-221: ifr4new GGC_RA3_UNPACK_FULLHP_OLD expect p2 health <= 701
-221: ifr4old GGC_RA3_UNPACK_FULLHP_OLD expect p2 health < 400
-250: ifr4new GGC_RA3_UNPACK_FULLHP_OLD expect p2 health <= 701
+221: ifr4new CSE_RA3_UNPACK_FULLHP_OLD expect p2 health >= 699
+221: ifr4new CSE_RA3_UNPACK_FULLHP_OLD expect p2 health <= 701
+221: ifr4old CSE_RA3_UNPACK_FULLHP_OLD expect p2 health < 400
+250: ifr4new CSE_RA3_UNPACK_FULLHP_OLD expect p2 health <= 701
 262: expect money = 900
 262: cy hold SovietPowerPlant
 263: expect money = 894
 308: cy hold SovietPowerPlant
-309: ifr4new GGC_RA3_UNPACK_FULLHP_OLD expect money = 1178
-309: ifr4old GGC_RA3_UNPACK_FULLHP_OLD expect money = 1300
+309: ifr4new CSE_RA3_UNPACK_FULLHP_OLD expect money = 1178
+309: ifr4old CSE_RA3_UNPACK_FULLHP_OLD expect money = 1300
 310: expect p2 dead
 # D. a Japanese power plant core unpacking where it stands
 # (4F6940, 4EB070, E1: by the cells of the placement grid, not by outlines: at 0 150 one of them is the yard's, which stands askew to the grid)
@@ -67,8 +67,8 @@ every 30: report p1 p2 jp yy
 628: expect eg gone
 628: find jp JapanPowerPlant near start 0 100
 628: expect jp status UNDER_CONSTRUCTION
-628: ifr4new GGC_RA3_UNPACK_FULLHP_ALL_OLD expect jp healthpct >= 99.9
-628: ifr4old GGC_RA3_UNPACK_FULLHP_ALL_OLD expect jp healthpct < 30
+628: ifr4new CSE_RA3_UNPACK_FULLHP_ALL_OLD expect jp healthpct >= 99.9
+628: ifr4old CSE_RA3_UNPACK_FULLHP_ALL_OLD expect jp healthpct < 30
 # E. an Allied MCV deployed where it stands
 0: spawn mc me AlliedMCV near start -150 -300 facing 315
 # (196_3, 12-26) with a facing, as every order of it is (TargetType LOCATION_AND_ANGLE: 838540, 7178A0), one of 45 + 90 n degrees (544E30, E2), and it faces so already:
@@ -77,8 +77,8 @@ every 30: report p1 p2 jp yy
 645: expect mc gone
 645: find yy AlliedConstructionYard near start -150 -300
 645: expect yy status UNDER_CONSTRUCTION
-645: ifr4new GGC_RA3_UNPACK_FULLHP_ALL_OLD expect yy healthpct >= 99.9
-645: ifr4old GGC_RA3_UNPACK_FULLHP_ALL_OLD expect yy healthpct < 50
+645: ifr4new CSE_RA3_UNPACK_FULLHP_ALL_OLD expect yy healthpct >= 99.9
+645: ifr4old CSE_RA3_UNPACK_FULLHP_ALL_OLD expect yy healthpct < 50
 700: expect yy nostatus UNDER_CONSTRUCTION
 700: expect yy healthpct >= 99.9
 710: quit

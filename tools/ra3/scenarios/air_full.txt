@@ -2,7 +2,7 @@
 # queue stays). Their airfield sold or destroyed, those with empty weapons look for another (JetAIUpdate::ra3Airfield,
 # as Generals' JetOrHeliReturnForLandingState: a2 has free pads) and land there; with none left (a2 gone too), 54 fails
 # and 8 TimedIdle sends them to 54 again (the table: 0 / 8, 54 / 0; Generals circled the dead airfield: not in it), and
-# the empty weapons hurt them (OutOfAmmoDamagePerSecond). GGC_RA3_AIRCRAFT_OLD=1: as airfield.txt (circling).
+# the empty weapons hurt them (OutOfAmmoDamagePerSecond). CSE_RA3_AIRCRAFT_OLD=1: as airfield.txt (circling).
 # Expectations: OURS: the queue and the four on their pads are airfield.txt's; the rest set loose until F10's first
 # native run (f10q1). No original numbers for these.
 # (F10 third, IDA round 25 B 5.3: set-up errors) shots count only measured units: ap measured at 1300. Its airfield

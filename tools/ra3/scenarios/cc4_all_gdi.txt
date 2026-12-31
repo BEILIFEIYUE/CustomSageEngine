@@ -1,7 +1,7 @@
 # Tiberian Twilight (3.1a, as cc3_all_*.txt): every GDI unit and building with a build cost or command points, in rows
 # (lineup), all the local player's; the camera goes from row to row and each row is saved (shot: <VK8_DUMP_DIR>\cc4_gdi_u<row>.bmp,
 # _s<row>; a row with nothing is not saved). Map: -cncgame <CC4> -ra3skirmish map_mp_10_arctic_feasel_2, windowed, RA3_CAMERA=50,330;
-# GGC_RA3_DRAWREPORT=1 writes what each one draws (~/tools/allshots.sh on the device, tools/sage/drawcheck.py).
+# CSE_RA3_DRAWREPORT=1 writes what each one draws (~/tools/allshots.sh on the device, tools/sage/drawcheck.py).
 0: anchor at 3500 3000
 0: reveal
 0: lineup u me GDI units at 3200 2700 columns 8 spacing 80

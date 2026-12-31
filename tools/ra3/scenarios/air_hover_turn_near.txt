@@ -1,5 +1,5 @@
-# air_hover_turn_near (E181 12-06, the aircraft move package: claude_docs/pkg_air_1206.md; GGC_RA3_HOVER_FLY_MOVER_OLD,
-# GGC_RA3_AIR_GOAL20_OLD; r47_trace578_result 3-4 / 3-6 H-4 H-5, E3 t47q-a 983 f1851 / 2083 / 2090, 990 f1618; 777DC0 Path32 E1).
+# air_hover_turn_near (E181 12-06, the aircraft move package: claude_docs/pkg_air_1206.md; CSE_RA3_HOVER_FLY_MOVER_OLD,
+# CSE_RA3_AIR_GOAL20_OLD; r47_trace578_result 3-4 / 3-6 H-4 H-5, E3 t47q-a 983 f1851 / 2083 / 2090, 990 f1618; 777DC0 Path32 E1).
 # Rules 4: an Apollo flying east at full speed is sent to a point ~120 behind it and 30 aside (less than 150: half the way is
 # under the radius 75, the curve cannot be built: a straight line with Path32 set). New (the original): turning 166 degrees (over
 # 45) it stops dead the first frame (0.1 along the new line, backwards: slip ~166), then 1, 2, 3 ... a frame from 0, the facing
@@ -23,56 +23,56 @@ timebase: 15
 #   (1451, 1566) -> (1461, 1561), 113 away; (1408, 1866) -> (1401, 1861), 129 away
 90: ap move near start -69 -414
 90: mg move near start -112 -114
-91: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep >= 0.05
-91: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep <= 0.15
-91: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameslip > 150
-91: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg framestep >= 0.05
-91: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg framestep <= 0.15
-92: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep >= 0.95
-92: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep <= 1.05
-92: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn >= 0
-92: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn <= 45.1
-92: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameslip > 10
-93: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep >= 1.95
-93: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep <= 2.05
-93: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn >= 0
-93: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn <= 45.1
-93: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameslip > 10
-94: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep >= 2.95
-94: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep <= 3.05
-94: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn >= 0
-94: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn <= 45.1
-94: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameslip > 10
-95: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep >= 3.95
-95: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep <= 4.05
-95: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn >= 0
-95: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn <= 45.1
-95: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameslip > 10
-96: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep >= 4.95
-96: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep <= 5.05
-96: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn >= 0
-96: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn <= 45.1
-96: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameslip < 1.0
-92: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn >= 0
-92: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn <= 12.1
-93: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn >= 0
-93: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn <= 12.1
-94: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn >= 0
-94: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn <= 12.1
-95: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn >= 0
-95: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn <= 12.1
-96: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn >= 0
-96: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn <= 12.1
-97: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn >= 0
-97: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn <= 12.1
-98: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn >= 0
-98: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn <= 12.1
-91: ifr4old GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep > 5
-93: ifr4old GGC_RA3_HOVER_FLY_MOVER_OLD expect ap frameslip > 10
+91: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap framestep >= 0.05
+91: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap framestep <= 0.15
+91: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameslip > 150
+91: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg framestep >= 0.05
+91: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg framestep <= 0.15
+92: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap framestep >= 0.95
+92: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap framestep <= 1.05
+92: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn >= 0
+92: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn <= 45.1
+92: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameslip > 10
+93: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap framestep >= 1.95
+93: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap framestep <= 2.05
+93: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn >= 0
+93: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn <= 45.1
+93: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameslip > 10
+94: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap framestep >= 2.95
+94: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap framestep <= 3.05
+94: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn >= 0
+94: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn <= 45.1
+94: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameslip > 10
+95: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap framestep >= 3.95
+95: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap framestep <= 4.05
+95: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn >= 0
+95: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn <= 45.1
+95: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameslip > 10
+96: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap framestep >= 4.95
+96: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap framestep <= 5.05
+96: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn >= 0
+96: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameturn <= 45.1
+96: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameslip < 1.0
+92: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn >= 0
+92: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn <= 12.1
+93: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn >= 0
+93: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn <= 12.1
+94: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn >= 0
+94: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn <= 12.1
+95: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn >= 0
+95: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn <= 12.1
+96: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn >= 0
+96: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn <= 12.1
+97: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn >= 0
+97: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn <= 12.1
+98: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn >= 0
+98: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg frameturn <= 12.1
+91: ifr4old CSE_RA3_HOVER_FLY_MOVER_OLD expect ap framestep > 5
+93: ifr4old CSE_RA3_HOVER_FLY_MOVER_OLD expect ap frameslip > 10
 every 1: report ap mg
 # (cal e191ca1) the end: on (1461, 1561) / (1401, 1861) exactly; then it stands
-200: ifr4new GGC_RA3_AIR_GOAL20_OLD expect ap distance at 1461 1561 < 0.05
-200: ifr4new GGC_RA3_AIR_GOAL20_OLD expect mg distance at 1401 1861 < 0.05
-200: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect ap framestep < 0.001
-200: ifr4new GGC_RA3_HOVER_FLY_MOVER_OLD expect mg framestep < 0.001
+200: ifr4new CSE_RA3_AIR_GOAL20_OLD expect ap distance at 1461 1561 < 0.05
+200: ifr4new CSE_RA3_AIR_GOAL20_OLD expect mg distance at 1401 1861 < 0.05
+200: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect ap framestep < 0.001
+200: ifr4new CSE_RA3_HOVER_FLY_MOVER_OLD expect mg framestep < 0.001
 201: quit

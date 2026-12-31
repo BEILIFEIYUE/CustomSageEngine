@@ -6619,7 +6619,7 @@ void ScriptActions::doNamedSetTrainHeld( const AsciiString &locoName, const Bool
 //-------------------------------------------------------------------------------------------------
 void ScriptActions::executeAction( ScriptAction *pAction )
 {
-	// OpenCNC (S-B step 2): a script action's unit orders go through the repeated-command filter (the original's 787500)
+	// CustomSageEngine (S-B step 2): a script action's unit orders go through the repeated-command filter (the original's 787500)
 	const GameLogicExtension::MessageScope orderScope( &GameLogicExtension::current(), GameMessage::MSG_DO_MOVETO );
 	switch (pAction->getActionType()) {
 		default:

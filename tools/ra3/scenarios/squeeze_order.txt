@@ -1,5 +1,5 @@
 # squeeze_order (E224 12-11, the third cycle's L1 = the 12-07 order's 9-7, SQUEEZE_KILL; diag/e224/dl/s_e224.py,
-# GGC_RA3_SQUEEZE_KILL_OLD; R49-08: claude_docs/r49_result_A (cont.) 7-2 (b) 2-3 / (c), 7-5 9 (4); E2 + E1). Rules 4: a magnetic singularity
+# CSE_RA3_SQUEEZE_KILL_OLD; R49-08: claude_docs/r49_result_A (cont.) 7-2 (b) 2-3 / (c), 7-5 9 (4); E2 + E1). Rules 4: a magnetic singularity
 # effect spawned at t 10 with three Peacekeepers east of it, nearest last spawned (c 140, b 100, a 60) and a Terror Drone s 170 north
 # (SovietScoutVehicle: KillFilter's ExcludeThing):
 # new: the first scan (R, predicted t 11) puts all four on the waiting list, nearest first (Span_sort28 after 774A80 appends them in
@@ -27,28 +27,28 @@ timebase: 15
 every 1: within 9 45 report a b c s fx
 every 10: report a b c s fx
 # new: a first (R + 14), then b, then c, each where it stood; s EMPed, alive
-every 1: within 12 24 ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect a alive
-25: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect a dead
-25: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect a distance near start -390 -20 < 1
-25: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect b alive
-26: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect c alive
-29: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect b dead
-29: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect b distance near start -350 20 < 1
-37: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect c dead
-37: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect c distance near start -310 0 < 1
-every 1: within 12 27 ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect s enabled EMP
-50: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect s disabled EMP
-50: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect s alive
-100: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect s distance fx < 150
-13: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity >= 1
-50: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 1
-150: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect s alive
-170: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect s enabled EMP
-170: ifr4new GGC_RA3_SQUEEZE_KILL_OLD expect s alive
+every 1: within 12 24 ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect a alive
+25: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect a dead
+25: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect a distance near start -390 -20 < 1
+25: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect b alive
+26: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect c alive
+29: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect b dead
+29: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect b distance near start -350 20 < 1
+37: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect c dead
+37: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect c distance near start -310 0 < 1
+every 1: within 12 27 ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect s enabled EMP
+50: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect s disabled EMP
+50: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect s alive
+100: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect s distance fx < 150
+13: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity >= 1
+50: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 1
+150: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect s alive
+170: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect s enabled EMP
+170: ifr4new CSE_RA3_SQUEEZE_KILL_OLD expect s alive
 # =1: all four drawn in and crushed, nearest first
-14: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect a disabled HELD
-150: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect s dead
-13: ifr4old GGC_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 0
+14: ifr4old CSE_RA3_SQUEEZE_KILL_OLD expect a disabled HELD
+150: ifr4old CSE_RA3_SQUEEZE_KILL_OLD expect s dead
+13: ifr4old CSE_RA3_SQUEEZE_KILL_OLD expect objects SovietTeslaSingularity = 0
 # both ways
 90: expect a dead
 90: expect b dead

@@ -32,7 +32,7 @@ public:
 	/// True when the primary loaded SAGE 2.0 game is CC3 / Kane's Wrath.
 	static Bool isActive();
 
-	/// True when isActive() and GGC_CC3_WEAPON_TARGET_OLD != '1'.
+	/// True when isActive() and CSE_CC3_WEAPON_TARGET_OLD != '1'.
 	static Bool weaponTargetOn();
 
 	CC3WeaponSet() = default;

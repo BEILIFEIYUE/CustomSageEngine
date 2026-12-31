@@ -1,14 +1,14 @@
 # Rules 4, F10: the dive bomber's machine (mode 15, 8118F0: 1002 take off -> 2000 far enough -> 1 the initial run
 # (7FFC40) -> 85 the attack path -> 86 the dive (7FFB60) -> 2001 the follow-through (7FFA40) -> 85 again). No aircraft
 # of Red Alert 3's has mode 15 in the data searched, so the Century bomber (mode 4) is made one for this test:
-# GGC_RA3_DIVEBOMBER_TEST=AlliedBomberAircraft (the job sets it; without it this is the bomber's mode-4 attack, 811FC0's
+# CSE_RA3_DIVEBOMBER_TEST=AlliedBomberAircraft (the job sets it; without it this is the bomber's mode-4 attack, 811FC0's
 # passes, as bombers.txt). The places of the runs are F10's stand-ins (S5: 300 out, 100 on past: E0). The bomber
 # attacks the Hammer tg, then the ground at tg2's place (9: 8118F0 too, its target a point: never "gone").
 # Expectations: OURS, set loose (bombers.txt's: tg dead by 700 under the mode-4 attack) until F10's first native run
 # (f10q1). No original numbers for these.
 # (F10 third, IDA round 25 B 5.3: a set-up error) healthpct of a dead unit fails: in the F10 re-apply of 11-08 the
 # native dive's strike killed t2 (one hit, 550) before 1300; with the third re-apply (fixd) and with
-# GGC_RA3_AIRCRAFT_OLD=1 it is only damaged (287.5): the line asks damaged (ours; dead would fail it).
+# CSE_RA3_AIRCRAFT_OLD=1 it is only damaged (287.5): the line asks damaged (ours; dead would fail it).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
 timebase: 15
 messages: on
@@ -23,18 +23,18 @@ messages: on
 every 60: report cb tg t2
 150: cb attack tg
 300: expect cb airborne
-# (E169 12-06, bomb47, GGC_RA3_BOMB_FALL_OLD; the coordinator 12-06) the bombs fall under where they are dropped: tg 50 of 550 left
+# (E169 12-06, bomb47, CSE_RA3_BOMB_FALL_OLD; the coordinator 12-06) the bombs fall under where they are dropped: tg 50 of 550 left
 # (e169cal); before (=1) they homed on it
-700: ifr4old GGC_RA3_BOMB_FALL_OLD expect tg dead
-# (12-25, GGC_RA3_LOCO_FLYING_OLD; 7A9750, E1) the Century's mover has FLYING: spawned in the air it flies at once, without the take-off
+700: ifr4old CSE_RA3_BOMB_FALL_OLD expect tg dead
+# (12-25, CSE_RA3_LOCO_FLYING_OLD; 7A9750, E1) the Century's mover has FLYING: spawned in the air it flies at once, without the take-off
 # state, some 100 ahead of before at 180; the same one run's bombs then kill tg (300 left at 300, gone by 360) where before (=1)
 # they left it 98 of 550. Both ours, no original numbers
-700: ifr4new GGC_RA3_BOMB_FALL_OLD ifr4old GGC_RA3_LOCO_FLYING_OLD expect tg healthpct < 20
-700: ifr4new GGC_RA3_BOMB_FALL_OLD ifr4new GGC_RA3_LOCO_FLYING_OLD expect tg dead
+700: ifr4new CSE_RA3_BOMB_FALL_OLD ifr4old CSE_RA3_LOCO_FLYING_OLD expect tg healthpct < 20
+700: ifr4new CSE_RA3_BOMB_FALL_OLD ifr4new CSE_RA3_LOCO_FLYING_OLD expect tg dead
 701: cb attackground near t2 0 0
 1300: expect cb alive
 # (E169 12-06) FORCE_EMPTY_ENTIRE_CLIP (R40A-4 / AP2-2, E2): the first run drops the whole clip along its way (tg not dead, the
 # attack goes on), the clip then wants its base (RETURN_TO_BASE): no bomb left for t2. Before (=1) tg died at the 3rd, the rest for t2
-1300: ifr4old GGC_RA3_BOMB_FALL_OLD expect t2 healthpct < 100
-1300: ifr4new GGC_RA3_BOMB_FALL_OLD expect t2 healthpct = 100
+1300: ifr4old CSE_RA3_BOMB_FALL_OLD expect t2 healthpct < 100
+1300: ifr4new CSE_RA3_BOMB_FALL_OLD expect t2 healthpct = 100
 1301: quit

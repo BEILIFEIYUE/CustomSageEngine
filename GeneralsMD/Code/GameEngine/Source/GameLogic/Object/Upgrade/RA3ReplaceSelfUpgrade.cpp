@@ -176,8 +176,8 @@ void RA3ReplaceSelfUpgrade::replace( Bool skipIllegal )
 			TheAI->pathfinder()->addObjectToPathfindMap( n );
 			player->onStructureCreated( obj, n );
 			// (7BD650, E1: 839AF0 off while it works, then as it was) not one he has built: taken off now, for what its completion adds.
-			// GGC_RA3_REPLACE_SCORED_OLD=1: it counts
-			if (Sage::isRedAlert3Family() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_REPLACE_SCORED_OLD") ))
+			// CSE_RA3_REPLACE_SCORED_OLD=1: it counts
+			if (Sage::isRedAlert3Family() && RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_REPLACE_SCORED_OLD") ))
 				player->getScoreKeeper()->removeObjectBuilt( n );
 		}
 		if (d->m_copyUpgrades && TheRA3UpgradeCenter)
@@ -190,8 +190,8 @@ void RA3ReplaceSelfUpgrade::replace( Bool skipIllegal )
 		if (RA3Scripts::hasRA3Scripts())
 			RA3Scripts::notifyObjectReplaced( obj, n );
 		// (7BD650, E2: nothing in it reads a tracker) in Red Alert 3 the new one begins with no experience; Uprising's (0x7F8A10) has the
-		// old one's. GGC_RA3_REPLACE_XP_OLD=1: in both
-		const Bool keepsExperience = Sage::isUprisingData() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_REPLACE_XP_OLD") );
+		// old one's. CSE_RA3_REPLACE_XP_OLD=1: in both
+		const Bool keepsExperience = Sage::isUprisingData() || !RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_REPLACE_XP_OLD") );
 		if (keepsExperience && RA3ObjectExtension::experienceTracker( n ) && RA3ObjectExtension::experienceTracker( obj ))
 			RA3ObjectExtension::experienceTracker( n )->transferExperienceFrom( RA3ObjectExtension::experienceTracker( obj ), FALSE );
 		if (structure)

@@ -25,7 +25,7 @@
 //   - A toggle goes over when what is said of the state it is in no longer holds, or by its hint: the state's it would go to, or, when that is the
 //     default one, its own's.
 //
-// GGC_RA3_AI_TOGGLES_OLD=1: microPowers, and toggleWant's rules. TOGGLE_SHIELD and TOGGLE_HARPOON (883B70, 89A430): no data of Red Alert 3's has one;
+// CSE_RA3_AI_TOGGLES_OLD=1: microPowers, and toggleWant's rules. TOGGLE_SHIELD and TOGGLE_HARPOON (883B70, 89A430): no data of Red Alert 3's has one;
 // not here, such a unit never switches.
 // ---------------------------------------------------------------------------
 
@@ -76,14 +76,14 @@ namespace
 
 Bool switchOn( const char *old ) { return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'); }
 
-/// (896CB0) a power's least advantage is asked only of one that has its target in reach. GGC_RA3_AI_POWER_REACH_OLD=1: of one that has a target
-Bool reachAsked() { return switchOn(GGC_LOGIC_ENV("GGC_RA3_AI_POWER_REACH_OLD")); }
+/// (896CB0) a power's least advantage is asked only of one that has its target in reach. CSE_RA3_AI_POWER_REACH_OLD=1: of one that has a target
+Bool reachAsked() { return switchOn(CSE_LOGIC_ENV("CSE_RA3_AI_POWER_REACH_OLD")); }
 
-/// (8CE590, 8A4E80) who used a power leaves the free ones when all have been asked. GGC_RA3_AI_POWER_FREE_OLD=1: at once
-Bool freeTillAsked() { return switchOn(GGC_LOGIC_ENV("GGC_RA3_AI_POWER_FREE_OLD")); }
+/// (8CE590, 8A4E80) who used a power leaves the free ones when all have been asked. CSE_RA3_AI_POWER_FREE_OLD=1: at once
+Bool freeTillAsked() { return switchOn(CSE_LOGIC_ENV("CSE_RA3_AI_POWER_FREE_OLD")); }
 
-/// (8B8CF0, 882760) where a power went is kept clear until its user is free again, and its time from then on. GGC_RA3_AI_POWER_BLOCK_OLD=1: from its use on
-Bool blockTillFree() { return switchOn(GGC_LOGIC_ENV("GGC_RA3_AI_POWER_BLOCK_OLD")); }
+/// (8B8CF0, 882760) where a power went is kept clear until its user is free again, and its time from then on. CSE_RA3_AI_POWER_BLOCK_OLD=1: from its use on
+Bool blockTillFree() { return switchOn(CSE_LOGIC_ENV("CSE_RA3_AI_POWER_BLOCK_OLD")); }
 
 /// (8D2E80's table) what holds a member: what it was sent at for a toggle's sake, a power it carries out
 enum { ERRAND_REPAIR = 4, ERRAND_BACK_OFF = 5, ERRAND_FOR_POWER = 6, ERRAND_USES_POWER = 7 };
@@ -151,11 +151,11 @@ private:
 	Weapon *m_made = nullptr;
 };
 
-/// (725BA0) its class of target, and one of its effects does something to it. GGC_RA3_AI_TAKES_OLD=1: and its RadiusDamageAffects names that side
+/// (725BA0) its class of target, and one of its effects does something to it. CSE_RA3_AI_TAKES_OLD=1: and its RadiusDamageAffects names that side
 Bool takes( const WeaponTemplate *weapon, const Object *owner, const Object *target )
 {
 	const RA3WeaponTemplate *t = RA3WeaponTemplate::cast(weapon);
-	if (t != nullptr && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_TAKES_OLD")))
+	if (t != nullptr && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_AI_TAKES_OLD")))
 		return t->ra3WouldDo(target, owner);
 	return t != nullptr && RA3WeaponSet::antiMaskTakes(t->getAntiMask(), target, t->getForbiddenAntiMask()) && !t->ra3EffectsRefuse(target, owner);
 }
@@ -166,11 +166,11 @@ Bool reaches( const RA3Weapon *weapon, const Object *owner, const Object *target
 	return weapon != nullptr && weapon->ra3ReachesFrom(owner, *owner->getPosition(), target, nullptr, TRUE, nullptr, apart);
 }
 
-/// (813A40; without its riders 711A10) one of its weapons does. GGC_RA3_AI_REACH_OLD=1: any in range, whether it takes such a target or not,
+/// (813A40; without its riders 711A10) one of its weapons does. CSE_RA3_AI_REACH_OLD=1: any in range, whether it takes such a target or not,
 /// and no rider asked
 Bool aWeaponReaches( const Object *owner, const Object *target, Bool riders = TRUE )
 {
-	if (switchOn(GGC_LOGIC_ENV("GGC_RA3_AI_REACH_OLD")))
+	if (switchOn(CSE_LOGIC_ENV("CSE_RA3_AI_REACH_OLD")))
 		return RA3WeaponReach::ofAny(owner, target, riders);
 	for (Int slot = 0; slot < owner->getWeaponSlotCount(); ++slot)
 	{
@@ -181,11 +181,11 @@ Bool aWeaponReaches( const Object *owner, const Object *target, Bool riders = TR
 	return FALSE;
 }
 
-/// (7141F0) the widest of all its effects, a warhead's among them. GGC_RA3_AI_TOGGLE_WIDTH_OLD=1: its first damage's alone (a weapon that only
+/// (7141F0) the widest of all its effects, a warhead's among them. CSE_RA3_AI_TOGGLE_WIDTH_OLD=1: its first damage's alone (a weapon that only
 /// paralyzes: none)
 Real widthOf( const RA3WeaponTemplate &weapon, const Object *owner )
 {
-	if (!switchOn(GGC_LOGIC_ENV("GGC_RA3_AI_TOGGLE_WIDTH_OLD")))
+	if (!switchOn(CSE_LOGIC_ENV("CSE_RA3_AI_TOGGLE_WIDTH_OLD")))
 		return std::max(weapon.getPrimaryDamageRadius(WeaponBonus()), weapon.getSecondaryDamageRadius(WeaponBonus()));
 	Real widest = 0.0f;
 	for (const RA3WeaponEffectNugget *effect : weapon.getNuggets())
@@ -239,7 +239,7 @@ template <class Module> const Module *moduleOf( const Object *o )
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::togglesAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_TOGGLES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_TOGGLES_OLD");
 	return teamMovesAsOriginal() && !(old != nullptr && old[0] == '1');
 }
 
@@ -660,8 +660,8 @@ Bool RA3AIPlayer::shortRangeServes( const TeamMicro &ms, const Object *unit, con
 		return FALSE;
 	const StateWeapon weapon(unit, state.weapon);
 	// (89A280, 725950, E1) ToggleRangeHysteresis, negative while the other state is on: only its square is used, added to the distance's, so it
-	// makes the reach shorter in both states (the original's error, kept). GGC_RA3_AI_TOGGLE_HYSTERESIS_OLD=1: not asked
-	const Real apart = switchOn(GGC_LOGIC_ENV("GGC_RA3_AI_TOGGLE_HYSTERESIS_OLD")) ? state.hysteresis : 0.0f;
+	// makes the reach shorter in both states (the original's error, kept). CSE_RA3_AI_TOGGLE_HYSTERESIS_OLD=1: not asked
+	const Real apart = switchOn(CSE_LOGIC_ENV("CSE_RA3_AI_TOGGLE_HYSTERESIS_OLD")) ? state.hysteresis : 0.0f;
 	if (!state.forcesTarget)
 	{
 		const Object *target = targetIn(ms, unit);
@@ -702,7 +702,7 @@ Bool RA3AIPlayer::strikesEnough( const TeamMicro &ms, const Object *unit, const 
 		value -= worth(unit);
 	if (state.affectsFriendlies)
 	{
-		const Bool friends112 = switchOn(GGC_LOGIC_ENV("GGC_RA3_AI_AREA_FRIENDS_OLD"));
+		const Bool friends112 = switchOn(CSE_LOGIC_ENV("CSE_RA3_AI_AREA_FRIENDS_OLD"));
 		for (const Seen &s : m_seen)
 			if ((s.relation == 8 || s.relation == 1) && (s.obj != unit || state.affectsSelf) && !RA3GameObjectTemplate::of(s.obj->getTemplate()).hasKindOfBit(husk) &&
 			    (!friends112 || (!s.obj->isOffMap() && RA3AI::isAbout(s.obj))) && struck(s.obj))
@@ -823,7 +823,7 @@ Int RA3AIPlayer::toggleSays( Team &team, Object *unit, const RA3AI::AbilityDef &
 		case RA3AI::TH_ONE_PER_TARGET:
 			return target != nullptr && !others(RA3AI::TH_ONE_PER_TARGET) && fighting() >= other.otherAttackers ? 1 : 0;
 		case RA3AI::TH_DEFENSE_PROTECT_OTHERS:
-			if (ms.state == 1 && switchOn(GGC_LOGIC_ENV("GGC_RA3_AI_PROTECT_RETREAT_OLD")))
+			if (ms.state == 1 && switchOn(CSE_LOGIC_ENV("CSE_RA3_AI_PROTECT_RETREAT_OLD")))
 				return 2;	// (899740, E2: 899755 mov eax, 2 while retreating)
 			return protects() ? 1 : 0;
 		case RA3AI::TH_DEFENSE_SELF_ONLY:
@@ -863,7 +863,7 @@ Int RA3AIPlayer::toggleSays( Team &team, Object *unit, const RA3AI::AbilityDef &
 		case RA3AI::TH_ONE_PER_TARGET:
 			return target == nullptr ? 2 : others(RA3AI::TH_ONE_PER_TARGET) ? 1 : fighting() >= now.otherAttackers ? 0 : 2;
 		case RA3AI::TH_DEFENSE_PROTECT_OTHERS:
-			if (ms.state == 1 && switchOn(GGC_LOGIC_ENV("GGC_RA3_AI_PROTECT_RETREAT_OLD")))
+			if (ms.state == 1 && switchOn(CSE_LOGIC_ENV("CSE_RA3_AI_PROTECT_RETREAT_OLD")))
 				return 0;	// (899880, E2: 899895 xor eax, eax stays on while retreating)
 			return protects() ? 0 : 1;
 		case RA3AI::TH_DEFENSE_SELF_ONLY:

@@ -1,6 +1,6 @@
 # ai_transfer_teams: a computer player's two teams (854EF0, 854FDC, 8B0550) and the four actions that move things between
 # them (838820, 850BD0, 850C10): UNIT_AI_TRANSFER, TEAM_AI_TRANSFER, UNIT_AI_TRANSFER_ALL, SKIRMISH_AI_TRANSFER_ALL.
-# "Recruitable" is being in defaultSkirmishTeam<Player>. GGC_RA3_AI_TEAM_OLD=1: a list beside the teams, no structures.
+# "Recruitable" is being in defaultSkirmishTeam<Player>. CSE_RA3_AI_TEAM_OLD=1: a list beside the teams, no structures.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -17,9 +17,9 @@ faction: Allies Soviet
 3: campaign5 name_unit s_pp Unit_SPlant
 3: campaign5 ai_init_campaign @enemy 1 SovietBalanced
 # made in the default team: the computer's from the start
-4: ifr4new GGC_RA3_AI_TEAM_OLD expect campaign5 ai_recruitable_unit:s_unit1 = 1
-4: ifr4new GGC_RA3_AI_TEAM_OLD expect campaign5 ai_recruitable_unit:s_pp = 1
-4: ifr4old GGC_RA3_AI_TEAM_OLD expect campaign5 ai_recruitable_unit:s_unit1 = 0
+4: ifr4new CSE_RA3_AI_TEAM_OLD expect campaign5 ai_recruitable_unit:s_unit1 = 1
+4: ifr4new CSE_RA3_AI_TEAM_OLD expect campaign5 ai_recruitable_unit:s_pp = 1
+4: ifr4old CSE_RA3_AI_TEAM_OLD expect campaign5 ai_recruitable_unit:s_unit1 = 0
 # all to the scripts, the structure too
 5: campaign5 act SKIRMISH_AI_TRANSFER_ALL @enemy 0
 5: expect campaign5 ai_recruitable_unit:s_unit1 = 0
@@ -31,15 +31,15 @@ faction: Allies Soviet
 6: campaign5 act UNIT_AI_TRANSFER Unit_SPlant 1
 6: expect campaign5 ai_recruitable_unit:s_unit1 = 1
 6: expect campaign5 ai_recruitable_unit:s_unit2 = 0
-6: ifr4new GGC_RA3_AI_TEAM_OLD expect campaign5 ai_recruitable_unit:s_pp = 1
-6: ifr4old GGC_RA3_AI_TEAM_OLD expect campaign5 ai_recruitable_unit:s_pp = 0
+6: ifr4new CSE_RA3_AI_TEAM_OLD expect campaign5 ai_recruitable_unit:s_pp = 1
+6: ifr4old CSE_RA3_AI_TEAM_OLD expect campaign5 ai_recruitable_unit:s_pp = 0
 7: campaign5 act UNIT_AI_TRANSFER Unit_SUnit1 0
 7: expect campaign5 ai_recruitable_unit:s_unit1 = 0
 # (583AB0 with 880E00) the AI starts with either value
-8: ifr4new GGC_RA3_AI_TEAM_OLD expect campaign5 ai_build_started = 0
+8: ifr4new CSE_RA3_AI_TEAM_OLD expect campaign5 ai_build_started = 0
 8: campaign5 act UNIT_AI_TRANSFER_ALL @enemy 0
-8: ifr4new GGC_RA3_AI_TEAM_OLD expect campaign5 ai_build_started = 1
-8: ifr4old GGC_RA3_AI_TEAM_OLD expect campaign5 ai_build_started = 0
+8: ifr4new CSE_RA3_AI_TEAM_OLD expect campaign5 ai_build_started = 1
+8: ifr4old CSE_RA3_AI_TEAM_OLD expect campaign5 ai_build_started = 0
 9: campaign5 act UNIT_AI_TRANSFER_ALL @enemy 1
 9: expect campaign5 ai_recruitable_unit:s_unit1 = 1
 9: expect campaign5 ai_recruitable_unit:s_unit2 = 1

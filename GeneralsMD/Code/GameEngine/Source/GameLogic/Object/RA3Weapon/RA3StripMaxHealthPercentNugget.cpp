@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3StripMaxHealthPercentNugget.h"
 
 #include "Common/GlobalData.h"
@@ -72,7 +72,7 @@ void RA3StripMaxHealthPercentNugget::strikeObject(const RA3WeaponHitContext &hit
 
 void RA3StripMaxHealthPercentNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
-	const Bool areaAntiOld = GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD") && GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD")[0] == '1';
+	const Bool areaAntiOld = CSE_LOGIC_ENV("CSE_RA3_AREAANTI_OLD") && CSE_LOGIC_ENV("CSE_RA3_AREAANTI_OLD")[0] == '1';
 	const Bool byAnti = !areaAntiOld && hit.weapon  && TheGlobalData->m_ra3Only;
 	// the target alone (it has no radius), by the original's ways
 	RA3DamageWays ways;

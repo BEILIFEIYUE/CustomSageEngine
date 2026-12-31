@@ -1,5 +1,5 @@
 #version 450
-// The scene's grade (OpenCNC, R10.5): bloom, one direction of Red Alert 3's 11-tap
+// The scene's grade (CustomSageEngine, R10.5): bloom, one direction of Red Alert 3's 11-tap
 // Gaussian blur (binomial weights 1 9 36 84 126 | 126 84 36 9 1, five bilinear samples).
 layout(location = 0) in vec2 vUv;
 layout(location = 0) out vec4 outColor;

@@ -3,7 +3,7 @@
 # object). At once, where it stands and facing as it does; its share of health goes with it; the new one shows UNPACKING for
 # NewObjectUnpackTime (5 s), and with DisabledDuringUnpack does nothing meanwhile (TEMPORARILY_BUSY: the MCV out of a yard).
 # A place with no room: nothing happens (5F139D, 5DD15E). The surveyor's outpost has no such time: it is built up for its
-# own UnpackTime (30 s). GGC_CC3_REPLACESELF_OLD=1: none of it, as before.
+# own UnpackTime (30 s). CSE_CC3_REPLACESELF_OLD=1: none of it, as before.
 timebase: 15
 0: anchor at 1200 1000
 0: reveal
@@ -17,27 +17,27 @@ timebase: 15
 20: d ability CC3_SpecialPower_GrantUnpackUpgrade
 20: r ability CC3_SpecialPower_GrantUnpackUpgrade
 20: s ability CC3_SpecialPower_GrantUnpackUpgrade
-25: ifr4old GGC_CC3_REPLACESELF_OLD expect c alive
-30: ifr4new GGC_CC3_REPLACESELF_OLD expect c gone
-30: ifr4new GGC_CC3_REPLACESELF_OLD expect r gone
-30: ifr4new GGC_CC3_REPLACESELF_OLD expect s gone
+25: ifr4old CSE_CC3_REPLACESELF_OLD expect c alive
+30: ifr4new CSE_CC3_REPLACESELF_OLD expect c gone
+30: ifr4new CSE_CC3_REPLACESELF_OLD expect r gone
+30: ifr4new CSE_CC3_REPLACESELF_OLD expect s gone
 30: expect d alive
-30: ifr4new GGC_CC3_REPLACESELF_OLD find y CC3_GDIConstructionYard at 1200 1000
-30: ifr4new GGC_CC3_REPLACESELF_OLD find b CC3_GDIBattleBase at 800 1000
-30: ifr4new GGC_CC3_REPLACESELF_OLD find o CC3_GDIMiniMCVOutpost at 1200 600
-31: ifr4new GGC_CC3_REPLACESELF_OLD expect y distance at 1200 1000 < 1
-31: ifr4new GGC_CC3_REPLACESELF_OLD expect y condition UNPACKING
-31: ifr4new GGC_CC3_REPLACESELF_OLD expect y healthpct > 49
-31: ifr4new GGC_CC3_REPLACESELF_OLD expect y healthpct < 51
-31: ifr4new GGC_CC3_REPLACESELF_OLD expect b distance at 800 1000 < 1
-31: ifr4new GGC_CC3_REPLACESELF_OLD expect o status UNDER_CONSTRUCTION
-120: ifr4new GGC_CC3_REPLACESELF_OLD expect y nocondition UNPACKING
-120: ifr4new GGC_CC3_REPLACESELF_OLD y ability CC3_SpecialPower_GrantPackUpgrade
-130: ifr4new GGC_CC3_REPLACESELF_OLD expect y gone
-130: ifr4new GGC_CC3_REPLACESELF_OLD find c2 CC3_GDIMCV at 1200 1000
-131: ifr4new GGC_CC3_REPLACESELF_OLD expect c2 distance at 1200 1000 < 1
-131: ifr4new GGC_CC3_REPLACESELF_OLD c2 move at 1000 1000
-160: ifr4new GGC_CC3_REPLACESELF_OLD expect c2 distance at 1200 1000 < 1
-400: ifr4new GGC_CC3_REPLACESELF_OLD expect c2 distance at 1000 1000 < 40
-520: ifr4new GGC_CC3_REPLACESELF_OLD expect o nostatus UNDER_CONSTRUCTION
+30: ifr4new CSE_CC3_REPLACESELF_OLD find y CC3_GDIConstructionYard at 1200 1000
+30: ifr4new CSE_CC3_REPLACESELF_OLD find b CC3_GDIBattleBase at 800 1000
+30: ifr4new CSE_CC3_REPLACESELF_OLD find o CC3_GDIMiniMCVOutpost at 1200 600
+31: ifr4new CSE_CC3_REPLACESELF_OLD expect y distance at 1200 1000 < 1
+31: ifr4new CSE_CC3_REPLACESELF_OLD expect y condition UNPACKING
+31: ifr4new CSE_CC3_REPLACESELF_OLD expect y healthpct > 49
+31: ifr4new CSE_CC3_REPLACESELF_OLD expect y healthpct < 51
+31: ifr4new CSE_CC3_REPLACESELF_OLD expect b distance at 800 1000 < 1
+31: ifr4new CSE_CC3_REPLACESELF_OLD expect o status UNDER_CONSTRUCTION
+120: ifr4new CSE_CC3_REPLACESELF_OLD expect y nocondition UNPACKING
+120: ifr4new CSE_CC3_REPLACESELF_OLD y ability CC3_SpecialPower_GrantPackUpgrade
+130: ifr4new CSE_CC3_REPLACESELF_OLD expect y gone
+130: ifr4new CSE_CC3_REPLACESELF_OLD find c2 CC3_GDIMCV at 1200 1000
+131: ifr4new CSE_CC3_REPLACESELF_OLD expect c2 distance at 1200 1000 < 1
+131: ifr4new CSE_CC3_REPLACESELF_OLD c2 move at 1000 1000
+160: ifr4new CSE_CC3_REPLACESELF_OLD expect c2 distance at 1200 1000 < 1
+400: ifr4new CSE_CC3_REPLACESELF_OLD expect c2 distance at 1000 1000 < 40
+520: ifr4new CSE_CC3_REPLACESELF_OLD expect o nostatus UNDER_CONSTRUCTION
 530: quit

@@ -29,16 +29,16 @@ messages: on
 320: find sv SovietSurveyor near sw 0 0
 every 60: report am sv
 # the Allied miner: new: not toward the rally point; before: at it (logic 350)
-330: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect am distance at 1470.5 1940.5 > 100
-340: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect am distance at 1470.5 1940.5 > 100
-348: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect am distance at 1470.5 1940.5 > 100
-348: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect am distance at 1470.5 1940.5 < 4
+330: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD expect am distance at 1470.5 1940.5 > 100
+340: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD expect am distance at 1470.5 1940.5 > 100
+348: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD expect am distance at 1470.5 1940.5 > 100
+348: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_RALLY_OFFSET40_OLD expect am distance at 1470.5 1940.5 < 4
 600: expect am cargo = 250   # it got to the ore either way (no refinery here: it waits loaded)
 # the Surveyor: its exit path's end
 # (the exit package 2, MR-1 a, E44 11-24) the original's end now ((80, 0) 40 out, 691500's snap: (1221, 1721); t22b's war factory
-# 980 gives its miner (5241, 1561) so, E3; the coordinator 11-24, the user's 11-22 leave); GGC_RA3_RALLY_OFFSET40_OLD=1: the old end
-420: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect sv distance at 1200.5 1720.5 < 2
-600: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect sv distance at 1200.5 1720.5 < 2
-420: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect sv distance at 1221 1721 < 2
-600: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect sv distance at 1221 1721 < 2
+# 980 gives its miner (5241, 1561) so, E3; the coordinator 11-24, the user's 11-22 leave); CSE_RA3_RALLY_OFFSET40_OLD=1: the old end
+420: ifr4old CSE_RA3_RALLY_OFFSET40_OLD expect sv distance at 1200.5 1720.5 < 2
+600: ifr4old CSE_RA3_RALLY_OFFSET40_OLD expect sv distance at 1200.5 1720.5 < 2
+420: ifr4new CSE_RA3_RALLY_OFFSET40_OLD expect sv distance at 1221 1721 < 2
+600: ifr4new CSE_RA3_RALLY_OFFSET40_OLD expect sv distance at 1221 1721 < 2
 700: quit

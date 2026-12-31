@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3AIStrategy.cpp -- OpenCNC (R8.5): Red Alert 3's skirmish AI, its strategy: the strategic states' operations, their
+// RA3AIStrategy.cpp -- CustomSageEngine (R8.5): Red Alert 3's skirmish AI, its strategy: the strategic states' operations, their
 // teams and tactics.
 //
 //   - An operation: a strategic state that is on, against a target its target heuristics find (AITargetingHeuristic;
@@ -97,8 +97,8 @@
 #include <cmath>
 #include <map>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
-#include "Common/OpenCNCRules.h"	// (e16_ai) rules 4
-#include "Common/LogicSwitch.h"	// (e16_ai) GGC_LOGIC_ENV
+#include "Common/CustomSageRules.h"	// (e16_ai) rules 4
+#include "Common/LogicSwitch.h"	// (e16_ai) CSE_LOGIC_ENV
 #include "Common/SageGame.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (e16_ai) IMMOBILE / IMMOBILE_ALLOW_ROTATE
 #include "GameLogic/RA3Pathfinder.h"	// (rules 4, E148 12-04: RA3Pathfinder::ra3Rules4Game)
@@ -566,7 +566,7 @@ void RA3AIPlayer::findTargets( const RA3AI::TargetDef &def, std::vector<Object *
 			if (ra3Kinds ? !def.vitalRA3.allOf(o->getTemplate()) || def.forbiddenRA3.anyOf(o->getTemplate())
 			             : (ra3New && def.impossible) || !o->getTemplate()->isKindOfMulti(def.vital, def.forbidden))
 				continue;
-			// (rules 4, E132 12-01, AIK-3; GGC_RA3_AI_STATUSNAMES_OLD) by Red Alert 3's numbers for an object with Red Alert 3's statuses
+			// (rules 4, E132 12-01, AIK-3; CSE_RA3_AI_STATUSNAMES_OLD) by Red Alert 3's numbers for an object with Red Alert 3's statuses
 			// (UNATTACKABLE, UNDER_IRON_CURTAIN, SUBMERGED, ATTACHED among the data's); else the engine's, as before (RA3AIData.cpp)
 			if (!RA3AI::targetStatusesTake(def, o))
 				continue;
@@ -843,10 +843,10 @@ void RA3AIPlayer::endOperation( size_t i, Bool home )
 	m_ops.erase(m_ops.begin() + i);
 }
 
-/// GGC_RA3_AI_HUNT_OLD=1, and the other games: a unit is told to hunt, a command 1.12 has not got; a team of the scripts', to attack
+/// CSE_RA3_AI_HUNT_OLD=1, and the other games: a unit is told to hunt, a command 1.12 has not got; a team of the scripts', to attack
 Bool RA3AIPlayer::huntsAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_HUNT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_HUNT_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -1228,9 +1228,9 @@ void RA3AIPlayer::updateStrategy()
 			if (!def.recruitInCombat && u->getAI()->isAttacking())
 				continue;
 			// (rules 4, E148 12-04, GOA-1 release list: 7F8470 / 83D870 / 83FE10 take no HELD unit) not one just out of its factory
-			// (JustBuiltTime). GGC_RA3_JUSTBUILT_HELD_OLD=1: as before
+			// (JustBuiltTime). CSE_RA3_JUSTBUILT_HELD_OLD=1: as before
 			if (u->isDisabledByType(DISABLED_HELD) && RA3Pathfinder::ra3Rules4Game() &&
-				!(GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD") && GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD")[0] == '1'))
+				!(CSE_LOGIC_ENV("CSE_RA3_JUSTBUILT_HELD_OLD") && CSE_LOGIC_ENV("CSE_RA3_JUSTBUILT_HELD_OLD")[0] == '1'))
 				continue;
 			const Int e = createdAs(def, u);
 			if (e >= 0)
@@ -1437,7 +1437,7 @@ Bool RA3AIPlayer::boardLifted( Operation &op )
 		if (now == op.liftSince || p->getAI()->isIdle())
 		{
 			// (rules 4, the AI timing package) the boarding through the list as every AI order (the AI timing continuation,
-			// t33c-new: the original's loading is 501 + 528 -> cmd 61 in the next frame); GGC_RA3_AI_BOARDNOW_OLD=1: at once,
+			// t33c-new: the original's loading is 501 + 528 -> cmd 61 in the next frame); CSE_RA3_AI_BOARDNOW_OLD=1: at once,
 			// as 3515d0a7c (for R33-12 3-2-4's exception, AIHuntTactic 8C8E60 -> 571F60 cmd 69, which the trace never shows)
 			const RA3Orders::AIOrderNow boardNow(RA3Orders::aiBoardNowOld());
 			RA3Orders::aiEnter(p->getAI(), RA3Orders::ORIGIN_AI_PLAYER, room, CMD_FROM_AI);

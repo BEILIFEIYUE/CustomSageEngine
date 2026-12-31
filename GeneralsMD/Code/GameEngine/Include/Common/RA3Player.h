@@ -107,7 +107,7 @@ public:
 	void removeRadarProducer( ObjectID id );										///< 84A580
 	static Bool radarProducersOn();
 	/// (849220, 8493A0, E1) his money in the tally as it goes and comes: what he pays counts as spent, a production cancelled takes that off again
-	/// (the kind 9), any other income counts as earned. Not so a sale, a script's money and the start's. GGC_RA3_SPENT_WHEN_PAID_OLD=1, and the
+	/// (the kind 9), any other income counts as earned. Not so a sale, a script's money and the start's. CSE_RA3_SPENT_WHEN_PAID_OLD=1, and the
 	/// other games: only the money moves, and a building's price counts as spent when it is complete
 	static Bool countsWhenPaid();
 	static UnsignedInt pay( Player *player, UnsignedInt money, Bool playSound = TRUE );		///< what he paid
@@ -185,14 +185,14 @@ public:
 
 	/// (83D720, 852670) whom others of his may take units from, and who gets what an ally leaves him
 	Team *getSpareTeam() const;
-	/// (83B300) the team that gets what he is given, takes, or has made for him: that one. GGC_RA3_GIVEN_TEAM_OLD=1, and the Tiberium games: his default one
+	/// (83B300) the team that gets what he is given, takes, or has made for him: that one. CSE_RA3_GIVEN_TEAM_OLD=1, and the Tiberium games: his default one
 	static Team *givenTeam( const Player *player );
 	/// (84A940) whether he stands so to the other: to the team that one gets things in; but once a script has set how he stands to any team at all, to one
 	/// or another of the other's teams (so he can be an ally and an enemy at once). (The original works it out as a relation is set, not as it is asked)
 	Bool standsTo( Player *other, Relationship what ) const;
 	/// (7C0650, 7AF3C0) ... what an object of his has made by an object creation list: his computer's own team if the object is of it
 	static Team *madeTeam( const Object *maker );
-	/// (73E390 with 6DE1E0) what a factory makes joins the factory's own team. GGC_RA3_MAKER_TEAM_OLD=1: its player's default one
+	/// (73E390 with 6DE1E0) what a factory makes joins the factory's own team. CSE_RA3_MAKER_TEAM_OLD=1: its player's default one
 	static Team *factoryTeam( const Object *factory );
 	Team *getScriptTeam() const;		///< "team<Name>": the map scripts' (a computer player's default team is its AI's)
 
@@ -213,7 +213,7 @@ public:
 	void addRA3Threat(Real amount);
 	void setRA3Threat(Real threat);
 	ObjectID getRA3SpellBook() const;
-	/// OpenCNC (Red Alert 3, R6.9 (2)): a spy's radar freeze on him (counted: while any lasts he has no radar)
+	/// CustomSageEngine (Red Alert 3, R6.9 (2)): a spy's radar freeze on him (counted: while any lasts he has no radar)
 	void freezeRA3Radar(Bool on) { m_ra3RadarFrozen += on ? 1 : (m_ra3RadarFrozen > 0 ? -1 : 0); }
 	/// (6EB030, 7C9890, 839170 with 12) from's enemies and the neutral players: their radars jammed there, or stopped, to that frame
 	static void jamRA3Radar(const Player *from, UnsignedInt until, const Coord3D &at, Real radius);
@@ -240,19 +240,19 @@ public:
 	Real getRA3RedAlertModifier(Int attribute) const;
 	Real getRA3ProductionCostScale() const;
 	Real getRA3ProductionBonus(Int which) const;
-	/// OpenCNC (Red Alert 3, R8.2): what the ore his miners bring is multiplied by (a skirmish AI's ResourceMultiplierCheat;
+	/// CustomSageEngine (Red Alert 3, R8.2): what the ore his miners bring is multiplied by (a skirmish AI's ResourceMultiplierCheat;
 	/// 1 otherwise). Not saved: his AI sets it again (RA3AIPlayer)
 	Real getRA3IncomeMultiplier() const { return m_ra3IncomeMultiplier; }
 	void setRA3IncomeMultiplier(Real m) { m_ra3IncomeMultiplier = m; }
-	/// OpenCNC (rules 4, E83 / Phase 1B-3; 83B0C0, E1 + E2) the player's low-power build/unpack speed rate
+	/// CustomSageEngine (rules 4, E83 / Phase 1B-3; 83B0C0, E1 + E2) the player's low-power build/unpack speed rate
 	Real ra3PowerRate() const;
-	/// OpenCNC (rules 4, Phase 1C GLOBAL_SETTINGS_1C: ResourceSettings 0x841590, SkirmishSettings 0x7DF870 / 0x79DCC0, E1 + E2)
+	/// CustomSageEngine (rules 4, Phase 1C GLOBAL_SETTINGS_1C: ResourceSettings 0x841590, SkirmishSettings 0x7DF870 / 0x79DCC0, E1 + E2)
 	Bool isRA3ShareResources() const { return m_ra3ShareResources; }
 	void setRA3ShareResources(Bool on) { m_ra3ShareResources = on; }
 	Int getRA3HandicapPercent() const { return m_ra3HandicapPercent; }
 	void setRA3HandicapPercent(Int pct) { m_ra3HandicapPercent = pct; }
 	Bool mayBuildBy( const Player *owner ) const;				///< 4E4120: whether that player's build areas are his to build in
-	static Bool pausePersonalityOn();									///< GGC_RA3_PAUSE_PERSONALITY_OLD
+	static Bool pausePersonalityOn();									///< CSE_RA3_PAUSE_PERSONALITY_OLD
 	Bool hasRA3ScoutedPlayer( Int playerIndex ) const;					///< 0x838F40 (+0x1348)
 	void setRA3ScoutedPlayer( Int playerIndex );						///< 0x838F50 (+0x1348)
 	static UnicodeString ra3PersonalityUIName( const Player *player );	///< 0x880C40 Rec_orHero
@@ -264,17 +264,17 @@ public:
 	Int m_nextSignal = 0;
 	void openBuildAreas( UnsignedInt owners, Bool open );		///< 83C170, a script's: those players' (a bit each)
 
-	/// OpenCNC (rules 4, E219 12-08, 10'-d POWERDOWN_ALL: R47T-14, E3; 845320 -> 841E40, E1) a Tesla coil's notify tail powers the player's
+	/// CustomSageEngine (rules 4, E219 12-08, 10'-d POWERDOWN_ALL: R47T-14, E3; 845320 -> 841E40, E1) a Tesla coil's notify tail powers the player's
 	/// objects down again (the low-power callback on each); Red Alert 3, rules 4 only (else nothing)
 	static void switchPowerOf( Object *building );		///< its player turns it off, or on again (0x850350)
 	static void turnPowerOf( Object *building, Bool off );		///< (7C2E80)
 	void ra3PowerDownAll();
 
 	/**
-	    OpenCNC (rules 4, GD-1; IDA 4D7D70 -> 83B740, E2; the user 11-28 20:23 from the original) GameDependency's "does the player
+	    CustomSageEngine (rules 4, GD-1; IDA 4D7D70 -> 83B740, E2; the user 11-28 20:23 from the original) GameDependency's "does the player
 	    have it" (RequiredObject: the objects' prerequisites, the upgrades' and the abilities' RA3RequiredObjects): each template's
 	    count on its own (83B740 is asked once for each), of the player's objects equivalent to it (7E43F0: isEquivalentTo) that
-	    count (ra3DepCounts). GGC_RA3_DEP_HASOBJ_OLD=1 (or not rules 4: ra3DepHasObjOn): countObjectsByThingTemplate with
+	    count (ra3DepCounts). CSE_RA3_DEP_HASOBJ_OLD=1 (or not rules 4: ra3DepHasObjOn): countObjectsByThingTemplate with
 	    oldIgnoreDead / oldIgnoreUnderConstruction, as before
 	*/
 	void ra3DepCountObjects( Int numTmplates, const ThingTemplate* const * things, Int *counts, Bool oldIgnoreDead, Bool oldIgnoreUnderConstruction, Bool orSwitchedOff = FALSE ) const;
@@ -285,11 +285,11 @@ public:
 	/// out of the world (55), not disabled by EMP (+0x26C bit 2, E0), not USER_PARALYZED (145; ours the PARALYZED disable too)
 	static Bool ra3DepCounts( const Object *obj, Bool orSwitchedOff = FALSE );		///< orSwitchedOff: its power is not asked
 
-	/// OpenCNC (Phase 1B-3, GGC_RA3_INFILTRATE_HELPER_OLD: 8503C0 / 849150 / 83B0C0, E1 + E2) the objects that hold his power off (+0x20 list)
+	/// CustomSageEngine (Phase 1B-3, CSE_RA3_INFILTRATE_HELPER_OLD: 8503C0 / 849150 / 83B0C0, E1 + E2) the objects that hold his power off (+0x20 list)
 	void addEnergyDisabler( UnsignedInt id );
 	void removeEnergyDisabler( UnsignedInt id );
 
-	/// OpenCNC (rules 4, Phase 1C GLOBAL_SETTINGS_1C: ResourceSettings SharedMoneyTransactionCategories, 0x8493A0 / 0x841590, E1 + E2)
+	/// CustomSageEngine (rules 4, Phase 1C GLOBAL_SETTINGS_1C: ResourceSettings SharedMoneyTransactionCategories, 0x8493A0 / 0x841590, E1 + E2)
 	void depositRA3Category(UnsignedInt amountToDeposit, Int category, Bool playSound = TRUE, Bool trackIncome = TRUE);
 	/// (8493A0, 841250) an income of a category (MoneyTransactionCategory), before what multiplies it; what he got himself
 	UnsignedInt earn(UnsignedInt worth, Int category, Bool playSound = TRUE, Bool trackIncome = TRUE);
@@ -299,10 +299,10 @@ public:
 	/// (8493A0: +4, +8; 8523D0) how much of an income there is room for under his cap: a script's, else his PlayerTemplate's MoneyCap
 	UnsignedInt underMoneyCap(UnsignedInt income) const;
 
-	/// OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: R50C-4, 8493A0 E1) an amount with a fraction (a miner's step x its rate): the whole
+	/// CustomSageEngine (rules 4, E234 12-12, P1 REFINE_STEP: R50C-4, 8493A0 E1) an amount with a fraction (a miner's step x its rate): the whole
 	/// of it with the fraction kept from before; the new fraction kept for the next (floor). Only the refinery's step payment uses it
 	UnsignedInt ra3Whole( Real amount );
-	/// OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 AI_CHEAT_ALLINCOME: R51-57 = R51E-45 / -47, E2) while one lives, deposits are
+	/// CustomSageEngine (rules 4, E259 12-14, the fourth cycle's no. 9 AI_CHEAT_ALLINCOME: R51-57 = R51E-45 / -47, E2) while one lives, deposits are
 	/// not multiplied by the player's AI cheat (the original's 841250 leaves out the transaction types 1 STARTING_CASH, 7 CASH_CHEAT, 20
 	/// SCRIPTED_MONEY_ACTION; ours: the scenarios' and the scripts' money; and the harvesters' pay, whose rate has the cheat already:
 	/// SupplyCenterDockUpdate). The starting cash is put in before the AI's start sets its cheat (still 1 then)
@@ -365,7 +365,7 @@ private:
 
 	RA3PlayerTechManager *m_ra3PlayerTechManager;	///< Standalone RA3 / Uprising PlayerTechManager (nullptr in ZH)
 	RA3RedAlertManager *m_ra3RedAlertManager;	///< Standalone RA3 / Uprising RedAlertManager (nullptr in ZH)
-	Int										m_ra3RadarFrozen;				///< (SAVE) OpenCNC (Red Alert 3, R6.9): freezeRA3Radar
+	Int										m_ra3RadarFrozen;				///< (SAVE) CustomSageEngine (Red Alert 3, R6.9): freezeRA3Radar
 	struct RadarJam { UnsignedInt until; Real x, y, radius; };
 	Bool ra3RadarJammed() const;
 	void ra3RadarEdge(Bool had);					///< (7D31AE) the radar's sound, if it has come or gone
@@ -378,11 +378,11 @@ private:
 	struct Income { UnsignedInt frame; Real amount; };
 	std::vector<Income>		m_ra3Incomes;			///< (SAVE, version 20) getIncomeOfLate
 	void noteIncome( UnsignedInt amount, Int category );
-	Real									m_ra3IncomeMultiplier;	///< OpenCNC (Red Alert 3, R8.2): getRA3IncomeMultiplier
-	Bool									m_ra3ShareResources = FALSE;	///< (SAVE, version 13) OpenCNC (rules 4, Phase 1C: 0x841590)
-	Int										m_ra3HandicapPercent = 0;		///< (SAVE, version 13) OpenCNC (rules 4, Phase 1C: 0x7DF870 / 0x79DCC0)
+	Real									m_ra3IncomeMultiplier;	///< CustomSageEngine (Red Alert 3, R8.2): getRA3IncomeMultiplier
+	Bool									m_ra3ShareResources = FALSE;	///< (SAVE, version 13) CustomSageEngine (rules 4, Phase 1C: 0x841590)
+	Int										m_ra3HandicapPercent = 0;		///< (SAVE, version 13) CustomSageEngine (rules 4, Phase 1C: 0x7DF870 / 0x79DCC0)
 	std::vector<UnsignedInt> m_ra3EnergyDisablers;	///< (SAVE, version 15) addEnergyDisabler
-	Real m_ra3Fraction = 0.0f;						///< (SAVE, version 15) OpenCNC (rules 4, E234 12-12, P1 REFINE_STEP: 8493A0's +16) what ra3Whole kept back
+	Real m_ra3Fraction = 0.0f;						///< (SAVE, version 15) CustomSageEngine (rules 4, E234 12-12, P1 REFINE_STEP: 8493A0's +16) what ra3Whole kept back
 	UnsignedInt m_ra3ClosedAreas = 0;				///< (SAVE, version 21) openBuildAreas: the players whose areas are closed to him
 	Int m_ra3CostBuilt = 0;							///< getRA3Efficiency
 	Int m_ra3CostDestroyed = 0;

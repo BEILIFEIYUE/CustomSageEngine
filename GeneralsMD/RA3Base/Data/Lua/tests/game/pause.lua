@@ -1,4 +1,4 @@
--- tests/game/pause.lua -- OpenCNC (R7.6): the pause menu (hud/pausemenu.lua), as tools/ra3/scenarios/hud_pause.txt
+-- tests/game/pause.lua -- CustomSageEngine (R7.6): the pause menu (hud/pausemenu.lua), as tools/ra3/scenarios/hud_pause.txt
 -- runs it (windowed):
 --   Esc in the game opens it: the game stops (no logic frame goes by), what follows runs on the interface's time;
 --   its buttons RESUME, SETTINGS, LOAD, SAVE, QUIT with the game's strings, SETTINGS, LOAD and SAVE disabled;

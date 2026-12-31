@@ -4,8 +4,8 @@
 # for TimeToTrack (InstantWeaponsOnly: instant weapons' only). STAND-IN: a table of RA3AI's for the two modules (no new pooled
 # class). The Tsunami tank has both (TimeToTrack 2 s, instant only): tt shot by a Guardian tank (its shell: incoming, not
 # tracked as taken), tm by three Peacekeepers (their shotguns: instant, taken). The computer's INVULNERABILITY reads them.
-# GGC_RA3_INFORM_TARGET_OLD=1: as before, nothing kept (0).
-# Expectations: ours (the E132 12-01 calibrations apwc4 / c5 with GGC_DIAG_AITRACK=1: tt told at t 19 of a shell landing t 23..25,
+# CSE_RA3_INFORM_TARGET_OLD=1: as before, nothing kept (0).
+# Expectations: ours (the E132 12-01 calibrations apwc4 / c5 with CSE_DIAG_AITRACK=1: tt told at t 19 of a shell landing t 23..25,
 # landed t 22; again every 30 frames). incoming / tracked <frames>: the sum of those within that many frames.
 # (t: the logic frame; a line's time below is twice that; the scenario's frame 18 is the logic's 20.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
@@ -13,7 +13,7 @@
 # target and never shot. Run on u25: tt is told at 15 and again at 45, each time for three frames, which is when the shell lands; all the old rules: at 12 and 42. So 15 and 45 hold for both.
 players: 2
 faction: Japan Allies
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: anchor at 1400 1900
 0: spawn tt me JapanAntiVehicleVehicleTech1 near start 0 0 facing 0
 0: spawn tm me JapanAntiVehicleVehicleTech1 near start 0 300 facing 0
@@ -24,14 +24,14 @@ faction: Japan Allies
 10: pk#2 attack tm
 10: pk#3 attack tm
 22: expect tt incoming 60 < 1
-30: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
-90: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
-30: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 < 1
-90: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tt incoming 60 < 1
+30: ifr4new CSE_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
+90: ifr4new CSE_RA3_INFORM_TARGET_OLD expect tt incoming 60 > 59
+30: ifr4old CSE_RA3_INFORM_TARGET_OLD expect tt incoming 60 < 1
+90: ifr4old CSE_RA3_INFORM_TARGET_OLD expect tt incoming 60 < 1
 50: expect tt incoming 60 < 1
 50: expect tt tracked 60 < 1
 50: expect tm incoming 60 < 1
-62: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 > 30
-108: ifr4new GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 > 30
-62: ifr4old GGC_RA3_INFORM_TARGET_OLD expect tm tracked 60 < 1
+62: ifr4new CSE_RA3_INFORM_TARGET_OLD expect tm tracked 60 > 30
+108: ifr4new CSE_RA3_INFORM_TARGET_OLD expect tm tracked 60 > 30
+62: ifr4old CSE_RA3_INFORM_TARGET_OLD expect tm tracked 60 < 1
 120: quit

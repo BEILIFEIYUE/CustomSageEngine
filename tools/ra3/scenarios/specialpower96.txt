@@ -3,12 +3,12 @@
 # leaving 96 calls the ability off (7EEA40). One ability a faction: the Allied dog's bark (around itself), Natasha's
 # pilot snipe at a Guardian 700 away (Soviet: she walks to 500 first, then 96 while she aims and fires), Yuriko's
 # psychic blast (Japan); n2, a second Natasha, is given a move 20 frames after her snipe (called off: the tank keeps
-# its pilot). GGC_RA3_SPECIALPOWER96_OLD=1: the units busy (42) as before (S3-3): the same expectations hold; with
-# GGC_RA3_FSM_LOG=1 the units' paths show 7:96 (native) instead of 7:42.
+# its pilot). CSE_RA3_SPECIALPOWER96_OLD=1: the units busy (42) as before (S3-3): the same expectations hold; with
+# CSE_RA3_FSM_LOG=1 the units' paths show 7:96 (native) instead of 7:42.
 # Expectations: OURS, the same as abilities.txt / abilities2.txt / abilitycancel.txt (our runs of these abilities on
 # this map); none from the original's recordings (test10 / test11 have no abilities of these units).
 # (c7 with F10 third, 11-09) "moved" counts only measured units (RA3Game's g_measures): na measured at 5 (line 43
-# failed alike with and without GGC_RA3_SPECIALPOWER96_OLD: a set-up error).
+# failed alike with and without CSE_RA3_SPECIALPOWER96_OLD: a set-up error).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
 timebase: 15
 messages: on

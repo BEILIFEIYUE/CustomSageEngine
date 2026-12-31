@@ -18,7 +18,7 @@ ARGS="-ra3game C:/personal/56134 -ra3lang english -quickstart -nologo -noshellma
 if [ ! -s $OUT/facts.txt ] || [ -n "$BENCH_NEW_FACTS" ]; then
   cat > $JOB <<EOS
 REPO="\$(cd "\$(dirname "\$0")/.." && pwd)"
-RA3_UNIT_REPORT=exit timeout -k 5 90 "\$REPO/build/xmake/GeneralsMD/generalszh.exe" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' $ARGS \\
+RA3_UNIT_REPORT=exit timeout -k 5 90 "\$REPO/build/xmake/GeneralsMD/customsageengine.exe" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' $ARGS \\
   > /dev/null 2> "\$REPO/build/ra3bench/facts.txt"
 EOS
   $HOME/runwin.sh $JOB 120 > /dev/null
@@ -32,7 +32,7 @@ cat > $JOB <<EOS
 REPO="\$(cd "\$(dirname "\$0")/.." && pwd)"
 for u in $QUOTED; do
   [ -f "\$REPO/build/ra3bench/bench_\$u.txt" ] || continue
-  timeout -k 5 60 "\$REPO/build/xmake/GeneralsMD/generalszh.exe" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' $ARGS \\
+  timeout -k 5 60 "\$REPO/build/xmake/GeneralsMD/customsageengine.exe" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' $ARGS \\
     -ra3scenario "C:/personal/GeneralsGameCode/build/ra3bench/bench_\$u.txt" > /dev/null 2> "\$REPO/build/ra3bench/\$u.txt"
 done
 EOS

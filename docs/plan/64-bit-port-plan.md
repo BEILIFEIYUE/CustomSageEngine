@@ -16,7 +16,7 @@
 - **32-bit does not mean "cannot run".** A 32-bit program runs natively on 64-bit Windows
   through WOW64. The earlier build failures were caused by a minimal VS install missing
   ATL/MFC plus network policy — **nothing to do with being 32-bit**. The 32-bit build already
-  produces `generalszh.exe`; only the MFC import libraries were missing.
+  produces `customsageengine.exe`; only the MFC import libraries were missing.
 - **Moving to 64-bit is a large port, not a configuration flip.** Measured hard thresholds
   (all real data from this repository):
   - Inline x86 assembly: **96 sites / 21 files** (MSVC x64 does not support `__asm` at all).
@@ -53,7 +53,7 @@
 > now report what is really implemented (fixed function only, 4 texture stages,
 > no cube/volume textures, no render-target textures), so the engine picks its
 > fallbacks. The stub generator reports 105 of 250 methods with real behaviour.
-> Smoke-test Phase 4 checks all of it pixel by pixel. Next: run `generalszh.exe`
+> Smoke-test Phase 4 checks all of it pixel by pixel. Next: run `customsageengine.exe`
 > against the game data, then lighting, fog and render-to-texture.
 
 > **Update — M1 "first triangle" done (2026-10-16, afternoon).** The backend now
@@ -90,10 +90,10 @@ forwarder and smoke test brings the total to 11 artifacts:**
 
 | Artifact | Size¹ | Notes |
 |---|---|---|
-| `GeneralsMD/generalszh.exe` | 9.9 MB | Main game |
-| `GeneralsMD/WorldBuilderZH.exe` | 11.0 MB | Map editor (MFC) |
+| `GeneralsMD/customsageengine.exe` | 9.9 MB | Main game |
+| `GeneralsMD/WorldBuilder.exe` | 11.0 MB | Map editor (MFC) |
 | `GeneralsMD/guiedit.exe` | 9.9 MB | GUI editor |
-| `GeneralsMD/W3DViewZH.exe` | 2.7 MB | Model viewer (MFC) |
+| `GeneralsMD/W3DView.exe` | 2.7 MB | Model viewer (MFC) |
 | `GeneralsMD/mapcachebuilder.exe` | 9.7 MB | Map cache builder |
 | `GeneralsMD/wdump.exe` | 212 KB | W3D dumper (MFC) |
 | `GeneralsMD/imagepacker.exe` | 307 KB | Texture atlas packer |
@@ -103,7 +103,7 @@ forwarder and smoke test brings the total to 11 artifacts:**
 | `GeneralsMD/z_vk8_smoketest.exe` | 37 KB | **Vulkan end-to-end smoke test** (Phase 0 D3DX-math checks + two 60-frame phases, exit code 0) |
 
 ¹ `RelWithDebInfo` figures. The default script builds `Release`, which gives
-`generalszh.exe` = 7.2 MB (the import table is byte-identical to the `RelWithDebInfo` build;
+`customsageengine.exe` = 7.2 MB (the import table is byte-identical to the `RelWithDebInfo` build;
 only debug info differs).
 
 ### Key conclusion: the Vulkan backend produces real frames; it is no longer a no-op stub
@@ -358,7 +358,7 @@ links without a single line changed.
     object itself fully implements `GetDevice` / `GetLogFont` / `OnLostDevice` / `OnResetDevice`,
     leaving the seam for real text rendering later.
   - This layer is linked by consumers together with `core_vulkanbackend`, so
-    `WorldBuilderZH.exe` no longer depends on `d3dx8.lib`.
+    `WorldBuilder.exe` no longer depends on `d3dx8.lib`.
 - **Current status:** the backend is reachable and produces real frames. `z_vk8_smoketest` passes
   both phases with exit code 0 — Phase 1 drives `vk8_core` directly for 60 presented frames;
   Phase 2 follows the game's exact path `LoadLibrary("D3D8.DLL")` → `Direct3DCreate8` →
@@ -366,7 +366,7 @@ links without a single line changed.
   Vulkan. Measured on this machine's RTX 3060 Laptop (Vulkan 1.4.341), `limits layout: verified`.
 - **Still to be completed:** ① real geometry submission (vertex/index buffers, shaders, pipeline
   creation) and `ID3DXFont::DrawText` glyph rasterisation — currently each frame only clears +
-  presents; ② the 195 D3D8 methods that remain no-op; ③ runtime validation of `generalszh.exe`
+  presents; ② the 195 D3D8 methods that remain no-op; ③ runtime validation of `customsageengine.exe`
   itself.
 - Because the d3d8 runtime is now taken over by our own forwarder, the original "DX9 translation
   layer" risk is eliminated; the remaining risk is concentrated in **Vulkan draw-pipeline
@@ -420,7 +420,7 @@ links without a single line changed.
 2. Phase 2 (inline assembly — mechanical but voluminous)
 3. At this point x64 **should be able to build most .libs / non-rendering exes**
 4. Phase 5 (Vulkan backend; **reachable and producing real frames**, draw pipeline incremental) —
-   unblocks linking `generalszh.exe`
+   unblocks linking `customsageengine.exe`
 5. Phase 3 (pointer audit — can be interleaved in parallel)
 6. Phase 6 (middleware)
 7. Phase 7 / 8 validation and wrap-up
@@ -447,18 +447,18 @@ Default build directory is `build/verify-win64`. Step-by-step usage and troubles
 `scripts/win64/README.md`.
 
 `scripts/win64/env.sh` auto-detects MSVC / Windows SDK / CMake / Ninja and switches `PATH` /
-`INCLUDE` / `LIB` to x64; override with `GGC_MSVC_ROOT`, `GGC_SDK_ROOT`, `GGC_SDK_VER`,
-`GGC_CMAKE`, `GGC_PYTHON`.
+`INCLUDE` / `LIB` to x64; override with `CSE_MSVC_ROOT`, `CSE_SDK_ROOT`, `CSE_SDK_VER`,
+`CSE_CMAKE`, `CSE_PYTHON`.
 
 ### 9.2 Dependency vendoring matrix
 
 | Old location (volatile) | New location (in-repo) | Notes |
 |---|---|---|
-| `%TEMP%\ggc_atlmfc_x64\merged\...\atlmfc` | `Dependencies/x64-toolchain/atlmfc/` | ATL/MFC x64 + **MBCS (ANSI)** libs, 22 MB (178 MB of static Unicode libs removed) |
+| `%TEMP%\cse_atlmfc_x64\merged\...\atlmfc` | `Dependencies/x64-toolchain/atlmfc/` | ATL/MFC x64 + **MBCS (ANSI)** libs, 22 MB (178 MB of static Unicode libs removed) |
 | `%TEMP%\ggcdeps-src\*` | `Dependencies/x64-deps/` | gamespy / min-dx8-sdk / stb / lzhl / zlib / googletest / googlebenchmark, 28 MB |
-| `%TEMP%\ggc_gen_dx8stub.py` | `scripts/win64/gen_dx8stub.py` | D3D8 stub generator (parameterised; its output is checked in) |
-| `%TEMP%\ggc_x64_env.sh`, `ggc_cfg_x64.bat`, `ggc_build_x64.bat` | `scripts/win64/*.sh` | Environment + configure + build + verify |
-| `%TEMP%\ggc_getatl_x64.py` | `scripts/win64/fetch-atlmfc-x64.py` | Recovers the ATL/MFC snapshot from the official VS channel manifest |
+| `%TEMP%\cse_gen_dx8stub.py` | `scripts/win64/gen_dx8stub.py` | D3D8 stub generator (parameterised; its output is checked in) |
+| `%TEMP%\cse_x64_env.sh`, `cse_cfg_x64.bat`, `cse_build_x64.bat` | `scripts/win64/*.sh` | Environment + configure + build + verify |
+| `%TEMP%\cse_getatl_x64.py` | `scripts/win64/fetch-atlmfc-x64.py` | Recovers the ATL/MFC snapshot from the official VS channel manifest |
 | (one-off throwaway probes) | `scripts/win64/vulkan-abi/` + `check-vulkan-abi.sh` | Three-way verification of the hand-written Vulkan declarations: compile-time layout / field-by-field diff against the authoritative Khronos header / write-extent measurement against the real driver |
 
 ### 9.3 Offline dependency mechanism
@@ -522,9 +522,9 @@ what exposed the `CompLibHeader` layout and POSIX path problems.
   (exact match on both the Intel UHD and the NVIDIA RTX 3060)
 - **Vulkan frames:** `z_vk8_smoketest.exe` passes both phases (60 frames each), exit code 0
 
-**Artifact-size note:** under `Release`, `generalszh.exe` is 7.2 MB; the earlier
+**Artifact-size note:** under `Release`, `customsageengine.exe` is 7.2 MB; the earlier
 `build/verify-win64` directory used `RelWithDebInfo`, where the same artifact is 9.9 MB. Their
 **import tables are identical** (28 DLLs, same names, same order); the difference comes only from
 debug info and optimisation settings, and says nothing about port completeness. `Release` is the
-default; override with `GGC_BUILD_TYPE=RelWithDebInfo` (keeps PDBs, useful for locating runtime
+default; override with `CSE_BUILD_TYPE=RelWithDebInfo` (keeps PDBs, useful for locating runtime
 crashes).

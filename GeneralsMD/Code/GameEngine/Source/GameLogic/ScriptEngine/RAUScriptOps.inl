@@ -1,7 +1,7 @@
 // RAUScriptOps.inl -- the script actions only Red Alert 3 Uprising has (ra3ep1_1.0.game; the addresses are its handlers).
 //
 // Included by RA3Scripts.cpp, once, behind RA3ScriptOps.inl, whose helpers it uses. executeSingleRA3Action asks runRauAction
-// for a map of Uprising's. GGC_RAU_SCRIPTS_OLD=1: none of these. EVALUATE_SCRIPT (584) does nothing by itself (0x5BA3B2);
+// for a map of Uprising's. CSE_RAU_SCRIPTS_OLD=1: none of these. EVALUATE_SCRIPT (584) does nothing by itself (0x5BA3B2);
 // advanceSequences looks at it (evaluatesNow, RAUScriptEvents.inl).
 //
 // Not here, for what they do is not known well enough: OVERRIDE_GLOBAL_TERRAIN_HEIGHT (596:

@@ -276,7 +276,7 @@ public:
 typedef std::list<FloatingTextData *> FloatingTextList;
 typedef FloatingTextList::iterator	FloatingTextListIt;
 
-#define DEFAULT_FLOATING_TEXT_TIMEOUT ((Int)(LOGICFRAMES_PER_SECOND/3))	// OpenCNC (R11.5 (6)): was an enum
+#define DEFAULT_FLOATING_TEXT_TIMEOUT ((Int)(LOGICFRAMES_PER_SECOND/3))	// CustomSageEngine (R11.5 (6)): was an enum
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -386,7 +386,7 @@ public:  // ********************************************************************
 	void freeMessageResources();				///< free resources for the ui messages
 	void freeCustomUiResources();				///< free resources for custom ui elements
 	Color getMessageColor(Bool altColor) { return (altColor)?m_messageColor2:m_messageColor1; }
-	/// OpenCNC (R9.3): the messages shown now (0 the newest; "" none there), their colours, the frames they came on
+	/// CustomSageEngine (R9.3): the messages shown now (0 the newest; "" none there), their colours, the frames they came on
 	const UnicodeString &getUIMessageText(Int i) const { return m_uiMessages[i].fullText; }
 	Color getUIMessageColor(Int i) const { return m_uiMessages[i].color; }
 	UnsignedInt getUIMessageFrame(Int i) const { return m_uiMessages[i].timestamp; }

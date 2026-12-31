@@ -55,7 +55,7 @@ enum { RA3_MAX_QUEUE_BONES = 28 };		///< (7047A0) no line has more places
 
 void queueDockLog( const Object *dock, const char *what, const Object *docker )
 {
-	static const bool log = getenv("GGC_RA3_DOCK_LOG") && getenv("GGC_RA3_DOCK_LOG")[0] == '1';
+	static const bool log = getenv("CSE_RA3_DOCK_LOG") && getenv("CSE_RA3_DOCK_LOG")[0] == '1';
 	if ( log && dock && docker )
 		fprintf( stderr, "ra3dock: frame %u %s: %s (id %u) %s at %.0f,%.0f facing %.0f\n", TheGameLogic->getFrame(),
 			dock->getTemplate()->getName().str(), docker->getTemplate()->getName().str(), (unsigned)docker->getID(), what,
@@ -67,13 +67,13 @@ void queueDockLog( const Object *dock, const char *what, const Object *docker )
 //-------------------------------------------------------------------------------------------------
 Bool RA3QueueDockBehavior::isOld()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_QUEUE_DOCK_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_QUEUE_DOCK_OLD");
 	return !RA3Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' );
 }
 
 Bool RA3QueueDockBehavior::ra3RefineLog()
 {
-	static const Bool log = getenv( "GGC_RA3_REFINE_LOG" ) != nullptr && getenv( "GGC_RA3_REFINE_LOG" )[0] == '1';
+	static const Bool log = getenv( "CSE_RA3_REFINE_LOG" ) != nullptr && getenv( "CSE_RA3_REFINE_LOG" )[0] == '1';
 	return log;
 }
 

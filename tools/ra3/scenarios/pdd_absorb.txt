@@ -1,5 +1,5 @@
 # pdd_absorb (E214 12-08, the 12-07 order's 9-2a: R48B-2 att48 3 / 4, 7980F0 / 765410 / 7D2310 / 6F0B80, E1; the data E2;
-# diag/e214/dl/s_attach.py; GGC_RA3_ATTACH_ABSORB_OLD): the Japanese protocol's point defence drone (JapanPointDefenseDrone: 200,
+# diag/e214/dl/s_attach.py; CSE_RA3_ATTACH_ABSORB_OLD): the Japanese protocol's point defence drone (JapanPointDefenseDrone: 200,
 # CANNON 100 %; AttachUpdate ABSORB_ALL_DAMAGE LEECH_DAMAGE_FROM_PARENT, DamageTypesToNotLeech CRUSH UNRESISTABLE, DeathTypesToNotLeech
 # DETONATED) on a Tsunami tank t1 (380). Each hit on t1 goes to the drone whole, at once, t1 takes nothing (no armor, no shield) -- the
 # process: the frame of the hit, t1's health the same, the drone's down by the hit through its own armor:
@@ -7,7 +7,7 @@
 #  45: 30 CRUSH and 47: 20 UNRESISTABLE: not leeched, t1 hurt, dr still 150;
 #  50: 300 CANNON: dr killed by it, the rest not given back: t1 330 as after 47 (the HEAD: t1 (280 then) killed, the drone with it);
 #  70: 50 CANNON: the drone dead and off the list: t1 hurt (280).
-# The process: GGC_RA3_ATTACH_LOG=1's [ra3leech] / [ra3att2] lines (diag/e214/tools/chkleech.py: each absorbed hit "now", the frame of
+# The process: CSE_RA3_ATTACH_LOG=1's [ra3leech] / [ra3att2] lines (diag/e214/tools/chkleech.py: each absorbed hit "now", the frame of
 # the hit, nothing queued). Values from the calibration e214ac1 (d).
 # Map: -ra3skirmish map_mp_2_feasel1 (anchor as attach_leechmod.txt); without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -28,21 +28,21 @@ every 5: report t1 dr
 35: expect t1 health = 380
 35: expect dr health = 200
 40: t1 damage 50 CANNON
-41: ifr4new GGC_RA3_ATTACH_ABSORB_OLD expect t1 health = 380
-41: ifr4new GGC_RA3_ATTACH_ABSORB_OLD expect dr health = 150
-41: ifr4old GGC_RA3_ATTACH_ABSORB_OLD expect t1 health < 380
-41: ifr4old GGC_RA3_ATTACH_ABSORB_OLD expect dr health = 200
+41: ifr4new CSE_RA3_ATTACH_ABSORB_OLD expect t1 health = 380
+41: ifr4new CSE_RA3_ATTACH_ABSORB_OLD expect dr health = 150
+41: ifr4old CSE_RA3_ATTACH_ABSORB_OLD expect t1 health < 380
+41: ifr4old CSE_RA3_ATTACH_ABSORB_OLD expect dr health = 200
 45: t1 damage 30 CRUSH
-46: ifr4new GGC_RA3_ATTACH_ABSORB_OLD expect t1 health < 380
-46: ifr4new GGC_RA3_ATTACH_ABSORB_OLD expect dr health = 150
+46: ifr4new CSE_RA3_ATTACH_ABSORB_OLD expect t1 health < 380
+46: ifr4new CSE_RA3_ATTACH_ABSORB_OLD expect dr health = 150
 47: t1 damage 20 UNRESISTABLE
-48: ifr4new GGC_RA3_ATTACH_ABSORB_OLD expect t1 health = 330
-48: ifr4new GGC_RA3_ATTACH_ABSORB_OLD expect dr health = 150
+48: ifr4new CSE_RA3_ATTACH_ABSORB_OLD expect t1 health = 330
+48: ifr4new CSE_RA3_ATTACH_ABSORB_OLD expect dr health = 150
 50: t1 damage 300 CANNON
-51: ifr4new GGC_RA3_ATTACH_ABSORB_OLD expect t1 health = 330
-51: ifr4new GGC_RA3_ATTACH_ABSORB_OLD expect objects JapanPointDefenseDrone = 0
-51: ifr4old GGC_RA3_ATTACH_ABSORB_OLD expect t1 dead
-60: ifr4new GGC_RA3_ATTACH_ABSORB_OLD expect objects JapanPointDefenseDrone = 0
+51: ifr4new CSE_RA3_ATTACH_ABSORB_OLD expect t1 health = 330
+51: ifr4new CSE_RA3_ATTACH_ABSORB_OLD expect objects JapanPointDefenseDrone = 0
+51: ifr4old CSE_RA3_ATTACH_ABSORB_OLD expect t1 dead
+60: ifr4new CSE_RA3_ATTACH_ABSORB_OLD expect objects JapanPointDefenseDrone = 0
 70: t1 damage 50 CANNON
-71: ifr4new GGC_RA3_ATTACH_ABSORB_OLD expect t1 health = 280
+71: ifr4new CSE_RA3_ATTACH_ABSORB_OLD expect t1 health = 280
 75: quit

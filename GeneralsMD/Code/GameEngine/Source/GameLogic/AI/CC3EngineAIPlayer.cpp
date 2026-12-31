@@ -17,7 +17,7 @@
 */
 
 // CC3EngineAIPlayer.cpp //////////////////////////////////////////////////////////////////////////
-// OpenCNC: see CC3EngineAIPlayer.h (Command & Conquer 3 1.9 IDA: 0x57C0CB, 0x589422, 0x589232, 0x58E6DE, 0x5890A5)
+// CustomSageEngine: see CC3EngineAIPlayer.h (Command & Conquer 3 1.9 IDA: 0x57C0CB, 0x589422, 0x589232, 0x58E6DE, 0x5890A5)
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"
@@ -30,7 +30,7 @@
 //-------------------------------------------------------------------------------------------------
 Bool CC3EngineAIPlayer::active()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_ENGINE_AI_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_ENGINE_AI_OLD");
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Sage::tiberiumGame() && Sage::sage2PathsOn() && !(old != nullptr && old[0] == '1');
 }
 

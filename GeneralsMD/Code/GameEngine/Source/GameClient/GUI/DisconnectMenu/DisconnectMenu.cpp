@@ -117,7 +117,7 @@ const char *const DisconnectMenu::m_textDisplayControlName = "DisconnectScreen.w
 
 static const Color chatNormalColor =  GameMakeColor(255,0,0,255);
 
-// OpenCNC: the control of disconnect screen row slot, or null when the layout has no such row.  The
+// CustomSageEngine: the control of disconnect screen row slot, or null when the layout has no such row.  The
 // layout has rows for 7 other players; the rows for the other players of 16 slots (15) are added
 // when it is read (GameClient/WindowSlotRows.h).
 static GameWindow *getPlayerControl(const char *const controlNames[MAX_SLOTS], Int slot) {
@@ -128,7 +128,7 @@ static GameWindow *getPlayerControl(const char *const controlNames[MAX_SLOTS], I
 	return TheWindowManager->winGetWindowFromId(nullptr, id);
 }
 
-// OpenCNC: more than 7 rows (other players) go in the space of the original 7 (WindowSlotRows.h).
+// CustomSageEngine: more than 7 rows (other players) go in the space of the original 7 (WindowSlotRows.h).
 // The rows in use are the ones up to the last one with a visible name.
 static void fitPlayerRows(const char *const nameControlNames[MAX_SLOTS]) {
 	GameWindow *root = TheWindowManager->winGetWindowFromId(nullptr, TheNameKeyGenerator->nameToKey("DisconnectScreen.wnd:DisconnectWindow"));

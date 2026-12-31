@@ -68,7 +68,7 @@ void RA3RoadBuffer::freeBuffers(RA3Road &road)
 	road.vertexBuffer = road.indexBuffer = 0;
 }
 
-/// OpenCNC: a vertex of a Red Alert 3 road (Terrain.fx, technique Road)
+/// CustomSageEngine: a vertex of a Red Alert 3 road (Terrain.fx, technique Road)
 struct RA3RoadVertex
 {
 	float x, y, z;
@@ -78,7 +78,7 @@ struct RA3RoadVertex
 };
 
 //=============================================================================
-/** OpenCNC: the filled vertices and indices to the GPU, with the terrain's normal at each vertex.
+/** CustomSageEngine: the filled vertices and indices to the GPU, with the terrain's normal at each vertex.
 	The vertex colours (the engine's lighting) become white: Red Alert 3's road shader lights the
 	road itself; their alpha stays. */
 //=============================================================================
@@ -123,7 +123,7 @@ Bool RA3RoadBuffer::findMapRoad(const AsciiString &name, Real *width, Real *widt
 }
 
 //=============================================================================
-// OpenCNC: Red Alert 3 roads
+// CustomSageEngine: Red Alert 3 roads
 //=============================================================================
 /** The road types of the map: the distinct names of its road objects, each a Road asset
 	(Texture, NormalTexture, RoadWidth, RoadWidthInTexture, Priority), in the road type slots
@@ -140,8 +140,8 @@ void RA3RoadBuffer::setupMapRoads()
 	Int firstSlot = 0;
 	for (TerrainRoadType *road = TheTerrainRoads->firstRoad(); road; road = TheTerrainRoads->nextRoad(road))
 		firstSlot++;
-	// GGC_RA3_ROADS=1: each road's ends (name, flags, where) in the log
-	static const bool logEnds = getenv("GGC_RA3_ROADS") && getenv("GGC_RA3_ROADS")[0] == '1';
+	// CSE_RA3_ROADS=1: each road's ends (name, flags, where) in the log
+	static const bool logEnds = getenv("CSE_RA3_ROADS") && getenv("CSE_RA3_ROADS")[0] == '1';
 	for (MapObject *o = MapObject::getFirstMapObject(); o; o = o->getNext())
 	{
 		if (logEnds && (o->getFlag(FLAG_ROAD_POINT1) || o->getFlag(FLAG_ROAD_POINT2)))

@@ -88,20 +88,20 @@
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() &&
 		!(old != nullptr && old[0] == '1');
 }
-static Bool countsPower() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_POWER_COUNTED_OLD") ); }
-static Bool unpackingHasNone() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_UNPACK_POWER_OLD") ); }
-static Bool learnsAnew() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_UNMANNED_XP_OLD") ); }
-static Bool asksLess() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ABLE_ATTACK_OLD") ); }
-static Bool pastIsNothing() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_DISABLE_PAST_OLD") ); }
-static Bool scoresOnce() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SCORE_ONCE_OLD") ); }
-static Bool insideGoesAlong() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_DEFECT_INSIDE_OLD") ); }
-/*static*/ Bool RA3ObjectExtension::keepsItsOrders() { return isNew( GGC_LOGIC_ENV("GGC_RA3_CAPTURE_ORDER_OLD") ); }
-/*static*/ UnsignedInt RA3ObjectExtension::capturedTime() { return isNew( GGC_LOGIC_ENV("GGC_RA3_DEFECT_TIME_OLD") ) ? 1 : 0; }
+static Bool countsPower() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_POWER_COUNTED_OLD") ); }
+static Bool unpackingHasNone() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_UNPACK_POWER_OLD") ); }
+static Bool learnsAnew() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_UNMANNED_XP_OLD") ); }
+static Bool asksLess() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_ABLE_ATTACK_OLD") ); }
+static Bool pastIsNothing() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_DISABLE_PAST_OLD") ); }
+static Bool scoresOnce() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_SCORE_ONCE_OLD") ); }
+static Bool insideGoesAlong() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_DEFECT_INSIDE_OLD") ); }
+/*static*/ Bool RA3ObjectExtension::keepsItsOrders() { return isNew( CSE_LOGIC_ENV("CSE_RA3_CAPTURE_ORDER_OLD") ); }
+/*static*/ UnsignedInt RA3ObjectExtension::capturedTime() { return isNew( CSE_LOGIC_ENV("CSE_RA3_DEFECT_TIME_OLD") ) ? 1 : 0; }
 
 //-------------------------------------------------------------------------------------------------
 /** (7191D0, E1) counted once, and taken off once: while its player has it, it is not being built and not dead; what makes power also
 	* while nothing disables it but the low power itself. So a power plant's goes as it dies, not when its wreck is gone.
-	* (status 162) Nor while it unpacks: GGC_RA3_UNPACK_POWER_OLD=1, it does. Not here: PENDING_CONSTRUCTION (nothing of ours sets it); +769, which
+	* (status 162) Nor while it unpacks: CSE_RA3_UNPACK_POWER_OLD=1, it does. Not here: PENDING_CONSTRUCTION (nothing of ours sets it); +769, which
 	* ACTIVATE_AFTER_UNPACK asks: set where the unpacking ends (6FB280), so it says no more than the status */
 void RA3ObjectExtension::countPower(Bool joined)
 {
@@ -114,8 +114,8 @@ void RA3ObjectExtension::countPower(Bool joined)
 		for (Int t = 0; t < DISABLED_COUNT; ++t)
 			if (t != DISABLED_UNDERPOWERED && m_object->isDisabledByType( (DisabledType)t ))
 				stopped = TRUE;
-	// (status 107) one its player has switched off neither makes nor takes any. GGC_RA3_POWERED_DOWN_COUNT_OLD=1: it takes it all the same
-	const Bool switchedOff = RA3WeaponStatuses::isOn( m_object, "USER_POWERED_DOWN" ) && isNew( GGC_LOGIC_ENV("GGC_RA3_POWERED_DOWN_COUNT_OLD") );
+	// (status 107) one its player has switched off neither makes nor takes any. CSE_RA3_POWERED_DOWN_COUNT_OLD=1: it takes it all the same
+	const Bool switchedOff = RA3WeaponStatuses::isOn( m_object, "USER_POWERED_DOWN" ) && isNew( CSE_LOGIC_ENV("CSE_RA3_POWERED_DOWN_COUNT_OLD") );
 	const Bool unpacks = unpackingHasNone() && RA3WeaponStatuses::isOn( m_object, "UNPACKING" );
 	const Bool counts = joined && !stopped && !switchedOff && !unpacks && !m_object->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) && !m_object->isEffectivelyDead();
 	if (counts == m_powerCounted)
@@ -205,7 +205,7 @@ Bool RA3ObjectExtension::constructionChanged()
 
 //-------------------------------------------------------------------------------------------------
 /** (Command & Conquer 3, 645BDF) a squad: up to the weapons of the member that speaks for it (its own weapon does no damage).
-	* GGC_CC3_HORDE_ATTACK_OLD=1: up to its own */
+	* CSE_CC3_HORDE_ATTACK_OLD=1: up to its own */
 Bool RA3ObjectExtension::attacksThroughOther(AbleToAttackType t, const Object *target, CommandSourceType commandSource, WeaponSlotType specificSlot, CanAttackResult &result) const
 {
 	if (!ownRules() || !m_object->isKindOf(KINDOF_MOB_NEXUS) || !RA3HordeContain::attackOn())
@@ -223,7 +223,7 @@ Bool RA3ObjectExtension::attacksThroughOther(AbleToAttackType t, const Object *t
 //-------------------------------------------------------------------------------------------------
 /// (538C50, B18AE0, E1) the radar of the one at this machine shows a hurt of his own and of his allies', whoever did it but its owner. Not
 /// a penalty, healing or a fade, nor what is UNATTACKABLE and MOVE_ONLY. One who plays no more (838E70) sees everybody's who does with a PLAYABLE
-/// side (83BCF0), quiet weapons' too. GGC_RA3_RADAR_ALLY_OLD=1: only his own, by an enemy; GGC_RA3_RADAR_WATCHER_OLD=1: not everybody's
+/// side (83BCF0), quiet weapons' too. CSE_RA3_RADAR_ALLY_OLD=1: only his own, by an enemy; CSE_RA3_RADAR_WATCHER_OLD=1: not everybody's
 Bool RA3ObjectExtension::warnsOnRadar(const DamageInfo *damageInfo) const
 {
 	const DamageInfoInput &in = damageInfo->in;
@@ -241,7 +241,7 @@ Bool RA3ObjectExtension::warnsOnRadar(const DamageInfo *damageInfo) const
 	if (owner == viewer || owner->getRelationship( viewer->getDefaultTeam() ) == ALLIES)
 		return !in.m_underAttackSilent;		// (a weapon that keeps quiet)
 	const Player *local = ThePlayerList->getLocalPlayer();
-	return local != nullptr && !local->isPlayerActive() && owner->isPlayerActive() && owner->isPlayableSide() && isNew( GGC_LOGIC_ENV("GGC_RA3_RADAR_WATCHER_OLD") );
+	return local != nullptr && !local->isPlayerActive() && owner->isPlayerActive() && owner->isPlayableSide() && isNew( CSE_LOGIC_ENV("CSE_RA3_RADAR_WATCHER_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -264,10 +264,10 @@ void RA3ObjectExtension::warnOfAttack(Object *victim, const DamageInfo *damageIn
 
 //-------------------------------------------------------------------------------------------------
 /// (78E2F0, 78E360, E2) the dead ask neither their body nor, as those are asked in it, what leeches their damage or shields them.
-/// GGC_RA3_DEAD_SHIELD_OLD=1: they ask those (GGC_RA3_DEAD_NO_BODY_OLD=1: the body too)
+/// CSE_RA3_DEAD_SHIELD_OLD=1: they ask those (CSE_RA3_DEAD_NO_BODY_OLD=1: the body too)
 Bool RA3ObjectExtension::deadAskNothing()
 {
-	return isNew( GGC_LOGIC_ENV("GGC_RA3_DEAD_SHIELD_OLD") ) && isNew( GGC_LOGIC_ENV("GGC_RA3_DEAD_NO_BODY_OLD") );
+	return isNew( CSE_LOGIC_ENV("CSE_RA3_DEAD_SHIELD_OLD") ) && isNew( CSE_LOGIC_ENV("CSE_RA3_DEAD_NO_BODY_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -282,11 +282,11 @@ Bool RA3ObjectExtension::hitBody(DamageInfo *damageInfo)
 
 //-------------------------------------------------------------------------------------------------
 /** (7D3170, E1; Uprising 7E8700, E2) a bridge's part that lives has its share by its body alone: not kept for later, no warning, no script's event; those
-	* are the one's that was hit. GGC_RA3_BRIDGE_PARTS_QUIET_OLD=1: as a hit of its own */
+	* are the one's that was hit. CSE_RA3_BRIDGE_PARTS_QUIET_OLD=1: as a hit of its own */
 void RA3ObjectExtension::hitPart(Object *part, DamageInfo *damageInfo)
 {
 	RA3ObjectExtension *its = get( part );
-	if (its != nullptr && isNew( GGC_LOGIC_ENV("GGC_RA3_BRIDGE_PARTS_QUIET_OLD") ))
+	if (its != nullptr && isNew( CSE_LOGIC_ENV("CSE_RA3_BRIDGE_PARTS_QUIET_OLD") ))
 		its->hitBody( damageInfo );
 	else
 		part->attemptDamage( damageInfo );
@@ -294,8 +294,8 @@ void RA3ObjectExtension::hitPart(Object *part, DamageInfo *damageInfo)
 
 //-------------------------------------------------------------------------------------------------
 /** (78E2F0, E2) the hit by its body, if it lives (hitBody: 7D2310, E1). The push of a blast is a nugget's of its own (778D00), not the damage's.
-	* (OpenCNC: the radar's warning.) Then the scripts' event, in Uprising whatever became of the hit (7E1A60's end, E2): dead before, or taken whole by
-	* a shield. GGC_RA3_HIT_TOLD_OLD=1: not of what a shield took. (Red Alert 3's own event 0, OnDamaged, 5A2950 at 7D2F24, is not sent for the dead, a
+	* (CustomSageEngine: the radar's warning.) Then the scripts' event, in Uprising whatever became of the hit (7E1A60's end, E2): dead before, or taken whole by
+	* a shield. CSE_RA3_HIT_TOLD_OLD=1: not of what a shield took. (Red Alert 3's own event 0, OnDamaged, 5A2950 at 7D2F24, is not sent for the dead, a
 	* leeched or shielded hit, the indestructible, healing or one that falls to its death; none of its 41 event lists hears it, and we have none) */
 void RA3ObjectExtension::attemptDamage(DamageInfo *damageInfo)
 {
@@ -306,12 +306,12 @@ void RA3ObjectExtension::attemptDamage(DamageInfo *damageInfo)
 		damageInfo->out.m_actualDamageDealt = 0.0f;
 		damageInfo->out.m_actualDamageClipped = 0.0f;
 	}
-	else if (!hitBody(damageInfo) && !isNew( GGC_LOGIC_ENV("GGC_RA3_HIT_TOLD_OLD") ))
+	else if (!hitBody(damageInfo) && !isNew( CSE_LOGIC_ENV("CSE_RA3_HIT_TOLD_OLD") ))
 		return;
 
 	const Player *owner = m_object->getControllingPlayer();
 	const DamageType type = damageInfo->in.m_damageType;
-	if (isNew( GGC_LOGIC_ENV("GGC_RA3_RADAR_ALLY_OLD") ))
+	if (isNew( CSE_LOGIC_ENV("CSE_RA3_RADAR_ALLY_OLD") ))
 	{
 		if (isHeardOf( damageInfo ) && warnsOnRadar( damageInfo ))
 			TheRadar->tryUnderAttackEvent( m_object );
@@ -326,10 +326,10 @@ void RA3ObjectExtension::attemptDamage(DamageInfo *damageInfo)
 
 //-------------------------------------------------------------------------------------------------
 /** (79ECB0, E1) a clone is only a picture: a puff, and it is gone, with no die module (no wreck, no blast, no survivor). Any other dies by its
-	* modules, whichever of them takes this death (734E00 asks in each). GGC_RA3_CLONE_DIES_OLD=1: a clone dies as what it looks like */
+	* modules, whichever of them takes this death (734E00 asks in each). CSE_RA3_CLONE_DIES_OLD=1: a clone dies as what it looks like */
 void RA3ObjectExtension::runDieModules(const DamageInfo *damageInfo)
 {
-	if (RA3WeaponStatuses::isOn( m_object, "CLONED" ) && isNew( GGC_LOGIC_ENV("GGC_RA3_CLONE_DIES_OLD") ))
+	if (RA3WeaponStatuses::isOn( m_object, "CLONED" ) && isNew( CSE_LOGIC_ENV("CSE_RA3_CLONE_DIES_OLD") ))
 	{
 		SageFXList::doFXPos( TheSageFXListStore->findFXList( "FX_DecoyDeath" ), m_object->getPosition() );
 		TheGameLogic->destroyObject( m_object );
@@ -343,13 +343,13 @@ void RA3ObjectExtension::runDieModules(const DamageInfo *damageInfo)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (79ECB0, E1) whoever holds it puts it out there and then; one that held a MINE dies of it. GGC_RA3_DIES_INSIDE_OLD=1: it stays in till
+/** (79ECB0, E1) whoever holds it puts it out there and then; one that held a MINE dies of it. CSE_RA3_DIES_INSIDE_OLD=1: it stays in till
 	* its container looks, or it is deleted */
 void RA3ObjectExtension::diedInside()
 {
 	Object *in = m_object->getContainedBy();
 	ContainModuleInterface *holder = in ? in->findContainingModule( m_object ) : nullptr;
-	if (holder == nullptr || !isNew( GGC_LOGIC_ENV("GGC_RA3_DIES_INSIDE_OLD") ))
+	if (holder == nullptr || !isNew( CSE_LOGIC_ENV("CSE_RA3_DIES_INSIDE_OLD") ))
 		return;
 	holder->removeFromContain( m_object, FALSE );
 	if (m_object->isKindOf( KINDOF_MINE ))
@@ -359,7 +359,7 @@ void RA3ObjectExtension::diedInside()
 //-------------------------------------------------------------------------------------------------
 /** (79ECB0, E1) in its order: the scripts hear of it; its modules; what is attached to it; it leaves its container; its decal fades; its place is
 	* looked at again; its team hears of it; the announcement. Not here: a building given up while it is built (model condition 169, status
-	* 89), what a mood shows (362). OpenCNC: the radar, the one that made it, the engine's announcements and idle workers. (No booby trap and no
+	* 89), what a mood shows (362). CustomSageEngine: the radar, the one that made it, the engine's announcements and idle workers. (No booby trap and no
 	* hole that builds it again: no module read here makes them) */
 void RA3ObjectExtension::die(DamageInfo *damageInfo)
 {
@@ -427,7 +427,7 @@ Object *RA3ObjectExtension::whoScores() const
 /** (75D230, E1) a loss counts once; a clone's and an IGNORED_IN_GUI one's not at all. Its player lost it. An enemy's is the killer's player's:
 	* his tally, his red alert, and experience for the killer. A piece of a bridge is in the tally whoever has it. Not here: a kill's bounty
 	* (84D570: BountyValue is 0 in all of the data), the tallies of the object itself (+1148, +1144) and of the local player (CE2FD4).
-	* GGC_RA3_SCORE_BRIDGE_OLD=1: a bridge as anything else */
+	* CSE_RA3_SCORE_BRIDGE_OLD=1: a bridge as anything else */
 void RA3ObjectExtension::scoreOnce(const Object *victim)
 {
 	Object *who = whoScores();
@@ -444,7 +444,7 @@ void RA3ObjectExtension::scoreOnce(const Object *victim)
 	RA3AIPlayer::noteKill( who->getRelationship( victim ) == ENEMIES && killer != loser ? who : nullptr, victim );
 	if (who->getRelationship( victim ) != ENEMIES)
 	{
-		if (killer != nullptr && victim->isKindOf( KINDOF_BRIDGE_SEGMENT ) && isNew( GGC_LOGIC_ENV("GGC_RA3_SCORE_BRIDGE_OLD") ))
+		if (killer != nullptr && victim->isKindOf( KINDOF_BRIDGE_SEGMENT ) && isNew( CSE_LOGIC_ENV("CSE_RA3_SCORE_BRIDGE_OLD") ))
 			killer->getScoreKeeper()->addObjectDestroyed( victim );
 		return;
 	}
@@ -461,7 +461,7 @@ void RA3ObjectExtension::scoreOnce(const Object *victim)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Red Alert 3: scoreOnce. (Command & Conquer 3; GGC_RA3_SCORE_ONCE_OLD=1) each time, for a playable side's loss; a squad's members give the
+/** Red Alert 3: scoreOnce. (Command & Conquer 3; CSE_RA3_SCORE_ONCE_OLD=1) each time, for a playable side's loss; a squad's members give the
 	* experience, itself the rest, once its last one is dead */
 void RA3ObjectExtension::scoreTheKill(const Object *victim)
 {
@@ -503,13 +503,13 @@ void RA3ObjectExtension::scoreTheKill(const Object *victim)
 /** (746380, E1) never with NO_ATTACK. In a container, only if that lets those in it fire, or while it fights for the building
 	* (CONTESTING_BUILDING). Not while it is built or sold. Then any of: the KindOf, the status, a container whose passengers fire, a weapon and
 	* an AI, a maker of others that can. (Not here: the container's say about the target it has now, 6E8A00: its height is -999, off, in all
-	* of the data. An aircraft's byte, GameLogic+164, is always 1.) GGC_RA3_CONTEST_FIRES_OLD=1: not while it fights for one */
+	* of the data. An aircraft's byte, GameLogic+164, is always 1.) CSE_RA3_CONTEST_FIRES_OLD=1: not while it fights for one */
 Bool RA3ObjectExtension::mayAttack() const
 {
 	const Object *obj = m_object;
 	if (obj->testStatus( OBJECT_STATUS_NO_ATTACK ) || obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || obj->testStatus( OBJECT_STATUS_SOLD ))
 		return FALSE;
-	const Bool contests = RA3WeaponStatuses::isOn( obj, "CONTESTING_BUILDING" ) && isNew( GGC_LOGIC_ENV("GGC_RA3_CONTEST_FIRES_OLD") );
+	const Bool contests = RA3WeaponStatuses::isOn( obj, "CONTESTING_BUILDING" ) && isNew( CSE_LOGIC_ENV("CSE_RA3_CONTEST_FIRES_OLD") );
 	const Object *in = contests ? nullptr : obj->getContainedBy();
 	const ContainModuleInterface *holder = in ? in->findContainingModule( obj ) : nullptr;
 	if (holder != nullptr && !holder->isPassengerAllowedToFire( obj->getID() ))
@@ -527,9 +527,9 @@ Bool RA3ObjectExtension::mayAttack() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Red Alert 3: mayAttack. (Command & Conquer 3; GGC_RA3_ABLE_ATTACK_OLD=1) not with NO_ATTACK, in a container that does not let it fire, being built or sold; else the ones that always can
+/** Red Alert 3: mayAttack. (Command & Conquer 3; CSE_RA3_ABLE_ATTACK_OLD=1) not with NO_ATTACK, in a container that does not let it fire, being built or sold; else the ones that always can
 	* (the KindOf, the status), a container whose passengers fire, a weapon and an AI, a maker of others that can.
-	* OpenCNC: what the original does not ask (the disabled types, the turrets) as before */
+	* CustomSageEngine: what the original does not ask (the disabled types, the turrets) as before */
 Bool RA3ObjectExtension::isAbleToAttack(Bool &able) const
 {
 	if (asksLess())
@@ -601,7 +601,7 @@ Bool RA3ObjectExtension::heldBackAsZeroHour(Bool freeze) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** its modules, then what it gives its player of power. (OpenCNC: an upgrade's part comes and goes with it) */
+/** its modules, then what it gives its player of power. (CustomSageEngine: an upgrade's part comes and goes with it) */
 void RA3ObjectExtension::disabledEdge(Bool becomingDisabled)
 {
 	for (BehaviorModule **m = m_object->getBehaviorModules(); *m; ++m)
@@ -615,12 +615,12 @@ void RA3ObjectExtension::disabledEdge(Bool becomingDisabled)
 
 Bool RA3ObjectExtension::engineersCaptureCounts()
 {
-	return isNew( GGC_LOGIC_ENV("GGC_RA3_CAPTURE_COUNT_OLD") );
+	return isNew( CSE_LOGIC_ENV("CSE_RA3_CAPTURE_COUNT_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
 /** (779710, E1) its modules are told; it looks again; UNSELLABLE of a script goes. No order: that is the defection's (7AEDB0). The skirmish
-	* AI that took it notes it (8B5700, its list at +1112). (OpenCNC) the statistics, the interface */
+	* AI that took it notes it (8B5700, its list at +1112). (CustomSageEngine) the statistics, the interface */
 void RA3ObjectExtension::captured(Player *oldOwner, Player *newOwner)
 {
 	if (!RA3Scripts::handingOver() && !engineersCaptureCounts())
@@ -635,10 +635,10 @@ void RA3ObjectExtension::captured(Player *oldOwner, Player *newOwner)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Red Alert 3: captured, but with GGC_RA3_AI_KEEP_CAPTURED_OLD=1 its skirmish AI sells it. (Command & Conquer 3; GGC_RA3_CAPTURE_ORDER_OLD=1)
+/** Red Alert 3: captured, but with CSE_RA3_AI_KEEP_CAPTURED_OLD=1 its skirmish AI sells it. (Command & Conquer 3; CSE_RA3_CAPTURE_ORDER_OLD=1)
 	* its modules are told, its place looks again, UNSELLABLE of a script goes; the skirmish AI keeps the building (it notes it).
-	* No order: that is the defection's (7AEDB0). GGC_RA3_CAPTURE_ORDER_OLD=1: it stops here, but for a script's handing over (7AE280).
-	* OpenCNC: a capture is counted for the statistics here, as before (the original's count of them was not found) */
+	* No order: that is the defection's (7AEDB0). CSE_RA3_CAPTURE_ORDER_OLD=1: it stops here, but for a script's handing over (7AE280).
+	* CustomSageEngine: a capture is counted for the statistics here, as before (the original's count of them was not found) */
 void RA3ObjectExtension::capture(Player *oldOwner, Player *newOwner)
 {
 	const Bool handedOver = RA3Scripts::handingOver();
@@ -649,7 +649,7 @@ void RA3ObjectExtension::capture(Player *oldOwner, Player *newOwner)
 
 	if (oldOwner != newOwner && newOwner->isSkirmishAIPlayer() && !handedOver && m_object->isFactionStructure())
 	{
-		const char *sellsOld = GGC_LOGIC_ENV("GGC_RA3_AI_KEEP_CAPTURED_OLD");
+		const char *sellsOld = CSE_LOGIC_ENV("CSE_RA3_AI_KEEP_CAPTURED_OLD");
 		const Bool keeps = Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(sellsOld != nullptr && sellsOld[0] == '1');
 		if (!keeps)
 			TheBuildAssistant->sellObject( m_object );
@@ -659,7 +659,7 @@ void RA3ObjectExtension::capture(Player *oldOwner, Player *newOwner)
 //-------------------------------------------------------------------------------------------------
 /** (7AEDB0, E1) not one in a container, being built or sold, or already that team's; whoever controls it lets go; its production is given
 	* back; undetected for a while; the new team; it stops; it shows it (a flash, a sound); who is inside comes out; what is parked goes
-	* along. (Command & Conquer 3, 650DC4) (OpenCNC: the radar's warning, the unit's voice) */
+	* along. (Command & Conquer 3, 650DC4) (CustomSageEngine: the radar's warning, the unit's voice) */
 void RA3ObjectExtension::defect(Team *newTeam, UnsignedInt detectionTime)
 {
 	defectTo( newTeam, detectionTime, FALSE, FALSE );
@@ -681,7 +681,7 @@ void RA3ObjectExtension::defectTo(Team *newTeam, UnsignedInt detectionTime, Bool
 		return;
 	static const Int s_spells = RA3GameObjectTemplate::kindOfBit("SPELL_BOOK"), s_keepsOn = RA3GameObjectTemplate::kindOfBit("SKIP_IDLE_WHEN_CAPTURED");
 	const RA3GameObjectTemplate &kinds = RA3GameObjectTemplate::of( obj->getTemplate() );
-	if (kinds.hasKindOfBit( s_spells ) && isNew( GGC_LOGIC_ENV("GGC_RA3_DEFECT_KINDS_OLD") ))
+	if (kinds.hasKindOfBit( s_spells ) && isNew( CSE_LOGIC_ENV("CSE_RA3_DEFECT_KINDS_OLD") ))
 		return;
 	const Team *before = RA3Player::givenTeam( owner );		// (7AEE08)
 	if (before == newTeam || obj->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || obj->testStatus(OBJECT_STATUS_SOLD))
@@ -690,7 +690,7 @@ void RA3ObjectExtension::defectTo(Team *newTeam, UnsignedInt detectionTime, Bool
 	RA3TemporaryOwnerSpecialPower::onDefecting( obj );
 	if (RA3AIUpdateInterface *own = RA3AIUpdateInterface::of( obj ))
 		own->combinedDefect( newTeam );		// (655CEB) those that are one with it go too
-	if (isNew( GGC_LOGIC_ENV("GGC_RA3_DEFECT_QUEUE_OLD") ))
+	if (isNew( CSE_LOGIC_ENV("CSE_RA3_DEFECT_QUEUE_OLD") ))
 		RA3ProductionUpdate::giveUpFirstQueue( obj );
 	else if (ProductionUpdateInterface *production = obj->getProductionUpdateInterface())
 		production->cancelAndRefundAllProduction();
@@ -708,9 +708,9 @@ void RA3ObjectExtension::defectTo(Team *newTeam, UnsignedInt detectionTime, Bool
 		his->onDefectedTo( obj );
 	obj->handlePartitionCellMaintenance();
 	// (7AEF92) it is told to stop unless it does nothing already (76C560), or keeps on for whoever has it (the attack drone).
-	// GGC_RA3_DEFECT_IDLE_OLD=1: always
+	// CSE_RA3_DEFECT_IDLE_OLD=1: always
 	AIUpdateInterface *ai = obj->getAI();
-	if (ai != nullptr && !((kinds.hasKindOfBit( s_keepsOn ) || ai->isIdle()) && isNew( GGC_LOGIC_ENV("GGC_RA3_DEFECT_IDLE_OLD") )))
+	if (ai != nullptr && !((kinds.hasKindOfBit( s_keepsOn ) || ai->isIdle()) && isNew( CSE_LOGIC_ENV("CSE_RA3_DEFECT_IDLE_OLD") )))
 		idleForNewOwner( ai );
 
 	AudioEventRTS voice = *obj->getTemplate()->getVoiceDefect();

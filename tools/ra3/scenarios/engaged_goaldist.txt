@@ -1,4 +1,4 @@
-# engaged_goaldist (E228 12-11, the third cycle's L3 ENGAGED_GOALDIST; diag/e228/dl/s_e228.py, GGC_RA3_ENGAGED_GOALDIST_OLD; R49-25 (1):
+# engaged_goaldist (E228 12-11, the third cycle's L3 ENGAGED_GOALDIST; diag/e228/dl/s_e228.py, CSE_RA3_ENGAGED_GOALDIST_OLD; R49-25 (1):
 # claude_docs/r49_result_C.md 2 (1): 7215B0's renewal by distance is ATTACKING (MC 64) and 70D500 > MaxDistanceForEngaged (7216C1-7216ED
 # fcomip / ja, E2, checked again by the analysis session); 70D500 = the AI's way left to its locomotor goal, 0 standing (E1)). Rules 4.
 #  h1, a Hammer, fires at tg, a Sickle 200 east of it (ENGAGED on: USING_WEAPON_A); at t 25, its ENGAGED still on, it is told to attack
@@ -6,7 +6,7 @@
 #     far over 150 away);
 #  h2, a Hammer, ENGAGED on from its birth reload (its cannon's first reload: USING_WEAPON_A), told at t 10 to attack the ground 1000
 #     east of it (attack_ground.txt's a2 way): it drives there.
-# new: ENGAGED kept all the drive ([wmc] "ENGAGED kept: goal <way left>" each frame with GGC_RA3_WEAPON_MC_LOG=1);
+# new: ENGAGED kept all the drive ([wmc] "ENGAGED kept: goal <way left>" each frame with CSE_RA3_WEAPON_MC_LOG=1);
 # =1 (the HEAD's): renewed only while ATTACKING within 150 of its victim (none: the ground): off 30 frames after its weapon is Ready
 #   again, the drive going on.
 # (e228bk1..bk3: a unit attacking an object has no ATTACKING model condition of its own in our rules-4 machine, only the attack-position
@@ -38,8 +38,8 @@ every 5: within 40 120 expect h1 distance near start 580 0 > 300
 every 5: within 20 120 expect h2 moving
 every 5: within 20 120 expect h2 distance near start 580 300 > 300
 # new: kept by the goal all the drive; =1: off once the weapon is Ready again (+30 frames)
-every 5: within 45 120 ifr4new GGC_RA3_ENGAGED_GOALDIST_OLD expect h1 condition ENGAGED
-every 5: within 80 120 ifr4old GGC_RA3_ENGAGED_GOALDIST_OLD expect h1 nocondition ENGAGED
-every 5: within 20 120 ifr4new GGC_RA3_ENGAGED_GOALDIST_OLD expect h2 condition ENGAGED
-every 5: within 60 120 ifr4old GGC_RA3_ENGAGED_GOALDIST_OLD expect h2 nocondition ENGAGED
+every 5: within 45 120 ifr4new CSE_RA3_ENGAGED_GOALDIST_OLD expect h1 condition ENGAGED
+every 5: within 80 120 ifr4old CSE_RA3_ENGAGED_GOALDIST_OLD expect h1 nocondition ENGAGED
+every 5: within 20 120 ifr4new CSE_RA3_ENGAGED_GOALDIST_OLD expect h2 condition ENGAGED
+every 5: within 60 120 ifr4old CSE_RA3_ENGAGED_GOALDIST_OLD expect h2 nocondition ENGAGED
 130: quit

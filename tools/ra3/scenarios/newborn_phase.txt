@@ -1,4 +1,4 @@
-# newborn_phase (GGC_RA3_NEWBORN_PHASE_OLD): a Tesla coil made after a frame's updates (a scenario's spawn is). 1.12 (E1 + E2): its root is made
+# newborn_phase (CSE_RA3_NEWBORN_PHASE_OLD): a Tesla coil made after a frame's updates (a scenario's spawn is). 1.12 (E1 + E2): its root is made
 # in 0 and stays there (6D9220; its stance is still 4, none: 71D3A0, 7F23C0); its StancesBehavior's first update is in the next frame's phase 2
 # (77D260, C37E4C: 880710 = 2) and gives it the first of OffensiveStructures, HOLD_POSITION: 7640F0 finds the root in 0 and orders an idle
 # (54B0A0: command 5, source 2, with its +88 on), which 787500 -> 6EFC50 remembers (AI+1188 = 5, 830220) and which takes the root to 94.

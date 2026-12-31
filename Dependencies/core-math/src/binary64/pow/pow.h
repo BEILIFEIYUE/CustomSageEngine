@@ -288,7 +288,7 @@ static inline double dint_tod_subnormal(dint64_t *a, int exact) {
   // now hi <= 2^52 stores the low bits of the result (up to sign)
   // (if hi has overflowed in 2^52 this is exactly what we want)
 
-  { // OpenCNC: a block (C++: the goto above may not jump past the initialization)
+  { // CustomSageEngine: a block (C++: the goto above may not jump past the initialization)
   f64_u v = {.u = hi};
   v.u |= a->sgn << 63;
   ret = v.f;

@@ -22,7 +22,7 @@
 // ctor 0x00607ED6, xfer 0x00607F39, update 0x0069F65F, temporarilyDefect 0x0069A300,
 // isDefectionOver 0x0062CCE5, changeHandsOrDefect 0x0069B3FF,
 // stopTemporarilyDefecting 0x0069F363, HordeContain::onContainDefected 0x0069BA7C).
-// Gated by GGC_LOGIC_ENV("GGC_CC3_TEMP_DEFECT_OLD").
+// Gated by CSE_LOGIC_ENV("CSE_CC3_TEMP_DEFECT_OLD").
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -53,6 +53,6 @@ protected:
 	virtual void propagateDefectionToContained( Object *target, Object *caster ) const override;
 	/// (KW 0x0069B408..0x0069B43C) Skips AI machine swap on HORDE_MEMBER (status 38), cancels ability and idles others.
 	virtual void onDefectionEnteredAI( Object *target, Bool permanentlyConvert ) const override;
-	/// (KW 0x0069F3D6..0x0069F40A) Restores/idles AI on defection end (and stops OpenCNC squad member attacks).
+	/// (KW 0x0069F3D6..0x0069F40A) Restores/idles AI on defection end (and stops CustomSageEngine squad member attacks).
 	virtual void onDefectionStoppedAI( Object *obj ) const override;
 };

@@ -7,7 +7,7 @@
 # - what a ReplaceSelf ability makes has UNPACKING for NewObjectUnpackTime (R41A-17; pa30.c 7D8FA0, E1), which
 #   SpecialPower_UnpackReplaceSelf / PackReplaceSelf forbid (their GameDependency): a yard just made from its MCV does not
 #   pack up meanwhile (C), an MCV just made from its yard does not unpack (D); after it, they do.
-# GGC_RA3_DEP_FORBIDMC_OLD=1 / GGC_RA3_DEP_QUEUE_CANCEL_OLD=1 / GGC_RA3_REPLACE_UNPACK201_OLD=1 (the package's o run: all
+# CSE_RA3_DEP_FORBIDMC_OLD=1 / CSE_RA3_DEP_QUEUE_CANCEL_OLD=1 / CSE_RA3_REPLACE_UNPACK201_OLD=1 (the package's o run: all
 # three): as before (the ifr4old lines). Logic frames (timebase 15).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
@@ -29,31 +29,31 @@ every 30: report jb mcv ay ay2 am
 5: jb condition STRUCTURE_UNPACKING
 6: expect jb condition STRUCTURE_UNPACKING
 7: jb research RA3_Upgrade_JapanBarracksTech2
-9: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect jb queue = 0
-9: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect money = 10000
-9: ifr4old GGC_RA3_DEP_FORBIDMC_OLD expect jb queue = 1
-9: ifr4old GGC_RA3_DEP_FORBIDMC_OLD expect money = 9500
+9: ifr4new CSE_RA3_DEP_FORBIDMC_OLD expect jb queue = 0
+9: ifr4new CSE_RA3_DEP_FORBIDMC_OLD expect money = 10000
+9: ifr4old CSE_RA3_DEP_FORBIDMC_OLD expect jb queue = 1
+9: ifr4old CSE_RA3_DEP_FORBIDMC_OLD expect money = 9500
 20: jb condition STRUCTURE_UNPACKING off
 22: expect jb nocondition STRUCTURE_UNPACKING
 23: jb research RA3_Upgrade_JapanBarracksTech2
 25: expect jb queue = 1
 # (rules 4, E83 11-29, UG-1: an upgrade queued without the money, paid for step by step as it is made: 7898A0 / 70F440)
-25: ifr4old GGC_RA3_UPGRADE_PAY_OLD expect money = 9500
-25: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect money = 9997
+25: ifr4old CSE_RA3_UPGRADE_PAY_OLD expect money = 9500
+25: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect money = 9997
 # B: STRUCTURE_UNPACKING again with it queued: cancelled, its money back (old: it goes on)
 40: jb condition STRUCTURE_UNPACKING
-42: ifr4new GGC_RA3_DEP_QUEUE_CANCEL_OLD expect jb queue = 0
-42: ifr4new GGC_RA3_DEP_QUEUE_CANCEL_OLD expect money = 10000
-42: ifr4old GGC_RA3_DEP_QUEUE_CANCEL_OLD expect jb queue = 1
-42: ifr4old GGC_RA3_DEP_QUEUE_CANCEL_OLD expect money = 9500
+42: ifr4new CSE_RA3_DEP_QUEUE_CANCEL_OLD expect jb queue = 0
+42: ifr4new CSE_RA3_DEP_QUEUE_CANCEL_OLD expect money = 10000
+42: ifr4old CSE_RA3_DEP_QUEUE_CANCEL_OLD expect jb queue = 1
+42: ifr4old CSE_RA3_DEP_QUEUE_CANCEL_OLD expect money = 9500
 50: jb condition STRUCTURE_UNPACKING off
 52: jb research RA3_Upgrade_JapanBarracksTech2
 54: expect jb queue = 1
-54: ifr4old GGC_RA3_UPGRADE_PAY_OLD expect money = 9500
-54: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect money = 9997
+54: ifr4old CSE_RA3_UPGRADE_PAY_OLD expect money = 9500
+54: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect money = 9997
 # (30 s: queued at 7 the old way, at 52 the new)
-470: ifr4new GGC_RA3_DEP_QUEUE_CANCEL_OLD expect jb notupgraded RA3_Upgrade_JapanBarracksTech2
-470: ifr4old GGC_RA3_DEP_QUEUE_CANCEL_OLD expect jb upgraded RA3_Upgrade_JapanBarracksTech2
+470: ifr4new CSE_RA3_DEP_QUEUE_CANCEL_OLD expect jb notupgraded RA3_Upgrade_JapanBarracksTech2
+470: ifr4old CSE_RA3_DEP_QUEUE_CANCEL_OLD expect jb upgraded RA3_Upgrade_JapanBarracksTech2
 520: expect jb upgraded RA3_Upgrade_JapanBarracksTech2
 # C: the Allied MCV becomes its yard (at once, then 2 s unpacking): UNPACKING meanwhile (new), not packed up then (old:
 # its Advanced Clearance queued, then packed up at once)
@@ -62,32 +62,32 @@ every 30: report jb mcv ay ay2 am
 60: mcv ability RA3_SpecialPower_UnpackReplaceSelf near start -150 450 facing 315
 64: find ay AlliedConstructionYard near start -150 450
 64: expect ay condition STRUCTURE_UNPACKING
-64: ifr4new GGC_RA3_REPLACE_UNPACK201_OLD expect ay condition UNPACKING
-64: ifr4old GGC_RA3_REPLACE_UNPACK201_OLD expect ay nocondition UNPACKING
-64: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect ay cannotuse RA3_SpecialPower_PackReplaceSelf
+64: ifr4new CSE_RA3_REPLACE_UNPACK201_OLD expect ay condition UNPACKING
+64: ifr4old CSE_RA3_REPLACE_UNPACK201_OLD expect ay nocondition UNPACKING
+64: ifr4new CSE_RA3_DEP_FORBIDMC_OLD expect ay cannotuse RA3_SpecialPower_PackReplaceSelf
 65: ay research RA3_Upgrade_AlliedTech2
-67: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect ay queue = 0
-67: ifr4old GGC_RA3_DEP_FORBIDMC_OLD expect ay queue = 1
+67: ifr4new CSE_RA3_DEP_FORBIDMC_OLD expect ay queue = 0
+67: ifr4old CSE_RA3_DEP_FORBIDMC_OLD expect ay queue = 1
 68: ay ability RA3_SpecialPower_PackReplaceSelf
-75: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect ay here
-75: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect objects AlliedMCV = 0
-75: ifr4old GGC_RA3_DEP_FORBIDMC_OLD expect ay gone
-130: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect ay nocondition UNPACKING
-130: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect ay nocondition STRUCTURE_UNPACKING
-130: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect ay canuse RA3_SpecialPower_PackReplaceSelf
+75: ifr4new CSE_RA3_DEP_FORBIDMC_OLD expect ay here
+75: ifr4new CSE_RA3_DEP_FORBIDMC_OLD expect objects AlliedMCV = 0
+75: ifr4old CSE_RA3_DEP_FORBIDMC_OLD expect ay gone
+130: ifr4new CSE_RA3_DEP_FORBIDMC_OLD expect ay nocondition UNPACKING
+130: ifr4new CSE_RA3_DEP_FORBIDMC_OLD expect ay nocondition STRUCTURE_UNPACKING
+130: ifr4new CSE_RA3_DEP_FORBIDMC_OLD expect ay canuse RA3_SpecialPower_PackReplaceSelf
 # D: the other yard packs up into its MCV (at once, held while it unpacks): UNPACKING meanwhile (new), not unpacked then
 # (old: unpacked again at once where it stands)
 150: ay2 ability RA3_SpecialPower_PackReplaceSelf
 153: find am AlliedMCV near start -150 -300
-153: ifr4new GGC_RA3_REPLACE_UNPACK201_OLD expect am condition UNPACKING
-153: ifr4old GGC_RA3_REPLACE_UNPACK201_OLD expect am nocondition UNPACKING
-153: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect am cannotuse RA3_SpecialPower_UnpackReplaceSelf
+153: ifr4new CSE_RA3_REPLACE_UNPACK201_OLD expect am condition UNPACKING
+153: ifr4old CSE_RA3_REPLACE_UNPACK201_OLD expect am nocondition UNPACKING
+153: ifr4new CSE_RA3_DEP_FORBIDMC_OLD expect am cannotuse RA3_SpecialPower_UnpackReplaceSelf
 155: am ability RA3_SpecialPower_UnpackReplaceSelf near start -150 -300 facing 315
-165: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect am here
-165: ifr4old GGC_RA3_DEP_FORBIDMC_OLD expect am gone
-220: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect am nocondition UNPACKING
-220: ifr4new GGC_RA3_DEP_FORBIDMC_OLD expect am canuse RA3_SpecialPower_UnpackReplaceSelf
-222: ifr4new GGC_RA3_DEP_FORBIDMC_OLD am ability RA3_SpecialPower_UnpackReplaceSelf near start -150 -300 facing 315
+165: ifr4new CSE_RA3_DEP_FORBIDMC_OLD expect am here
+165: ifr4old CSE_RA3_DEP_FORBIDMC_OLD expect am gone
+220: ifr4new CSE_RA3_DEP_FORBIDMC_OLD expect am nocondition UNPACKING
+220: ifr4new CSE_RA3_DEP_FORBIDMC_OLD expect am canuse RA3_SpecialPower_UnpackReplaceSelf
+222: ifr4new CSE_RA3_DEP_FORBIDMC_OLD am ability RA3_SpecialPower_UnpackReplaceSelf near start -150 -300 facing 315
 240: expect am gone
 241: find ay3 AlliedConstructionYard near start -150 -300
 242: expect ay3 distance near start -150 -300 < 50

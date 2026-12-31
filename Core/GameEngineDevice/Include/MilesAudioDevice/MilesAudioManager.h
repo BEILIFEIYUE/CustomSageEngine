@@ -339,7 +339,7 @@ class MilesAudioManager : public AudioManager
 		CriticalSectionClass m_playingStreamsCS;
 		CriticalSectionClass m_fadingAudioCS;
 
-		// OpenCNC: the sounds the audio's own thread told the end of. What follows (the next loop's file, where its object
+		// CustomSageEngine: the sounds the audio's own thread told the end of. What follows (the next loop's file, where its object
 		// is) belongs to the main thread: that thread only leaves the handle here, update() does the rest.
 		struct Completed { uintptr_t handle; UnsignedInt flags; };
 		std::vector<Completed> m_completed;

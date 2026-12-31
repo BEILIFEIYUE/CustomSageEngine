@@ -63,7 +63,7 @@ public:
 	void parseUserList(const GameInfo *game);
 	void sendChat(UnicodeString text, Int playerMask, UnsignedInt executionFrame);
 	void sendDisconnectChat(UnicodeString text);
-	// OpenCNC: relay and file masks are SlotMasks (16 bits, a byte in the original game).
+	// CustomSageEngine: relay and file masks are SlotMasks (16 bits, a byte in the original game).
 	void sendLocalCommand(NetCommandMsg *msg, SlotMask relay = SLOTMASK_ALL);		///< Send command to the players specified in the relay, goes through packet router.
 	void sendLocalCommandDirect(NetCommandMsg *msg, SlotMask relay);		///< Send command directly to the players specified, doesn't go through packet router.
 	void sendLocalGameMessage(GameMessage *msg, UnsignedInt frame);

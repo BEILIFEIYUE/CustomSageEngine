@@ -45,26 +45,26 @@
 #include <climits>
 #include <cstdio>
 
-// OpenCNC (SAGE 2.0, 12-24: the player cut from Zero Hour's; claude_docs 07_player_a.md) where Red Alert 3's player is not Zero Hour's;
+// CustomSageEngine (SAGE 2.0, 12-24: the player cut from Zero Hour's; claude_docs 07_player_a.md) where Red Alert 3's player is not Zero Hour's;
 // each =1: as before
 // RADAR_PRODUCER: 845B10 looks at each object with a RadarBehavior, one that is disabled gives none, and one who looks on or is out has
 // radar. Before: their number, disabled or not
 Bool RA3Player::radarProducersOn()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_RADAR_PRODUCER_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_RADAR_PRODUCER_OLD" );
 	return RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 // CANBUILD: 8451F0 has only one of a UNIQUE_UNIT; 546680 asks for the prerequisites of a Buildable 0 only, 54C760 and 6F48F0 for the most
 // there may be of any. Before: Buildable 1 ended there, 3 had prerequisites
 static Bool canBuildOn()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_CANBUILD_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_CANBUILD_OLD" );
 	return Sage::isRedAlert3Family() && !( old != nullptr && old[0] == '1' );
 }
 // AI_UPGRADE: 83BAD0 gives a computer's object the upgrade of its difficulty. Before: Generals' flags in a mission, which nothing reads
 static Bool aiUpgradeOn()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_AI_UPGRADE_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_AI_UPGRADE_OLD" );
 	return Sage::isRedAlert3Family() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -177,7 +177,7 @@ void RA3Player::giveAIUpgrade( Object *obj ) const
 }
 
 //=============================================================================
-/// (GGC_RA3_AI_UPGRADE_OLD=1, and the other games: not looked up yet) the flags of a mission's difficulty, which no weapon asks for
+/// (CSE_RA3_AI_UPGRADE_OLD=1, and the other games: not looked up yet) the flags of a mission's difficulty, which no weapon asks for
 void RA3Player::friend_applyDifficultyBonusesForObject( Object *obj, Bool apply ) const
 {
 	if (aiUpgradeOn())

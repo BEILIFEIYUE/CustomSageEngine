@@ -54,7 +54,7 @@
 #include "GameClient/TerrainVisual.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GameLogicExtension.h"
-#include "Common/Recorder.h"	// OpenCNC (the recorder's writes): the replay flushed before a save
+#include "Common/Recorder.h"	// CustomSageEngine (the recorder's writes): the replay flushed before a save
 #include "GameLogic/GhostObject.h"
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/ScriptEngine.h"
@@ -561,7 +561,7 @@ SaveResult GameState::saveGame( AsciiString filename, UnicodeString desc,
 
 	}
 
-	// OpenCNC (the recorder's writes, the coordinator 11-14): what is waiting of the replay goes to its file first
+	// CustomSageEngine (the recorder's writes, the coordinator 11-14): what is waiting of the replay goes to its file first
 	if( TheRecorder )
 		TheRecorder->flushReplay();
 

@@ -100,6 +100,6 @@ public:
 	/// (6E2FB0, E1) a shield has caught it: its onShieldSphereCollision; without one its onDamaged, else its onDeath
 	static void playShieldFX( const Object *shot );
 	static Bool playFirst( const Object *obj, Int index );
-	/// (744630 -> 6E30B0, 6E3130, E1) before its SURFACED or SUBMERGED goes on: its onSurfacing, its onSubmerging. GGC_RA3_SEA_FX_OLD=1: none
+	/// (744630 -> 6E30B0, 6E3130, E1) before its SURFACED or SUBMERGED goes on: its onSurfacing, its onSubmerging. CSE_RA3_SEA_FX_OLD=1: none
 	static void playSeaFX( const Object *obj, Bool under );
 };

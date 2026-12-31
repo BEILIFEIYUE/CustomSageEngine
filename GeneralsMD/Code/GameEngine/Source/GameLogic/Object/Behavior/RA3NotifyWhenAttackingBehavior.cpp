@@ -48,50 +48,50 @@
 
 static Bool ra3NotifyAttackOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_ATTACK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_NOTIFY_ATTACK_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static Bool ra3NotifyDismaskOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_DISMASK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_NOTIFY_DISMASK_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static Bool ra3PowerDownAllOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_POWERDOWN_ALL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_POWERDOWN_ALL_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static Bool ra3NotifyFilterExactOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_FILTER_EXACT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_NOTIFY_FILTER_EXACT_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /// (71C650's C1CC34 and 77C540's C1CC44, E1: KindOf 9, STRUCTURE) buildings are friends of another sort: linkBuildings. (Uprising: not read.)
-/// GGC_RA3_NOTIFY_LINKS_OLD=1: all are told alike
+/// CSE_RA3_NOTIFY_LINKS_OLD=1: all are told alike
 static Bool linksBuildings()
 {
 	return ra3NotifyFilterExactOn() && Sage::currentGame() == Sage::Game::RedAlert3 &&
-		RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_NOTIFY_LINKS_OLD") );
+		RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_NOTIFY_LINKS_OLD") );
 }
 
 /** 7C4400, 71C650 (E1). What it goes by is the weapon's request (+96) alone; one that has told the others and loses its power, without IgnoreDisabledStatus, has its
 	* request taken from it, so what it was charging begins anew; one that ignores it loses all its slots' targets (717480). Its friends are its allies, on the
-	* map as it is, whatever the filter says. GGC_RA3_NOTIFY_STEP_OLD=1: attacking counts as a request; the request stays; its own target and no more;
+	* map as it is, whatever the filter says. CSE_RA3_NOTIFY_STEP_OLD=1: attacking counts as a request; the request stays; its own target and no more;
 	* whoever the filter takes */
 static Bool stepsAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_STEP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_NOTIFY_STEP_OLD");
 	return ra3NotifyFilterExactOn() && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
-/// (77C540, 762250, E1) a building's links are made once, as either of the two is finished. GGC_RA3_NOTIFY_LIST_OLD=1: looked up each time they are needed
+/// (77C540, 762250, E1) a building's links are made once, as either of the two is finished. CSE_RA3_NOTIFY_LIST_OLD=1: looked up each time they are needed
 static Bool linksStay()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_NOTIFY_LIST_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_NOTIFY_LIST_OLD");
 	return linksBuildings() && !(old != nullptr && old[0] == '1');
 }
 
@@ -102,7 +102,7 @@ static Bool isFriend( const Object *obj, const Object *it )
 
 static Bool ra3AssistLog()
 {
-	static const Bool on = getenv("GGC_RA3_ASSIST_LOG") != nullptr && getenv("GGC_RA3_ASSIST_LOG")[0] == '1';
+	static const Bool on = getenv("CSE_RA3_ASSIST_LOG") != nullptr && getenv("CSE_RA3_ASSIST_LOG")[0] == '1';
 	return on;
 }
 
@@ -261,14 +261,14 @@ std::vector<Object *> RA3NotifyWhenAttackingBehavior::buildingsNear() const
 
 static Bool linksGiveTarget()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_LINK_TARGET_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_LINK_TARGET_OLD");
 	return stepsAsOriginal() && !(old != nullptr && old[0] == '1');
 }
 
 /** (7C4400, E1) as it turns on or off: each of them that does nothing, or is at it already, gets it for its target, or none (717480), no order, and its beam 1
 	* goes to it or ends. None of them counts for MaxFriendsToNotify; one without a LaserState 1 (a Tesla Coil) does nothing. The rest is the tower's own: on
 	* HOLD_POSITION its root holds its ground (94), whose machine has its target for its goal (6112F0, type 0): with one in reach it aims and its slot's weapon
-	* fires (820700: 0 to 10), without one that ends (80DB20: 10 to 0). GGC_RA3_LINK_TARGET_OLD=1: it is told to attack, as one that assists (assistStart) */
+	* fires (820700: 0 to 10), without one that ends (80DB20: 10 to 0). CSE_RA3_LINK_TARGET_OLD=1: it is told to attack, as one that assists (assistStart) */
 void RA3NotifyWhenAttackingBehavior::linkBuildings(Bool on)
 {
 	enum { LINK = 1, BEAM_FRAMES = 1000 };

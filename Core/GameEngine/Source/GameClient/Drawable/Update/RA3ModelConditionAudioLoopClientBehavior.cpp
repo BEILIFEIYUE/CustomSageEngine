@@ -231,8 +231,8 @@ void RA3ModelConditionAudioLoopClientBehavior::clientUpdate()
 		}
 	if (which == m_current)
 		return;
-	// (877B60, E1) it asks for the sound: the same one for other conditions goes on. GGC_RA3_LOOP_SAME_SOUND_OLD=1: it begins again
-	static const Bool s_old = getenv("GGC_RA3_LOOP_SAME_SOUND_OLD") != nullptr && getenv("GGC_RA3_LOOP_SAME_SOUND_OLD")[0] == '1';
+	// (877B60, E1) it asks for the sound: the same one for other conditions goes on. CSE_RA3_LOOP_SAME_SOUND_OLD=1: it begins again
+	static const Bool s_old = getenv("CSE_RA3_LOOP_SAME_SOUND_OLD") != nullptr && getenv("CSE_RA3_LOOP_SAME_SOUND_OLD")[0] == '1';
 	if (!s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && which >= 0 && m_current >= 0 &&
 		d->m_entries[which].sound == d->m_entries[m_current].sound)
 	{
@@ -241,7 +241,7 @@ void RA3ModelConditionAudioLoopClientBehavior::clientUpdate()
 	}
 	// (877B60) another entry, the same sound: it goes on
 	const AsciiString none, &before = m_current >= 0 ? d->m_entries[m_current].sound : none, &after = which >= 0 ? d->m_entries[which].sound : none;
-	static const char *old = getenv("GGC_RA3_LOOP_SAME_SOUND_OLD");
+	static const char *old = getenv("CSE_RA3_LOOP_SAME_SOUND_OLD");
 	if (before == after && Sage::isRedAlert3Family() && !(old && old[0] == '1'))
 	{
 		m_current = which;

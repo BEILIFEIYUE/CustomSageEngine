@@ -1,9 +1,9 @@
 # drw_launch (E148 12-04, the launch-point and garrison package A: claude_docs/drwpkg_1204.md; DRW-1 / DRW-2 / DRW-3: r45_result_B
 # 2-(f), r46_trace_result-cont 3; t24 t46d E3: the Kirov's bomb leaves at its place + Rz(facing) (0.4433, 0, -10.1753), no turret).
 # Rules 4: launch bones in the pose of the first matching animation state's first animation at FrameForPristineBonePositions
-# (GGC_RA3_PRISTINEFRAME_OLD), turned only by a Turret entry of the weapon's slot ID on a turret slot (GGC_RA3_LAUNCH_TURRET_OLD), the
-# bone table cell by cell (GGC_RA3_LAUNCHBONE_SLOT_OLD). A Kirov over a target, Javelins (FrameForPristine 4), a Guardian (turret
-# slot 1), a Multigunner turret, a Riptide on land. Mostly a report: run with GGC_RA3_PRISTINE_LOG=1 GGC_RA3_BONES=1; the
+# (CSE_RA3_PRISTINEFRAME_OLD), turned only by a Turret entry of the weapon's slot ID on a turret slot (CSE_RA3_LAUNCH_TURRET_OLD), the
+# bone table cell by cell (CSE_RA3_LAUNCHBONE_SLOT_OLD). A Kirov over a target, Javelins (FrameForPristine 4), a Guardian (turret
+# slot 1), a Multigunner turret, a Riptide on land. Mostly a report: run with CSE_RA3_PRISTINE_LOG=1 CSE_RA3_BONES=1; the
 # calibration compares the Kirov's bombs with r46_trace_tools/t46d_shots.tsv (offset in the body's frame (0.4433, 0, -10.1753)) and
 # puts the other units' offsets into the package's rows; every unit must hit in d and o (the lines below).
 # Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.

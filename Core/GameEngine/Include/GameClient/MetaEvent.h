@@ -480,7 +480,7 @@ public:
 	// for actions that were not found in a CommandMap.ini
 	void generateMetaMap();
 
-	// OpenCNC (R11.3): Red Alert 3's keys (GameClient/RA3HotKeys.cpp). claimKey: the messages other than keep that
+	// CustomSageEngine (R11.3): Red Alert 3's keys (GameClient/RA3HotKeys.cpp). claimKey: the messages other than keep that
 	// use the key with those modifiers lose it; setKey: a message gets the key (the others with that key, modifiers and
 	// transition lose it)
 	void claimKey(MappableKeyType key, MappableKeyModState modState, GameMessage::Type keep);

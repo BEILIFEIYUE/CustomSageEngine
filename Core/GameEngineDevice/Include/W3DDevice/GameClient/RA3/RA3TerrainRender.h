@@ -61,7 +61,7 @@ namespace RA3TerrainRender
 /// renderer draws it then)
 bool draw(WorldHeightMap *map, CameraClass *camera);
 /// the parts below the water a second time: darkened by depth and with caustics (Red Alert 3's
-/// underwater passes, tools/ra3shaders/opencnc/OpenCNCUnderwater.fx), for the water to show
+/// underwater passes, tools/ra3shaders/customsage/CustomSageEngineUnderwater.fx), for the water to show
 /// through; textures: the depth colours and the caustics
 void drawUnderwater(const RA3Render::View &view, unsigned long long depthLut, unsigned long long caustics);
 /// the camera as RA3Render takes it

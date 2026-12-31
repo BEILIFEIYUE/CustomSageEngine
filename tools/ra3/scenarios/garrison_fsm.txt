@@ -3,10 +3,10 @@
 # building's centre, 7F6130); e1 (enemy, holding fire) walks up to 170 from h1: 8204B0 (the victim from the look round,
 # F4 stand-in 1; the contain lets them fire and it is in reach) -> 10 AimFireAtObject: they turn and fire (F9 stand-in
 # 3: weaponSetFire from 77) until e1 is dead (80DB20 -> 0). The model condition INSIDE_GARRISON (802AD0 / 802B20, E1: the
-# object's +160, bit 21; we took it for the status 21, SOLD, before: GGC_RA3_GARRISONED_OLD=1) is on while they are in 77.
+# object's +160, bit 21; we took it for the status 21, SOLD, before: CSE_RA3_GARRISONED_OLD=1) is on while they are in 77.
 # h1 evacuates at 470: 77's 7F25E0 (no container) -> 0 / F6's 38; it is off.
-# Switches: GGC_RA3_GARRISON_OLD=1 (15 -> 0, Generals' idle look round inside: the status lines fail, the rest should
-# hold), GGC_RA3_GARRISON_STATUS_OFF=1 (the status lines fail only).
+# Switches: CSE_RA3_GARRISON_OLD=1 (15 -> 0, Generals' idle look round inside: the status lines fail, the rest should
+# hold), CSE_RA3_GARRISON_STATUS_OFF=1 (the status lines fail only).
 # Expectations: ours, ESTIMATES before the first native run (no original recording of a garrison fight in the test9-15
 # decodes): the times from garrison.txt's runs (the same rifles: e2 dead by 450 there); replace them with the first
 # f459 run's (f459ee.sh: the _log run's paths 7:15>1 / 7:77>0 / 7:77>10).
@@ -24,9 +24,9 @@ messages: on
 every 30: report h1 c1 c2 e1
 150: expect c1 inside h1
 150: expect c2 inside h1
-150: ifr4new GGC_RA3_GARRISONED_OLD expect c1 condition INSIDE_GARRISON
-150: ifr4new GGC_RA3_GARRISONED_OLD expect c1 nostatus SOLD
-150: ifr4old GGC_RA3_GARRISONED_OLD expect c1 status SOLD
+150: ifr4new CSE_RA3_GARRISONED_OLD expect c1 condition INSIDE_GARRISON
+150: ifr4new CSE_RA3_GARRISONED_OLD expect c1 nostatus SOLD
+150: ifr4old CSE_RA3_GARRISONED_OLD expect c1 status SOLD
 150: expect e1 alive
 160: e1 move near h1 170 0   # (11-07: was 200, out of the conscripts' reach from the hotel in rules 3 and 4 alike; 170 is garrison.txt's e2)
 450: expect e1 dead

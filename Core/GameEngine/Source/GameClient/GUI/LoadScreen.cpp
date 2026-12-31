@@ -1338,7 +1338,7 @@ void MultiPlayerLoadScreen::init( GameInfo *game )
 	{
 		// Load the Progress Bar
 		AsciiString winName;
-		// OpenCNC: the rows of slots 9-16 are added to the layout when it is read (WindowSlotRows.h);
+		// CustomSageEngine: the rows of slots 9-16 are added to the layout when it is read (WindowSlotRows.h);
 		// a layout without them leaves those windows null.
 		winName.format( "MultiplayerLoadScreen.wnd:ProgressLoad%d",i);
 		m_progressBars[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
@@ -1370,7 +1370,7 @@ void MultiPlayerLoadScreen::init( GameInfo *game )
 		if (!slot || !slot->isOccupied())
 			continue;
 
-		// OpenCNC: games started from the command line can occupy more slots than the layout has
+		// CustomSageEngine: games started from the command line can occupy more slots than the layout has
 		// rows.  Players past the last row are not shown; their lookup points at a row without
 		// windows, which processProgress() skips.
 		if (!m_progressBars[netSlot] || !m_playerNames[netSlot] || !m_playerSide[netSlot])
@@ -1380,7 +1380,7 @@ void MultiPlayerLoadScreen::init( GameInfo *game )
 			continue;
 		}
 
-		// OpenCNC: the rows of slots 9-16 are created hidden
+		// CustomSageEngine: the rows of slots 9-16 are created hidden
 		m_progressBars[netSlot]->winHide(FALSE);
 		m_playerNames[netSlot]->winHide(FALSE);
 		m_playerSide[netSlot]->winHide(FALSE);
@@ -1421,7 +1421,7 @@ void MultiPlayerLoadScreen::init( GameInfo *game )
 		netSlot++;
 	}
 
-	// OpenCNC: rows past the layout's last one have no windows
+	// CustomSageEngine: rows past the layout's last one have no windows
 	for(i = netSlot; i < MAX_SLOTS; ++i)
 	{
 		if (m_progressBars[i])
@@ -1434,7 +1434,7 @@ void MultiPlayerLoadScreen::init( GameInfo *game )
 			teamWin[i]->winHide(TRUE);
 	}
 
-	// OpenCNC: more than 8 rows go in the space of the original 8
+	// CustomSageEngine: more than 8 rows go in the space of the original 8
 	FitSlotRows(m_loadScreen, "MultiplayerLoadScreen.wnd", netSlot);
 
 	if(m_mapPreview)
@@ -1673,7 +1673,7 @@ GameSlot *lSlot = game->getSlot(game->getLocalSlotNum());
 		if (!slot || !slot->isOccupied())
 			continue;
 
-		// OpenCNC: players past the layout's last row are not shown (see MultiPlayerLoadScreen::init)
+		// CustomSageEngine: players past the layout's last row are not shown (see MultiPlayerLoadScreen::init)
 		if (!m_progressBars[netSlot] || !m_playerNames[netSlot] || !m_playerSide[netSlot]
 			|| !m_playerWinLosses[netSlot] || !m_playerTotalDisconnects[netSlot])
 		{
@@ -1711,7 +1711,7 @@ GameSlot *lSlot = game->getSlot(game->getLocalSlotNum());
 		if (!isPreorder)
 			preorderImg = nullptr;
 		const Image *rankImg = LookupSmallRankImage(favSide, rankPoints);
-		// OpenCNC: these are looked up by slot, not by row, so they can be missing
+		// CustomSageEngine: these are looked up by slot, not by row, so they can be missing
 		if (m_playerOfficerMedal[i])
 			m_playerOfficerMedal[i]->winSetEnabledImage(0, preorderImg);
 		if (m_playerRank[i])
@@ -1810,7 +1810,7 @@ GameSlot *lSlot = game->getSlot(game->getLocalSlotNum());
 
 	for(i = netSlot; i < MAX_SLOTS; ++i)
 	{
-		if (m_playerWin[i]) // OpenCNC: rows past the layout's last one have no windows
+		if (m_playerWin[i]) // CustomSageEngine: rows past the layout's last one have no windows
 			m_playerWin[i]->winHide(TRUE);
 		//m_playerNames[i]->winHide(TRUE);
 		//m_playerSide[i]->winHide(TRUE);
@@ -1928,7 +1928,7 @@ void MapTransferLoadScreen::init( GameInfo *game )
 	for (i = 0; i < MAX_SLOTS; ++i)
 	{
 		// Load the Progress Bar
-		// OpenCNC: the rows of slots 9-16 are added to the layout when it is read (WindowSlotRows.h)
+		// CustomSageEngine: the rows of slots 9-16 are added to the layout when it is read (WindowSlotRows.h)
 		winName.format( "MapTransferScreen.wnd:ProgressLoad%d",i);
 		m_progressBars[i] = TheWindowManager->winGetWindowFromId( m_loadScreen,TheNameKeyGenerator->nameToKey( winName ));
 		DEBUG_ASSERTCRASH(m_progressBars[i] || i >= SETUP_SLOT_COUNT, ("Can't initialize the progressbars for the map transfer loadscreen"));
@@ -1949,14 +1949,14 @@ void MapTransferLoadScreen::init( GameInfo *game )
 		GameSlot *slot = game->getSlot(i);
 		if (!slot || !slot->isHuman())
 			continue;
-		// OpenCNC: players past the layout's last row are not shown (see MultiPlayerLoadScreen::init)
+		// CustomSageEngine: players past the layout's last row are not shown (see MultiPlayerLoadScreen::init)
 		if (!m_progressBars[netSlot] || !m_playerNames[netSlot] || !m_progressText[netSlot])
 		{
 			m_playerLookup[i] = netSlot;
 			netSlot++;
 			continue;
 		}
-		// OpenCNC: the rows of slots 9-16 are created hidden
+		// CustomSageEngine: the rows of slots 9-16 are created hidden
 		m_progressBars[netSlot]->winHide(FALSE);
 		m_playerNames[netSlot]->winHide(FALSE);
 		m_progressText[netSlot]->winHide(FALSE);
@@ -1978,7 +1978,7 @@ void MapTransferLoadScreen::init( GameInfo *game )
 		netSlot++;
 	}
 
-	// OpenCNC: rows past the layout's last one have no windows
+	// CustomSageEngine: rows past the layout's last one have no windows
 	for(i = netSlot; i < MAX_SLOTS; ++i)
 	{
 		if (m_progressBars[i])
@@ -1989,7 +1989,7 @@ void MapTransferLoadScreen::init( GameInfo *game )
 			m_progressText[i]->winHide(TRUE);
 	}
 
-	// OpenCNC: more than 8 rows go in the space of the original 8
+	// CustomSageEngine: more than 8 rows go in the space of the original 8
 	FitSlotRows(m_loadScreen, "MapTransferScreen.wnd", netSlot);
 }
 

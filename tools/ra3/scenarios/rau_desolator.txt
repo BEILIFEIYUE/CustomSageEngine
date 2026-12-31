@@ -9,7 +9,7 @@
 
 faction: Soviet Allies
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips
 0: anchor at 700 950
 
 # 1. Primary toxic stream + DesolatorSprayDamageTrail slave attack against infantry and vehicle
@@ -51,9 +51,9 @@ timebase: 15
 # Verify Blat Gun orb spawned DesolatorBlatGoo on gt2: BLATTED + IRRADIATED + 50% speed / +100% radiation vuln modifier
 60: report ds2 gt2
 60: expect objects DesolatorBlatGoo >= 1
-60: ifr4new GGC_RAU_STREAM_SLAVE_OLD expect gt2 status BLATTED
-60: ifr4new GGC_RAU_STREAM_SLAVE_OLD expect gt2 status IRRADIATED
-60: ifr4new GGC_RAU_STREAM_SLAVE_OLD expect gt2 modified AttributeModifier_SovietDesolatorInfantryBlatSlowdown
+60: ifr4new CSE_RAU_STREAM_SLAVE_OLD expect gt2 status BLATTED
+60: ifr4new CSE_RAU_STREAM_SLAVE_OLD expect gt2 status IRRADIATED
+60: ifr4new CSE_RAU_STREAM_SLAVE_OLD expect gt2 modified AttributeModifier_SovietDesolatorInfantryBlatSlowdown
 
 # Fire Blat Gun at enemy structure pp1 so DesolatorBlatGoo sets BLATTED on pp1
 62: ds2 attack pp1
@@ -61,22 +61,22 @@ timebase: 15
 112: report ds1 gt1 ds2 gt2 pp1
 112: expect gt1 status IRRADIATED
 112: expect gt1 health < 450
-112: ifr4new GGC_RAU_STREAM_SLAVE_OLD expect pp1 status BLATTED
-112: ifr4new GGC_RAU_STREAM_SLAVE_OLD expect pp1 modified AttributeModifier_SovietDesolatorInfantryBlatSlowdown
+112: ifr4new CSE_RAU_STREAM_SLAVE_OLD expect pp1 status BLATTED
+112: ifr4new CSE_RAU_STREAM_SLAVE_OLD expect pp1 modified AttributeModifier_SovietDesolatorInfantryBlatSlowdown
 
 # (199, 12-26) The trail is due since 24 or so, but its maker looks every half second only (Uprising 1.0: 0x7F34F8, 0x7F3573, 0.5 s = 7 frames, E2), and not while his
-# status is wrong (0x7F333F): the count goes on when he is back in his first state, so within 7 frames of that. GGC_RAU_SPAWN_CADENCE_OLD=1: at once.
+# status is wrong (0x7F333F): the count goes on when he is back in his first state, so within 7 frames of that. CSE_RAU_SPAWN_CADENCE_OLD=1: at once.
 # Toggle ds2 back to primary toxic spray (respawning its trail slave) and melt the BLATTED structure pp1
 115: ds2 ability RA3_SpecialPower_DesolatorWeaponMode
 120: report ds2 pp1
 120: expect ds2 nostatus GENERIC_TOGGLE_STATE
 120: expect ds2 weapon RA3_SovietDesolatorSpray
-120: ifenv GGC_RAU_SPAWN_CADENCE_OLD=1 expect objects DesolatorSprayDamageTrail = 2
+120: ifenv CSE_RAU_SPAWN_CADENCE_OLD=1 expect objects DesolatorSprayDamageTrail = 2
 125: expect objects DesolatorSprayDamageTrail = 2
 122: ds2 attack pp1
 
 220: report ds1 gt1 ds2 gt2 pp1
 220: expect gt1 health < 375
-220: ifr4new GGC_RAU_STREAM_SLAVE_OLD expect pp1 dead
-220: ifr4old GGC_RAU_STREAM_SLAVE_OLD expect pp1 health = 1000
+220: ifr4new CSE_RAU_STREAM_SLAVE_OLD expect pp1 dead
+220: ifr4old CSE_RAU_STREAM_SLAVE_OLD expect pp1 health = 1000
 225: quit

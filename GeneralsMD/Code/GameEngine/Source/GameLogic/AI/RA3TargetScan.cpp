@@ -122,10 +122,10 @@ private:
 	/// (7454F0's end) a human player's unit that is to stay where it is, on its own account, with a weapon that goes after no one
 	static Bool staysPut( const Object *me )
 	{
-		if (isOld( GGC_LOGIC_ENV("GGC_RA3_SCAN_STANCE_OLD") ))
+		if (isOld( CSE_LOGIC_ENV("CSE_RA3_SCAN_STANCE_OLD") ))
 			return FALSE;
 		// SCAN_FIRST_WEAPON (7454F0, E1): its first weapon, whichever it has in hand. Before (=1): the one in hand
-		const Bool inHand = Sage::tiberiumGame() || isOld( GGC_LOGIC_ENV("GGC_RA3_SCAN_FIRST_WEAPON_OLD") );
+		const Bool inHand = Sage::tiberiumGame() || isOld( CSE_LOGIC_ENV("CSE_RA3_SCAN_FIRST_WEAPON_OLD") );
 		const Weapon *weapon = inHand ? me->getCurrentWeapon() : me->getWeaponInWeaponSlot( PRIMARY_WEAPON );
 		if (weapon != nullptr)
 		{
@@ -145,7 +145,7 @@ private:
 	/// (7454F0) neither it nor the outermost thing it is in is IMMOBILE, nor is it to stay put
 	static Bool canGo( const Object *me )
 	{
-		if (!Sage::isRedAlert3Family() || isOld( GGC_LOGIC_ENV("GGC_RA3_SCAN_MOVES_OLD") ))
+		if (!Sage::isRedAlert3Family() || isOld( CSE_LOGIC_ENV("CSE_RA3_SCAN_MOVES_OLD") ))
 			return TRUE;
 		if (me->isKindOf( KINDOF_IMMOBILE ))
 			return FALSE;
@@ -315,7 +315,7 @@ Object *RA3TargetScan::find( const Object *me, Real range, UnsignedInt qualifier
 //-------------------------------------------------------------------------------------------------
 Object *RA3TargetScan::findByItself( const Object *me, Real range, UnsignedInt qualifiers, PartitionFilter *extra )
 {
-	if (isOld( GGC_LOGIC_ENV("GGC_RA3_SCAN_STATUS_OLD") ))
+	if (isOld( CSE_LOGIC_ENV("CSE_RA3_SCAN_STATUS_OLD") ))
 		return find( me, range, qualifiers, extra );
 	LeftAloneFilter others( extra );
 	return find( me, range, qualifiers, &others );
@@ -323,13 +323,13 @@ Object *RA3TargetScan::findByItself( const Object *me, Real range, UnsignedInt q
 
 Bool RA3TargetScan::ignoresPriorities()
 {
-	return on() && !isOld( GGC_LOGIC_ENV("GGC_RA3_SCAN_PRIORITY_OLD") );
+	return on() && !isOld( CSE_LOGIC_ENV("CSE_RA3_SCAN_PRIORITY_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
 Object *RA3TargetScan::findByPriority( const Object *me, Real range, const AttackPriorityInfo &priorities, PartitionFilter *extra )
 {
-	if (isOld( GGC_LOGIC_ENV("GGC_RA3_AREA_PRIORITY_OLD") ))
+	if (isOld( CSE_LOGIC_ENV("CSE_RA3_AREA_PRIORITY_OLD") ))
 		return TheAI->findClosestEnemy( me, range, AI::CAN_ATTACK, &priorities, extra );
 	if (!me->isAbleToAttack())
 		return nullptr;
@@ -366,16 +366,16 @@ Object *RA3TargetScan::findByPriority( const Object *me, Real range, const Attac
 //-------------------------------------------------------------------------------------------------
 Object *RA3TargetScan::findInArea( const Object *me, const AttackPriorityInfo *priorities, const PolygonTrigger *area )
 {
-	if (!Sage::tiberiumGame() && !isOld( GGC_LOGIC_ENV("GGC_RA3_AREA_PICK_OLD") ))
+	if (!Sage::tiberiumGame() && !isOld( CSE_LOGIC_ENV("CSE_RA3_AREA_PICK_OLD") ))
 		return pickInArea( me, priorities, area );
-	// (as before. GGC_RA3_AREA_FLEEING_OLD=1: one that runs off the map too. GGC_RA3_AREA_CLOSEST_OLD=1: without priorities find)
+	// (as before. CSE_RA3_AREA_FLEEING_OLD=1: one that runs off the map too. CSE_RA3_AREA_CLOSEST_OLD=1: without priorities find)
 	const Real anywhere = 9999.9f;
 	PartitionFilterPolygonTrigger inside( area );
 	StayingFilter staying( &inside );
-	PartitionFilter *const there = isOld( GGC_LOGIC_ENV("GGC_RA3_AREA_FLEEING_OLD") ) ? static_cast<PartitionFilter *>( &inside ) : &staying;
+	PartitionFilter *const there = isOld( CSE_LOGIC_ENV("CSE_RA3_AREA_FLEEING_OLD") ) ? static_cast<PartitionFilter *>( &inside ) : &staying;
 	if (priorities != nullptr)
 		return findByPriority( me, anywhere, *priorities, there );
-	if (isOld( GGC_LOGIC_ENV("GGC_RA3_AREA_CLOSEST_OLD") ))
+	if (isOld( CSE_LOGIC_ENV("CSE_RA3_AREA_CLOSEST_OLD") ))
 		return find( me, anywhere, AI::CAN_ATTACK, there );
 	if (!me->isAbleToAttack())
 		return nullptr;
@@ -391,7 +391,7 @@ Object *RA3TargetScan::findInArea( const Object *me, const AttackPriorityInfo *p
 //-------------------------------------------------------------------------------------------------
 Object *RA3TargetScan::findForAreaAttack( const Object *me, const AttackPriorityInfo *priorities, const PolygonTrigger *area )
 {
-	const Bool asked = Sage::tiberiumGame() || isOld( GGC_LOGIC_ENV("GGC_RA3_AREA_PICK_OLD") );
+	const Bool asked = Sage::tiberiumGame() || isOld( CSE_LOGIC_ENV("CSE_RA3_AREA_PICK_OLD") );
 	return findInArea( me, asked ? priorities : nullptr, area );
 }
 

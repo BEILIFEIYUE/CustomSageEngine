@@ -4,7 +4,7 @@
 # each way between the docks one 36-frame drive, through the exit bone with no stop (the last step cut short at the exit, the
 # next frame at full speed on the new leg); 151 frames a trip. The original asks the leg's path at the exit in 85's enter and
 # its line query delivers it at once (801F90 -> 7A9580 -> 7A9510 -> 786940 -> 7866A0 -> 70D310, E1), so 37 / 86 run in the same
-# update. Ours with GGC_RA3_LINE_NOW_OLD unset: the same (36-frame drives, 0 frames stopped; the e18lnd diagnosis); =1 (as
+# update. Ours with CSE_RA3_LINE_NOW_OLD unset: the same (36-frame drives, 0 frames stopped; the e18lnd diagnosis); =1 (as
 # before): the request queued, 85 sees its path the frame after: one frame stopped at each exit.
 # The check: the distance driven in a window round each exit (measure at A, expect at B: the steps of the frames between; the
 # windows hold the exit whichever frame offset the scenario has to the logic, 1 to 3): new 10 x 3.33 + the cut step = 35.9,
@@ -21,81 +21,81 @@ messages: on
 every 151: report m
 # the node's exit, on the way to the refinery (ours, new: the exit at logic 117 + 151 k)
 110: measure m
-122: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 1
-122: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+122: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 1
+122: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
 261: measure m
-273: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 2
-273: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+273: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 2
+273: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
 412: measure m
-424: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 3
-424: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+424: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 3
+424: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
 563: measure m
-575: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 4
-575: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+575: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 4
+575: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
 714: measure m
-726: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 5
-726: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+726: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 5
+726: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
 865: measure m
-877: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 6
-877: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+877: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 6
+877: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
 # the refinery's exit, on the way to the node (ours, new: 183 + 151 k)
 178: measure m
-190: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 1
-190: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+190: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 1
+190: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
 329: measure m
-341: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 2
-341: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+341: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 2
+341: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
 480: measure m
-492: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 3
-492: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+492: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 3
+492: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
 631: measure m
-643: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 4
-643: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+643: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 4
+643: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
 782: measure m
-794: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 5
-794: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+794: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 5
+794: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
 933: measure m
-945: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 6
-945: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
-# (the exit package P1, E31 11-23; the user's 11-22 leave for miner expectations toward the original) GGC_RA3_EXIT_EXPANSION_GATE_OLD
+945: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 6
+945: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
+# (the exit package P1, E31 11-23; the user's 11-22 leave for miner expectations toward the original) CSE_RA3_EXIT_EXPANSION_GATE_OLD
 # unset: the free miner gets no exit path (the original's 7B6A00 gate: an EXPANSION_UNIT not idle; t35d 1922: no command, E3), from
 # the creation point to bone 1 at once: every trip 30 frames earlier (the e31ex1d run: the node's exit at logic 87 + 151 k, the
 # refinery's at 153 + 151 k; the windows' values the same, 35.9 / 32.6). The windows above (117 / 183 + 151 k) for =1; these for
 # the new way
-80: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD measure m
-92: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 1
-92: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
-148: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD measure m
-160: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 1
-160: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
-231: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD measure m
-243: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 2
-243: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
-299: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD measure m
-311: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 2
-311: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
-382: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD measure m
-394: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 3
-394: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
-450: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD measure m
-462: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 3
-462: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
-533: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD measure m
-545: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 4
-545: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
-601: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD measure m
-613: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 4
-613: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
-684: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD measure m
-696: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 5
-696: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
-752: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD measure m
-764: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 5
-764: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
-835: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD measure m
-847: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 6
-847: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
-903: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD measure m
-915: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4new GGC_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 6
-915: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD ifr4old GGC_RA3_LINE_NOW_OLD expect m moved < 34.3
+80: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD measure m
+92: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 1
+92: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
+148: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD measure m
+160: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 1
+160: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
+231: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD measure m
+243: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 2
+243: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
+299: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD measure m
+311: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 2
+311: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
+382: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD measure m
+394: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 3
+394: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
+450: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD measure m
+462: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 3
+462: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
+533: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD measure m
+545: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 4
+545: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
+601: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD measure m
+613: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 4
+613: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
+684: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD measure m
+696: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 5
+696: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
+752: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD measure m
+764: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 5
+764: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
+835: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD measure m
+847: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # node exit, trip 6
+847: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
+903: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD measure m
+915: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4new CSE_RA3_LINE_NOW_OLD expect m moved > 34.3   # refinery exit, trip 6
+915: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD ifr4old CSE_RA3_LINE_NOW_OLD expect m moved < 34.3
 1100: quit

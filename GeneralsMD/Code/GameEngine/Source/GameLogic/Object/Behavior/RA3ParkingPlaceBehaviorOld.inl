@@ -17,7 +17,7 @@
 */
 
 // RA3ParkingPlaceBehaviorOld.inl -- the airfield as Zero Hour keeps it: Command & Conquer 3's and Kane's Wrath's, and Red Alert 3's with
-// GGC_RA3_PARKING_PLACE_OLD=1
+// CSE_RA3_PARKING_PLACE_OLD=1
 
 #define RA3_HEAL_RATE_FRAMES ((Int)(LOGICFRAMES_PER_SECOND / 5))
 
@@ -673,7 +673,7 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoorOld( Object *newObj, ExitDoorType
 		CRCDEBUG_LOG( ( "Produced at helipad (door = %d)", exitDoor ) );
 		DEBUG_ASSERTCRASH( exitDoor == DOOR_NONE_NEEDED, ( "Hmm, unlikely" ) );
 		const Bool ra3HelipadExitExact = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-			!( GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" )[0] == '1' );
+			!( CSE_LOGIC_ENV( "CSE_RA3_PARKING_HELIPAD_EXIT_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_PARKING_HELIPAD_EXIT_OLD" )[0] == '1' );
 		const Bool producedFromAbove = rauGunshipFsmOn() && RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOfBit( 300 );
 		Matrix3D mtx( 1 );
 		Bool boneOk = !producedFromAbove && getObject()->getSingleLogicalBonePosition( helipadBone(), &ppinfo.hangarInternal, &mtx );
@@ -768,13 +768,13 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoorOld( Object *newObj, ExitDoorType
 			}
 		}
 		if ( !movedToRallyPoint && ju != nullptr && getRA3ParkingPlaceBehaviorModuleData()->m_bones && RA3Pathfinder::ra3Rules4Game() &&
-			!( GGC_LOGIC_ENV( "GGC_RA3_AIRFIELD_RALLY_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_AIRFIELD_RALLY_OLD" )[0] == '1' ) )
+			!( CSE_LOGIC_ENV( "CSE_RA3_AIRFIELD_RALLY_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_AIRFIELD_RALLY_OLD" )[0] == '1' ) )
 		{
 			const Coord3D *rallyPoint = getRallyPoint();
 			if ( rallyPoint )
 			{
 				SageMachine *sage = dynamic_cast<SageMachine *>( ai->getRootStateMachine() );
-				if ( sage != nullptr && sage->isNative( 1007 ) && !( GGC_LOGIC_ENV( "GGC_RA3_RALLY1007_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_RALLY1007_OLD" )[0] == '1' ) )
+				if ( sage != nullptr && sage->isNative( 1007 ) && !( CSE_LOGIC_ENV( "CSE_RA3_RALLY1007_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_RALLY1007_OLD" )[0] == '1' ) )
 				{
 					ju->ra3TakeProducerLocation();
 					sage->setGoalObject( nullptr );
@@ -790,7 +790,7 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoorOld( Object *newObj, ExitDoorType
 		if ( !movedToRallyPoint && ju != nullptr && !newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) &&
 			getRA3ParkingPlaceBehaviorModuleData()->m_bones && getObject()->isKindOf( KINDOF_FS_AIRFIELD ) &&
 			RA3Pathfinder::ra3Rules4Game() &&
-			!( GGC_LOGIC_ENV( "GGC_RA3_EXIT_CMD61_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_EXIT_CMD61_OLD" )[0] == '1' ) )
+			!( CSE_LOGIC_ENV( "CSE_RA3_EXIT_CMD61_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_EXIT_CMD61_OLD" )[0] == '1' ) )
 		{
 			ju->ra3TakeProducerLocation();
 			enteredAirfield = ju->ra3EnterAtExit( getObject() );
@@ -798,10 +798,10 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoorOld( Object *newObj, ExitDoorType
 		if ( !movedToRallyPoint && !enteredAirfield )
 		{
 			if ( !newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) && ju != nullptr && SageFsm::nativeRow( newObj, 54 ) &&
-				RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_EXIT_TAXI_OLD") ) )
+				RA3JetAIUpdate::ra3Landing112( CSE_LOGIC_ENV("CSE_RA3_EXIT_TAXI_OLD") ) )
 			{
 				// (796E70, E1: command 61 at a field that does not take it is command 0 to where the field is; nothing of 1.12's
-				// enters 1001 UnitAITaxiFromHangerState). GGC_RA3_EXIT_TAXI_OLD=1: Zero Hour's way out of the hangar, as before
+				// enters 1001 UnitAITaxiFromHangerState). CSE_RA3_EXIT_TAXI_OLD=1: Zero Hour's way out of the hangar, as before
 				ai->aiMoveToPosition( getObject()->getPosition(), CMD_FROM_AI );
 			}
 			else if ( !newObj->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) )
@@ -812,9 +812,9 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoorOld( Object *newObj, ExitDoorType
 			}
 			else
 			{
-				const Bool heliExitOld = GGC_LOGIC_ENV( "GGC_RA3_HELI_EXIT_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_HELI_EXIT_OLD" )[0] == '1';
+				const Bool heliExitOld = CSE_LOGIC_ENV( "CSE_RA3_HELI_EXIT_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_HELI_EXIT_OLD" )[0] == '1';
 				const Bool ra3HelipadExitExact = TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-					!( GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_PARKING_HELIPAD_EXIT_OLD" )[0] == '1' );
+					!( CSE_LOGIC_ENV( "CSE_RA3_PARKING_HELIPAD_EXIT_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_PARKING_HELIPAD_EXIT_OLD" )[0] == '1' );
 				const Bool leaveOnComplete = !ra3HelipadExitExact ||
 					( rauGunshipFsmOn() && RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOfBit( 300 ) ) ||
 					!RA3GameObjectTemplate::of(newObj->getTemplate()).hasKindOf() ||

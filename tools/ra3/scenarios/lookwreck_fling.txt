@@ -1,7 +1,7 @@
-# The way and the speed the wrecks' pieces fly (777400 -> 908110, 8E2850; GGC_RA3_DYNAMICS_OLD=1: as before). The list that makes a wreck gives it a
+# The way and the speed the wrecks' pieces fly (777400 -> 908110, 8E2850; CSE_RA3_DYNAMICS_OLD=1: as before). The list that makes a wreck gives it a
 # velocity, its pieces fly by it: g1, a Guardian, killed on the move (INHERIT_VELOCITY, VelocityScale 20): the pieces on the way it went; g2, killed
 # standing (the least, 0.1): to all sides; bk, a barracks hurt: a debris of its own thrown along its bone (FlingVelocity; 702F90); b1, a Century bomber
-# (SEND_IT_UP 100): up, when it comes down. Pictures fling_* in VK8_DUMP_DIR; GGC_RA3_DYNAMICS_LOG=1: each piece's velocity and places.
+# (SEND_IT_UP 100): up, when it comes down. Pictures fling_* in VK8_DUMP_DIR; CSE_RA3_DYNAMICS_LOG=1: each piece's velocity and places.
 # Windowed: -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1 (RA3_CAMERA=50,200: closer)
 timebase: 15
 0: anchor at 1520 1980

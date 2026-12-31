@@ -71,7 +71,7 @@ public:
 	const std::vector<AimShape> &getAimShapes() const { return m_aimShapes; }
 
 	/// (R40C-5 / M-42; 4F6940 / 98C300 / 4F6490, E1) PlacementShape, its offset in the building's frame; none: shape 0. Under
-	/// rules 4 the building's footprint on the placement grid in place of all its shapes (GGC_RA3_PLACESHAPE_OLD=1: the shapes)
+	/// rules 4 the building's footprint on the placement grid in place of all its shapes (CSE_RA3_PLACESHAPE_OLD=1: the shapes)
 	struct PlacementShape
 	{
 		Int shape = 0;                         ///< 0 none, 1 sphere, 2 cylinder, 3 box
@@ -83,7 +83,7 @@ public:
 	/// a geometry's shapes (nullptr: just the one of the engine's fields)
 	static const std::vector<RA3GeometryShape> *shapesOf(const GeometryInfo &g)
 		{ return g.getShapes() ? &static_cast<const ShapeList *>(g.getShapes())->shapes : nullptr; }
-	/// shape i's Offset's z as the data has it, whatever the scale: what its lower end goes by (9881D0's v49, 985D70). GGC_RA3_SHAPE_SCALE_OLD=1:
+	/// shape i's Offset's z as the data has it, whatever the scale: what its lower end goes by (9881D0's v49, 985D70). CSE_RA3_SHAPE_SCALE_OLD=1:
 	/// scaled
 	static Real wholeOffsetZ(const GeometryInfo &g, size_t i);
 	/// (985EC0) all its shapes as one, at the object's place: the cells it covers, the ground it flattens
@@ -116,7 +116,7 @@ private:
 		Real scale = 1.0f;
 	};
 	static const ShapeList *listOf(const GeometryInfo &g) { return static_cast<const ShapeList *>(g.getShapes()); }
-	static Bool scaleApart();		///< GGC_RA3_SHAPE_SCALE_OLD is not 1
+	static Bool scaleApart();		///< CSE_RA3_SHAPE_SCALE_OLD is not 1
 	class Extension;	///< what GeometryInfo asks about the shapes
 
 	static const ShapeList *keep(const std::vector<RA3GeometryShape> &shapes);

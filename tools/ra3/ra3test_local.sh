@@ -20,13 +20,13 @@
 #   RA3_DIR           红警 3 安装目录（有 RA3_english_1.12.SkuDef 这类文件的那个），必填
 #   RA3_LANG          语言（.SkuDef 名字里的那段：english、chinese_t ……），默认 english；维护者的基线是 english 1.12
 #   RA3TEST_TIMEOUT   每个场景最多几秒，默认 150；record 每次 600
-#   RA3TEST_ENV       给游戏的其他变量，例如 "GGC_RA3_STARTTURN_OLD=1"
-#   OPENCNC_USERDATA  用户数据目录，默认 文档\Command and Conquer Generals Zero Hour Data（record 要用）
+#   RA3TEST_ENV       给游戏的其他变量，例如 "CSE_RA3_STARTTURN_OLD=1"
+#   CSE_USERDATA  用户数据目录，默认 文档\Command and Conquer Generals Zero Hour Data（record 要用）
 #   RA3TEST_RECORD_TO record 时把新录像存到这个文件，不动 Replays 里的基线（先试一试用）
 # 输出：build/ra3test_local/<标签>/<场景>.out|.err|.exit（游戏的标准输出、标准错误、退出码）
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-EXE="$REPO/build/xmake/GeneralsMD/generalszh.exe"
+EXE="$REPO/build/xmake/GeneralsMD/customsageengine.exe"
 S="$REPO/tools/ra3/scenarios"
 OUT="$REPO/build/ra3test_local"
 QUICK="crush stances naval air sub production construction armor veterancy deaths wrecks c4 freeze"
@@ -50,7 +50,7 @@ need_game() {
 run_game() {
   local p="$1" secs="$2"; shift 2
   rm -f "$p.out" "$p.err" "$p.exit"
-  env $RA3TEST_ENV MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 "$secs" "$EXE" -setCwd "$CWD" -quickstart -nologo \
+  env $RA3TEST_ENV MILES_EMU_MUTE=1 CSE_CRC_LOG=1 timeout -k 5 "$secs" "$EXE" -setCwd "$CWD" -quickstart -nologo \
     -noshellmap -ra3game "$GAME" -ra3lang "$LANGUAGE" "$@" > "$p.out" 2> "$p.err"
   echo "exit $?" > "$p.exit"
 }
@@ -132,11 +132,11 @@ lua)
   echo "$r" | grep -q " 0 failed" ;;
 record)
   need_game
-  U="${OPENCNC_USERDATA:-${USERPROFILE:+$(unix "$USERPROFILE")/Documents/Command and Conquer Generals Zero Hour Data}}"
-  U="$(unix "$U")"; [ -d "$U/Replays" ] || die "找不到 $U/Replays，用 OPENCNC_USERDATA 指定用户数据目录"
+  U="${CSE_USERDATA:-${USERPROFILE:+$(unix "$USERPROFILE")/Documents/Command and Conquer Generals Zero Hour Data}}"
+  U="$(unix "$U")"; [ -d "$U/Replays" ] || die "找不到 $U/Replays，用 CSE_USERDATA 指定用户数据目录"
   [ -d "$U/data/maps/map_mp_12_feasel1" ] || die "$U/data/maps 里没有 map_mp_12_feasel1（数据包里有）"
   D="$OUT/record"; rm -rf "$D"; mkdir -p "$D"
-  RULES="${RA3TEST_RULES:-4}"; export GGC_NEW_GAME_RULES="$RULES"; BASE="ocn_ra3_ai12_m$RULES.rep"
+  RULES="${RA3TEST_RULES:-4}"; export CSE_NEW_GAME_RULES="$RULES"; BASE="ocn_ra3_ai12_m$RULES.rep"
   for i in 1 2; do
     echo "第 $i 次（12 个电脑 30 分钟，无界面）"
     rm -f "$U/Replays/00000000.rep"

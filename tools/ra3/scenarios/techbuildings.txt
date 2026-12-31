@@ -75,19 +75,19 @@ faction: Allies Soviet
 150: expect op owner me
 150: expect od owner me
 150: expect df owner me
-150: ifr4new GGC_RA3_EVA_LAST_ENTRY_OLD expect evaasked FirebaseCaptured = 1
-150: ifr4old GGC_RA3_EVA_LAST_ENTRY_OLD expect evaasked FirebaseCaptured = 0
+150: ifr4new CSE_RA3_EVA_LAST_ENTRY_OLD expect evaasked FirebaseCaptured = 1
+150: ifr4old CSE_RA3_EVA_LAST_ENTRY_OLD expect evaasked FirebaseCaptured = 0
 150: expect power enough
 # (the scenario's HOLD_FIRE taken back)
 150: df stance GUARD
-150: ifr4new GGC_RA3_EVA_LAST_ENTRY_OLD expect evaasked HospitalCaptured >= 1
-150: ifr4old GGC_RA3_EVA_LAST_ENTRY_OLD expect evaasked HospitalCaptured = 0
-150: ifr4new GGC_RA3_EVA_LAST_ENTRY_OLD expect evaasked GarageCaptured = 1
-150: ifr4old GGC_RA3_EVA_LAST_ENTRY_OLD expect evaasked GarageCaptured = 0
-150: ifr4new GGC_RA3_EVA_LAST_ENTRY_OLD expect evaasked VeteranAcademyCaptured = 1
-150: ifr4old GGC_RA3_EVA_LAST_ENTRY_OLD expect evaasked VeteranAcademyCaptured = 0
-150: ifr4new GGC_RA3_EVA_LAST_ENTRY_OLD expect evaasked ObservationPostCaptured = 1
-150: ifr4old GGC_RA3_EVA_LAST_ENTRY_OLD expect evaasked ObservationPostCaptured = 0
+150: ifr4new CSE_RA3_EVA_LAST_ENTRY_OLD expect evaasked HospitalCaptured >= 1
+150: ifr4old CSE_RA3_EVA_LAST_ENTRY_OLD expect evaasked HospitalCaptured = 0
+150: ifr4new CSE_RA3_EVA_LAST_ENTRY_OLD expect evaasked GarageCaptured = 1
+150: ifr4old CSE_RA3_EVA_LAST_ENTRY_OLD expect evaasked GarageCaptured = 0
+150: ifr4new CSE_RA3_EVA_LAST_ENTRY_OLD expect evaasked VeteranAcademyCaptured = 1
+150: ifr4old CSE_RA3_EVA_LAST_ENTRY_OLD expect evaasked VeteranAcademyCaptured = 0
+150: ifr4new CSE_RA3_EVA_LAST_ENTRY_OLD expect evaasked ObservationPostCaptured = 1
+150: ifr4old CSE_RA3_EVA_LAST_ENTRY_OLD expect evaasked ObservationPostCaptured = 0
 150: expect bk upgraded RA3_Upgrade_ProductionVeterancy_VETERAN
 150: expect bk notupgraded RA3_Upgrade_ProductionVeterancy_ELITE
 150: expect ex seen
@@ -119,10 +119,10 @@ faction: Allies Soviet
 800: expect gi3 health >= 103
 800: expect gi3 health <= 107
 # (763BA0, 72D120, E1: a pulse each 20 frames by its own count, 2.67% each: seven or eight of them in the 150 frames)
-800: ifr4new GGC_RA3_PASSIVE_HEAL_OLD expect gd health >= 329
-800: ifr4new GGC_RA3_PASSIVE_HEAL_OLD expect gd health <= 343
-800: ifr4old GGC_RA3_PASSIVE_HEAL_OLD expect gd health >= 331
-800: ifr4old GGC_RA3_PASSIVE_HEAL_OLD expect gd health <= 341
+800: ifr4new CSE_RA3_PASSIVE_HEAL_OLD expect gd health >= 329
+800: ifr4new CSE_RA3_PASSIVE_HEAL_OLD expect gd health <= 343
+800: ifr4old CSE_RA3_PASSIVE_HEAL_OLD expect gd health >= 331
+800: ifr4old CSE_RA3_PASSIVE_HEAL_OLD expect gd health <= 341
 800: expect ec health = 50
 # the threat's experience: a regular Hammer tank is worth 1000; at red twice that, at orange 1.5 times
 900: threat 40000
@@ -130,15 +130,15 @@ faction: Allies Soviet
 901: t1 health 2
 902: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon t1
 940: expect t1 dead
-940: ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect g1 experience = 2001
-940: ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect g1 experience = 2000
+940: ifr4new CSE_RA3_VET_FLOAT_XP_OLD expect g1 experience = 2001
+940: ifr4old CSE_RA3_VET_FLOAT_XP_OLD expect g1 experience = 2000
 950: threat 20000
 951: expect threatlevel = 1
 951: t2 health 2
 952: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon t2
 990: expect t2 dead
-990: ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect g1 experience = 3501
-990: ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect g1 experience = 3500
+990: ifr4new CSE_RA3_VET_FLOAT_XP_OLD expect g1 experience = 3501
+990: ifr4old CSE_RA3_VET_FLOAT_XP_OLD expect g1 experience = 3500
 # the red alert of the enemy
 950: rankpoints 720 enemy
 951: protocol PlayerTech_Soviet_CrushPuppies enemy
@@ -147,14 +147,14 @@ faction: Allies Soviet
 960: enemyspellbook ability RA3_SpecialPower_IrradiateTarget g1
 1000: expect enemyspellbook charged RA3_SpecialPower_IrradiateTarget < 25
 # (6EBBF0, 83BA20, E1: the RECHARGE_TIME counts as a charge begins, not for one that runs)
-1005: ifr4new GGC_RA3_REDALERT_EFFECTS_OLD expect enemyspellbook charged RA3_SpecialPower_IrradiateTarget < 25
-1005: ifr4old GGC_RA3_REDALERT_EFFECTS_OLD expect enemyspellbook charged RA3_SpecialPower_IrradiateTarget >= 75
+1005: ifr4new CSE_RA3_REDALERT_EFFECTS_OLD expect enemyspellbook charged RA3_SpecialPower_IrradiateTarget < 25
+1005: ifr4old CSE_RA3_REDALERT_EFFECTS_OLD expect enemyspellbook charged RA3_SpecialPower_IrradiateTarget >= 75
 1000: expect noredalert enemy
 1000: expect noredalert
 1000: expect eb unseen
 1000: money 5000 enemy
 # (84AE00, E1: from the red level only)
-1000: ifr4new GGC_RA3_REDALERT_STEPS_OLD threat 40000 enemy
+1000: ifr4new CSE_RA3_REDALERT_STEPS_OLD threat 40000 enemy
 1002: redalert enemy
 1005: expect redalert enemy
 1005: expect evaasked EnemyRedAlertActivated = 1
@@ -164,8 +164,8 @@ faction: Allies Soviet
 # gone; cancelled, all of it comes back
 1015: expect eb queue = 1
 # (723F50, E1: the price is divided by the PRODUCTION_COST, so 100 by 999.99 is nothing)
-1015: ifr4new GGC_RA3_REDALERT_EFFECTS_OLD expect money enemy = 5000
-1015: ifr4old GGC_RA3_REDALERT_EFFECTS_OLD expect money enemy < 5000
+1015: ifr4new CSE_RA3_REDALERT_EFFECTS_OLD expect money enemy = 5000
+1015: ifr4old CSE_RA3_REDALERT_EFFECTS_OLD expect money enemy < 5000
 1015: report eb
 1015: eb cancelproduce SovietAntiInfantryInfantry
 1019: expect eb queue = 0

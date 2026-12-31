@@ -141,7 +141,7 @@ UnsignedInt secondsToDurationFrames(Real seconds)
 
 Bool ra3ConditionsOld()
 {
-	return GGC_LOGIC_ENV("GGC_RA3_SPCOND_OLD") != nullptr;
+	return CSE_LOGIC_ENV("CSE_RA3_SPCOND_OLD") != nullptr;
 }
 
 } // namespace
@@ -212,8 +212,8 @@ Bool RA3SpecialPowerTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game
 	const std::vector<uint32_t> flagWords = t.getFlags("Flags", 1);
 	m_flags = flagWords.empty() ? 0u : flagWords[0];
 	// (Command & Conquer 3's list has IS_TAINTABLE at 8: its 9..18 are our 8..17, and no NOT_IN_NANOSWARM; its code asks by its own
-	// numbers: 61A452 10 for the fog, 5D5272 9 for cliffs, 5D5509 12 for the target's statuses). GGC_CC3_SPFLAGS_OLD=1: as they are
-	const char *flagsOld = GGC_LOGIC_ENV("GGC_CC3_SPFLAGS_OLD");
+	// numbers: 61A452 10 for the fog, 5D5272 9 for cliffs, 5D5509 12 for the target's statuses). CSE_CC3_SPFLAGS_OLD=1: as they are
+	const char *flagsOld = CSE_LOGIC_ENV("CSE_CC3_SPFLAGS_OLD");
 	const Bool ownFlags = Sage::tiberiumGame() && !(flagsOld != nullptr && flagsOld[0] == '1');
 	// (Kane's Wrath: Command & Conquer 3's to 23, 677EE2 asks for 10, 19 and 20 alike; then USE_CASTER_RANGE, CAN_PATH_TO,
 	// RECHARGE_ALL_OBJECT_POWERS_ON_USE, SCALE_AOI_RADIUS, SPECIAL_TRAVEL_POWER, which Red Alert 3 has not, and
@@ -344,7 +344,7 @@ Bool RA3SpecialPowerTemplate::ra3SharedSync() const
 {
 	if (!hasFlag(RA3_SPFLAG_SHARED_SYNC) || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SP_SHAREDSYNC_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SP_SHAREDSYNC_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
@@ -389,7 +389,7 @@ Bool RA3SpecialPowerTemplate::ra3DepAllows(const Object *user) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerTemplate::ra3ScrambleAbilityOld()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_SCRAMBLE_ABILITY_OLD") && GGC_LOGIC_ENV("GGC_RA3_SCRAMBLE_ABILITY_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_SCRAMBLE_ABILITY_OLD") && CSE_LOGIC_ENV("CSE_RA3_SCRAMBLE_ABILITY_OLD")[0] == '1';
 	return old;
 }
 
@@ -445,11 +445,11 @@ Bool RA3SpecialPowerTemplate::ra3StatusesAllow(const Object *target) const
 	return TRUE;
 }
 
-/// (795680, E1) its filter (+312), its statuses (+172, +200), its model states (+112), none of its flags. GGC_RA3_AFFECTS_FILTER_OLD=1: a filter without the
+/// (795680, E1) its filter (+312), its statuses (+172, +200), its model states (+112), none of its flags. CSE_RA3_AFFECTS_FILTER_OLD=1: a filter without the
 /// flag NEEDS_OBJECT_FILTER and statuses without TARGET_NEEDS_OBJECT_STATUS were left out: the Chronosphere and the rift took everything in their circle
 Bool RA3SpecialPowerTemplate::ra3Affects(const Object *target, const Object *user) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AFFECTS_FILTER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AFFECTS_FILTER_OLD");
 	const Bool whatever = !(old != nullptr && old[0] == '1');
 	if (!(whatever ? ra3StatusesAllow(target) : ra3TargetAllows(target)) ||
 		((whatever || needsObjectFilter()) && m_objectFilter.isSet() && !m_objectFilter.matches(target, user)))

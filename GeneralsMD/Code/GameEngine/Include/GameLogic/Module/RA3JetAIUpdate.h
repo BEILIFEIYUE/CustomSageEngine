@@ -120,7 +120,7 @@ public:
 	ObjectID ra3LandedAt() const { return m_ra3LandedAt; }
 	/// the airfield 54 has it land at (81EE40: the goal of its machine); none yet, or a carrier's drone: what made it
 	ObjectID ra3FieldID() const;
-	static Bool ra3OwnFields();		///< GGC_RA3_JET_FIELD_OLD not 1
+	static Bool ra3OwnFields();		///< CSE_RA3_JET_FIELD_OLD not 1
 	/// (6FDE10) parked, on its way down, or up from its place
 	Bool ra3AtField() const;
 	/// (7550B0, C4E268's +596) the airfield it would go back to by itself; nullptr: it is at one, or there is none
@@ -132,7 +132,7 @@ public:
 
 	const Coord3D *friend_getProducerLocation() const { return &m_producerLocation; }
 	void ra3TakeProducerLocation() { getProducerLocation(); }
-	Bool takesSetAsked() const;		///< GGC_RA3_JET_SET_ASKED_OLD unset
+	Bool takesSetAsked() const;		///< CSE_RA3_JET_SET_ASKED_OLD unset
 	virtual void ra3TakingOver() override;
 	Bool ra3EnterAtExit( Object *airfield );
 	Real friend_getOutOfAmmoDamagePerSecond() const { return getRA3JetAIUpdateModuleData()->m_outOfAmmoDamagePerSecond; }

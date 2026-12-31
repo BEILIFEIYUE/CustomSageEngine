@@ -193,25 +193,25 @@ void RA3ParkingPlaceBehavior::changesHands( Object *obj, Player *from, Player *t
 	}
 }
 
-/// GGC_RA3_AIRCRAFT_COUNT_OLD=1, or one of the older two that change what is counted: counted anew each time
+/// CSE_RA3_AIRCRAFT_COUNT_OLD=1, or one of the older two that change what is counted: counted anew each time
 static Bool ra3KeepsAircraftBook()
 {
-	return RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_AIRCRAFT_COUNT_OLD") ) &&
-		RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_SPOT_TILL_GONE_OLD") ) && RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_SOLD_SPOTS_OLD") );
+	return RA3JetAIUpdate::ra3Landing112( CSE_LOGIC_ENV("CSE_RA3_AIRCRAFT_COUNT_OLD") ) &&
+		RA3JetAIUpdate::ra3Landing112( CSE_LOGIC_ENV("CSE_RA3_SPOT_TILL_GONE_OLD") ) && RA3JetAIUpdate::ra3Landing112( CSE_LOGIC_ENV("CSE_RA3_SOLD_SPOTS_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Command & Conquer 3's airfields, and GGC_RA3_PARKING_PLACE_OLD=1: RA3ParkingPlaceBehaviorOld.inl */
+/** Command & Conquer 3's airfields, and CSE_RA3_PARKING_PLACE_OLD=1: RA3ParkingPlaceBehaviorOld.inl */
 Bool RA3ParkingPlaceBehavior::isOld()
 {
-	return !RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV( "GGC_RA3_PARKING_PLACE_OLD" ) );
+	return !RA3JetAIUpdate::ra3Landing112( CSE_LOGIC_ENV( "CSE_RA3_PARKING_PLACE_OLD" ) );
 }
 
 Bool RA3ParkingPlaceBehavior::parkingDoorsFilterOn()
 {
 	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
 		return FALSE;
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_PARKING_DOORS_FILTER_OLD" );
+	const char *v = CSE_LOGIC_ENV( "CSE_RA3_PARKING_DOORS_FILTER_OLD" );
 	return !( v != nullptr && v[0] == '1' );
 }
 
@@ -247,8 +247,8 @@ void RA3ParkingPlaceBehavior::transitionDoor( Int doorIndex, Bool open )
 
 static Bool rauGunshipFsmOn()
 {
-	const char *compatOld = GGC_LOGIC_ENV( "GGC_RAU_COMPAT_OLD" );
-	const char *gunshipOld = GGC_LOGIC_ENV( "GGC_RAU_GUNSHIP_FSM_OLD" );
+	const char *compatOld = CSE_LOGIC_ENV( "CSE_RAU_COMPAT_OLD" );
+	const char *gunshipOld = CSE_LOGIC_ENV( "CSE_RAU_GUNSHIP_FSM_OLD" );
 	return !( compatOld && compatOld[0] == '1' ) && !( gunshipOld && gunshipOld[0] == '1' );
 }
 
@@ -312,8 +312,8 @@ static Bool isGone( ObjectID id )
 //-------------------------------------------------------------------------------------------------
 /** (7623B0, 7636E0, 74C0A0, E1) the helipad is the last of its places, with door 4: kept for each that comes out there and never anybody's (6E3B30, 72CF50
 	* pass it over); a door that is none (-2) opens nothing; one that is told to come in is told so whatever it comes out of (572100).
-	* GGC_RA3_AIRFIELD_DOOR_OLD=1: no place of the list, opened for what comes out by no door, and only an airfield tells its planes to come in */
-static Bool doorsOf112() { return RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_AIRFIELD_DOOR_OLD") ); }
+	* CSE_RA3_AIRFIELD_DOOR_OLD=1: no place of the list, opened for what comes out by no door, and only an airfield tells its planes to come in */
+static Bool doorsOf112() { return RA3JetAIUpdate::ra3Landing112( CSE_LOGIC_ENV("CSE_RA3_AIRFIELD_DOOR_OLD") ); }
 
 //-------------------------------------------------------------------------------------------------
 /** (7623B0, E1) once it stands: not while it is built, unpacks, or is sold. A place for each row and column at the bones
@@ -472,7 +472,7 @@ Bool RA3ParkingPlaceBehavior::canParkObject( const Object *jet ) const
 }
 
 /** (6E3BD0, 6E3B60, E1) its CanParkHereFilter asks whose the aircraft is, not whose the airfield (Uprising's Soviet one takes no ally's).
-	* GGC_RA3_JET_FIELD_OLD=1: the airfield's own, whoever asks */
+	* CSE_RA3_JET_FIELD_OLD=1: the airfield's own, whoever asks */
 Bool RA3ParkingPlaceBehavior::hasRoomFor( const Object *jet ) const
 {
 	if ( RA3WeaponStatuses::isOn( jet, "CLONED" ) )
@@ -679,7 +679,7 @@ void RA3ParkingPlaceBehavior::defectAllParkedUnits( Team *newTeam, UnsignedInt d
 
 //-------------------------------------------------------------------------------------------------
 /** (7A1D20, E1) those that stand in their places die, by whoever did it (its sale: nobody). Nobody's are lost twice in the tally: 7A1D20
-	* counts them, and so does their death (7D2310). The original's; GGC_RA3_SOLD_PLANES_TALLY_OLD=1: once */
+	* counts them, and so does their death (7D2310). The original's; CSE_RA3_SOLD_PLANES_TALLY_OLD=1: once */
 void RA3ParkingPlaceBehavior::killParked( ObjectID by )
 {
 	purgeDead();
@@ -688,7 +688,7 @@ void RA3ParkingPlaceBehavior::killParked( ObjectID by )
 		Object *jet = TheGameLogic->findObjectByID( m_places[i].user );
 		if ( jet == nullptr || jet->isEffectivelyDead() || !isInPlace( jet ) )
 			continue;
-		if ( by == INVALID_ID && jet->getControllingPlayer() != nullptr && RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV( "GGC_RA3_SOLD_PLANES_TALLY_OLD" ) ) )
+		if ( by == INVALID_ID && jet->getControllingPlayer() != nullptr && RA3JetAIUpdate::ra3Landing112( CSE_LOGIC_ENV( "CSE_RA3_SOLD_PLANES_TALLY_OLD" ) ) )
 			jet->getControllingPlayer()->getScoreKeeper()->addObjectLost( jet );
 		DamageInfo damage;		// (79EA50)
 		damage.in.m_damageType = DAMAGE_UNRESISTABLE;
@@ -1024,8 +1024,8 @@ void RA3ParkingPlaceBehavior::exitObjectViaDoor( Object *newObj, ExitDoorType ex
 				entered = jet->ra3EnterAtExit( field );
 			}
 			// (796E70, E1) only a jet's AI that it does not take just goes there; any other (its repair drones) is told to go in like anyone.
-			// GGC_RA3_AIRFIELD_EXIT_ENTER_OLD=1: all go there, as before
-			const char *enterOld = GGC_LOGIC_ENV( "GGC_RA3_AIRFIELD_EXIT_ENTER_OLD" );
+			// CSE_RA3_AIRFIELD_EXIT_ENTER_OLD=1: all go there, as before
+			const char *enterOld = CSE_LOGIC_ENV( "CSE_RA3_AIRFIELD_EXIT_ENTER_OLD" );
 			if ( !entered && jet == nullptr && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( enterOld != nullptr && enterOld[0] == '1' ) )
 				{
 					const RA3Orders::AsCommand asCommand;	// (74C0A0 -> 787500)
@@ -1157,11 +1157,11 @@ namespace
 }
 
 /// (79DFD0, E1) the player's planes (+4888, his list +4852) lose one as it leaves his teams, and a dead one leaves them when it is deleted (7C2700): one
-/// that is still falling has its place. GGC_RA3_SPOT_TILL_GONE_OLD=1: till it dies
+/// that is still falling has its place. CSE_RA3_SPOT_TILL_GONE_OLD=1: till it dies
 static Bool ra3HasAircraftSpot( const Object *obj )
 {
 	return RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) &&
-		( !obj->isEffectivelyDead() || RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_SPOT_TILL_GONE_OLD") ) );
+		( !obj->isEffectivelyDead() || RA3JetAIUpdate::ra3Landing112( CSE_LOGIC_ENV("CSE_RA3_SPOT_TILL_GONE_OLD") ) );
 }
 
 static void ra3CountAircraftSpots( Object *obj, void *userData )
@@ -1183,7 +1183,7 @@ static void ra3CountAircraftSpots( Object *obj, void *userData )
 				++n->count;
 		}
 	}
-	const Bool ra3SoldCounts = !( GGC_LOGIC_ENV( "GGC_RA3_SOLD_SPOTS_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SOLD_SPOTS_OLD" )[0] == '1' );
+	const Bool ra3SoldCounts = !( CSE_LOGIC_ENV( "CSE_RA3_SOLD_SPOTS_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_SOLD_SPOTS_OLD" )[0] == '1' );
 	if ( obj->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || ( obj->testStatus( OBJECT_STATUS_SOLD ) && !ra3SoldCounts ) )
 		return;
 	for ( BehaviorModule **m = obj->getBehaviorModules(); *m; ++m )
@@ -1222,7 +1222,7 @@ Bool RA3ParkingPlaceBehavior::aircraftSpotsFull( const Player *player, const Thi
 	if ( player == nullptr || thing == nullptr || !RA3GameObjectTemplate::of(thing).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_LIMITED_PRODUCTION_AIRCRAFT ) )
 		return FALSE;
 	if ( !RA3Pathfinder::ra3Rules4Game() ||
-		( GGC_LOGIC_ENV( "GGC_RA3_AIRCRAFT_SPOTS_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_AIRCRAFT_SPOTS_OLD" )[0] == '1' ) )
+		( CSE_LOGIC_ENV( "CSE_RA3_AIRCRAFT_SPOTS_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_AIRCRAFT_SPOTS_OLD" )[0] == '1' ) )
 		return FALSE;
 	const RA3AircraftSpotsCount n = aircraftSpotsOf( player );
 	return n.count >= n.spots;
@@ -1247,10 +1247,10 @@ static void ra3CollectLimitedAircraft( Object *obj, void *userData )
 	too) than places for them, as many as are too many wear out, those he had first first: one with a JetAIUpdate, not parked (status 173), whose
 	weapons that load at the base are all empty (7A8B90). A frame's OutOfAmmoDamagePerSecond of its greatest health, unresistable. The
 	first frame of it none (7A8D20: more than OutOfAmmoDamageDelay past; no unit of the data sets that or OutOfAmmoEvaEvent, not read).
-	GGC_RA3_AIRCRAFT_WEAR_OLD=1: one waiting in 8 wears out, whatever places there are, as before */
+	CSE_RA3_AIRCRAFT_WEAR_OLD=1: one waiting in 8 wears out, whatever places there are, as before */
 void RA3ParkingPlaceBehavior::wearAircraftWithoutSpots( const Player *player, UnsignedInt &since )
 {
-	if ( player == nullptr || !RA3JetAIUpdate::ra3Landing112( GGC_LOGIC_ENV("GGC_RA3_AIRCRAFT_WEAR_OLD") ) )
+	if ( player == nullptr || !RA3JetAIUpdate::ra3Landing112( CSE_LOGIC_ENV("CSE_RA3_AIRCRAFT_WEAR_OLD") ) )
 		return;
 	std::vector<Object *> planes;
 	const Bool kept = ra3KeepsAircraftBook();

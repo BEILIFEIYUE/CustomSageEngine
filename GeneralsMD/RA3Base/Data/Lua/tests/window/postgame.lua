@@ -1,4 +1,4 @@
--- tests/window/postgame.lua -- OpenCNC (R7.7): the statistics after a game with twelve made-up players, to look at
+-- tests/window/postgame.lua -- CustomSageEngine (R7.7): the statistics after a game with twelve made-up players, to look at
 -- (-ra3ui tests/window/postgame): game.postgame() is replaced by one that gives twelve players of three factions and a
 -- 25-minute game (their units, structures and money over it); the screen shows the graph of the units, after 5 s the
 -- money, after 7.5 s the table. Then the game ends. The log has "[ra3lua] postgame view: ..." lines.

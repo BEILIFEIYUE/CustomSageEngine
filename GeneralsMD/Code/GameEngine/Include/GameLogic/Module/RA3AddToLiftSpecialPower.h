@@ -66,7 +66,7 @@ public:
 	virtual void doSpecialPowerAtObject(Object *obj, UnsignedInt commandOptions) override;
 	virtual void doSpecialPowerAtLocation(const Coord3D *loc, Real angle, UnsignedInt commandOptions) override;
 
-	/// GGC_RAU_YURIKO_STORE_OLD not 1: she stores as RA3StoreObjectsSpecialPower does
+	/// CSE_RAU_YURIKO_STORE_OLD not 1: she stores as RA3StoreObjectsSpecialPower does
 	static Bool ownSteps();
 	/// (7F8880) not thrown after all: they fall, and it is ready again
 	void giveUp();

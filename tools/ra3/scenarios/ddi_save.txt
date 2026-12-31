@@ -1,5 +1,5 @@
-# ddi_save (E222 12-08, revised 12-12 by R50-36 / R49-14; the 10' leftovers package 10'-b: E205-DDI; diag/e222/dl/s_e222.py; GGC_RA3_DDI_SAVE_OLD,
-# with GGC_RA3_DELAY_RECORD_OLD). The delayed damage (WeaponStore's records: a nugget's DelayTimeSeconds, a MetaImpact's delay; 8f-2
+# ddi_save (E222 12-08, revised 12-12 by R50-36 / R49-14; the 10' leftovers package 10'-b: E205-DDI; diag/e222/dl/s_e222.py; CSE_RA3_DDI_SAVE_OLD,
+# with CSE_RA3_DELAY_RECORD_OLD). The delayed damage (WeaponStore's records: a nugget's DelayTimeSeconds, a MetaImpact's delay; 8f-2
 # DELAY_VICTIMS' victims fixed at the hit, DELAY_RECORD's whole records) was not saved; the original saves each object's event table in its
 # xfer (R50-36: Object::xfer 78F460, 79002B-7901C4, E2). New: GameLogic's save version 12 writes them at its end (WeaponStore::
 # ra3XferDelayed, the records whole; STAND-IN: in one place, not with each victim). Red Alert 3 mode's games cannot be loaded yet (the SAGE load, DEVLOG), so the check is the TEST-ONLY
@@ -10,8 +10,8 @@
 # weapon at v (an enemy Peacekeeper; v2 another within 250): the records set at 20 (2 of them: one a nugget), delivered at 36
 # (F+T+1: hit at the logic frame 22, due 37, delivered 38 = t 36; e222dk2) / 35 (F+T's end, DELAY_RECORD or its PHASE =1); at 25 the round trip (d); v and v2 dead at the
 # delivery, alive the frame before; the records 0 after.
-# Variants: d (new: the round trip), s (GGC_RA3_DDI_SAVE_OLD=1 only: "ddisave: off", no round trip): the same frames, the same CRC (d's CRC
-# with the round trip = s's without it); o (all =1): T_HIT_O. GGC_RA3_DDI_SAVE_LOG=1: [ddisave] wrote / read / round trip.
+# Variants: d (new: the round trip), s (CSE_RA3_DDI_SAVE_OLD=1 only: "ddisave: off", no round trip): the same frames, the same CRC (d's CRC
+# with the round trip = s's without it); o (all =1): T_HIT_O. CSE_RA3_DDI_SAVE_LOG=1: [ddisave] wrote / read / round trip.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
@@ -30,22 +30,22 @@ timebase: 15
 21: expect v2 alive
 # the round trip, records pending (written and read back in place)
 25: expect delayed = 2
-25: ifr4new GGC_RA3_DDI_SAVE_OLD ddisave
+25: ifr4new CSE_RA3_DDI_SAVE_OLD ddisave
 25: expect delayed = 2
-35: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4new GGC_RA3_DELAY_RECORD_PHASE_OLD expect v alive   # (the frame before T_HIT)
-35: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4new GGC_RA3_DELAY_RECORD_PHASE_OLD expect v2 alive
-34: ifr4old GGC_RA3_DELAY_RECORD_OLD expect v alive   # (the frame before T_HIT_O)
-34: ifr4old GGC_RA3_DELAY_RECORD_OLD expect v2 alive
-34: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4old GGC_RA3_DELAY_RECORD_PHASE_OLD expect v alive
-34: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4old GGC_RA3_DELAY_RECORD_PHASE_OLD expect v2 alive
-36: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4new GGC_RA3_DELAY_RECORD_PHASE_OLD expect v dead
-36: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4new GGC_RA3_DELAY_RECORD_PHASE_OLD expect v2 dead
-36: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4new GGC_RA3_DELAY_RECORD_PHASE_OLD expect delayed = 0
-35: ifr4old GGC_RA3_DELAY_RECORD_OLD expect v dead
-35: ifr4old GGC_RA3_DELAY_RECORD_OLD expect v2 dead
-35: ifr4old GGC_RA3_DELAY_RECORD_OLD expect delayed = 0
-35: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4old GGC_RA3_DELAY_RECORD_PHASE_OLD expect v dead
-35: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4old GGC_RA3_DELAY_RECORD_PHASE_OLD expect v2 dead
+35: ifr4new CSE_RA3_DELAY_RECORD_OLD ifr4new CSE_RA3_DELAY_RECORD_PHASE_OLD expect v alive   # (the frame before T_HIT)
+35: ifr4new CSE_RA3_DELAY_RECORD_OLD ifr4new CSE_RA3_DELAY_RECORD_PHASE_OLD expect v2 alive
+34: ifr4old CSE_RA3_DELAY_RECORD_OLD expect v alive   # (the frame before T_HIT_O)
+34: ifr4old CSE_RA3_DELAY_RECORD_OLD expect v2 alive
+34: ifr4new CSE_RA3_DELAY_RECORD_OLD ifr4old CSE_RA3_DELAY_RECORD_PHASE_OLD expect v alive
+34: ifr4new CSE_RA3_DELAY_RECORD_OLD ifr4old CSE_RA3_DELAY_RECORD_PHASE_OLD expect v2 alive
+36: ifr4new CSE_RA3_DELAY_RECORD_OLD ifr4new CSE_RA3_DELAY_RECORD_PHASE_OLD expect v dead
+36: ifr4new CSE_RA3_DELAY_RECORD_OLD ifr4new CSE_RA3_DELAY_RECORD_PHASE_OLD expect v2 dead
+36: ifr4new CSE_RA3_DELAY_RECORD_OLD ifr4new CSE_RA3_DELAY_RECORD_PHASE_OLD expect delayed = 0
+35: ifr4old CSE_RA3_DELAY_RECORD_OLD expect v dead
+35: ifr4old CSE_RA3_DELAY_RECORD_OLD expect v2 dead
+35: ifr4old CSE_RA3_DELAY_RECORD_OLD expect delayed = 0
+35: ifr4new CSE_RA3_DELAY_RECORD_OLD ifr4old CSE_RA3_DELAY_RECORD_PHASE_OLD expect v dead
+35: ifr4new CSE_RA3_DELAY_RECORD_OLD ifr4old CSE_RA3_DELAY_RECORD_PHASE_OLD expect v2 dead
 40: expect delayed = 0
 40: expect c alive
 45: quit

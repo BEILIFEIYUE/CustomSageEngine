@@ -49,18 +49,18 @@
 
 namespace
 {
-// GGC_RA3_COLD=1: every change of an object's level in the log
+// CSE_RA3_COLD=1: every change of an object's level in the log
 bool logCold()
 {
-	static const bool on = getenv("GGC_RA3_COLD") && getenv("GGC_RA3_COLD")[0] == '1';
+	static const bool on = getenv("CSE_RA3_COLD") && getenv("CSE_RA3_COLD")[0] == '1';
 	return on;
 }
 
-// OpenCNC (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0, E1 + E2 7CEB37) the entering effects the original has besides
-// the modifier, the disabling and the armor: Options DIE_ON_ENTER, OnEnterCancelSpecialAbilities. GGC_RA3_SDT_ENTER_OLD=1: not, as before
+// CustomSageEngine (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0, E1 + E2 7CEB37) the entering effects the original has besides
+// the modifier, the disabling and the armor: Options DIE_ON_ENTER, OnEnterCancelSpecialAbilities. CSE_RA3_SDT_ENTER_OLD=1: not, as before
 bool ra3SdtEnterOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SDT_ENTER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SDT_ENTER_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -68,7 +68,7 @@ bool ra3SdtEnterOn()
 // in their unpacking .. packing up (the ability machine's 99 .. 102) called off: ours RA3SpecialAbilityUpdate (its STATE_UNPACK / STATE_PACK)
 // and RA3ToggleAbilityUpdate (its unpacking / packing up), one packing up whose power has no reload going on. The family's
 // others are RA3SpecialAbilityUpdate's children, the toggle and RA3EjectPassengersUpdate among them (RA3SpecialAbilityUpdate::of): the first pass is
-// over them all, in the object's module order, as 727AC0's. The second finds nothing: only GGC_RA3_ABILITY_KINDS_OLD=1's (or ABILITY_MACHINE's) toggles
+// over them all, in the object's module order, as 727AC0's. The second finds nothing: only CSE_RA3_ABILITY_KINDS_OLD=1's (or ABILITY_MACHINE's) toggles
 // have the sequence it calls off, and those the first leaves out
 void ra3CancelAbilities(Object *obj)
 {
@@ -147,10 +147,10 @@ RA3SecondaryDamageTracker::~RA3SecondaryDamageTracker()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (C2BCF8: 70FD00 = 0Ah, E2) USER_PARALYZED, the freeze, and HELD: under EMP or without power the cold stays. GGC_RA3_SHOT_MASKS_OLD=1: under all
+/// (C2BCF8: 70FD00 = 0Ah, E2) USER_PARALYZED, the freeze, and HELD: under EMP or without power the cold stays. CSE_RA3_SHOT_MASKS_OLD=1: under all
 DisabledMaskType RA3SecondaryDamageTracker::getDisabledTypesToProcess() const
 {
-	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_MASKS_OLD")) ? MAKE_DISABLED_MASK2(DISABLED_HELD, RA3ObjectExtension::userParalyzed()) :
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SHOT_MASKS_OLD")) ? MAKE_DISABLED_MASK2(DISABLED_HELD, RA3ObjectExtension::userParalyzed()) :
 		DISABLEDMASK_ALL;
 }
 
@@ -162,11 +162,11 @@ RA3SecondaryDamageTracker *RA3SecondaryDamageTracker::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_COLD_TRACKER_OLD=1 (and Command & Conquer 3, Kane's Wrath): as before 7D69F0, 7D69A0 and 7CEB90 were read: the cold goes down from
+/// CSE_RA3_COLD_TRACKER_OLD=1 (and Command & Conquer 3, Kane's Wrath): as before 7D69F0, 7D69A0 and 7CEB90 were read: the cold goes down from
 /// the first of it on, stays under a ForbiddenStatus, is measured by the health it can have now, and tints nothing
 static Bool trackerAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_COLD_TRACKER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_COLD_TRACKER_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
@@ -270,9 +270,9 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 	if (m_level >= 0 && m_level < (Int)d->m_effects.size())
 	{
 		const RA3SecondaryDamageTrackerModuleData::Effect &e = d->m_effects[m_level];
-		// OpenCNC (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0, E1 + E2 7CEB37) the original's order entering it:
+		// CustomSageEngine (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0, E1 + E2 7CEB37) the original's order entering it:
 		// Options DIE_ON_ENTER first -> 79EA50(it, UNRESISTABLE, SHATTERED): killed; the rest goes on (the modifier, the abilities, the
-		// disabling, the armor) as there. GGC_RA3_SDT_ENTER_OLD=1: not
+		// disabling, the armor) as there. CSE_RA3_SDT_ENTER_OLD=1: not
 		if (e.die && ra3SdtEnterOn())
 		{
 			if (logCold())
@@ -282,13 +282,13 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 		}
 		if (pool && e.modifier.isNotEmpty())
 			pool->add(e.modifier);
-		// OpenCNC (rules 4, E187 12-07, NBM-7 / R44C-11; 7CEAB0 -> 727AC0, E1) OnEnterCancelSpecialAbilities, after the modifier and before
-		// the disabling, as there: its abilities unpacking .. packing up called off (ra3CancelAbilities). GGC_RA3_SDT_ENTER_OLD=1: not
+		// CustomSageEngine (rules 4, E187 12-07, NBM-7 / R44C-11; 7CEAB0 -> 727AC0, E1) OnEnterCancelSpecialAbilities, after the modifier and before
+		// the disabling, as there: its abilities unpacking .. packing up called off (ra3CancelAbilities). CSE_RA3_SDT_ENTER_OLD=1: not
 		if (e.cancel && ra3SdtEnterOn())
 			ra3CancelAbilities(obj);
 		// (7CEAB0 E1) disabled as type 1, USER_PARALYZED, for as long as the level lasts. DISABLED_SUBDUED is the slot that type has here
 		// (RA3ObjectExtension::userParalyzed; the importer puts USER_PARALYZED of the data there too): no stand-in. Who asks for it: the containers
-		// that take nobody in then (6E84E0, 6E8CC0, 71F570, 6E87D0, 7673A0: RA3OpenContain::isParalyzed). GGC_RA3_FREEZE_TYPE_OLD=1: Zero Hour's
+		// that take nobody in then (6E84E0, 6E8CC0, 71F570, 6E87D0, 7673A0: RA3OpenContain::isParalyzed). CSE_RA3_FREEZE_TYPE_OLD=1: Zero Hour's
 		// SUBDUED in all it does
 		if (e.disable)
 		{
@@ -307,14 +307,14 @@ void RA3SecondaryDamageTracker::setLevel(Int level)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E238 12-12, the third cycle's group 2 no. 11 L5b COLD_LEECH: R50-21 = r50_result_D R50-21 1 (R50D-19), E2: the
+/** CustomSageEngine (rules 4, E238 12-12, the third cycle's group 2 no. 11 L5b COLD_LEECH: R50-21 = r50_result_D R50-21 1 (R50D-19), E2: the
 	parent's SecondaryDamageTracker +0x34, written by 7981CB as a LEECH_DAMAGE_FROM_PARENT drone picks the parent, cleared by 76F84E as any
 	LEECH drone leaves it, saved by 6F55E0 (version >= 2), read only by 7D69F0, the cold put in (7D6A15-7D6A9C); D-B2: one id, the last
-	picked, not a list: the original's, kept) rules 4 and GGC_RA3_COLD_LEECH_OLD not 1 */
+	picked, not a list: the original's, kept) rules 4 and CSE_RA3_COLD_LEECH_OLD not 1 */
 //-------------------------------------------------------------------------------------------------
 Bool RA3SecondaryDamageTracker::ra3ColdLeechOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_COLD_LEECH_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_COLD_LEECH_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -373,9 +373,9 @@ void RA3SecondaryDamageTracker::add(Object *obj, Real amount)
 	}
 	if (!t || amount <= 0.0f || obj->isEffectivelyDead())
 		return;
-	// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: R50-21, 7D69F0, E2) the cold goes to the LEECH drone the object was picked by last (on
+	// CustomSageEngine (rules 4, E238 12-12, L5b COLD_LEECH: R50-21, 7D69F0, E2) the cold goes to the LEECH drone the object was picked by last (on
 	// along the drone's own), each one's ForbiddenStatus first; the object none of it (an attached point-defence drone frozen and shattered,
-	// DIE_ON_ENTER, its tank not cold). GGC_RA3_COLD_LEECH_OLD=1: the object's, as before
+	// DIE_ON_ENTER, its tank not cold). CSE_RA3_COLD_LEECH_OLD=1: the object's, as before
 	if (ra3ColdLeechOn())
 	{
 		Object *into = ra3ColdInto(obj);

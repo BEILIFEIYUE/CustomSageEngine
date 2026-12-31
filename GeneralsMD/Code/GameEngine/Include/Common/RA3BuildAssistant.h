@@ -47,7 +47,7 @@ public:
 	virtual Bool isRemovableForConstruction( Object *obj ) override;
 
 	/// whether build may stand on this ground (FALSE: it does not say); z: how high it stands there
-	/// GGC_RA3_BUILD_OVERLAP_OLD=1: not
+	/// CSE_RA3_BUILD_OVERLAP_OLD=1: not
 	static Bool ownOverlapOn();
 	/// 4D9550: whether a unit keeps a building off its place: an enemy's; a friend's that is disabled or frozen (one that is busy does not)
 	static Bool isUnitInTheWay( const Object *unit, Relationship rel );

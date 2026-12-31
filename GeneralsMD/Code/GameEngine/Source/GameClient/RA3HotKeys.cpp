@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3HotKeys.cpp -- OpenCNC (Red Alert 3, R11.3): see RA3HotKeys.h.
+// RA3HotKeys.cpp -- CustomSageEngine (Red Alert 3, R11.3): see RA3HotKeys.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3HotKeys.h"
@@ -230,10 +230,10 @@ void apply()
 	say("%d keys, %d of them the engine's", static_cast<Int>(g_bindings.size()), engine);
 }
 
-/// the player's keys (the options' hotkeys tab): OPENCNC_RA3_HOTKEYS, else RA3HotKeys.ini in the user's data folder
+/// the player's keys (the options' hotkeys tab): CSE_RA3_HOTKEYS, else RA3HotKeys.ini in the user's data folder
 std::string playerFile()
 {
-	if (const char *env = getenv("OPENCNC_RA3_HOTKEYS"))
+	if (const char *env = getenv("CSE_RA3_HOTKEYS"))
 		if (*env)
 			return env;
 	if (!TheGlobalData)
@@ -319,7 +319,7 @@ bool writePlayerFile()
 	const std::string path = playerFile();
 	if (path.empty())
 		return false;
-	std::string text = "; OpenCNC: Red Alert 3's keys as the options' hotkeys tab changed them (DefaultHotKeys otherwise)\n";
+	std::string text = "; CustomSageEngine: Red Alert 3's keys as the options' hotkeys tab changed them (DefaultHotKeys otherwise)\n";
 	Int written = 0;
 	for (const Binding &b : g_bindings)
 	{

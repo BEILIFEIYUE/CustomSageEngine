@@ -906,7 +906,7 @@ Bool GameTextManager::parseCSF( const Char *filename )
 
 //============================================================================
 // GameTextManager::parseCSFInto -- reads the labels of a CSF file into an array
-// of at least `capacity` entries (OpenCNC: also for the RA3 string file)
+// of at least `capacity` entries (CustomSageEngine: also for the RA3 string file)
 //============================================================================
 
 static File *openStringFile( const Char *filename, void *fileSource = nullptr )
@@ -1039,7 +1039,7 @@ quit:
 
 
 //============================================================================
-// GameTextManager::addStringFile -- OpenCNC: the labels of another CSF file
+// GameTextManager::addStringFile -- CustomSageEngine: the labels of another CSF file
 // (a SAGE game's: Red Alert 3's data\gamestrings.csf, Command & Conquer 3's cnc3.csf) join the table; labels already there
 // keep their text.
 //============================================================================

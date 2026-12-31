@@ -1,6 +1,6 @@
 # coil_targetsync (E202 12-07, the 12-07 order's 8b-3, WEAPON_TARGETSYNC: the coil's misfire, second half; diag/e202/tc/s_coil8b3.py;
 # r47_result_A 2-1..2-6 (R47A-1..5: 7C475D writes +0x5C = -1, 75A070 syncs only on a changed target, 759DFA / 6F9110, E1 + E2),
-# r47_trace12_result-cont 2-7 (a) and R48T-14 (t48t coil 996, E3); GGC_RA3_WEAPON_TARGETSYNC_OLD, with GGC_RA3_PREFIRE_STATUS_OLD for
+# r47_trace12_result-cont 2-7 (a) and R48T-14 (t48t coil 996, E3); CSE_RA3_WEAPON_TARGETSYNC_OLD, with CSE_RA3_PREFIRE_STATUS_OLD for
 # one line). Rules 4. The frames are cmdkeep_coil's (E199, committed): its A = the original's 9308-9329 (down while in its PreFire at
 # 1032: lifted 9328, given 9329), its B = 9238-9246 (down while not attacking: lifted 9245, 9246 the sync, 9247 the PreFire); t + 2 =
 # logic frame; the original's frames + 2 per frame of t26 T.
@@ -17,10 +17,10 @@
 #    9247): the same frames new and old.
 # P. (R47A-3's prediction, E1 only: not seen in a game) c3 as c1, then a force attack at the same ev3 at t 100 straight away (no ground
 #    first): the same object -> no sync -> not shot (new); =1: shot as before.
-# Values from the calibration e202ca1 / diagnoses e202dg1..dg3 (GGC_RA3_TARGETSYNC_LOG=1: the [tsync] lines).
+# Values from the calibration e202ca1 / diagnoses e202dg1..dg3 (CSE_RA3_TARGETSYNC_LOG=1: the [tsync] lines).
 # (E221 12-12, 10'-a COIL-PT-1: DEFERRED 3992; R48T-14, R50TA-18, E3) under rules 4 a weapon's request at a point begins a PreFire as at an
 # object (weaponSetFireNow): c1's shot at the ground after its PreFire (2.5 s, the request 141 -> the shot 180, the original's
-# 9818 / 9819 -> 9857, the same frames: R51-11, E221-PT-FIRSTREQ closed); the line 142's STAND-IN note below is the HEAD's (=1). GGC_RA3_POINT_PREFIRE_OLD=1: the shot at once, as before.
+# 9818 / 9819 -> 9857, the same frames: R51-11, E221-PT-FIRSTREQ closed); the line 142's STAND-IN note below is the HEAD's (=1). CSE_RA3_POINT_PREFIRE_OLD=1: the shot at once, as before.
 # Orders as the player's (messages: on: attack = cmd 11 source 0, attackground = 14, forceattack = 12, as t26 T's).
 # (E260 12-14, the 51st round: R51-11 = R51B-38, E3 + E2) E221-PT-FIRSTREQ closed: t 140's order runs at 141 (the original's 9818), the
 # request 141, the PreFire 142, the shot 180 = the original's 9818 / 9819 / 9857 frame for frame (the comments' "179" was a frame off).
@@ -51,40 +51,40 @@ every 1: within 118 130 report c2
 40: c1 disable UNDERPOWERED 20
 40: c3 disable UNDERPOWERED 20
 every 1: within 41 59 expect c1 disabled UNDERPOWERED
-50: ifr4new GGC_RA3_PREFIRE_STATUS_OLD expect c1 status IS_FIRING_WEAPON   # (its PreFire's 14, frozen with the AI update)
+50: ifr4new CSE_RA3_PREFIRE_STATUS_OLD expect c1 status IS_FIRING_WEAPON   # (its PreFire's 14, frozen with the AI update)
 61: expect c1 attacking ev   # (F + 1: its AI has ev again, as the original's 9329)
-62: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD ifr4new GGC_RA3_PREFIRE_STATUS_OLD expect c1 nostatus IS_FIRING_WEAPON   # (the PreFire ended, 7424D0)
-90: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 0
-90: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect ev health = 480
-90: ifr4old GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots >= 1
-90: ifr4old GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shotframe = 68   # (e199ca6: t 66..69)
-90: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 attacking ev   # (at it, never firing: the original's "auto" 363 frames)
+62: ifr4new CSE_RA3_WEAPON_TARGETSYNC_OLD ifr4new CSE_RA3_PREFIRE_STATUS_OLD expect c1 nostatus IS_FIRING_WEAPON   # (the PreFire ended, 7424D0)
+90: ifr4new CSE_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 0
+90: ifr4new CSE_RA3_WEAPON_TARGETSYNC_OLD expect ev health = 480
+90: ifr4old CSE_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots >= 1
+90: ifr4old CSE_RA3_WEAPON_TARGETSYNC_OLD expect c1 shotframe = 68   # (e199ca6: t 66..69)
+90: ifr4new CSE_RA3_WEAPON_TARGETSYNC_OLD expect c1 attacking ev   # (at it, never firing: the original's "auto" 363 frames)
 100: c1 attack ev
-135: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 0   # (a player's attack at the same one: not shot, f9693-9767)
-135: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect ev health = 480
+135: ifr4new CSE_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 0   # (a player's attack at the same one: not shot, f9693-9767)
+135: ifr4new CSE_RA3_WEAPON_TARGETSYNC_OLD expect ev health = 480
 140: c1 attackground near c1 150 -200
-142: ifr4old GGC_RA3_POINT_PREFIRE_OLD ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 1   # (the ground: synced at its request t 141 (9818 -> 9819), shot at once:
-142: ifr4new GGC_RA3_POINT_PREFIRE_OLD ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 0   # (E221: its PreFire first)
-185: ifr4new GGC_RA3_POINT_PREFIRE_OLD ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 1
+142: ifr4old CSE_RA3_POINT_PREFIRE_OLD ifr4new CSE_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 1   # (the ground: synced at its request t 141 (9818 -> 9819), shot at once:
+142: ifr4new CSE_RA3_POINT_PREFIRE_OLD ifr4new CSE_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 0   # (E221: its PreFire first)
+185: ifr4new CSE_RA3_POINT_PREFIRE_OLD ifr4new CSE_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots = 1
 #   STAND-IN of the HEAD, not this package: weaponSetFireNow asks no PreFire for a point (the original +38, 9857); e202dg3)
-142: ifr4old GGC_RA3_POINT_PREFIRE_OLD ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shotframe = 141
-185: ifr4new GGC_RA3_POINT_PREFIRE_OLD ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shotframe = 180   # (e221fk3; the original 9857 = our 180, R51-11)
+142: ifr4old CSE_RA3_POINT_PREFIRE_OLD ifr4new CSE_RA3_WEAPON_TARGETSYNC_OLD expect c1 shotframe = 141
+185: ifr4new CSE_RA3_POINT_PREFIRE_OLD ifr4new CSE_RA3_WEAPON_TARGETSYNC_OLD expect c1 shotframe = 180   # (e221fk3; the original 9857 = our 180, R51-11)
 199: c1 stop
 200: c1 forceattack ev
-260: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots >= 2   # (object again: synced, shot: 9877 -> 9916)
-260: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect ev health < 480
+260: ifr4new CSE_RA3_WEAPON_TARGETSYNC_OLD expect c1 shots >= 2   # (object again: synced, shot: 9877 -> 9916)
+260: ifr4new CSE_RA3_WEAPON_TARGETSYNC_OLD expect ev health < 480
 # B. c2 down t 101..120 at nothing; ev2 put in its range meanwhile
 100: c2 disable UNDERPOWERED 20
 110: spawn ev2 enemy AlliedAntiVehicleVehicleTech1 near c2 250 0 facing 180
 110: ev2 stance HOLD_FIRE
 every 1: within 101 119 expect c2 disabled UNDERPOWERED
 180: expect c2 shots >= 1   # (not stuck: the cache had none, the original's 9246 -> 9247)
-180: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD expect c2 shotframe = 160   # (=1: lifted at 120's end, acquired at 121)
-180: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD expect c2 shotframe = 159   # (E271: lifted before 120's AI update, acquired at 120)
+180: ifr4old CSE_RA3_DISABLE_EXPIRY_OLD expect c2 shotframe = 160   # (=1: lifted at 120's end, acquired at 121)
+180: ifr4new CSE_RA3_DISABLE_EXPIRY_OLD expect c2 shotframe = 159   # (E271: lifted before 120's AI update, acquired at 120)
 # P. c3: a force attack at the same ev3 at once (R47A-3's prediction, E1)
 61: expect c3 attacking ev3
 100: c3 forceattack ev3
-135: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect c3 shots = 0   # (the same object: no sync; E1's prediction, no E3)
-135: ifr4new GGC_RA3_WEAPON_TARGETSYNC_OLD expect ev3 health = 480
-135: ifr4old GGC_RA3_WEAPON_TARGETSYNC_OLD expect c3 shots >= 1
+135: ifr4new CSE_RA3_WEAPON_TARGETSYNC_OLD expect c3 shots = 0   # (the same object: no sync; E1's prediction, no E3)
+135: ifr4new CSE_RA3_WEAPON_TARGETSYNC_OLD expect ev3 health = 480
+135: ifr4old CSE_RA3_WEAPON_TARGETSYNC_OLD expect c3 shots >= 1
 280: quit

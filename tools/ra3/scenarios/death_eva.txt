@@ -1,4 +1,4 @@
-# death_eva (rules 4, E272 12-18, the fifth cycle's no. 8 DEATH_EVA; GGC_RA3_DEATH_EVA_OLD; R52-39 = R52B-6, dev52: 79ECB0 79ED48 /
+# death_eva (rules 4, E272 12-18, the fifth cycle's no. 8 DEATH_EVA; CSE_RA3_DEATH_EVA_OLD; R52-39 = R52B-6, dev52: 79ECB0 79ED48 /
 # 79F1CC-79F29C announces unit lost iff killer != self, deathType != 17 FADED, not CLONED, has drawable, and killing weapon missing or
 # ShouldPlayTargetDeadEvaEvent true, E2 + E1).
 #  1. Precision Strike's AlliedSupersonicBomber finishes its curve and dies by DEATH_FADED: new: UnitLost = 0; =1: UnitLost = 1.
@@ -28,24 +28,24 @@ faction: Allies Japan
 15: spellbook ability RA3_SpecialPowerPrecisionStrike near start -100 0
 30: expect objects AlliedSupersonicBomber = 1
 260: expect objects AlliedSupersonicBomber = 0
-265: ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 0
-265: ifr4old GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 1
+265: ifr4new CSE_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 0
+265: ifr4old CSE_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 1
 270: sh attack ty
 330: expect ty dead
 330: sh stop
-335: ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked TanyaLost = 0
-335: ifr4old GGC_RA3_DEATH_EVA_OLD expect evaasked TanyaLost = 1
+335: ifr4new CSE_RA3_DEATH_EVA_OLD expect evaasked TanyaLost = 0
+335: ifr4old CSE_RA3_DEATH_EVA_OLD expect evaasked TanyaLost = 1
 340: tt attack mn
 400: expect mn dead
 400: tt stop
 # (174) of two announcements of one type the last in the EvaEventArray counts (5361B0, 840D40; E1): the miner says HarvesterLost and no UnitLost
-405: ifr4new GGC_RA3_EVA_LAST_ENTRY_OLD expect evaasked HarvesterLost = 1
-405: ifr4new GGC_RA3_EVA_LAST_ENTRY_OLD ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 0
-405: ifr4old GGC_RA3_EVA_LAST_ENTRY_OLD ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 1
+405: ifr4new CSE_RA3_EVA_LAST_ENTRY_OLD expect evaasked HarvesterLost = 1
+405: ifr4new CSE_RA3_EVA_LAST_ENTRY_OLD ifr4new CSE_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 0
+405: ifr4old CSE_RA3_EVA_LAST_ENTRY_OLD ifr4new CSE_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 1
 410: spawn bm2 me AlliedSupersonicBomber near start -200 100 facing 0
 415: bm2 kill
 420: expect bm2 dead
-425: ifr4new GGC_RA3_EVA_LAST_ENTRY_OLD ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 1
-425: ifr4old GGC_RA3_EVA_LAST_ENTRY_OLD ifr4new GGC_RA3_EVA_QUEUE_OLD ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 2
-425: ifr4old GGC_RA3_EVA_LAST_ENTRY_OLD ifr4old GGC_RA3_EVA_QUEUE_OLD ifr4new GGC_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 1
+425: ifr4new CSE_RA3_EVA_LAST_ENTRY_OLD ifr4new CSE_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 1
+425: ifr4old CSE_RA3_EVA_LAST_ENTRY_OLD ifr4new CSE_RA3_EVA_QUEUE_OLD ifr4new CSE_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 2
+425: ifr4old CSE_RA3_EVA_LAST_ENTRY_OLD ifr4old CSE_RA3_EVA_QUEUE_OLD ifr4new CSE_RA3_DEATH_EVA_OLD expect evaasked UnitLost = 1
 430: quit

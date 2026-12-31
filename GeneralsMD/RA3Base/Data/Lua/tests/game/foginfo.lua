@@ -1,4 +1,4 @@
--- tests/game/foginfo.lua -- OpenCNC (R11.4): what the interface tells of a building in the fog, as the scenario
+-- tests/game/foginfo.lua -- CustomSageEngine (R11.4): what the interface tells of a building in the fog, as the scenario
 -- tools/ra3/scenarios/foginfo.txt sets it up (windowed): the map's observation post, never seen (neutral), taken by an
 -- enemy engineer at frame 10 or so; the local player's Guardian tank t1 and engineer g1 950 and 520 away; the map revealed at 600.
 --   1. in the fog from the start: game.object(id).ghost has its player then (none: neutral), its health then (full);

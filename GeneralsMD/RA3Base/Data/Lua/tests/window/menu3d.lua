@@ -1,4 +1,4 @@
--- tests/window/menu3d.lua -- OpenCNC (R7.7): the main menu's room in 3D, as its script places it, to look at
+-- tests/window/menu3d.lua -- CustomSageEngine (R7.7): the main menu's room in 3D, as its script places it, to look at
 -- (-ra3ui tests/window/menu3d): the floor, the city's wall, the statue, the hammer and sickle, the menu.
 
 local ui = require("ui")

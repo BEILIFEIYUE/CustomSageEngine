@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3VisualSettings6.cpp -- OpenCNC (Red Alert 3, Phase 6 Visual & Draw Parity):
+// RA3VisualSettings6.cpp -- CustomSageEngine (Red Alert 3, Phase 6 Visual & Draw Parity):
 // Client-only loader and IDA-verified runtime query implementation for all 13
 // Phase 6 global visual, lighting, water, breeze, hardware LOD, auto-particle,
 // and dynamics contact-tag mapping assets (strictly 0-CRC).
@@ -176,7 +176,7 @@ Bool visualSettingsOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_VISUAL_SETTINGS_P6_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_VISUAL_SETTINGS_P6_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
@@ -184,7 +184,7 @@ Bool drawParityOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_DRAW_PARITY_P6_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_DRAW_PARITY_P6_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
@@ -659,13 +659,13 @@ bool waterDiffuseForTimeOfDay(int ra3TimeOfDay, uint8_t rgbaOut[4])
 
 int configuredEffectsLOD()
 {
-	if (const char *e = getenv("GGC_RA3_EFFECTS_LOD"))
+	if (const char *e = getenv("CSE_RA3_EFFECTS_LOD"))
 	{
 		const int v = atoi(e);
 		if (v >= 0 && v <= 4)
 			return v;
 	}
-	return 4; // ULTRA_HIGH (EffectsLODType default in OpenCNC)
+	return 4; // ULTRA_HIGH (EffectsLODType default in CustomSageEngine)
 }
 
 } // namespace RA3VisualSettings6

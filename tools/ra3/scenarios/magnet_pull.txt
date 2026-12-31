@@ -3,8 +3,8 @@
 # within 200 (its ObjectFilter: an enemy PROJECTILE, not MAGNETIZED) is MAGNETIZED and, from 2 frames after its launch, pulled each
 # frame by (0.9 - its distance / the V4's at the launch) x 10 + its speed within 4 .. 20, its way bent from its own toward the destroyer;
 # on reaching it, put on it and gone off: the tank untouched (also: the Guardian is the destroyer's ally within 200, protected, 770CC0),
-# the destroyer hurt. GGC_RA3_EFFECTS=2's "[ra3projectile] ... pulled toward" lines give each step (the process check).
-# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): each rocket's curve made again to the destroyer (ra3Redirect): the tank untouched, the destroyer hurt; no count.
+# the destroyer hurt. CSE_RA3_EFFECTS=2's "[ra3projectile] ... pulled toward" lines give each step (the process check).
+# CSE_RA3_SHIELD_SWEEP_OLD=1 CSE_RA3_SHIELD_ABSORB_OLD=1 CSE_RA3_MAGNET_PULL_OLD=1 (as before): each rocket's curve made again to the destroyer (ra3Redirect): the tank untouched, the destroyer hurt; no count.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor;
 # the Assault destroyer is amphibious); without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers
 # (e178cal .. e178ca5).
@@ -19,14 +19,14 @@ timebase: 15
 every 10: report ad gd v4
 10: ad ability RA3_SpecialPower_ToggleMagneticArmor
 12: expect ad status GENERIC_TOGGLE_STATE
-14: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd status IN_SHIELD_SPHERE
+14: ifr4new CSE_RA3_MAGNET_PULL_OLD expect gd status IN_SHIELD_SPHERE
 20: v4 attack gd
 220: expect gd healthpct = 100
 220: expect ad healthpct < 100
 # (cal e178cal: the rocket pulled frames 160-169 by 20 a frame, ratio 0.349 down to 0.042. E178 12-07, SHD-21 / R48-02 mag48, E1: a
 # pulled shot goes off only on the destroyer or when let go (723A10's slot 8: its own update asleep): no more on the ground 5.5 short of
 # it (e178ca5, our stand-in physics), put on its middle and gone off there)
-220: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls >= 10
-220: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetreached >= 1
-220: ifr4old GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls = 0
+220: ifr4new CSE_RA3_MAGNET_PULL_OLD expect ad magnetpulls >= 10
+220: ifr4new CSE_RA3_MAGNET_PULL_OLD expect ad magnetreached >= 1
+220: ifr4old CSE_RA3_MAGNET_PULL_OLD expect ad magnetpulls = 0
 221: quit

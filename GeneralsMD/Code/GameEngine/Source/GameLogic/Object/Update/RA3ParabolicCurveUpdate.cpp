@@ -39,19 +39,19 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include <cmath>
-#include <cstdio>	// OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW) its [drawenter] log
+#include <cstdio>	// CustomSageEngine (rules 4, E203 12-07, 8c BOMBARD_DRAW) its [drawenter] log
 #include <set>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
-#include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the curve's switch
+#include "Common/GlobalData.h"	// CustomSageEngine (rules 4, E146 12-04) the curve's switch
 #include "GameLogic/RA3Pathfinder.h"
-#include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
-#include "Common/StateMachine.h"	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
+#include "GameLogic/RA3ShapeTest.h"	// CustomSageEngine (rules 4, E212 12-08, 9-5) the chooser's SPHERE
+#include "Common/StateMachine.h"	// CustomSageEngine (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
 #include "Common/ThingFactory.h"	// (E224) the arm objects
 #include "GameLogic/Locomotor.h"	// (E224) the pull's speed factor
 #include <algorithm>	// (E224) the waiting list's sort
-#include "Common/Player.h"	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
-#include "Common/GameState.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
+#include "Common/Player.h"	// CustomSageEngine (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
+#include "Common/GameState.h"	// CustomSageEngine (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
 #include "GameLogic/Module/RA3AttachUpdate.h"	// (E257, SUCK_DESTROY) what is attached to a lifted object goes with it
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
@@ -83,7 +83,7 @@ RA3ParabolicCurveUpdate::RA3ParabolicCurveUpdate( Thing *thing, const ModuleData
 {
 	m_flight.target.zero();
 	m_flight.offset.zero();
-	// OpenCNC (rules 4, E146 12-04, spec A)
+	// CustomSageEngine (rules 4, E146 12-04, spec A)
 	m_ra3On = FALSE;
 	m_ra3T.zero();
 	m_ra3P.zero();
@@ -102,10 +102,10 @@ RA3ParabolicCurveUpdate::~RA3ParabolicCurveUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (C2B444: 6EAA50, E2) under none; HELD is ours (ra3Launch). GGC_RA3_SHOT_MASKS_OLD=1: under all
+/// (C2B444: 6EAA50, E2) under none; HELD is ours (ra3Launch). CSE_RA3_SHOT_MASKS_OLD=1: under all
 DisabledMaskType RA3ParabolicCurveUpdate::getDisabledTypesToProcess() const
 {
-	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_MASKS_OLD")) ? MAKE_DISABLED_MASK(DISABLED_HELD) : DISABLEDMASK_ALL;
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SHOT_MASKS_OLD")) ? MAKE_DISABLED_MASK(DISABLED_HELD) : DISABLEDMASK_ALL;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -182,7 +182,7 @@ Real RA3ParabolicCurveUpdate::heightAt(Real groundZ) const
 UpdateSleepTime RA3ParabolicCurveUpdate::update()
 {
 	Object *obj = getObject();
-	// OpenCNC (rules 4, E146 12-04, spec A) the original's curve (ra3Launch made it)
+	// CustomSageEngine (rules 4, E146 12-04, spec A) the original's curve (ra3Launch made it)
 	if (m_ra3On)
 		return ra3Update();
 	if (m_phase == DONE || obj->isEffectivelyDead())
@@ -286,20 +286,20 @@ UpdateSleepTime RA3ParabolicCurveUpdate::update()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E146 12-04, spec A: r46_result_A 2-(a); claude_docs/chronopkg_1204.md) the original's ParabolicCurveUpdate */
+/** CustomSageEngine (rules 4, E146 12-04, spec A: r46_result_A 2-(a); claude_docs/chronopkg_1204.md) the original's ParabolicCurveUpdate */
 //-------------------------------------------------------------------------------------------------
 Bool RA3ParabolicCurveUpdate::ra3CurveOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_PP_CURVE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_PP_CURVE_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 namespace
 {
-/// (6F3F00, E1) the deck of the bridge it is on; else the water's top there, else the ground. GGC_RA3_CURVE_DECK_OLD=1: a bridge does not count
+/// (6F3F00, E1) the deck of the bridge it is on; else the water's top there, else the ground. CSE_RA3_CURVE_DECK_OLD=1: a bridge does not count
 Real ra3CurveSurfaceZ(const Coord3D &p)
 {
-	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CURVE_DECK_OLD")))
+	if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_CURVE_DECK_OLD")))
 	{
 		const PathfindLayerEnum layer = TheTerrainLogic->getHighestLayerForDestination(&p, TRUE);
 		if (layer > LAYER_GROUND)
@@ -396,37 +396,37 @@ Bool RA3ParabolicCurveUpdate::ra3GiveUp() const
 
 namespace
 {
-/** OpenCNC (rules 4, E247 12-13, the third cycle's group 2 no. 18 (one) PP_CURVE_HAND: R50-02 (r50_result_A 2), E3: the original's
+/** CustomSageEngine (rules 4, E247 12-13, the third cycle's group 2 no. 18 (one) PP_CURVE_HAND: R50-02 (r50_result_A 2), E3: the original's
 	bomber drops +78 / +79 after it was made, one let go at +75 drops none; 7576E0 only hands the target, its weapon fires it, E1; ours
 	(E246 D1 3, E3): +74, handed in reach by the plane less both bounding radii and fired in the same update) a game of rules 4 with
-	GGC_RA3_PP_CURVE_HAND_OLD unset (under GGC_RA3_PP_CURVE_OLD unset: ra3CurveOn) */
+	CSE_RA3_PP_CURVE_HAND_OLD unset (under CSE_RA3_PP_CURVE_OLD unset: ra3CurveOn) */
 /// (E259 12-14, round 51 corrects the note above, comment only: R51-04 = R51B-4, t51n E3: r47's "+78 / +79" was the frame 7AB730 first read
 /// status 14, a frame after the shot (79BDE0): the bombs go out +78 (1038) / +77 (1046); the range's form settled: PP_CURVE_HAND_REACH below)
 Bool ra3CurveHandOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PP_CURVE_HAND_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PP_CURVE_HAND_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
-/// OpenCNC (rules 4, E247 12-13) GGC_RA3_PP_CURVE_HAND_LOG=1: [curvehand] its hand and the updates it may fire in (prints only)
+/// CustomSageEngine (rules 4, E247 12-13) CSE_RA3_PP_CURVE_HAND_LOG=1: [curvehand] its hand and the updates it may fire in (prints only)
 Bool ra3CurveHandLog()
 {
-	static const Bool on = getenv("GGC_RA3_PP_CURVE_HAND_LOG") && getenv("GGC_RA3_PP_CURVE_HAND_LOG")[0] == '1';
+	static const Bool on = getenv("CSE_RA3_PP_CURVE_HAND_LOG") && getenv("CSE_RA3_PP_CURVE_HAND_LOG")[0] == '1';
 	return on;
 }
 
-/** OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 PP_CURVE_HAND_REACH under PP_CURVE_HAND: R51-04 = R51B-1 / -2 / -3 / -7, E2 + E3:
+/** CustomSageEngine (rules 4, E259 12-14, the fourth cycle's no. 9 PP_CURVE_HAND_REACH under PP_CURVE_HAND: R51-04 = R51B-1 / -2 / -3 / -7, E2 + E3:
 	7576E0 hands the target when 7471E0(its weapon, the bomber, &T, 0.0, 1) -> 725950's point branch passes (757752-757760, 725A64-725B2F):
 	the distance in XY less the bomber's bounding radius (558CC0, +0x120; at least 0) within its reach less 5 (713770: the AttackRange less
 	5 with the height term, BE6684 = 5.0: the AttackRange less 10; UseCenterForRangeCheck: centre to centre); t51n 1038 / 1046 handed at
 	+76 (100.496 within 101.18, not at +75's 113.932); the weapon fires at its second slot update after the hand (1038 +78, 1046 +77 by
 	the two modules' order in the frame; E274 12-18, R52-29, E3 + E2: both orders occur in retail depending on template module order, ours
 	matches 1038 -- E259-D3 promoted final), both at 77.05 from T, the shot asking no range (R51-06)) a game of
-	rules 4 with GGC_RA3_PP_CURVE_HAND_OLD and GGC_RA3_PP_CURVE_HAND_REACH_OLD unset. The Precision Strike (150: within 151.18) and the
+	rules 4 with CSE_RA3_PP_CURVE_HAND_OLD and CSE_RA3_PP_CURVE_HAND_REACH_OLD unset. The Precision Strike (150: within 151.18) and the
 	Desolator bomb (300: 301.18) the same way (R51B-7: 7576E0 has no argument by the OCL) */
 Bool ra3CurveHandReachOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PP_CURVE_HAND_REACH_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PP_CURVE_HAND_REACH_OLD");
 	return ra3CurveHandOn() && !(old != nullptr && old[0] == '1');
 }
 
@@ -453,10 +453,10 @@ Bool ra3CurveInReach(const Weapon *w, const Object *obj, const Coord3D &at, Real
 }
 } // namespace
 
-/// GGC_RA3_CURVE_HANDSHOT_OLD=1: it fires its weapon itself, in its second update after the hand, as before
+/// CSE_RA3_CURVE_HANDSHOT_OLD=1: it fires its weapon itself, in its second update after the hand, as before
 static Bool ra3CurveHandShotOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CURVE_HANDSHOT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CURVE_HANDSHOT_OLD");
 	return ra3CurveHandReachOn() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
@@ -472,8 +472,8 @@ void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
 	{
 		Real flat = 0.0f;
 		// (7576E0, E1) a weapon at work is not given the target: later, when it is at rest; and given up before that, the unit has nothing to attack any more
-		// (717480). GGC_RA3_CURVE_HAND_IDLE_OLD=1: given whatever it does, and its unit's target stays
-		if (!m_ra3Handed && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CURVE_HAND_IDLE_OLD")))
+		// (717480). CSE_RA3_CURVE_HAND_IDLE_OLD=1: given whatever it does, and its unit's target stays
+		if (!m_ra3Handed && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_CURVE_HAND_IDLE_OLD")))
 		{
 			AIUpdateInterface *ai = giveUp ? obj->getAI() : nullptr;
 			if (ai != nullptr && ai->getCurrentVictim() != nullptr)
@@ -507,14 +507,14 @@ void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
 	Coord3D aim = m_ra3T;
 	if (!m_ra3Handed)
 	{
-		// OpenCNC (rules 4, E247 12-13, PP_CURVE_HAND) T (the followed object's place now, or the point) within its weapon's AttackRange
-		// in XY, centre to centre (GGC_RA3_PP_CURVE_HAND_REACH_OLD=1's way; else 725950's reach, below); handed, not fired in this update
+		// CustomSageEngine (rules 4, E247 12-13, PP_CURVE_HAND) T (the followed object's place now, or the point) within its weapon's AttackRange
+		// in XY, centre to centre (CSE_RA3_PP_CURVE_HAND_REACH_OLD=1's way; else 725950's reach, below); handed, not fired in this update
 		// (its weapon fires from the next: 7576E0 only hands it, E1)
 		if (ra3CurveHandOn())
 		{
-			// OpenCNC (rules 4, E259 12-14, PP_CURVE_HAND_REACH: R51-04, E2 + E3) the original's reach (725950's point branch: XY less its
+			// CustomSageEngine (rules 4, E259 12-14, PP_CURVE_HAND_REACH: R51-04, E2 + E3) the original's reach (725950's point branch: XY less its
 			// bounding radius within the AttackRange less 10): Natasha's bomber at +76 (100.50 <= 101.18), its shot at the second update
-			// after (below); GGC_RA3_PP_CURVE_HAND_REACH_OLD=1: E247's (centre to centre within the AttackRange less 5, the shot at the next)
+			// after (below); CSE_RA3_PP_CURVE_HAND_REACH_OLD=1: E247's (centre to centre within the AttackRange less 5, the shot at the next)
 			if (ra3CurveHandReachOn())
 			{
 				Real flat = 0.0f;
@@ -543,7 +543,7 @@ void RA3ParabolicCurveUpdate::ra3HandWeapon(Bool giveUp)
 			return;
 		m_ra3Handed = TRUE;
 	}
-	// OpenCNC (rules 4, E259 12-14, PP_CURVE_HAND_REACH: R51B-3, E3) handed: the shot at the second update after the hand, before it moves,
+	// CustomSageEngine (rules 4, E259 12-14, PP_CURVE_HAND_REACH: R51B-3, E3) handed: the shot at the second update after the hand, before it moves,
 	// asking no range (R51-06; 1038's +78 at 77.05 from T); not ready then: from the next on as E247's (ready and in reach)
 	if (m_ra3HandAge < 2 && ra3CurveHandReachOn())
 	{

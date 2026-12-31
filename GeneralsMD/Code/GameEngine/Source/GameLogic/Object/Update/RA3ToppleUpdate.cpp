@@ -67,7 +67,7 @@ Real nearerAngle(Real one, Real two, Real to)
 
 Bool ra3ToppleParityOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOPPLE_UPDATE_PARITY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TOPPLE_UPDATE_PARITY_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
@@ -79,14 +79,14 @@ void toppledDeath(Object *obj)
 	fall.in.m_damageType = DAMAGE_UNRESISTABLE;
 	fall.in.m_deathType = DEATH_TOPPLED;
 	fall.in.m_amount = HUGE_DAMAGE_AMOUNT;
-	fall.in.m_kill = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TOPPLE_KILL_OLD"));	// (+129 of the record, E2)
+	fall.in.m_kill = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_TOPPLE_KILL_OLD"));	// (+129 of the record, E2)
 	obj->attemptDamage(&fall);
 }
 
 /// (7AC320 sets it, 7BC990 takes it off, E1)
 void showToppling(Object *obj, Bool on)
 {
-	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TOPPLING_OLD")))
+	if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_TOPPLING_OLD")))
 		RA3WeaponStatuses::set(obj, "TOPPLING", on);
 }
 } // namespace
@@ -175,7 +175,7 @@ void RA3ToppleUpdate::applyTopplingForce(const Coord3D *toppleDirection, Real to
 	Object *obj = getObject();
 	const RA3ToppleUpdateModuleData *d = getRA3ToppleUpdateModuleData();
 	const Bool parity = ra3ToppleParityOn();
-	const Bool gridFirst = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TOPPLE_GRID_OLD"));
+	const Bool gridFirst = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_TOPPLE_GRID_OLD"));
 	Pathfinder *grid = TheAI ? TheAI->pathfinder() : nullptr;
 	if (gridFirst && grid && !RA3BuildabilityGrid::keepsClassifiedWhenDead(obj))
 		grid->removeObjectFromPathfindMap(obj);
@@ -337,10 +337,10 @@ static Bool topples(const Object *other, const Object *me, const RA3ToppleUpdate
 		return level > 1;
 	if (level != mine)
 		return level > mine;
-	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TOPPLE_LEVEL_OLD")) &&
+	if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_TOPPLE_LEVEL_OLD")) &&
 	    !RA3GameObjectTemplate::of(me->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_CRUSHABLE_OBSTACLE))
 		return TRUE;
-	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TOPPLE_OBSTACLE_OLD")))
+	if (!RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_TOPPLE_OBSTACLE_OLD")))
 		return d->m_crushEqualLevelProps && level > 0;
 	if (!RA3Crush::crushesEqualLevelProps(other) ||
 	    !RA3GameObjectTemplate::of(me->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_SIMPLE_OBJECT_PROP))
@@ -360,7 +360,7 @@ void RA3ToppleUpdate::onCollide(Object *other, const Coord3D * /*loc*/, const Co
 	Coord3D away;
 	away.set(at->x - from->x, at->y - from->y, 0);
 	Real speed = 0.0f;
-	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TOPPLE_SPEED_OLD")))
+	if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_TOPPLE_SPEED_OLD")))
 	{
 		speed = RA3PhysicsBehavior::ra3CarrierSpeed(other);
 		if (speed <= 0.0f)

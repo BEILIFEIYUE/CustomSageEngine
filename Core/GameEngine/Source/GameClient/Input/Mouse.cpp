@@ -1332,7 +1332,7 @@ void Mouse::addGameCursors( const char *const *names, Int count )
 }
 
 // ------------------------------------------------------------------------------------------------
-/** OpenCNC (R11.4): a cursor's name, as the INI names it ("AttackObj"); null for none */
+/** CustomSageEngine (R11.4): a cursor's name, as the INI names it ("AttackObj"); null for none */
 // ------------------------------------------------------------------------------------------------
 const char *Mouse::getCursorName(Int index)
 {

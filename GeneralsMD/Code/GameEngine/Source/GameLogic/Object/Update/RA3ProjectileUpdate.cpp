@@ -26,7 +26,7 @@
 #include "Common/GameState.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/Player.h"
 #include "Common/RandomValue.h"
 #include "Common/SageAssetManager.h"
@@ -150,7 +150,7 @@ static void logDetonation(const Object *projectile, const char *why, const Objec
 
 static Bool ra3LineLog()
 {
-	static const Bool on = getenv("GGC_RA3_LINE_LOG") != nullptr && getenv("GGC_RA3_LINE_LOG")[0] == '1';
+	static const Bool on = getenv("CSE_RA3_LINE_LOG") != nullptr && getenv("CSE_RA3_LINE_LOG")[0] == '1';
 	return on;
 }
 
@@ -173,7 +173,7 @@ Bool RA3ProjectileUpdate::ownStates() const
 	const Int machine = getRA3ProjectileUpdateModuleData()->m_stateMachine;
 	if (!Sage::isRedAlert3Family() || (machine != RA3ProjectileUpdateModuleData::SM_BOMB_PROJECTILE && machine != RA3ProjectileUpdateModuleData::SM_STRAIGHT_LINE_PROJECTILE))
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PROJECTILE_STATES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PROJECTILE_STATES_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -399,7 +399,7 @@ void RA3ProjectileUpdate::goOff(const char *why, const Object *by)
 
 //-------------------------------------------------------------------------------------------------
 /** what a FlingObject throws (75D740, E1): its delay (6DAAA0), its nose to where it goes, and off with itself as the shooter and without a
-	* weapon: it flies as its own MoveInStraightLine says, not at the nugget's Speed. GGC_RA3_PROJECTILE_STATES_OLD=1: at that speed */
+	* weapon: it flies as its own MoveInStraightLine says, not at the nugget's Speed. CSE_RA3_PROJECTILE_STATES_OLD=1: at that speed */
 //-------------------------------------------------------------------------------------------------
 void RA3ProjectileUpdate::ra3LaunchFlung(const Coord3D &to, Real speed, UnsignedInt delayFrames)
 {
@@ -454,12 +454,12 @@ Bool RA3ProjectileUpdate::projectileHandleCollision(Object *other)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 7D3BE0 (E1): it looks for what it hits in its own update: one with a state machine. GGC_RA3_BOMB_TOUCH_OLD=1: it is told
+/// 7D3BE0 (E1): it looks for what it hits in its own update: one with a state machine. CSE_RA3_BOMB_TOUCH_OLD=1: it is told
 Bool RA3ProjectileUpdate::asksItself() const
 {
 	if (ownStates())
 		return TRUE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_BOMB_TOUCH_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_BOMB_TOUCH_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && !m_flungActive &&
 		getRA3ProjectileUpdateModuleData()->m_stateMachine != RA3ProjectileUpdateModuleData::SM_NONE;
 }
@@ -512,7 +512,7 @@ void RA3ProjectileUpdate::ra3MagnetRelease()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// only with GGC_RA3_MAGNET_PULL_OLD=1 (RA3MagneticEffectUpdate)
+/// only with CSE_RA3_MAGNET_PULL_OLD=1 (RA3MagneticEffectUpdate)
 void RA3ProjectileUpdate::ra3Redirect(const Object *victim)
 {
 	if (!ownStates())

@@ -63,10 +63,10 @@ void RA3SetLocomotorSpeedUpdateModuleData::buildFieldParse(MultiIniFieldParse &p
 //=================================================================================================
 // SetLocomotorSpeedUpdate (1.12: 6F5660 made, 7ABED0 its update): a civilian's car slows before what it sees ahead
 //=================================================================================================
-/// GGC_RA3_SCARED_CAR_OLD=1: whatever is in its sight slows it to a speed and back by steps, as before
+/// CSE_RA3_SCARED_CAR_OLD=1: whatever is in its sight slows it to a speed and back by steps, as before
 static Bool scaredCarOld()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCARED_CAR_OLD"), *fsmOld = GGC_LOGIC_ENV("GGC_RAU_AI_FSM_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SCARED_CAR_OLD"), *fsmOld = CSE_LOGIC_ENV("CSE_RAU_AI_FSM_OLD");
 	return !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1') || (fsmOld != nullptr && fsmOld[0] == '1');
 }
 
@@ -185,7 +185,7 @@ UpdateSleepTime RA3SetLocomotorSpeedUpdate::update()
 	return UPDATE_SLEEP(std::max<UnsignedInt>(1u, d->m_updatePeriod));
 }
 
-#include "RA3SetLocomotorSpeedUpdateOld.inl"	// (GGC_RA3_SCARED_CAR_OLD=1)
+#include "RA3SetLocomotorSpeedUpdateOld.inl"	// (CSE_RA3_SCARED_CAR_OLD=1)
 
 void RA3SetLocomotorSpeedUpdate::crc( Xfer *xfer )
 {

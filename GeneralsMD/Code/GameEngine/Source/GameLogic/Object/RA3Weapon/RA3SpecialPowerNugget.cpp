@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3SpecialPowerNugget.h"
 
 #include "Common/GlobalData.h"
@@ -84,7 +84,7 @@ Bool RA3SpecialPowerNugget::powerAllows(const Object *shooter, const Object *vic
 
 static Bool asksPower()
 {
-	return RA3WeaponEffectNugget::landsOwn() && !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_POWER_NUGGET_ASKS_OLD"));
+	return RA3WeaponEffectNugget::landsOwn() && !Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_POWER_NUGGET_ASKS_OLD"));
 }
 
 Bool RA3SpecialPowerNugget::legalAgainst(const Object *source, const Object *victim, Int, Bool) const
@@ -103,15 +103,15 @@ Bool RA3SpecialPowerNugget::takesPlace(const RA3WeaponHitContext &hit) const
 void RA3SpecialPowerNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	look();
-	// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET; NUG-6 / R44C-12 / R45C-12 / R46B-17: 726AB0 / 726AF0 ->
+	// CustomSageEngine (rules 4, E204 12-08, the damage leftovers 8f-1: POWER_NUGGET; NUG-6 / R44C-12 / R45C-12 / R46B-17: 726AB0 / 726AF0 ->
 	// 7176C0(shooter, power, 0x400, ...), E1 + E2) a Red Alert 3 SpecialPowerNugget of the shooter's own power (RA3NuggetPower: the
 	// Guardian's target painter, the Hydrofoil's scrambler, the Burst Drone's attach dummy): the shooter's module for it used at what it
 	// hits (an object, else the place), its charge not asked (7176C0 asks the disabled types and the conditions, 83FA00: the module's
 	// own checks); with no update module it triggers at once (76B600: SelfAttributeModifier, IdleWhenStartingPower, the recharge).
-	// Option 0x400: no reader (R46B-17), not modelled. GGC_RA3_POWER_NUGGET_OLD=1 or not rules 4: nothing, as before
+	// Option 0x400: no reader (R46B-17), not modelled. CSE_RA3_POWER_NUGGET_OLD=1 or not rules 4: nothing, as before
 	// (726AB0, 726AF0, E1: one way for all of them) and those the import does not mark: Natasha's bombing run, the disguises; their charge is asked.
-	// GGC_RA3_HINT_POWER_OLD=1: these do nothing
-	const char *hintOld = GGC_LOGIC_ENV("GGC_RA3_HINT_POWER_OLD");
+	// CSE_RA3_HINT_POWER_OLD=1: these do nothing
+	const char *hintOld = CSE_LOGIC_ENV("CSE_RA3_HINT_POWER_OLD");
 	const Bool hinted = !m_nuggetPower && m_ra3Power != nullptr && Sage::isRedAlert3Family() && !(hintOld != nullptr && hintOld[0] == '1');
 	if (m_nuggetPower || hinted)
 	{

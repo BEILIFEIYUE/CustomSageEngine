@@ -1,7 +1,7 @@
--- tests/game/water.lua -- OpenCNC (R7.8 (2)): buildings on water, as the scenario tools/ra3/scenarios/onwater.txt sets
+-- tests/game/water.lua -- CustomSageEngine (R7.8 (2)): buildings on water, as the scenario tools/ra3/scenarios/onwater.txt sets
 -- it up (map_mp_2_feasel1: the Allies' start is on the sea by the shore):
 --   the construction yard at the start, on the sea: it floats (OVER_WATER, over the sea bed, 5 over the sea: its StructureUnpackUpdate's
---   OffsetHeightAboveWater, 0x7411C0, and the original's test19; with GGC_RA3_WATER_BUILDING_HEIGHT_OLD=1 at the sea's height);
+--   OffsetHeightAboveWater, 0x7411C0, and the original's test19; with CSE_RA3_WATER_BUILDING_HEIGHT_OLD=1 at the sea's height);
 --   by it, a place on the sea where a power plant may go (BaseStructure: CAN_BUILD_ON_WATER, CAN_BUILD_ON_DEEP_WATER)
 --   and a naval yard too (CAN_NOT_BUILD_ON_LAND), a war factory not (no water kinds);
 --   a place on land where a war factory may go and a naval yard not;
@@ -40,13 +40,13 @@ local function swNew(name)
   return not game.ruleSwitch or game.ruleSwitch(name)
 end
 
--- floating: on water, above the ground there, 5 over the sea (test19, E3; 0x7411C0) and nothing else; with GGC_RA3_WATER_BUILDING_HEIGHT_OLD=1
+-- floating: on water, above the ground there, 5 over the sea (test19, E3; 0x7411C0) and nothing else; with CSE_RA3_WATER_BUILDING_HEIGHT_OLD=1
 -- right on it and nothing else
 local function floats(o)
   local ground, water = game.ground(o.x, o.y)
   memo.log = string.format("%s at %.0f,%.0f z %.1f, ground %.1f, sea %s, onWater %s", o.template, o.x, o.y, o.z, ground,
                            water and string.format("%.1f", water) or "-", tostring(o.onWater))
-  return water ~= nil and o.onWater and math.abs(o.z - water - (swNew("GGC_RA3_WATER_BUILDING_HEIGHT_OLD") and 5 or 0)) < 0.5 and
+  return water ~= nil and o.onWater and math.abs(o.z - water - (swNew("CSE_RA3_WATER_BUILDING_HEIGHT_OLD") and 5 or 0)) < 0.5 and
     water > ground
 end
 

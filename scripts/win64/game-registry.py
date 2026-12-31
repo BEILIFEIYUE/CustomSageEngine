@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """查看或生成零点行动要用的注册表项（32 位视图，WOW6432Node）。
 
-64 位的 generalszh.exe 和原版一样，从 32 位注册表视图读安装路径（GeneralsMD/.../System/registry.cpp）：
+64 位的 customsageengine.exe 和原版一样，从 32 位注册表视图读安装路径（GeneralsMD/.../System/registry.cpp）：
 
   HKLM\\SOFTWARE\\Electronic Arts\\EA Games\\Generals
       InstallPath：原版将军的目录。零点行动启动时还要加载这里的 .big（BIGFileSystem），没有就缺数据
@@ -103,7 +103,7 @@ def write_reg(generals: str, zero_hour: str, language: str, out: str) -> None:
     lines = [
         "Windows Registry Editor Version 5.00",
         "",
-        "; Generals / Zero Hour install paths for OpenCNC (scripts/win64/game-registry.py).",
+        "; Generals / Zero Hour install paths for CustomSageEngine (scripts/win64/game-registry.py).",
         "; Written into the 32-bit registry view (WOW6432Node), where the game looks.",
         "",
         f"[HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Electronic Arts\\EA Games\\{GENERALS}]",

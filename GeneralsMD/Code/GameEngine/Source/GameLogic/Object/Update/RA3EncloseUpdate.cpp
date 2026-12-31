@@ -109,7 +109,7 @@ std::map<ObjectID, ObjectID> s_zones;		///< object -> the dome whose zone it is 
 
 Bool ra3EncloseZonesOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENCLOSE_ZONE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ENCLOSE_ZONE_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 } // namespace
@@ -275,7 +275,7 @@ void RA3EncloseUpdate::isPut(const Object *obj)
 //-------------------------------------------------------------------------------------------------
 Bool RA3EncloseUpdate::standsApart(const Object *obj)
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_DOME_OLD")) && obj != nullptr &&
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_PROP_DOME_OLD")) && obj != nullptr &&
 		dynamic_cast<const RA3PropBody *>(obj->getBodyModule()) != nullptr;
 }
 
@@ -299,24 +299,24 @@ Bool RA3EncloseUpdate::placeInOtherZone(const Object *obj, const Coord3D &place,
 //-------------------------------------------------------------------------------------------------
 Bool RA3EncloseUpdate::goesByZone()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HIVE_ZONE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HIVE_ZONE_OLD");
 	return zonesOn() && !(old != nullptr && old[0] == '1');
 }
 
-/// GGC_RA3_HIVE_ZONE_OLD=1: the one at its place, if it is in any
+/// CSE_RA3_HIVE_ZONE_OLD=1: the one at its place, if it is in any
 static const Object *hiveByPlace(const Object *obj)
 {
 	return RA3EncloseUpdate::encloses(obj) ? RA3EncloseUpdate::domeAt(*obj->getPosition()) : nullptr;
 }
 
-/// (6E24C0, E1) what stands apart is in another zone than any that does not. GGC_RA3_PROP_NEVER_HIT_OLD=1: by where it is, as before
+/// (6E24C0, E1) what stands apart is in another zone than any that does not. CSE_RA3_PROP_NEVER_HIT_OLD=1: by where it is, as before
 Bool RA3EncloseUpdate::inOtherZone(const Object *a, const Object *b)
 {
 	if (!goesByZone())
 		return hiveByPlace(a) != hiveByPlace(b);
 	if (standsApart(a))
 		return FALSE;
-	return zoneOf(a) != zoneOf(b) || (standsApart(b) && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_NEVER_HIT_OLD")));
+	return zoneOf(a) != zoneOf(b) || (standsApart(b) && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_PROP_NEVER_HIT_OLD")));
 }
 
 Bool RA3EncloseUpdate::isPlaceBarred(const Object *obj, const Coord3D &place)
@@ -338,8 +338,8 @@ Bool RA3EncloseUpdate::encloses(const Object *obj)
 {
 	if (!obj)
 		return FALSE;
-	// (72F390, status 212, E1) it is in one when it is in a zone. GGC_RA3_DOME_INSIDE_OLD=1: when it is near enough in 2D, however high
-	const char *insideOld = GGC_LOGIC_ENV("GGC_RA3_DOME_INSIDE_OLD");
+	// (72F390, status 212, E1) it is in one when it is in a zone. CSE_RA3_DOME_INSIDE_OLD=1: when it is near enough in 2D, however high
+	const char *insideOld = CSE_LOGIC_ENV("CSE_RA3_DOME_INSIDE_OLD");
 	if (zonesOn() && !(insideOld != nullptr && insideOld[0] == '1'))
 		return zoneOf(obj) != INVALID_ID;
 	static const NameKeyType key = NAMEKEY("RA3EncloseUpdate");
@@ -377,11 +377,11 @@ Bool RA3EncloseUpdate::encloses(const Object *obj)
 	return FALSE;
 }
 
-/// OpenCNC (rules 4, E133 12-01, SPT-2 / R44A-20) domeAt by the RING's inner radius: a Red Alert 3 game of rules 4 and
-/// GGC_RA3_SP_DOME_RING_OLD not 1
+/// CustomSageEngine (rules 4, E133 12-01, SPT-2 / R44A-20) domeAt by the RING's inner radius: a Red Alert 3 game of rules 4 and
+/// CSE_RA3_SP_DOME_RING_OLD not 1
 static Bool ra3DomeRingOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SP_DOME_RING_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SP_DOME_RING_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -392,7 +392,7 @@ const Object *RA3EncloseUpdate::domeAt(const Coord3D &p)
 	const Bool useRegSet = RA3GlobalSettings1C::registeredObjSetOn();
 	if (!useRegSet && s_domes.empty())
 		return nullptr;
-	// OpenCNC (rules 4, E133 12-01, SPT-2 / R44A-20: r44_result_A-cont 6-(a); 6A8EB0 -> 687C50, E1 + E2; GGC_RA3_SP_DOME_RING_OLD;
+	// CustomSageEngine (rules 4, E133 12-01, SPT-2 / R44A-20: r44_result_A-cont 6-(a); 6A8EB0 -> 687C50, E1 + E2; CSE_RA3_SP_DOME_RING_OLD;
 	// Phase 1C REGISTERED_OBJSET: 7C3880 -> 72BB90 2D squared distance over RegisteredObjectSet 52 ENCLOSURES, E1 + E2)
 	// the original's ground cells with 0x20000: set when a STRUCTURE with KindOf ENCLOSURE goes into the pathfinding map, those
 	// whose centre is within its RING shape's inner radius (MinorRadius x its scale); taken off when it goes. Ours: worked out
@@ -488,8 +488,8 @@ const Object *RA3EncloseUpdate::domeAt(const Coord3D &p)
 Bool RA3EncloseUpdate::blocks(const Object *victim, const DamageInfo *damage)
 {
 	// (7D2310, E1 + E2) a hit does not ask about domes: whom a weapon can reach is settled by the zones before (6E24C0, 7D7B30), what hurts without
-	// a weapon hurts across. GGC_RA3_DOME_BLOCKS_OLD=1: no damage from the one side to the other, as before
-	const char *blocksOld = GGC_LOGIC_ENV("GGC_RA3_DOME_BLOCKS_OLD");
+	// a weapon hurts across. CSE_RA3_DOME_BLOCKS_OLD=1: no damage from the one side to the other, as before
+	const char *blocksOld = CSE_LOGIC_ENV("CSE_RA3_DOME_BLOCKS_OLD");
 	if (zonesOn() && !(blocksOld != nullptr && blocksOld[0] == '1'))
 		return FALSE;
 	const Bool useRegSet = RA3GlobalSettings1C::registeredObjSetOn();

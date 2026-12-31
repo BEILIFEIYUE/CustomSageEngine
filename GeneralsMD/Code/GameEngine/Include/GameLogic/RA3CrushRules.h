@@ -32,10 +32,10 @@ namespace RA3Crush
 
 /// (P2, IDA round 11 sec. 11.11: 0x6E99D0, seven CPU cases) which part of the victim is crushed: one end already crushed,
 /// the whole (TOTAL); else the nearest to where the crusher is of its middle (TOTAL), its back (BACK_END) and its front
-/// (FRONT_END), not the one nearest the crusher's heading ray (Generals). GGC_RA3_CRUSHSEG_OLD=1: as Generals
+/// (FRONT_END), not the one nearest the crusher's heading ray (Generals). CSE_RA3_CRUSHSEG_OLD=1: as Generals
 inline Bool segmentByDistance()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_CRUSHSEG_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSHSEG_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_CRUSHSEG_OLD") != nullptr && CSE_LOGIC_ENV("CSE_RA3_CRUSHSEG_OLD")[0] == '1';
 	return !old;
 }
 
@@ -44,7 +44,7 @@ inline Bool segmentByDistance()
 /// 1: the relationship lets crusher crush victim: the crusher RAMPAGING (60) or FLEE_OFF_MAP (54), the victim
 /// CRUSHABLE_OBSTACLE, the crusher's CrushAllies, the victim's AllowAllyCrush (any of these: no relationship asked); else
 /// an enemy, or the victim CRUSHABLE_BUILDING, or an UNMANNED VEHICLE victim; 0: refused (a neutral, an ally). One
-/// that charges (7A3749: Object+0xB0 bit 21, the look CHARGING; 81BE80 / 80D2D0 set and clear it) crushes whatever is there. CrushAllies: the template's +784 (round 26 B 26.3.1, E1: 7EC920). GGC_RA3_CRUSH_ALLY_OLD=1: -1 always
+/// that charges (7A3749: Object+0xB0 bit 21, the look CHARGING; 81BE80 / 80D2D0 set and clear it) crushes whatever is there. CrushAllies: the template's +784 (round 26 B 26.3.1, E1: 7EC920). CSE_RA3_CRUSH_ALLY_OLD=1: -1 always
 Int relation(const Object *crusher, const Object *victim);
 /// (6FB430: its template's +779) CrushEqualLevelProps as the crusher is now
 Bool crushesEqualLevelProps(const Object *crusher);
@@ -57,10 +57,10 @@ Bool mayCrush(const Object *crusher, const Object *victim, Bool generals);
 /// (7A34E0, 716770, 78E220, E1) by their statuses crusher does not crush victim: a CLONED crusher (76) nothing, an ATTACHED victim
 /// (102) by nobody, a grappler (GRAPPLE_UPDATE_ACTIVE, 189) not the one on its own hook (IS_BEING_DRAGGED, 170; anyone else it does,
 /// and others may crush the dragged one). One being dragged crushes like any other, by its locomotor's speed (6DDA50): 7A34E0 does not ask
-/// that status of the crusher (E2). GGC_RA3_CRUSH_DRAGGED_OLD=1: it crushes nothing
+/// that status of the crusher (E2). CSE_RA3_CRUSH_DRAGGED_OLD=1: it crushes nothing
 Bool statusForbids(const Object *crusher, const Object *victim);
 /// (7A34E0, 7BCC70, E1) a contact crushes only what has a SquishCollide or a ToppleUpdate: not a time bomb, a heap of ore or a drone, whatever their
-/// CrushableLevel. (Uprising: always, as its own is not read.) GGC_RA3_SQUISH_NEEDED_OLD=1: always
+/// CrushableLevel. (Uprising: always, as its own is not read.) CSE_RA3_SQUISH_NEEDED_OLD=1: always
 Bool takesCrushing(const Object *victim);
 /// (24.6.2) a crusher with CrushWhileStationary crushes standing (7A34E0's "on the move" test passes); only with the rule
 Bool crushesStationary(const Object *crusher);
@@ -73,18 +73,18 @@ Bool fastEnough(const Object *crusher);
 /// 713950's direct-victim filter lets it (its RadiusDamageAffects by the crusher's relationship to the victim, SELF,
 /// NOT_SIMILAR, NOT_AIRBORNE; SovietCrushWeapon: ENEMIES NEUTRALS, so an ally let through by the ally rule takes nothing),
 /// else nothing; without it CRUSH / CRUSHED damage of the victim's max health (79EA50: Body vt+72; Inactive / Prop body 0).
-/// FALSE: not under rules 4's push part (the caller does Generals' HUGE damage). GGC_RA3_CRUSH_WEAPON_OLD=1: no weapon;
-/// GGC_RA3_CRUSH_MAXHEALTH_OLD=1: HUGE damage
+/// FALSE: not under rules 4's push part (the caller does Generals' HUGE damage). CSE_RA3_CRUSH_WEAPON_OLD=1: no weapon;
+/// CSE_RA3_CRUSH_MAXHEALTH_OLD=1: HUGE damage
 Bool kill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOnce);
-/// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3: 7A34E0 / 7A3AD0 / 79EA50, E1 + E2; claude_docs/dmgpkg1_1201.md) a vehicle-style crush
+/// CustomSageEngine (rules 4, E138 12-01, NBM-2 / R44C-3: 7A34E0 / 7A3AD0 / 79EA50, E1 + E2; claude_docs/dmgpkg1_1201.md) a vehicle-style crush
 /// of a victim without physics (the crushable obstacles' and the parked cars' SquishCollide has UseVehicleStyleCrush), only where
 /// RA3SquishCollide::ownsCrush is FALSE (else its own update kills, 7A3AD0): IMMOBILE now, kill(.., FALSE)
 /// after killDelay (runPending, before all the objects' turns), when the
 /// direction check passes (directionPasses: velocity, backwards). FALSE: not started (not under rules 4,
-/// GGC_RA3_CRUSH_KILLFLAG_OLD=1 (nothing looked at then), the direction, started already, dead)
+/// CSE_RA3_CRUSH_KILLFLAG_OLD=1 (nothing looked at then), the direction, started already, dead)
 Bool startPending(Object *crusher, Object *victim, const Coord3D &velocity, Bool backwards);
-/// OpenCNC (GameObject XSD CrusherInfo, 0x007E1650): reduces the crusher's speed by the victim's CrushDecelerationPercent
-/// (or matching ExtraCrushKillDelays deceleratePct) on crush impact (gated behind GGC_RA3_GAMEOBJECT_XSD_OLD / GGC_RAU_COMPAT_OLD)
+/// CustomSageEngine (GameObject XSD CrusherInfo, 0x007E1650): reduces the crusher's speed by the victim's CrushDecelerationPercent
+/// (or matching ExtraCrushKillDelays deceleratePct) on crush impact (gated behind CSE_RA3_GAMEOBJECT_XSD_OLD / CSE_RAU_COMPAT_OLD)
 void applyDeceleration(Object *crusher, const Object *victim);
 /// (77B610 with 6DFEB0, by 7A34E0 as the crush starts; 76D410 from the victim's SquishCollide as it dies or goes: 77E6F0, 77E7B0) the
 /// victim a crusher rides over meanwhile: its radius, its height and where it is. For the crusher's pose only: not saved
@@ -119,7 +119,7 @@ Bool pointPassed(Real dot, Real distanceSquared, Real distanceTooFarSquared,
 /// CrushDie, the nearest of its middle, front and back to where the crusher is at that moment (no half step back). With
 /// the physics' push part (the collision responses: physicsPart(PHYS_PUSH)); not a vehicle crushing a vehicle (the
 /// original's vehicle-style crush, vehicleStyleCrush; with the data (2026-11-08) also a victim with physics whose
-/// SquishCollide has UseVehicleStyleCrush). GGC_RA3_CRUSH_CONTACT_OLD=1: Generals' passed-point test and CrushDie's half step
+/// SquishCollide has UseVehicleStyleCrush). CSE_RA3_CRUSH_CONTACT_OLD=1: Generals' passed-point test and CrushDie's half step
 Bool crushesOnContact(const Object *crusher, const Object *victim);
 
 /// (rules 4, the vehicle-style crush; 23.6.5: 7A34E0's branch when the victim's SquishCollide has UseVehicleStyleCrush or
@@ -129,19 +129,19 @@ Bool crushesOnContact(const Object *crusher, const Object *victim);
 /// (2026-11-08, the data imported: ThingTemplate::getRA3VehicleStyleCrush) a victim whose SquishCollide has
 /// UseVehicleStyleCrush and that has physics (the kill's timer is its physics': ra3StartVehicleCrush; the original's is
 /// in the SquishCollide. The parked cars and crushable obstacles have none: those as before, at once: DEFERRED);
-/// GGC_RA3_VEHICLE_CRUSH_OLD=1: none (the passed-point test, as before); GGC_RA3_SQUISH_DATA_OLD=1: VEHICLE victims only
+/// CSE_RA3_VEHICLE_CRUSH_OLD=1: none (the passed-point test, as before); CSE_RA3_SQUISH_DATA_OLD=1: VEHICLE victims only
 Bool vehicleStyleCrush(const Object *crusher, const Object *victim);
 /// (vehicle-style crush) the frames to the kill: the crusher's NO_SQUISHCOLLIDE_DELAY: 1; else the victim's CrushKillDelay
 /// (its SquishCollide's, imported 2026-11-08: ThingTemplate::getRA3CrushKillDelayMs; one without SquishCollide, or
-/// GGC_RA3_SQUISH_DATA_OLD=1: BaseVehicle's 1.5 s), truncated (round 24 C 24.6.3, E1: 4D45D0
+/// CSE_RA3_SQUISH_DATA_OLD=1: BaseVehicle's 1.5 s), truncated (round 24 C 24.6.3, E1: 4D45D0
 /// Scale_orCeil(GameLogic, seconds, 0), its third argument 0: (int)(frames a second x seconds); 1.5 s = 22 frames),
-/// at least 1. GGC_RA3_CRUSH_TRUNC_OLD=1: rounded up (23), as before
+/// at least 1. CSE_RA3_CRUSH_TRUNC_OLD=1: rounded up (23), as before
 UnsignedInt killDelay(const Object *crusher, const Object *victim);
 
 /// (23.6.5, 7A3651-7A371A, E2) the direction check: the victim's centre is not behind the crusher along its facing
 /// (reversed when it moves backwards: Loc+64 & 0x80; ours: backwards = its forward speed < 0) from where it is, or from its
 /// second position (6FD200: what 6E0030 saved of its place, +488: RA3ObjectExtension::poseSaved; here its place less velocity). A victim whose SquishCollide has UseDirectionCheck false (the parked cars, the crushable
-/// obstacles; imported 2026-11-08): always (7A34E0: +16 zero skips the check); GGC_RA3_SQUISH_DATA_OLD=1: checked for all
+/// obstacles; imported 2026-11-08): always (7A34E0: +16 zero skips the check); CSE_RA3_SQUISH_DATA_OLD=1: checked for all
 Bool directionPasses(const Object *crusher, const Object *victim, const Coord3D& velocity, Bool backwards);
 
 }

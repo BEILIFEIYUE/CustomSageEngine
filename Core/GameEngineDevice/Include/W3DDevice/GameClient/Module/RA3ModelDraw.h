@@ -139,9 +139,9 @@ public:
 	virtual Int getBarrelCount(WeaponSlotType wslot) const override;
 	virtual Int getRestBonePositions(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
 		Coord3D* positions, Matrix3D* transforms, Int maxBones) const override;
-	/// OpenCNC (rules 4, E148 12-04, DRW-2: 8F40F0) see WeaponBoneDrawInterface
+	/// CustomSageEngine (rules 4, E148 12-04, DRW-2: 8F40F0) see WeaponBoneDrawInterface
 	virtual Int getLaunchTurretPivot(const ModelConditionFlags& condition, WeaponSlotType wslot, Coord3D* turretPos) const override;
-	/// OpenCNC (rules 4, E154 12-05, the package 10 A2 / A3) see WeaponBoneDrawInterface
+	/// CustomSageEngine (rules 4, E154 12-05, the package 10 A2 / A3) see WeaponBoneDrawInterface
 	virtual Int getDrawIndex() const override;
 	virtual Int getRestBonePositionsFor(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
 		Coord3D* positions, Matrix3D* transforms, Int maxBones) const override;
@@ -164,7 +164,7 @@ public:
 	static void applyPostEffects();
 	/// (R11) Red Alert 3 mode: the world of this frame is drawn in linear colours into the scene of floats (Red Alert 3's
 	/// HDR frame target: RA3Render::setSceneLinear) until endFrame; its grade (applyPostEffects, always set then) turns
-	/// them into the screen's. From W3DView::draw before the scene. GGC_RA3_HDR_OLD=1 (no scene of floats): nothing
+	/// them into the screen's. From W3DView::draw before the scene. CSE_RA3_HDR_OLD=1 (no scene of floats): nothing
 	static void beginScene();
 	/// (R10.12) Red Alert 3 mode: the placement grid (GameClient/RA3GameAPI.h RA3PlacementGrid) on the ground and the sea,
 	/// with Red Alert 3's Decal effect (technique Alpha) and texture DecalBuildableSegment in UIDecalGrid's colours; from
@@ -199,7 +199,7 @@ public:
 	void xferLook(Xfer *xfer);		///< (0x90DF70) what of its look a saved game keeps
 	/// (E153 12-05, package 9B Lua: LUA-3) a part shown (1) or hidden (0) for good by showPart, -1 never set
 	Int partShown(const char *name) const;
-	/// (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 703200 / 71BFD0 / 7A0810 / 6E1E80, E1) sets or queries bone visibility override
+	/// (Phase 6, CSE_RA3_DRAW_PARITY_P6_OLD: 703200 / 71BFD0 / 7A0810 / 6E1E80, E1) sets or queries bone visibility override
 	void setDestructionBone(const char *boneName, Bool show);
 	Bool flingPieces(const Coord3D &velocity);	///< a wreck's (DynamicsDraw) pieces thrown, units a second; FALSE: it is none
 	Int destructionBoneShown(const char *boneName) const;

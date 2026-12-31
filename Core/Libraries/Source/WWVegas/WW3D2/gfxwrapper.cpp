@@ -882,7 +882,7 @@ void GfxWrapper::Resize_And_Position_Window()
 		// Resize the window to fit this resolution
 		if (!IsWindowed)
 		{
-			// OpenCNC (E263 12-14, the tester's report 11): its place among the windows left as it is (was HWND_TOPMOST:
+			// CustomSageEngine (E263 12-14, the tester's report 11): its place among the windows left as it is (was HWND_TOPMOST:
 			// see WinMain.cpp's initializeAppWindows)
 			::SetWindowPos(_Hwnd, nullptr, 0, 0, width, height, SWP_NOZORDER);
 			// (E263 12-14) the log says so: "topmost 0" is what is meant
@@ -1039,7 +1039,7 @@ bool GfxWrapper::Set_Render_Device(int dev, int width, int height, int bits, int
 		/*
 		** Try to find a mode that matches the user's desired bit-depth.
 		*/
-		// OpenCNC (R10.16): with no such mode, fail as Direct3D 8's CreateDevice did (the display then tries the desktop's
+		// CustomSageEngine (R10.16): with no such mode, fail as Direct3D 8's CreateDevice did (the display then tries the desktop's
 		// mode): the Vulkan device is made whatever the size, and without a display format no texture format is supported
 		if (!Find_Color_And_Z_Mode(ResolutionWidth,ResolutionHeight,BitDepth,&DisplayFormat,
 			&_PresentParameters.BackBufferFormat,&_PresentParameters.AutoDepthStencilFormat) &&

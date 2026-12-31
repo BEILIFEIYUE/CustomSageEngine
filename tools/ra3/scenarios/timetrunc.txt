@@ -1,5 +1,5 @@
 # S-A3 time truncation (the coordinator 11-19; IDA R34-06, E2: the original takes a data time of seconds as its logic
-# frames, truncated; G, the game speed factor, STAND-IN 1). Rules 4 unless GGC_RA3_TIME_TRUNC_OLD=1 (ifr4new / ifr4old).
+# frames, truncated; G, the game speed factor, STAND-IN 1). Rules 4 unless CSE_RA3_TIME_TRUNC_OLD=1 (ifr4new / ifr4old).
 # Logic frames (timebase 15). An Allied yard (on game_allies' grass, with its prerequisites spawned) builds an airfield
 # (StructureUnpackUpdate UnpackTime 2.5 s: 37 frames, before 38) and a defense bureau (1.5 s: 22 frames, before 23),
 # puts each down and the bureau is sold (SellTime 2 s: 30 frames either way).
@@ -8,7 +8,7 @@
 # frame P sees F - P of them (construction.txt's calibration: put down at 4, 47.3 % = 71 x 100 / 150 at 75). So the
 # airfield is finished at P + 37 the new way, P + 39 the old; the bureau at P + 22 / P + 24. Each told apart at two frames.
 # (S-A3b, DEFERRED 238: the original counts frames (758F70, E2), finished N frames after the put-down; rules 4 does so
-# unless GGC_RA3_UNPACK_FRAMES_OLD=1, the float sum: 39 frames for 38, 24 for 23, 46 for 45. So the old truncation's second
+# unless CSE_RA3_UNPACK_FRAMES_OLD=1, the float sum: 39 frames for 38, 24 for 23, 46 for 45. So the old truncation's second
 # frame (P + 38, P + 23) depends on both switches.) Then an Allied power plant (UnpackTime 3 s: 45 frames either
 # truncation) where the bureau stood: finished at P + 45 counting frames, P + 46 by the float sum.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -28,11 +28,11 @@ timebase: 15
 242: expect af status UNDER_CONSTRUCTION
 259: expect af constructed > 40
 277: expect af status UNDER_CONSTRUCTION
-278: ifr4new GGC_RA3_TIME_TRUNC_OLD expect af nostatus UNDER_CONSTRUCTION
-279: ifr4new GGC_RA3_TIME_TRUNC_OLD expect af nostatus UNDER_CONSTRUCTION
-278: ifr4old GGC_RA3_TIME_TRUNC_OLD expect af status UNDER_CONSTRUCTION
-279: ifr4old GGC_RA3_TIME_TRUNC_OLD ifr4old GGC_RA3_UNPACK_FRAMES_OLD expect af status UNDER_CONSTRUCTION
-279: ifr4old GGC_RA3_TIME_TRUNC_OLD ifr4new GGC_RA3_UNPACK_FRAMES_OLD expect af nostatus UNDER_CONSTRUCTION
+278: ifr4new CSE_RA3_TIME_TRUNC_OLD expect af nostatus UNDER_CONSTRUCTION
+279: ifr4new CSE_RA3_TIME_TRUNC_OLD expect af nostatus UNDER_CONSTRUCTION
+278: ifr4old CSE_RA3_TIME_TRUNC_OLD expect af status UNDER_CONSTRUCTION
+279: ifr4old CSE_RA3_TIME_TRUNC_OLD ifr4old CSE_RA3_UNPACK_FRAMES_OLD expect af status UNDER_CONSTRUCTION
+279: ifr4old CSE_RA3_TIME_TRUNC_OLD ifr4new CSE_RA3_UNPACK_FRAMES_OLD expect af nostatus UNDER_CONSTRUCTION
 280: expect af nostatus UNDER_CONSTRUCTION
 # the defense bureau (its airfield now finished, the refinery spawned); game_allies: built in 453 frames
 300: ay build AlliedTechStructure
@@ -43,11 +43,11 @@ timebase: 15
 771: expect ts status UNDER_CONSTRUCTION
 781: expect ts constructed > 40
 791: expect ts status UNDER_CONSTRUCTION
-792: ifr4new GGC_RA3_TIME_TRUNC_OLD expect ts nostatus UNDER_CONSTRUCTION
-793: ifr4new GGC_RA3_TIME_TRUNC_OLD expect ts nostatus UNDER_CONSTRUCTION
-792: ifr4old GGC_RA3_TIME_TRUNC_OLD expect ts status UNDER_CONSTRUCTION
-793: ifr4old GGC_RA3_TIME_TRUNC_OLD ifr4old GGC_RA3_UNPACK_FRAMES_OLD expect ts status UNDER_CONSTRUCTION
-793: ifr4old GGC_RA3_TIME_TRUNC_OLD ifr4new GGC_RA3_UNPACK_FRAMES_OLD expect ts nostatus UNDER_CONSTRUCTION
+792: ifr4new CSE_RA3_TIME_TRUNC_OLD expect ts nostatus UNDER_CONSTRUCTION
+793: ifr4new CSE_RA3_TIME_TRUNC_OLD expect ts nostatus UNDER_CONSTRUCTION
+792: ifr4old CSE_RA3_TIME_TRUNC_OLD expect ts status UNDER_CONSTRUCTION
+793: ifr4old CSE_RA3_TIME_TRUNC_OLD ifr4old CSE_RA3_UNPACK_FRAMES_OLD expect ts status UNDER_CONSTRUCTION
+793: ifr4old CSE_RA3_TIME_TRUNC_OLD ifr4new CSE_RA3_UNPACK_FRAMES_OLD expect ts nostatus UNDER_CONSTRUCTION
 794: expect ts nostatus UNDER_CONSTRUCTION
 # sold: 2 s (30 frames) either way
 800: ts sell
@@ -63,7 +63,7 @@ timebase: 15
 961: expect ap status UNDER_CONSTRUCTION
 982: expect ap constructed > 40
 1004: expect ap status UNDER_CONSTRUCTION
-1005: ifr4new GGC_RA3_UNPACK_FRAMES_OLD expect ap nostatus UNDER_CONSTRUCTION
-1005: ifr4old GGC_RA3_UNPACK_FRAMES_OLD expect ap status UNDER_CONSTRUCTION
+1005: ifr4new CSE_RA3_UNPACK_FRAMES_OLD expect ap nostatus UNDER_CONSTRUCTION
+1005: ifr4old CSE_RA3_UNPACK_FRAMES_OLD expect ap status UNDER_CONSTRUCTION
 1006: expect ap nostatus UNDER_CONSTRUCTION
 1020: quit

@@ -1,10 +1,10 @@
-# Rules 4, terrain package R40C-1 + R40C-6 (GGC_RA3_GRID_CELLCHECK_OLD, GGC_RA3_ORE_BLOCKED_OLD; claude_docs/terrain_1128.md):
+# Rules 4, terrain package R40C-1 + R40C-6 (CSE_RA3_GRID_CELLCHECK_OLD, CSE_RA3_ORE_BLOCKED_OLD; claude_docs/terrain_1128.md):
 # the grid of a refinery whose footprint lies on an ore node's BLOCKED area (the node (1662.33, 1456.01) facing 135: 120 x 105
 # along its axes, cells i 114-121, j 70-76, those within 50 of its height; 4EFCC0 / 4E7480 / 4DFF50, E1 + E2): those cells
 # red (FB), the rest of the footprint free, as the user's original recording of 11-27 21:56 shows (the ore zone's cells red
 # for a refinery, E3). The Soviet refinery 30 nearer the node than its hint (1556.26, 1562.08 facing -45): 12 cells, 3 in the
 # area ((114, 72), (114, 73), (114, 74)); a war factory (test4 f1123: (1078.78, 1584.72) facing 45, 4 of its 16 cells in the
-# area of the node at (983.51, 1477.23)) is not kept out (the filter: only the refineries). Before (GGC_RA3_ORE_BLOCKED_OLD=1):
+# area of the node at (983.51, 1477.23)) is not kept out (the filter: only the refineries). Before (CSE_RA3_ORE_BLOCKED_OLD=1):
 # the three cells free.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
@@ -12,8 +12,8 @@ faction: Soviet Allies
 0: reveal
 2: placegrid cy SovietRefinery 1556.26 1562.08 -45
 # (191, 12-27: 4EFCC0, E1) with its exit cell the Soviet refinery's grid is 13 cells: 3 FB on the ore, 10 FF free
-3: ifr4new GGC_RA3_FOOTPRINT_EXIT_GRID_OLD ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4new GGC_RA3_ORE_BLOCKED_OLD placegrid cy SovietRefinery 1556.26 1562.08 -45 cell 114 72 FB cell 114 73 FB cell 114 74 FB count FB 3 count FF 10
-3: ifr4old GGC_RA3_FOOTPRINT_EXIT_GRID_OLD ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4new GGC_RA3_ORE_BLOCKED_OLD placegrid cy SovietRefinery 1556.26 1562.08 -45 cell 114 72 FB cell 114 73 FB cell 114 74 FB count FB 3 count FF 9
-3: ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4old GGC_RA3_ORE_BLOCKED_OLD placegrid cy SovietRefinery 1556.26 1562.08 -45 cell 114 72 FF cell 114 73 FF cell 114 74 FF count FB 0 count FF 12
-4: ifr4new GGC_RA3_GRID_CELLCHECK_OLD placegrid cy SovietWarFactory 1078.78 1584.72 45 cell 99 61 FF cell 100 61 FF cell 101 61 FF cell 102 61 FF count FB 0
+3: ifr4new CSE_RA3_FOOTPRINT_EXIT_GRID_OLD ifr4new CSE_RA3_GRID_CELLCHECK_OLD ifr4new CSE_RA3_ORE_BLOCKED_OLD placegrid cy SovietRefinery 1556.26 1562.08 -45 cell 114 72 FB cell 114 73 FB cell 114 74 FB count FB 3 count FF 10
+3: ifr4old CSE_RA3_FOOTPRINT_EXIT_GRID_OLD ifr4new CSE_RA3_GRID_CELLCHECK_OLD ifr4new CSE_RA3_ORE_BLOCKED_OLD placegrid cy SovietRefinery 1556.26 1562.08 -45 cell 114 72 FB cell 114 73 FB cell 114 74 FB count FB 3 count FF 9
+3: ifr4new CSE_RA3_GRID_CELLCHECK_OLD ifr4old CSE_RA3_ORE_BLOCKED_OLD placegrid cy SovietRefinery 1556.26 1562.08 -45 cell 114 72 FF cell 114 73 FF cell 114 74 FF count FB 0 count FF 12
+4: ifr4new CSE_RA3_GRID_CELLCHECK_OLD placegrid cy SovietWarFactory 1078.78 1584.72 45 cell 99 61 FF cell 100 61 FF cell 101 61 FF cell 102 61 FF count FB 0
 10: quit

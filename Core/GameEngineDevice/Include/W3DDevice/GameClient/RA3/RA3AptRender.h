@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3AptRender.h -- OpenCNC (Red Alert 3, R7.3, R7.4): draws Red Alert 3's interface movies (GameClient/RA3Apt.h) with the
+// RA3AptRender.h -- CustomSageEngine (Red Alert 3, R7.3, R7.4): draws Red Alert 3's interface movies (GameClient/RA3Apt.h) with the
 // Vulkan backend's fixed-function draws, in the window's pixels over the scene: triangles with the colour of their
 // vertices times the screen's atlas, masks in the stencil buffer, text with the engine's fonts.
 // ---------------------------------------------------------------------------

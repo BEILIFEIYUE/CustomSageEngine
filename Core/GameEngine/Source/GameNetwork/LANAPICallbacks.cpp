@@ -67,7 +67,7 @@ const Color acceptFalseColor =  GameMakeColor(255,0,0,255);
 
 LANFrontEnd *TheLANFrontEnd = nullptr;
 
-// OpenCNC (R9.1): the setup's slots or options changed: the front end shows them (the WND screen, or TheLANFrontEnd)
+// CustomSageEngine (R9.1): the setup's slots or options changed: the front end shows them (the WND screen, or TheLANFrontEnd)
 void LANSlotListChanged()
 {
 	if (TheLANFrontEnd)
@@ -215,7 +215,7 @@ void LANAPI::OnGameStart()
 
 	if (m_currentGame)
 	{
-		// OpenCNC (R9.1): another front end keeps its own choices (Red Alert 3's factions are not Zero Hour's)
+		// CustomSageEngine (R9.1): another front end keeps its own choices (Red Alert 3's factions are not Zero Hour's)
 		if (!TheLANFrontEnd)
 		{
 		LANPreferences pref;
@@ -556,7 +556,7 @@ void LANAPI::OnGameJoin( ReturnType ret, LANGameInfo *theGame )
 		AsciiString options;
 		if (TheLANFrontEnd)
 		{
-			// OpenCNC (R9.1): it asks for its faction and colour itself
+			// CustomSageEngine (R9.1): it asks for its faction and colour itself
 			TheLANFrontEnd->lanGameJoined(ret);
 		}
 		else

@@ -2,13 +2,13 @@
 # shield takes MaxDamage / (Duration x 15) = 2000 / 300 a frame (float), its radius (Max - taken) / Max x 150 + 50: not hit, still from 200
 # down to 50 over its 20 s (this E2 overturns "not hit, always RadiusMax"); down on the update where what it took reaches 2000 (the 301st,
 # the float sum 1999.995 at the 300th); hit, smaller sooner (its damage taken: a Hammer tank's shells at a tank it protects).
-# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): 200 - 150 x frames / 300, down at Duration (300 frames).
+# CSE_RA3_SHIELD_SWEEP_OLD=1 CSE_RA3_SHIELD_ABSORB_OLD=1 CSE_RA3_MAGNET_PULL_OLD=1 (as before): 200 - 150 x frames / 300, down at Duration (300 frames).
 # (E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME: R48A-20 / R48T-16 / R48T-17) the Hammer's shot a frame after each reload (the original's 999):
 # ath2's shield takes 1178.33 by 150, still up at 255, down by 270 (e201ca3 / e201dg1); its lines split on that switch
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
 # without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers (cal: e178cal .. e178ca5).
 faction: Allies Soviet
-# (E222 12-12, 10'-b: E203-TW1: a temporary weapon has no state machine, no draws, E1 + E2) under rules 4 the temporary shots draw nothing: ath2's shield off by 255 (e222dk3 d). GGC_RA3_TEMP_WEAPON_DRAWS_OLD=1: as before.
+# (E222 12-12, 10'-b: E203-TW1: a temporary weapon has no state machine, no draws, E1 + E2) under rules 4 the temporary shots draw nothing: ath2's shield off by 255 (e222dk3 d). CSE_RA3_TEMP_WEAPON_DRAWS_OLD=1: as before.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn ath me AlliedAntiStructureVehicle near start 0 0 facing 0
@@ -26,23 +26,23 @@ every 30: report ath ath2 gd hm
 # time 6.67 a frame; hit (ath2), new: 109.00 at 150 (1213.33 taken), down between 250 and 255; before: as the one not hit)
 150: expect ath shieldradius > 129.99
 150: expect ath shieldradius < 130.01
-150: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath shieldabsorbed > 933.3
-150: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath shieldabsorbed < 933.4
-150: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldradius < 115
+150: ifr4new CSE_RA3_SHIELD_ABSORB_OLD expect ath shieldabsorbed > 933.3
+150: ifr4new CSE_RA3_SHIELD_ABSORB_OLD expect ath shieldabsorbed < 933.4
+150: ifr4new CSE_RA3_SHIELD_ABSORB_OLD expect ath2 shieldradius < 115
 # (172, 12-26) 35 a hit besides the 6.67 a frame; the Hammer's reload is drawn, 0.6 to 1.0 s: 6 to 8 hits by 150
-150: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldabsorbed > 1143
-150: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldabsorbed < 1214
-150: ifr4old GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldradius > 129.99
+150: ifr4new CSE_RA3_SHIELD_ABSORB_OLD expect ath2 shieldabsorbed > 1143
+150: ifr4new CSE_RA3_SHIELD_ABSORB_OLD expect ath2 shieldabsorbed < 1214
+150: ifr4old CSE_RA3_SHIELD_ABSORB_OLD expect ath2 shieldradius > 129.99
 250: expect ath2 status GENERIC_TOGGLE_STATE
 # (172, 12-26) the tank it protects is hit 9 to 11 times before it dies, by those draws: 2000 taken, and down, at 253 to 263 (u25: 263; 253, 258 with other draws).
 # INTERLEAVE_NEXTFRAME and TEMP_WEAPON_DRAWS only shift the draws here
-264: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 nostatus GENERIC_TOGGLE_STATE
-264: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath2 shieldabsorbed >= 2000
-264: ifr4old GGC_RA3_SHIELD_ABSORB_OLD expect ath2 status GENERIC_TOGGLE_STATE
-255: ifr4old GGC_RA3_SHIELD_ABSORB_OLD expect ath2 status GENERIC_TOGGLE_STATE
+264: ifr4new CSE_RA3_SHIELD_ABSORB_OLD expect ath2 nostatus GENERIC_TOGGLE_STATE
+264: ifr4new CSE_RA3_SHIELD_ABSORB_OLD expect ath2 shieldabsorbed >= 2000
+264: ifr4old CSE_RA3_SHIELD_ABSORB_OLD expect ath2 status GENERIC_TOGGLE_STATE
+255: ifr4old CSE_RA3_SHIELD_ABSORB_OLD expect ath2 status GENERIC_TOGGLE_STATE
 # (down: activated at 10, the new way on the 301st update, the frame after the old way's Duration (cal: up to 310 / 309))
 309: expect ath status GENERIC_TOGGLE_STATE
-310: ifr4new GGC_RA3_SHIELD_ABSORB_OLD expect ath status GENERIC_TOGGLE_STATE
-310: ifr4old GGC_RA3_SHIELD_ABSORB_OLD expect ath nostatus GENERIC_TOGGLE_STATE
+310: ifr4new CSE_RA3_SHIELD_ABSORB_OLD expect ath status GENERIC_TOGGLE_STATE
+310: ifr4old CSE_RA3_SHIELD_ABSORB_OLD expect ath nostatus GENERIC_TOGGLE_STATE
 311: expect ath nostatus GENERIC_TOGGLE_STATE
 312: quit

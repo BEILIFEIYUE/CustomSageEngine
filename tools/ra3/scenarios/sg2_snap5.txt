@@ -5,7 +5,7 @@
 # inland, at the 20-unit cell (X, Y) the round's first in the spiral's order whose box has no cell its surfaces cannot use
 # (6A6E40 -> 69FCF0 -> 696FC0, E1: CB122C[type] & the locomotor set's surfaces); the point 20 X + 1, 20 Y + 1. P2 takes the
 # north (52, 68) before the west (51, 67) (the same distance, N first). The references stayed. Before (HEAD, and
-# GGC_RA3_GOAL_SURFGATE_OLD=1): no surface gate, a box over a shallow cell taken (D22's replay: P2 at (52, 67), P4 (49, 66)).
+# CSE_RA3_GOAL_SURFGATE_OLD=1): no surface gate, a box over a shallow cell taken (D22's replay: P2 at (52, 67), P4 (49, 66)).
 # The clicks by the scenario's "move at" (z: the ground's there, as the original's clicks on the land). The checks: the
 # stop within 3 of 20 X + 1, 20 Y + 1 (a cell is 20).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -17,7 +17,7 @@ messages: on
 # P0 (1096.4, 1361.2): start cell (55, 68), box over (54, 67) / (55, 68) type 1 -> NW (54, 69)
 10: g move at 1096.4 1361.2
 58: report g
-58: ifr4new GGC_RA3_GOAL_SURFGATE_OLD expect g distance at 1081 1381 < 3
+58: ifr4new CSE_RA3_GOAL_SURFGATE_OLD expect g distance at 1081 1381 < 3
 # the references (both ways the cell asked for)
 60: g move at 1087.2 1417.4
 108: report g
@@ -28,29 +28,29 @@ messages: on
 # P1 (1077.8, 1348.0) -> (53, 68)
 160: g move at 1077.8 1348.0
 208: report g
-208: ifr4new GGC_RA3_GOAL_SURFGATE_OLD expect g distance at 1061 1361 < 3
+208: ifr4new CSE_RA3_GOAL_SURFGATE_OLD expect g distance at 1061 1361 < 3
 # P2 (1039.4, 1332.0) -> (52, 68): N (d2 1) before W (51, 67) (d2 1, not smaller)
 210: g move at 1039.4 1332.0
 258: report g
-258: ifr4new GGC_RA3_GOAL_SURFGATE_OLD expect g distance at 1041 1361 < 3
+258: ifr4new CSE_RA3_GOAL_SURFGATE_OLD expect g distance at 1041 1361 < 3
 # P3 (1015.2, 1324.6) -> (51, 67)
 260: g move at 1015.2 1324.6
 308: report g
-308: ifr4new GGC_RA3_GOAL_SURFGATE_OLD expect g distance at 1021 1341 < 3
+308: ifr4new CSE_RA3_GOAL_SURFGATE_OLD expect g distance at 1021 1341 < 3
 # P4 (987.1, 1322.0) -> (50, 67) (NE; N (49, 67)'s box over (48, 66))
 310: g move at 987.1 1322.0
 358: report g
-358: ifr4new GGC_RA3_GOAL_SURFGATE_OLD expect g distance at 1001 1341 < 3
+358: ifr4new CSE_RA3_GOAL_SURFGATE_OLD expect g distance at 1001 1341 < 3
 # P5 (995.8, 1320.1), P6 (1009.2, 1322.6) -> (50, 67), where it stands
 360: g move at 995.8 1320.1
 408: report g
-408: ifr4new GGC_RA3_GOAL_SURFGATE_OLD expect g distance at 1001 1341 < 3
+408: ifr4new CSE_RA3_GOAL_SURFGATE_OLD expect g distance at 1001 1341 < 3
 410: g move at 1009.2 1322.6
 458: report g
-458: ifr4new GGC_RA3_GOAL_SURFGATE_OLD expect g distance at 1001 1341 < 3
+458: ifr4new CSE_RA3_GOAL_SURFGATE_OLD expect g distance at 1001 1341 < 3
 # P7 (957.6, 1344.5) -> (48, 68)
 460: g move at 957.6 1344.5
 508: report g
-508: ifr4new GGC_RA3_GOAL_SURFGATE_OLD expect g distance at 961 1361 < 3
+508: ifr4new CSE_RA3_GOAL_SURFGATE_OLD expect g distance at 961 1361 < 3
 510: measure g report
 515: quit

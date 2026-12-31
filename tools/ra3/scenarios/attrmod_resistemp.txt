@@ -1,4 +1,4 @@
-# attrmod_resistemp (rules 4, the attribute modifier package, E92 11-30; GGC_RA3_ATTRMOD_RESIST_EMP_OLD; claude_docs/attrmodpkg_1130.md):
+# attrmod_resistemp (rules 4, the attribute modifier package, E92 11-30; CSE_RA3_ATTRMOD_RESIST_EMP_OLD; claude_docs/attrmodpkg_1130.md):
 # AM-12. As the original (7CFA60, E1): an EMP leaves alone one whose RESIST_EMP fold is over 0 (the Nanoswarm Hive's
 # AttributeModifier_NanoSwarmHiveEffect: 100 %, 20 s): the Rocket Angel's lockdown gun (EMP 0.2 s) does not disable tk; was
 # disabled. tk2 without it is disabled either way.
@@ -17,7 +17,7 @@ timebase: 15
 20: ra fire RA3_JapanAntiVehicleInfantryTech3LockDownGun tk
 20: ra fire RA3_JapanAntiVehicleInfantryTech3LockDownGun tk2
 21: report tk tk2
-21: ifr4new GGC_RA3_ATTRMOD_RESIST_EMP_OLD expect tk enabled
-21: ifr4old GGC_RA3_ATTRMOD_RESIST_EMP_OLD expect tk disabled EMP
+21: ifr4new CSE_RA3_ATTRMOD_RESIST_EMP_OLD expect tk enabled
+21: ifr4old CSE_RA3_ATTRMOD_RESIST_EMP_OLD expect tk disabled EMP
 21: expect tk2 disabled EMP
 30: quit

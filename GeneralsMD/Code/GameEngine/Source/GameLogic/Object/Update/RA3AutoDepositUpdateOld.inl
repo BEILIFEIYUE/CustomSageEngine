@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3AutoDepositUpdateOld.inl -- RA3AutoDepositUpdate before its steps were Red Alert 3's own (GGC_RA3_DEPOSIT_STEPS_OLD=1), and Command & Conquer 3's
+// RA3AutoDepositUpdateOld.inl -- RA3AutoDepositUpdate before its steps were Red Alert 3's own (CSE_RA3_DEPOSIT_STEPS_OLD=1), and Command & Conquer 3's
 // and Kane's Wrath's. Part of RA3AutoDepositUpdate.cpp; to go with the switch
 
 //-------------------------------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 # victory_egg (base package 2a M-32; R34-27, E2; claude_docs/base2_plan_1123.md section 4): the enemy (Japan) left with a
-# nanocore only (JapanPowerPlantEgg: EGG, no STRUCTURE). Rules 4 (GGC_RA3_VICTORY_FILTER_OLD not 1): neither victory filter takes
+# nanocore only (JapanPowerPlantEgg: EGG, no STRUCTURE). Rules 4 (CSE_RA3_VICTORY_FILTER_OLD not 1): neither victory filter takes
 # it: out once his MCV is dead, and the core dies with him. Before (=1, rules 3: an EGG is marked MP_COUNT_FOR_VICTORY by the
 # importer): the core keeps him in.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -14,11 +14,11 @@ every 10: report emcv eg
 10: expect notdefeated enemy
 10: expect eg alive
 20: emcv kill
-30: ifr4new GGC_RA3_VICTORY_FILTER_OLD expect defeated enemy
-30: ifr4old GGC_RA3_VICTORY_RULES_OLD ifr4new GGC_RA3_VICTORY_FILTER_OLD expect eg dead
+30: ifr4new CSE_RA3_VICTORY_FILTER_OLD expect defeated enemy
+30: ifr4old CSE_RA3_VICTORY_RULES_OLD ifr4new CSE_RA3_VICTORY_FILTER_OLD expect eg dead
 # (570B30, E1; 605980, E2) nobody is taken out of the game before its fifth second is over: what he has left dies then
-160: ifr4new GGC_RA3_VICTORY_RULES_OLD ifr4new GGC_RA3_VICTORY_FILTER_OLD expect eg dead
-30: ifr4old GGC_RA3_VICTORY_FILTER_OLD expect notdefeated enemy
-30: ifr4old GGC_RA3_VICTORY_FILTER_OLD expect eg alive
+160: ifr4new CSE_RA3_VICTORY_RULES_OLD ifr4new CSE_RA3_VICTORY_FILTER_OLD expect eg dead
+30: ifr4old CSE_RA3_VICTORY_FILTER_OLD expect notdefeated enemy
+30: ifr4old CSE_RA3_VICTORY_FILTER_OLD expect eg alive
 30: expect notdefeated
 170: quit

@@ -5,7 +5,7 @@
 # Striker-VX: t1 100 east of it (in the inner ring), t2 250 east (out of the inner ring, within 300), t3 450 east; all three
 # transform (TargetType NONE: NOT_IN_NANOSWARM at the user's place, 7D9DB0 N5): t1 refused, t2 and t3 carried out. The
 # Emperor's Resolve (rank 1, the spell book; NOT_IN_NANOSWARM) at 100 north of the dome refused, at 250 north carried out.
-# GGC_RA3_SP_DOME_RING_OLD=1: the dome by its radius 300 (E114's STAND-IN): t2's and the second Resolve refused too.
+# CSE_RA3_SP_DOME_RING_OLD=1: the dome by its radius 300 (E114's STAND-IN): t2's and the second Resolve refused too.
 # Expectations: ours, by the rule (the place's 20-unit cell's centre: (1210, 1710) 110.5 off, (1350, 1710) and (1110, 1950)
 # 250.2 off).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -36,15 +36,15 @@ faction: Japan Soviet
 10: t3 ability RA3_SpecialPower_JAAVT1_Transform
 20: expect t1 ready RA3_SpecialPower_JAAVT1_Transform
 20: expect t1 nostatus TRANSFORMATION_TOGGLE_STATE
-20: ifr4new GGC_RA3_SP_DOME_RING_OLD expect t2 notready RA3_SpecialPower_JAAVT1_Transform
-20: ifr4new GGC_RA3_SP_DOME_RING_OLD expect t2 status TRANSFORMATION_TOGGLE_STATE
-20: ifr4old GGC_RA3_SP_DOME_RING_OLD expect t2 ready RA3_SpecialPower_JAAVT1_Transform
-20: ifr4old GGC_RA3_SP_DOME_RING_OLD expect t2 nostatus TRANSFORMATION_TOGGLE_STATE
+20: ifr4new CSE_RA3_SP_DOME_RING_OLD expect t2 notready RA3_SpecialPower_JAAVT1_Transform
+20: ifr4new CSE_RA3_SP_DOME_RING_OLD expect t2 status TRANSFORMATION_TOGGLE_STATE
+20: ifr4old CSE_RA3_SP_DOME_RING_OLD expect t2 ready RA3_SpecialPower_JAAVT1_Transform
+20: ifr4old CSE_RA3_SP_DOME_RING_OLD expect t2 nostatus TRANSFORMATION_TOGGLE_STATE
 20: expect t3 notready RA3_SpecialPower_JAAVT1_Transform
 20: expect t3 status TRANSFORMATION_TOGGLE_STATE
 30: spellbook ability RA3_SpecialPowerJapanEmperorsResolve_L1 at 1100 1800
 35: expect spellbook ready RA3_SpecialPowerJapanEmperorsResolve_L1
 40: spellbook ability RA3_SpecialPowerJapanEmperorsResolve_L1 at 1100 1950
-45: ifr4new GGC_RA3_SP_DOME_RING_OLD expect spellbook notready RA3_SpecialPowerJapanEmperorsResolve_L1
-45: ifr4old GGC_RA3_SP_DOME_RING_OLD expect spellbook ready RA3_SpecialPowerJapanEmperorsResolve_L1
+45: ifr4new CSE_RA3_SP_DOME_RING_OLD expect spellbook notready RA3_SpecialPowerJapanEmperorsResolve_L1
+45: ifr4old CSE_RA3_SP_DOME_RING_OLD expect spellbook ready RA3_SpecialPowerJapanEmperorsResolve_L1
 60: quit

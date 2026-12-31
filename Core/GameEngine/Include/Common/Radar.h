@@ -241,7 +241,7 @@ public:
 
 	virtual void notifyViewChanged() {} ///< signals that the camera view has changed
 
-	/// OpenCNC (Red Alert 3, R10.8): pictures the interface draws over the radar where draw() last drew it, window
+	/// CustomSageEngine (Red Alert 3, R10.8): pictures the interface draws over the radar where draw() last drew it, window
 	/// pixels: UIRadarObjectsLayer's special icons (ore mines, tech buildings), images of the interface's. x, y: the
 	/// picture's top left (it is drawn at its own size); color: ARGB times it. Null: none (Generals)
 	struct Picture

@@ -1,4 +1,4 @@
-# armor_firstmatch (rules 4, the armor package, E95 11-30; GGC_RA3_ARMOR_FIRSTMATCH_OLD; claude_docs/armorpkg_1130.md): AR-4. As
+# armor_firstmatch (rules 4, the armor package, E95 11-30; CSE_RA3_ARMOR_FIRSTMATCH_OLD; claude_docs/armorpkg_1130.md): AR-4. As
 # the original (6FA100 reads the compiled entries from the first, E1 + E2; an original bug kept): an armor with a damage type
 # twice takes the first entry.
 #   w: an Imperial Warrior (160) on its Bonsai charge (AttributeModifier_JapanAntiInfantryInfantryBonzai: the PLAYER_UPGRADE
@@ -22,8 +22,8 @@ timebase: 15
 12: w2 damage 40 MELEE
 12: w3 damage 40 GUN
 13: report w w2 w3
-13: ifr4new GGC_RA3_ARMOR_FIRSTMATCH_OLD expect w health = 120
-13: ifr4old GGC_RA3_ARMOR_FIRSTMATCH_OLD expect w health = 140
+13: ifr4new CSE_RA3_ARMOR_FIRSTMATCH_OLD expect w health = 120
+13: ifr4old CSE_RA3_ARMOR_FIRSTMATCH_OLD expect w health = 140
 13: expect w2 health = 120
 13: expect w3 health = 120
 14: quit

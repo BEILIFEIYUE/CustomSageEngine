@@ -320,16 +320,16 @@ void RA3FXNugget::initBaseFromAsset(const Sage::Asset &a, uint32_t offset, const
 	}
 }
 
-/// GGC_RA3_FX_NUGGET_TEST_OLD=1 (and Command & Conquer 3, Kane's Wrath): who sees the source by its status and his side, the two filters from each other's side
+/// CSE_RA3_FX_NUGGET_TEST_OLD=1 (and Command & Conquer 3, Kane's Wrath): who sees the source by its status and his side, the two filters from each other's side
 static bool fxNuggetTestOn()
 {
-	static const bool old = getenv("GGC_RA3_FX_NUGGET_TEST_OLD") && getenv("GGC_RA3_FX_NUGGET_TEST_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_FX_NUGGET_TEST_OLD") && getenv("CSE_RA3_FX_NUGGET_TEST_OLD")[0] == '1';
 	return !old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
 bool RA3FXNugget::passesFilter(const RA3FXPlayContext &ctx) const
 {
-	static const bool waterLandOff = getenv("GGC_RA3_FX_WATERLAND") && getenv("GGC_RA3_FX_WATERLAND")[0] == '0';
+	static const bool waterLandOff = getenv("CSE_RA3_FX_WATERLAND") && getenv("CSE_RA3_FX_WATERLAND")[0] == '0';
 	if (!waterLandOff && m_onlyIfOnLand && !asksLandItself() && ctx.isOnWater())
 		return false;
 
@@ -373,8 +373,8 @@ bool RA3FXNugget::passesFilter(const RA3FXPlayContext &ctx) const
 	if (const Object *secondaryObj = ctx.secondaryObj)
 	{
 		// (520CC9 - 520D18, E2) the other object is asked for the source's two lists again, never for its own: the original's bug, kept.
-		// GGC_RA3_FX_FILTER_OLD=1 (drawing and sound only): for its own
-		static const bool filterOld = getenv("GGC_RA3_FX_FILTER_OLD") && getenv("GGC_RA3_FX_FILTER_OLD")[0] == '1';
+		// CSE_RA3_FX_FILTER_OLD=1 (drawing and sound only): for its own
+		static const bool filterOld = getenv("CSE_RA3_FX_FILTER_OLD") && getenv("CSE_RA3_FX_FILTER_OLD")[0] == '1';
 		if (!filterOld && Sage::isRedAlert3Family())
 		{
 			const Drawable *draw = secondaryObj->getDrawable();

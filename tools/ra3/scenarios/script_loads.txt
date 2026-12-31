@@ -1,5 +1,5 @@
 # script_loads: TEAM_LOAD_TRANSPORTS (58E800): who fits goes into the team's transports; TEAM_SET_SLEEP_STATUS (57A1F0).
-# GGC_RA3_SCRIPT_OPS_OLD=1: neither does anything.
+# CSE_RA3_SCRIPT_OPS_OLD=1: neither does anything.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -19,11 +19,11 @@ faction: Allies Soviet
 4: campaign5 act UNIT_AI_TRANSFER Unit_I1 0
 4: campaign5 act UNIT_AI_TRANSFER Unit_I2 0
 6: campaign5 act TEAM_LOAD_TRANSPORTS @enemyteam
-120: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect i1 inside van
-120: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect i2 inside van
-120: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect i1 outside
+120: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect i1 inside van
+120: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect i2 inside van
+120: ifr4old CSE_RA3_SCRIPT_OPS_OLD expect i1 outside
 121: campaign5 act TEAM_SET_SLEEP_STATUS @enemyteam 1
 122: van move at 1700 2400
-180: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect van distance at 1700 2150 < 15
-180: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect van distance at 1700 2150 > 40
+180: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect van distance at 1700 2150 < 15
+180: ifr4old CSE_RA3_SCRIPT_OPS_OLD expect van distance at 1700 2150 > 40
 185: quit

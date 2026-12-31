@@ -179,7 +179,7 @@ void INI::parseMapCacheDefinition( INI* ini )
 #endif
 
 	AsciiString startingCamName;
-	md.m_numPlayers = max(0, min(md.m_numPlayers, (Int)MAX_SLOTS));	// OpenCNC: m_waypoints holds MAX_SLOTS
+	md.m_numPlayers = max(0, min(md.m_numPlayers, (Int)MAX_SLOTS));	// CustomSageEngine: m_waypoints holds MAX_SLOTS
 	for (Int i=0; i<md.m_numPlayers; ++i)
 	{
 		startingCamName.format("Player_%d_Start", i+1); // start pos waypoints are 1-based

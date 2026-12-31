@@ -1,12 +1,12 @@
-# slot_drop_shogun (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; diag/e267/dl/s_e267.py; GGC_RA3_SLOT_TURRET_DROP_OLD,
-# GGC_RA3_AIM_HELD_SLOT_OLD, GGC_RA3_SLOT_TURRET_FIREPOINT_OLD; R52TB-2 / -3, R52A-25 / -44: 835610 takes the assigned target from a
+# slot_drop_shogun (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; diag/e267/dl/s_e267.py; CSE_RA3_SLOT_TURRET_DROP_OLD,
+# CSE_RA3_AIM_HELD_SLOT_OLD, CSE_RA3_SLOT_TURRET_FIREPOINT_OLD; R52TB-2 / -3, R52A-25 / -44: 835610 takes the assigned target from a
 # turret whose arc does not hold it (CanAcquireDynamicIfAssignedOutOfRange: both of the Shogun's), 7F4650 asks the first slot that
 # holds a target, so the hull does not turn; the gun that cannot reach has no target and looks around).
 # The Shogun (JapanAntiStructureShip: turret slots 1 and 2, 120 / 120 about 0 and 180; range 750, minimum 200; vision 750).
 #  A: "sa" facing 90, a ship dead astern (400 away): its first turret gives the target up (turrettarget 0), its second holds it
 #     (turret2target 1, turret2 = 180), the hull stays at 90, the rear gun's shots land (FIREPOINT: s1's health falls).
 #  B: "sb" facing 90, a ship dead ahead (400): the first holds it, the second has none; the hull stays.
-# The process (rule 11-3): GGC_RA3_SLOT_TURRET_LOG=1's "given up (835610)" lines (sa turret 0, sb turret 1), the launch bone's line
+# The process (rule 11-3): CSE_RA3_SLOT_TURRET_LOG=1's "given up (835610)" lines (sa turret 0, sb turret 1), the launch bone's line
 # for sa's slot 1, no "[ra3arc] ... the body turns" line for either. The HEAD's (all =1): sa's hull turns to bring the bow round.
 # The values with a placeholder are the calibration's (e267tk1). Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the sea
 # west of the first start position, as slot_turret_aim.txt); without graphics: -headless -noFPSLimit.
@@ -31,19 +31,19 @@ every 3: report sa sb s1 s2
 40: sa attack s1
 40: sb attack s2
 # A: the bow turret has no target, the stern turret holds it; the hull still
-every 1: within 44 200 ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_AIM_HELD_SLOT_OLD expect sa facing = 90
-80: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_AIM_HELD_SLOT_OLD expect sa turrettarget = 0
-80: ifr4old GGC_RA3_SLOT_TURRET_DROP_OLD expect sa turrettarget = 1
+every 1: within 44 200 ifr4new CSE_RA3_SLOT_TURRET_DROP_OLD ifr4new CSE_RA3_AIM_HELD_SLOT_OLD expect sa facing = 90
+80: ifr4new CSE_RA3_SLOT_TURRET_DROP_OLD ifr4new CSE_RA3_AIM_HELD_SLOT_OLD expect sa turrettarget = 0
+80: ifr4old CSE_RA3_SLOT_TURRET_DROP_OLD expect sa turrettarget = 1
 80: expect sa turret2target = 1
 # (172, 12-26: 831410, 6FEDD0, E1) it aims at the point its weapon has chosen on the ship, drawn: up to 5 degrees off dead astern
-80: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_AIM_HELD_SLOT_OLD expect sa turret2 > 174
-200: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_AIM_HELD_SLOT_OLD expect sa shots = 3
-200: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_AIM_HELD_SLOT_OLD ifr4new GGC_RA3_SLOT_TURRET_FIREPOINT_OLD expect s1 health < 1200
+80: ifr4new CSE_RA3_SLOT_TURRET_DROP_OLD ifr4new CSE_RA3_AIM_HELD_SLOT_OLD expect sa turret2 > 174
+200: ifr4new CSE_RA3_SLOT_TURRET_DROP_OLD ifr4new CSE_RA3_AIM_HELD_SLOT_OLD expect sa shots = 3
+200: ifr4new CSE_RA3_SLOT_TURRET_DROP_OLD ifr4new CSE_RA3_AIM_HELD_SLOT_OLD ifr4new CSE_RA3_SLOT_TURRET_FIREPOINT_OLD expect s1 health < 1200
 # B: the bow turret holds it, the stern turret has none; the hull still
 every 1: within 44 200 expect sb facing = 90
 80: expect sb turrettarget = 1
-80: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD expect sb turret2target = 0
-80: ifr4old GGC_RA3_SLOT_TURRET_DROP_OLD expect sb turret2target = 1
+80: ifr4new CSE_RA3_SLOT_TURRET_DROP_OLD expect sb turret2target = 0
+80: ifr4old CSE_RA3_SLOT_TURRET_DROP_OLD expect sb turret2target = 1
 200: expect sb shots > 2
 200: measure sa report
 200: measure sb report

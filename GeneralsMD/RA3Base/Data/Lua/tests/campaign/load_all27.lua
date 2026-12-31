@@ -1,4 +1,4 @@
--- tests/campaign/load_all27.lua -- OpenCNC (Route 3, Batch R3-2): automated end-to-end 3D mission load,
+-- tests/campaign/load_all27.lua -- CustomSageEngine (Route 3, Batch R3-2): automated end-to-end 3D mission load,
 -- opening script/trigger execution (15+ logic frames), VictoryConditions keep-alive, MissionObjectives,
 -- and clean map-stream unload verification across all 27 official Red Alert 3 (1.12) campaign missions
 -- (Soviet 1..9, Allies 1..9, Japan 1..9).

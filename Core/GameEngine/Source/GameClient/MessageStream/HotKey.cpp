@@ -98,7 +98,7 @@ GameMessageDisposition HotKeyTranslator::translateGameMessage(const GameMessage 
 		}
 		if(newModState != 0)
 			return disp;
-		// OpenCNC (P0-3): without a window (-headless) there is no keyboard (GameClient::init creates it only with one);
+		// CustomSageEngine (P0-3): without a window (-headless) there is no keyboard (GameClient::init creates it only with one);
 		// a key put on the message stream that nothing before took (a scenario's ui.input.gameKey) was a null
 		// dereference here: no printable key, no hot key
 		if (!TheKeyboard)

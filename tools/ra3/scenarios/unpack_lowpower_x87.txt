@@ -1,6 +1,6 @@
 # unpack_lowpower_x87: how long a building unpacks at the least power (6F6F20, E2: 6F6FE8..6F7018; the FPU at 24 bits, 985060, E1): the share of
 # the power 0.3 or less is the speed 0.3 (83B0C0, MinLowEnergyProductionSpeed). 10 s are 150 frames; 1 - 0.3f = 0.69999999, x 150 rounded to a
-# float is 105, + 150 = 255 frames. In doubles it is 254.9999982, cut to 254 (GGC_RA3_UNPACK_X87_OLD=1).
+# float is 105, + 150 = 255 frames. In doubles it is 254.9999982, cut to 254 (CSE_RA3_UNPACK_X87_OLD=1).
 # The lines count as in yard_soviet_resume: "place" at 6, begun at 7, k steps at line 7 + k: finished at 262, before at 261.
 # Six Tesla coils use 450; the yard makes 50 (and the one of the start, if there is one, 50): 0.22 at the most.
 # NOT RUN YET: if not all six coils are put down (at least five are needed) the speed is not 0.3.
@@ -25,7 +25,7 @@ every 10: report pp
 6: cy place pp SovietPowerPlant near start -250 650 facing 270
 7: expect pp status UNDER_CONSTRUCTION
 260: expect pp status UNDER_CONSTRUCTION
-261: ifr4new GGC_RA3_UNPACK_X87_OLD expect pp status UNDER_CONSTRUCTION
-261: ifr4old GGC_RA3_UNPACK_X87_OLD expect pp nostatus UNDER_CONSTRUCTION
+261: ifr4new CSE_RA3_UNPACK_X87_OLD expect pp status UNDER_CONSTRUCTION
+261: ifr4old CSE_RA3_UNPACK_X87_OLD expect pp nostatus UNDER_CONSTRUCTION
 262: expect pp nostatus UNDER_CONSTRUCTION
 270: quit

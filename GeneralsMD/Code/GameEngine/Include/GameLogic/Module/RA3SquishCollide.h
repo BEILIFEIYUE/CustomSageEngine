@@ -55,7 +55,7 @@ public:
 	static RA3SquishCollide *of( Object *obj ) { return const_cast<RA3SquishCollide *>(of( (const Object *)obj )); }
 	Int getCrushKillDelayMs() const { return getRA3SquishCollideModuleData()->m_crushKillDelayMs; }
 
-	/// the crushed one's module sees to the crush. GGC_RA3_SQUISH_UPDATE_OLD=1, Uprising (its own is not read) and Command & Conquer 3: the
+	/// the crushed one's module sees to the crush. CSE_RA3_SQUISH_UPDATE_OLD=1, Uprising (its own is not read) and Command & Conquer 3: the
 	/// crusher's physics does, and the kill's time is kept in the victim's physics or, without one, before all the updates
 	static Bool ownsCrush();
 	Bool owns() const { return m_owns; }		///< it did as this one was made

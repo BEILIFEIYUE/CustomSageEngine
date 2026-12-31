@@ -1,7 +1,7 @@
-# CORE-MATH in OpenCNC
+# CORE-MATH in CustomSageEngine
 
 CORE-MATH (https://core-math.gitlabpages.inria.fr/, MIT licence, `LICENSE`) gives **correctly rounded** math
-functions: the exact result rounded once, so every correct build on every CPU returns the same bits. OpenCNC uses it
+functions: the exact result rounded once, so every correct build on every CPU returns the same bits. CustomSageEngine uses it
 for the game logic's transcendental functions (`Core/Libraries/Source/WWVegas/WWMath/DetMath.h`), so that games
 between different CPUs and different versions of the Windows C runtime stay in sync (the four-line plan, math line
 M1/M2: `claude/单位底层四线施工计划.md`).

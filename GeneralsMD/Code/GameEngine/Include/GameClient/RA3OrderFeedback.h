@@ -28,7 +28,7 @@
 //      streak lines and node decals driven by OrdersManagerSettings.
 //
 // Strictly client-side (0-CRC): never touches GameLogic simulation state,
-// RNG, Xfer, or GgcPoolTable. Gated behind GGC_RA3_ORDER_FEEDBACK_RENDER_OLD.
+// RNG, Xfer, or GgcPoolTable. Gated behind CSE_RA3_ORDER_FEEDBACK_RENDER_OLD.
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -97,10 +97,10 @@ struct OrderNodeDecal
 	Real alpha = 1.0f;
 };
 
-/// True in RA3 1.12 / Uprising 1.0 unless GGC_RA3_ORDER_FEEDBACK_RENDER_OLD=1
+/// True in RA3 1.12 / Uprising 1.0 unless CSE_RA3_ORDER_FEEDBACK_RENDER_OLD=1
 Bool orderFeedbackOn();
 
-/// True unless GGC_RA3_ORDER_LINE_FADE_OLD=1 (real client dt stepping for 0x005EA080 / 0x005EA110 / 0x00A846E0)
+/// True unless CSE_RA3_ORDER_LINE_FADE_OLD=1 (real client dt stepping for 0x005EA080 / 0x005EA110 / 0x00A846E0)
 Bool orderLineFadeOn();
 
 /// Clear all client order feedback state (map load / game reset)

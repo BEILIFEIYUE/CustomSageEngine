@@ -35,7 +35,7 @@
 
 static Bool cc3BuildingBehaviorOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_BUILDING_BEHAVIOR_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_BUILDING_BEHAVIOR_OLD");
 	return Sage::cc3Sage2() && !(old != nullptr && old[0] == '1');
 }
 

@@ -69,10 +69,10 @@ void parseEvent(INI *ini, void *, void *store, const void *)
 }
 
 /// (6E2AA0 E1) an event's effect is played on the object when the data forces it, or when it is oriented and there is an object it came
-/// from; else at the object's place, turned as it is. GGC_RA3_FXEVENT_PLACE_OLD=1: on the object whenever oriented, as before
+/// from; else at the object's place, turned as it is. CSE_RA3_FXEVENT_PLACE_OLD=1: on the object whenever oriented, as before
 void playEvent(const RA3FXListBehaviorModuleData::Event &ev, const Object *obj, const Object *from)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_FXEVENT_PLACE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_FXEVENT_PLACE_OLD");
 	const Bool original = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 	if (original ? ev.forceObject || (ev.orientToObject && from != nullptr) : ev.orientToObject)
 		SageFXList::doFXObj(ev.fx, obj, from);
@@ -145,10 +145,10 @@ void RA3FXListBehavior::onDamage( DamageInfo *damageInfo )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (6E2B50, 6E2B10, E1) worse off than before: the first event for the state it is in now. GGC_RA3_STATE_FX_OLD=1: nothing to see
+/// (6E2B50, 6E2B10, E1) worse off than before: the first event for the state it is in now. CSE_RA3_STATE_FX_OLD=1: nothing to see
 void RA3FXListBehavior::onBodyDamageStateChange( const DamageInfo *, BodyDamageType oldState, BodyDamageType newState )
 {
-	if (newState <= oldState || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STATE_FX_OLD")))
+	if (newState <= oldState || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_STATE_FX_OLD")))
 		return;
 	const Int index = RA3FXListBehaviorModuleData::EVENT_ON_TRANSITION_TO_DAMAGED + (newState - BODY_DAMAGED);
 	for (const RA3FXListBehaviorModuleData::Event &ev : getRA3FXListBehaviorModuleData()->m_events)
@@ -164,7 +164,7 @@ void RA3FXListBehavior::onBodyDamageStateChange( const DamageInfo *, BodyDamageT
 //-------------------------------------------------------------------------------------------------
 Int RA3FXListBehavior::playCreateFX( const Object *obj )
 {
-	static const Bool s_old = getenv("GGC_RA3_CREATE_FX_OLD") != nullptr && getenv("GGC_RA3_CREATE_FX_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_CREATE_FX_OLD") != nullptr && getenv("CSE_RA3_CREATE_FX_OLD")[0] == '1';
 	if (s_old || obj == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return 1;
 	static const NameKeyType key = NAMEKEY("RA3FXListBehavior");
@@ -256,7 +256,7 @@ void RA3FXListBehavior::playImpactFX( const Object *shot )
 
 void RA3FXListBehavior::playSeaFX( const Object *obj, Bool under )
 {
-	static const Bool s_old = getenv("GGC_RA3_SEA_FX_OLD") != nullptr && getenv("GGC_RA3_SEA_FX_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_SEA_FX_OLD") != nullptr && getenv("CSE_RA3_SEA_FX_OLD")[0] == '1';
 	static const Int s_submerged = RA3WeaponStatuses::statusIndex( "SUBMERGED" ), s_surfaced = RA3WeaponStatuses::statusIndex( "SURFACED" );
 	const Int status = under ? s_submerged : s_surfaced;
 	if (!s_old && Sage::isRedAlert3Family() && status >= 0 && !RA3WeaponStatuses::isOn( obj, status ))

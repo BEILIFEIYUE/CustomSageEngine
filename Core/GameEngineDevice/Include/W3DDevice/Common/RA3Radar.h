@@ -33,7 +33,7 @@ public:
 	virtual ~RA3Radar() override;
 
 	virtual void reset() override;
-	virtual const std::vector<Picture> *pictures() const override;	///< OpenCNC (Red Alert 3, R10.8)
+	virtual const std::vector<Picture> *pictures() const override;	///< CustomSageEngine (Red Alert 3, R10.8)
 
 protected:
 	virtual void deleteResources() override;
@@ -44,7 +44,7 @@ protected:
 	const Sage::Asset *borderPicture() const;	///< the map's own picture (RadarTerrainImage) for what is played in now
 	void ra3MakePicture( Int w, Int h, const std::vector<UnsignedInt> &argb, const char *what );
 
-	// OpenCNC (Red Alert 3, R10.8): Red Alert 3's own look. The map's picture (<map>_art.tga) is the terrain; the
+	// CustomSageEngine (Red Alert 3, R10.8): Red Alert 3's own look. The map's picture (<map>_art.tga) is the terrain; the
 	// objects are squares at the window's resolution (UIRadarObjectsLayer: structures at least 5 pixels, units 3, a
 	// black edge; the selected white, a structure in brackets) under the fog (half as bright); ore mines and tech buildings are
 	// its special icons (pictures() for the interface to draw); the view's box an orange-yellow line

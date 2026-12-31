@@ -37,7 +37,7 @@
 #include "Common/GameState.h"
 #include "Common/CRCDebug.h"
 #include "Common/GlobalData.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RandomValue.h"
@@ -60,8 +60,8 @@
 #include "GameLogic/ZHPathfinder.h"
 #include <typeinfo>
 #include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
-#include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
-#include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2-3
+#include "GameLogic/AI/Steering/SteeringSystem.h" // CustomSageEngine nav redesign P1
+#include "GameLogic/AI/NavMesh/NavMeshSystem.h" // CustomSageEngine nav redesign P2-3
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/Module/ZHAIUpdate.h"
 #include "Common/UnitTrace.h"
@@ -227,7 +227,7 @@ void ZHAIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	}
 	//CRCDEBUG_LOG(("AIUpdateInterface::doPathfind() for object %d", getObject()->getID()));
 	m_waitingForPath = FALSE;
-	UnitTrace::PathScope unitTraceScope(this, getObject());	// OpenCNC (T1): the unit trace, the path it got
+	UnitTrace::PathScope unitTraceScope(this, getObject());	// CustomSageEngine (T1): the unit trace, the path it got
 	if (m_isSafePath) {
 		destroyPath();
 		Coord3D pos1, pos2;
@@ -252,11 +252,11 @@ void ZHAIUpdateInterface::doPathfind( PathfindServicesInterface *pathfinder )
 	}
 	if (m_isApproachPath) {
 		destroyPath();
-		// OpenCNC (new pathfinding, Red Alert 3 survey 2026-11-01): a unit the navmesh serves gets its approach path (as
+		// CustomSageEngine (new pathfinding, Red Alert 3 survey 2026-11-01): a unit the navmesh serves gets its approach path (as
 		// near as it can go) from the navmesh, as its other paths; none there: the grid's closest path, as before (it
-		// searched up to 20000 cells for ships sent at targets inland). GGC_NAVMESH_APPROACH_OLD=1: the grid
-		const Bool s_approachOld = GGC_LOGIC_ENV("GGC_NAVMESH_APPROACH_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_APPROACH_OLD")[0] == '1';
-		if (!s_approachOld && OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
+		// searched up to 20000 cells for ships sent at targets inland). CSE_NAVMESH_APPROACH_OLD=1: the grid
+		const Bool s_approachOld = CSE_LOGIC_ENV("CSE_NAVMESH_APPROACH_OLD") && CSE_LOGIC_ENV("CSE_NAVMESH_APPROACH_OLD")[0] == '1';
+		if (!s_approachOld && CustomSageRules::pathPart(CustomSageRules::PATH_NAVQUERY) && TheNavMesh != nullptr
 			&& NavMeshSystem::kindOf(getObject()) >= 0 && NavMeshSystem::layerServed(getObject()->getLayer())
 			&& NavMeshSystem::layerServed(TheTerrainLogic->getLayerForDestination(&m_requestedDestination)) && !m_isBlockedAndStuck)
 		{
@@ -352,7 +352,7 @@ void ZHAIUpdateInterface::requestPath( Coord3D *destination, Bool isFinalGoal, B
 		}
 		return;
 	}
-	UnitTrace::pathRequest(getObject(), "move", destination);	// OpenCNC (T1)
+	UnitTrace::pathRequest(getObject(), "move", destination);	// CustomSageEngine (T1)
 	TheAI->pathfinder()->queueForPath(getObject()->getID());
 
 }
@@ -379,7 +379,7 @@ void ZHAIUpdateInterface::requestAttackPath( ObjectID victimID, const Coord3D* v
 		setLocomotorGoalNone();
 		return;
 	}
-	UnitTrace::pathRequest(getObject(), "attack", victimPos);	// OpenCNC (T1)
+	UnitTrace::pathRequest(getObject(), "attack", victimPos);	// CustomSageEngine (T1)
 	TheAI->pathfinder()->queueForPath(getObject()->getID());
 }
 
@@ -403,7 +403,7 @@ void ZHAIUpdateInterface::requestApproachPath( Coord3D *destination )
 		setQueueForPathTime(2*LOGICFRAMES_PER_SECOND);
 		return;
 	}
-	UnitTrace::pathRequest(getObject(), "approach", destination);	// OpenCNC (T1)
+	UnitTrace::pathRequest(getObject(), "approach", destination);	// CustomSageEngine (T1)
 	TheAI->pathfinder()->queueForPath(getObject()->getID());
 }
 
@@ -428,7 +428,7 @@ void ZHAIUpdateInterface::requestSafePath( ObjectID repulsor )
 		setQueueForPathTime(2*LOGICFRAMES_PER_SECOND);
 		return;
 	}
-	UnitTrace::pathRequest(getObject(), "safe", nullptr);	// OpenCNC (T1)
+	UnitTrace::pathRequest(getObject(), "safe", nullptr);	// CustomSageEngine (T1)
 	TheAI->pathfinder()->queueForPath(getObject()->getID());
 }
 
@@ -1475,8 +1475,8 @@ Bool ZHAIUpdateInterface::computePath( PathfindServicesInterface *pathServices, 
 	PathfindLayerEnum destinationLayer = TheTerrainLogic->getLayerForDestination(destination);
 	if (TheAI->pathfinder()->validMovementPosition(getObject()->getCrusherLevel() > 0, destinationLayer, getPathfindLocoProps(), destination) == FALSE)
 	{
-		const Bool s_invalidGoalOld = GGC_LOGIC_ENV("GGC_NAVMESH_INVALIDGOAL_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_INVALIDGOAL_OLD")[0] == '1';
-		if (!s_invalidGoalOld && OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
+		const Bool s_invalidGoalOld = CSE_LOGIC_ENV("CSE_NAVMESH_INVALIDGOAL_OLD") && CSE_LOGIC_ENV("CSE_NAVMESH_INVALIDGOAL_OLD")[0] == '1';
+		if (!s_invalidGoalOld && CustomSageRules::pathPart(CustomSageRules::PATH_NAVQUERY) && TheNavMesh != nullptr
 			&& NavMeshSystem::kindOf(getObject()) >= 0 && NavMeshSystem::layerServed(getObject()->getLayer())
 			&& NavMeshSystem::layerServed(destinationLayer) && !m_isBlockedAndStuck)
 		{
@@ -1492,8 +1492,8 @@ Bool ZHAIUpdateInterface::computePath( PathfindServicesInterface *pathServices, 
 	}
 	else
 	{
-		const Bool s_navWaterOld = GGC_LOGIC_ENV("GGC_NAVMESH_WATER_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_WATER_OLD")[0] == '1';
-		if (OpenCNCRules::pathPart(OpenCNCRules::PATH_NAVQUERY) && TheNavMesh != nullptr
+		const Bool s_navWaterOld = CSE_LOGIC_ENV("CSE_NAVMESH_WATER_OLD") && CSE_LOGIC_ENV("CSE_NAVMESH_WATER_OLD")[0] == '1';
+		if (CustomSageRules::pathPart(CustomSageRules::PATH_NAVQUERY) && TheNavMesh != nullptr
 			&& (s_navWaterOld ? surfaces == LOCOMOTORSURFACE_GROUND : NavMeshSystem::kindOf(getObject()) >= 0)
 			&& NavMeshSystem::layerServed(getObject()->getLayer())
 			&& NavMeshSystem::layerServed(destinationLayer) && !m_isBlockedAndStuck)
@@ -1504,7 +1504,7 @@ Bool ZHAIUpdateInterface::computePath( PathfindServicesInterface *pathServices, 
 				theNewPath->markOptimized();
 			if (toNearest)
 				m_retryPath = true;
-			const Bool s_pocketExitOld = GGC_LOGIC_ENV("GGC_NAVMESH_POCKET_EXIT_OLD") && GGC_LOGIC_ENV("GGC_NAVMESH_POCKET_EXIT_OLD")[0] == '1';
+			const Bool s_pocketExitOld = CSE_LOGIC_ENV("CSE_NAVMESH_POCKET_EXIT_OLD") && CSE_LOGIC_ENV("CSE_NAVMESH_POCKET_EXIT_OLD")[0] == '1';
 			Coord3D exitPos;
 			if (theNewPath == nullptr && !s_pocketExitOld && getIgnoredObstacleID() != INVALID_ID
 				&& TheNavMesh->findPocketExit(getObject(), getObject()->getPosition(), destination, &exitPos))
@@ -2903,7 +2903,7 @@ Bool ZHAIUpdateInterface::isIdle() const
 }
 
 //----------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3): an object with an ATTACKING locomotor set (the submarines: they come up to the surface to
+/** CustomSageEngine (Red Alert 3): an object with an ATTACKING locomotor set (the submarines: they come up to the surface to
 	fire) uses it while it attacks, and until its locomotor's ResubmergeDelay after its last shot; then the NORMAL set
 	again. Only the chosen set is kept, so nothing new is saved. */
 //----------------------------------------------------------------------------------------

@@ -179,7 +179,7 @@ public:
 	virtual void xferPlayerMask( PlayerMaskType *playerMaskData );	///< 16 bits in the legacy player layout, 32 otherwise
 	virtual void xferUser( void *data, Int dataSize );
 
-	// OpenCNC: per-player data (MAX_PLAYER_COUNT entries in memory).  A game with at most
+	// CustomSageEngine: per-player data (MAX_PLAYER_COUNT entries in memory).  A game with at most
 	// LEGACY_PLAYER_COUNT players stores it exactly as the original game did -- 16-bit player
 	// masks, 16-entry arrays -- so its saves and CRCs keep the original bytes; a larger game
 	// stores MAX_PLAYER_COUNT entries.  The player list sets the game's player count once its

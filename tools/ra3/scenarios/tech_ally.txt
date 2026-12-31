@@ -1,4 +1,4 @@
-# tech_ally (rules 4; GGC_RA3_TECH_ALLY_OLD): whose factories an Allied yard serves. 1.12 (78B0C0, 79B450, E1): between players only its own player's
+# tech_ally (rules 4; CSE_RA3_TECH_ALLY_OLD): whose factories an Allied yard serves. 1.12 (78B0C0, 79B450, E1): between players only its own player's
 # (78B1D1 / 79B52F: outside the modes 5 to 8 the filter 6DE540, the same player, is added), though the data's ObjectFilter says ALLIES. So here, in a
 # skirmish, an ally's yard gives nothing, with the switch and without it. In a mission that filter is not there, and the ally's yard does serve: this
 # map cannot show it (a guard only; the mission's side is to be seen in a mission with an Allied co-commander).

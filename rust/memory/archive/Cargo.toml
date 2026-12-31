@@ -7,7 +7,7 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [lib]
-name = "ggc_memory"
+name = "cse_memory"
 crate-type = ["staticlib", "rlib"]
 
 # No dependencies on purpose: the crate builds offline with only the toolchain.

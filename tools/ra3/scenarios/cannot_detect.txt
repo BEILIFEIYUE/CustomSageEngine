@@ -1,4 +1,4 @@
-# cannot_detect (rules 4, the KindOf readers package KO-5, E88 11-29; GGC_RA3_CANNOT_DETECT_OLD; claude_docs/kindofb_1129.md):
+# cannot_detect (rules 4, the KindOf readers package KO-5, E88 11-29; CSE_RA3_CANNOT_DETECT_OLD; claude_docs/kindofb_1129.md):
 # the original's StealthDetectorUpdate (sm27.c 774B20, E1: the found object's template +0xDC & 0x20) leaves alone what has KindOf
 # 229 CANNOT_BE_DETECTED (20 objects: the powers' beacons and seeds, FX props). Ours skips them too (StealthDetectorUpdate.cpp).
 # STAND-IN, no change to see: none of the 20 has a stealth of ours (the Red Alert 3 import gives a StealthUpdate only to the

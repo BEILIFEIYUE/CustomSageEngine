@@ -17,15 +17,15 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3TacticalUIData.h -- OpenCNC (Red Alert 3, Phase 3 Tactical UI Parity):
+// RA3TacticalUIData.h -- CustomSageEngine (Red Alert 3, Phase 3 Tactical UI Parity):
 // Client-only loader and IDA-verified runtime consumers for all 77 previously
 // unwired PC Phase 3 UI, tactical command cursor, hotkey mapping, quick-chat,
 // decal grid, radar layer, display setting, and font translation asset types
 // (plus UIMouseTacticalUnitIntroButton and UIMouseTacticalDeactivateMissionHotSpotsButton).
 //
 // Strictly client-side (0-CRC): never touches GameLogic simulation state, Xfer,
-// or GgcPoolTable. Gated behind GGC_RA3_TACTICAL_UI_DATA_OLD and
-// GGC_RA3_TACTICAL_CURSORS_OLD under TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game().
+// or GgcPoolTable. Gated behind CSE_RA3_TACTICAL_UI_DATA_OLD and
+// CSE_RA3_TACTICAL_CURSORS_OLD under TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game().
 // ---------------------------------------------------------------------------
 
 #pragma once

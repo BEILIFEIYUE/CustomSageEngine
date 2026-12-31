@@ -37,10 +37,10 @@ Bool storePurchasedUpgradeActive()
 {
 	if (Sage::tiberiumGame())
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_CC3_STORE_PURCHASED_UPGRADE_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_CC3_STORE_PURCHASED_UPGRADE_OLD");
 		return !(old != nullptr && old[0] == '1');
 	}
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_STORE_PURCHASED_UPGRADE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_STORE_PURCHASED_UPGRADE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 }

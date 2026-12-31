@@ -92,9 +92,9 @@ public:
 	*/
 	Drawable *newDrawable(const ThingTemplate *tmplate, DrawableStatusBits statusBits = DRAWABLE_STATUS_DEFAULT );
 
-	/// OpenCNC (Red Alert 3) the ID the next template made gets
+	/// CustomSageEngine (Red Alert 3) the ID the next template made gets
 	UnsignedShort friend_getNextTemplateID() const { return m_nextTemplateID; }
-	/** OpenCNC (Red Alert 3): a map has other data for the objects than the one before. The templates from firstID on are found no
+	/** CustomSageEngine (Red Alert 3): a map has other data for the objects than the one before. The templates from firstID on are found no
 		more and their IDs are free again. They are kept till the end, not deleted: what still points at one reads it, and a new
 		one never has its address (the caches by template). Only between games, with no object there */
 	void retireTemplates( UnsignedShort firstID );

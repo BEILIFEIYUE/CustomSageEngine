@@ -1,4 +1,4 @@
-# unmanned_recrew (58_check_3; GGC_RA3_UNMANNED_STOP_OLD): a Guardian tank on its way loses its pilot to Natasha's snipe; a conscript takes it.
+# unmanned_recrew (58_check_3; CSE_RA3_UNMANNED_STOP_OLD): a Guardian tank on its way loses its pilot to Natasha's snipe; a conscript takes it.
 # Red Alert 3 1.12 (E1): 7CFA60 -> 716E90 gives the tank no order: its speed is gone, its AI does not run, what it was told stays. The conscript
 # at it (7B78D0): 7AEDB0 gives it to his player and tells it to stop (command 5, source 2) while it has no pilot yet, so 787500 keeps that
 # one, over what was there; then 745A50 (5): it has a pilot, and its AI's next update (7D9F10) runs the stop. So it does not go on.

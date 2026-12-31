@@ -93,10 +93,10 @@ Bool RA3PrematureDischargeSpecialPower::executeDischarge()
 	return TRUE;
 }
 
-/// GGC_RA3_DISCHARGE_POWER_OLD=1, and Command & Conquer 3's games: the bodies ...Old
+/// CSE_RA3_DISCHARGE_POWER_OLD=1, and Command & Conquer 3's games: the bodies ...Old
 Bool RA3PrematureDischargeSpecialPower::ownSteps()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_DISCHARGE_POWER_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_DISCHARGE_POWER_OLD" );
 	return TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 

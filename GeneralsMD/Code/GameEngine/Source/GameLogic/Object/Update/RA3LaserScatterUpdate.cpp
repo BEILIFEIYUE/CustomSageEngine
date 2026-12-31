@@ -53,7 +53,7 @@ RA3LaserScatterUpdate::~RA3LaserScatterUpdate() {}
 //-------------------------------------------------------------------------------------------------
 Bool RA3LaserScatterUpdate::ownNodes()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCATTER_NODE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SCATTER_NODE_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -91,7 +91,7 @@ void RA3LaserScatterUpdate::scheduleDestroyAfterLifetime()
 }
 
 /** 7B93C0 -> 7AAE60 (E1 + E2): its beam's time is over, and it dies: 6 UNRESISTABLE, 1 NORMAL. (There a node still to scatter is left to
-	* do it itself; ours lights its beam only when that is done.) GGC_RA3_SCATTER_NODE_OLD=1, Command & Conquer 3: destroyed */
+	* do it itself; ours lights its beam only when that is done.) CSE_RA3_SCATTER_NODE_OLD=1, Command & Conquer 3: destroyed */
 UpdateSleepTime RA3LaserScatterUpdate::update()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();

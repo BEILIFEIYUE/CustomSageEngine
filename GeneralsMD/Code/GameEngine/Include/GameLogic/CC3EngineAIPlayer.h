@@ -17,7 +17,7 @@
 */
 
 // CC3EngineAIPlayer.h ////////////////////////////////////////////////////////////////////////////
-// OpenCNC: Command & Conquer 3 1.9 and Kane's Wrath engine computer players (AIPlayer: ctor 0x57C0CB, vtable 0xA6D67C;
+// CustomSageEngine: Command & Conquer 3 1.9 and Kane's Wrath engine computer players (AIPlayer: ctor 0x57C0CB, vtable 0xA6D67C;
 // AISkirmishPlayer: ctor 0x589422, vtable 0xA713EC), inheriting from RA3EngineAIPlayer / RA3EngineSkirmishPlayer.
 //
 //   newMap          0x589232  AIPlayer: initial build-list entries or incrementNumRebuilds; AISkirmishPlayer: 0x5B1D38 (retn)
@@ -27,7 +27,7 @@
 //   team building   0x59C022  selectTeamToBuild, 0x581981 canRecruit, 0x5949AB buildSpecificAITeam, 0x5890A5 checkQueuedTeams,
 //                   0x5A3453 / 0x5A3801 doTeamBuilding
 //
-// GGC_CC3_ENGINE_AI_OLD=1: falls back to ZHAIPlayer / AISkirmishPlayer in SkirmishAI::createEngineAI.
+// CSE_CC3_ENGINE_AI_OLD=1: falls back to ZHAIPlayer / AISkirmishPlayer in SkirmishAI::createEngineAI.
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -41,7 +41,7 @@ class CC3EngineAIPlayer : public RA3EngineAIPlayer
 public:
 	CC3EngineAIPlayer( Player *p );
 
-	/// TRUE when Command & Conquer 3 / Kane's Wrath uses CC3EngineAIPlayer / CC3EngineSkirmishPlayer (GGC_CC3_ENGINE_AI_OLD != 1)
+	/// TRUE when Command & Conquer 3 / Kane's Wrath uses CC3EngineAIPlayer / CC3EngineSkirmishPlayer (CSE_CC3_ENGINE_AI_OLD != 1)
 	static Bool active();
 };
 

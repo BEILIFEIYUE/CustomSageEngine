@@ -1,23 +1,23 @@
 # Rules 4, the computer's powers package (E132 12-01; claude_docs/aipwrpkg_1201.md: LCM-4 SPEED_BOOST, r44_result_B 8-1 6
 # ai_returnfield): a hard Allied computer (1AlliedBalanced) with an airfield and four Vindicators, against a Soviet player who
 # does nothing but stand. Its Vindicators' Command_AlliedAntiGroundAircraftReturnToAirfield (SPEED_BOOST, UseWhenOutOfAmmo):
-# GGC_RA3_AI_SPEEDBOOST_OLD as the original's (897C40 / R44B-5: UseInMicroManagerState holding its team's state -> 3,
+# CSE_RA3_AI_SPEEDBOOST_OLD as the original's (897C40 / R44B-5: UseInMicroManagerState holding its team's state -> 3,
 # UseNearTacticalTarget -> 3, UseWhenOutOfAmmo and its weapon one that goes home to reload with no ammo -> 2): v1 out of
 # ammo after its first run (t 1152) goes home with the power (its speed modifier): 246 from its pad at t 1300. =1: the
 # old rule (by name not a return; no ammo is not asked): home at its own speed, 691 from it at t 1300; both on it by t 1400.
 # The computer uses it each time its team thinks while v1 has no ammo (the power has no reload; no use delay in its table):
 # STAND-IN, whether the original sends it again E0 (4D8C80 "may be used").
-# Expectations: ours (the E132 12-01 calibrations apwc3..c5, RA3_AI_POWERS=1 RA3_AI_REPORT=10 GGC_RA3_ORDERS_LOG=1); when
+# Expectations: ours (the E132 12-01 calibrations apwc3..c5, RA3_AI_POWERS=1 RA3_AI_REPORT=10 CSE_RA3_ORDERS_LOG=1); when
 # follows the computer's own choices (any change to them may move it).
 # (t: the logic frame; a line's time below is twice that.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
 # (162_11, 12-26) Its Vindicators fly from the first frame on now (8CC130, E1): v1 has shot at 595 and goes home with the power, 15 a frame (12 without), 296 from its place at 780 and on
-# it by 820. That place is another than the one written here before (1276 1777). Run on u25. GGC_RA3_AI_TEAM_MICRO_OLD=1: the old rules, at their own times.
+# it by 820. That place is another than the one written here before (1276 1777). Run on u25. CSE_RA3_AI_TEAM_MICRO_OLD=1: the old rules, at their own times.
 players: 2
 observe: on
 ai p2: hard 1AlliedBalanced
 faction: Allies Soviet
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: find cy AlliedConstructionYard at 1600 1200
 0: spawn af p2 AlliedAirfield near cy 0 450
 0: spawn v1 p2 AlliedAntiGroundAircraft near cy -100 600
@@ -26,17 +26,17 @@ faction: Allies Soviet
 0: spawn v4 p2 AlliedAntiGroundAircraft near cy 200 600
 0: squad ca p3 SovietAntiInfantryInfantry 12 at 3800 1700 spacing 30
 0: spawn bk p3 SovietBarracks at 4300 1600
-# (E169 12-06, the start power package GGC_RA3_START_YARD_POWER_OLD; the coordinator 12-06 (ii)) the start construction yard's
+# (E169 12-06, the start power package CSE_RA3_START_YARD_POWER_OLD; the coordinator 12-06 (ii)) the start construction yard's
 # power counted once, as the original (50, not 100): the computer's airfield short of power from t 200 (50 of 75; e169dpw), its
-# timeline moves: v1 321 from its pad at t 1300 (GGC_RA3_AI_SPEEDBOOST_OLD=1: 796), 36 at t 1320 (556), on it at t 1335 (1375;
+# timeline moves: v1 321 from its pad at t 1300 (CSE_RA3_AI_SPEEDBOOST_OLD=1: 796), 36 at t 1320 (556), on it at t 1335 (1375;
 # e169cpw). The new way checked at t 1320; the start power's old way (=1) at t 1300 as before.
 # (12-26) when it goes, to whom and where it sets down go by the draws and the computer's own choices: over fourteen seeds it was home at 460 to 820. What does not: with the power, its
 # modifier AttributeModifier_ReturnToBase, it flies 15 a frame (225 a second), without 12 (180); and it was home and reloaded: more shots than one clip, 2.
-# GGC_RA3_AI_SPEEDBOOST_OLD is read by the old rules alone, with GGC_RA3_AI_ABILITY_USES_OLD=1: the power never
+# CSE_RA3_AI_SPEEDBOOST_OLD is read by the old rules alone, with CSE_RA3_AI_ABILITY_USES_OLD=1: the power never
 200: measure v1
-2800: ifr4new GGC_RA3_AI_SPEEDBOOST_OLD expect v1 topspeed > 215
-2800: ifr4new GGC_RA3_AI_SPEEDBOOST_OLD expect v1 topspeed < 235
-2800: ifr4old GGC_RA3_AI_ABILITY_USES_OLD ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4old GGC_RA3_AI_SPEEDBOOST_OLD expect v1 topspeed < 200
-2800: ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v1 shots > 2
+2800: ifr4new CSE_RA3_AI_SPEEDBOOST_OLD expect v1 topspeed > 215
+2800: ifr4new CSE_RA3_AI_SPEEDBOOST_OLD expect v1 topspeed < 235
+2800: ifr4old CSE_RA3_AI_ABILITY_USES_OLD ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4old CSE_RA3_AI_SPEEDBOOST_OLD expect v1 topspeed < 200
+2800: ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect v1 shots > 2
 2800: measure v1 report
 2810: quit

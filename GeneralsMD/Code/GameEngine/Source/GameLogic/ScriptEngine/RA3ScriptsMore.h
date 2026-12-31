@@ -74,7 +74,7 @@ void teamNeedsGate(const Team *team, const Object *gate, Bool needed);	///< 0x84
 /// the original's kinds of event on the radar (0xB188F0)
 void markRadar(const Coord3D &at, Int kind);
 void noteBeacon(const Player *player);
-Bool checked();													///< GGC_RA3_SCRIPT_OPS_OLD is not set
+Bool checked();													///< CSE_RA3_SCRIPT_OPS_OLD is not set
 }
 
 /// whether the action, the condition, is one of RA3ScriptsMore.cpp's; then it is done, answered

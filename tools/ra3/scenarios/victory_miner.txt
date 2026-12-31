@@ -15,9 +15,9 @@ every 10: report emcv em eo
 10: expect em alive
 20: emcv kill
 30: expect defeated enemy
-30: ifr4old GGC_RA3_VICTORY_RULES_OLD expect em dead
+30: ifr4old CSE_RA3_VICTORY_RULES_OLD expect em dead
 # (570B30, E1; 605980, E2) nobody is taken out of the game before its fifth second is over: what he has left dies then
-160: ifr4new GGC_RA3_VICTORY_RULES_OLD expect em dead
+160: ifr4new CSE_RA3_VICTORY_RULES_OLD expect em dead
 30: expect eo dead
 30: expect notdefeated
 170: quit

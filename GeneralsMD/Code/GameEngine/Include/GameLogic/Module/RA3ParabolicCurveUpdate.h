@@ -66,8 +66,8 @@ public:
 	static ObjectID powerTarget() { return s_powerTarget; }
 	static void setPowerTarget(ObjectID id) { s_powerTarget = id; }
 
-	/// OpenCNC (rules 4, E146 12-04, spec A: r46_result_A 2-(a); 746C60 / 73D8E0 / 7B9F60 / 7576E0, E1 + E2; claude_docs/chronopkg_1204.md)
-	/// the original's curve (a Red Alert 3 game of rules 4, GGC_RA3_PP_CURVE_OLD not 1): the target (T), the place it comes from (S:
+	/// CustomSageEngine (rules 4, E146 12-04, spec A: r46_result_A 2-(a); 746C60 / 73D8E0 / 7B9F60 / 7576E0, E1 + E2; claude_docs/chronopkg_1204.md)
+	/// the original's curve (a Red Alert 3 game of rules 4, CSE_RA3_PP_CURVE_OLD not 1): the target (T), the place it comes from (S:
 	/// the nearest of its power's secondary objects, 7C8BB0, else its maker's place), the OCL's seconds and rolls
 	struct RA3Curve
 	{
@@ -97,7 +97,7 @@ private:
 	Real m_progress;    ///< APPROACHING: how far it is from the start (of StartDistance); LEAVING: past the target
 	Real m_groundZ;     ///< the target's ground
 	UnsignedInt m_awayFrames;
-	// OpenCNC (rules 4, E146 12-04, spec A) the original's curve (ParabolicCurveUpdate +0x24..+0xA0)
+	// CustomSageEngine (rules 4, E146 12-04, spec A) the original's curve (ParabolicCurveUpdate +0x24..+0xA0)
 	UpdateSleepTime ra3Update();
 	Bool ra3GiveUp() const;
 	void ra3HandWeapon(Bool giveUp);

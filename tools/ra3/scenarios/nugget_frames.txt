@@ -1,16 +1,16 @@
 # nugget_frames (E204 12-08, the 12-07 order's 8f-1, NUGGET_FRAMES; diag/e204/dl/s_dmgleft8f1.py). NUG-2 / R44C-15 / R44C-16: a nugget's seconds
 # as the original's frames: DelayTimeSeconds trunc(15 x s) (75B78B E2; 0 frames: at once), Paralyze DurationSeconds trunc (7CFA60 E1), DOT
-# interval trunc (7ADAAF E2); ours: milliseconds rounded up (0.1 s: 2, the original's 1). GGC_RA3_NUGGET_FRAMES_OLD. Rules 4.
+# interval trunc (7ADAAF E2); ours: milliseconds rounded up (0.1 s: 2, the original's 1). CSE_RA3_NUGGET_FRAMES_OLD. Rules 4.
 #  pc: a Prism tank's cannon (AlliedAntiVehicleVehicleTech3PrismCannon, 200 after 0.1 s) fired at t1 (fire, at 20): new at 21, old at 22;
 #  hy: the Hydrofoil's Phalanx (AlliedAntiAirShipPhalanxGun, 0.02 s) at the Twinblade v1: its delayed part at once (new) / a frame
 #      later (old): the [nugget] lines only (it does not hurt v1 either way: 500 kept; e204ca1);
 #  tt: the Tesla trooper's short circuit (SovietHeavyAntiVehicleInfantryShortCircuit, EMP 1.1 s) at the Hammer h1 (fire at 40):
 #      disabled till 40 + 16 (new) / 40 + 17 (old);
 #  Irradiate Target's weapon (PlayerPowerIrradiateTargetWeapon's DOT: 10 every 0.1 s) fired by tt at w1 at 60: every frame (new) / every 2 (old).
-# The process: GGC_RA3_NUGGET_LOG=1 [nugget] delayed / paralyse / DOT lines (the frames each way: e204ca1 d 1 / 0 / 16 / every 1, o 2 / 1 /
+# The process: CSE_RA3_NUGGET_LOG=1 [nugget] delayed / paralyse / DOT lines (the frames each way: e204ca1 d 1 / 0 / 16 / every 1, o 2 / 1 /
 # 17 / every 2). Values: e204ca1 (d / o). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 # (E222 12-12, 10'-b DELAY_RECORD: R49-14 E1 + E2, t50e LD E3) under rules 4 a delayed record goes off at F+T+1's segment 1: the Prism
-# cannon's frame (fired at 20's end) at 22. GGC_RA3_DELAY_RECORD_OLD=1 or GGC_RA3_DELAY_RECORD_PHASE_OLD=1: at F+T's end (21), as before.
+# cannon's frame (fired at 20's end) at 22. CSE_RA3_DELAY_RECORD_OLD=1 or CSE_RA3_DELAY_RECORD_PHASE_OLD=1: at F+T's end (21), as before.
 timebase: 15
 faction: Allies Soviet
 0: anchor at 1520 1980
@@ -26,19 +26,19 @@ faction: Allies Soviet
 19: expect t1 health = 550
 20: pc fire RA3_AlliedAntiVehicleVehicleTech3PrismCannon t1
 20: hy fire RA3_AlliedAntiAirShipPhalanxGun v1
-21: ifr4old GGC_RA3_DELAY_RECORD_OLD ifr4new GGC_RA3_NUGGET_FRAMES_OLD expect t1 health = 350   # (200 off a frame after: trunc(15 x 0.1) = 1)
-21: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4old GGC_RA3_DELAY_RECORD_PHASE_OLD ifr4new GGC_RA3_NUGGET_FRAMES_OLD expect t1 health = 350   # (200 off a frame after: trunc(15 x 0.1) = 1)
-21: ifr4new GGC_RA3_DELAY_RECORD_OLD ifr4new GGC_RA3_DELAY_RECORD_PHASE_OLD ifr4new GGC_RA3_NUGGET_FRAMES_OLD expect t1 health = 550   # (E222: F+T+1, at 22's segment 1)
-21: ifr4old GGC_RA3_NUGGET_FRAMES_OLD expect t1 health = 550   # (not yet: 100 ms rounded up, 2)
+21: ifr4old CSE_RA3_DELAY_RECORD_OLD ifr4new CSE_RA3_NUGGET_FRAMES_OLD expect t1 health = 350   # (200 off a frame after: trunc(15 x 0.1) = 1)
+21: ifr4new CSE_RA3_DELAY_RECORD_OLD ifr4old CSE_RA3_DELAY_RECORD_PHASE_OLD ifr4new CSE_RA3_NUGGET_FRAMES_OLD expect t1 health = 350   # (200 off a frame after: trunc(15 x 0.1) = 1)
+21: ifr4new CSE_RA3_DELAY_RECORD_OLD ifr4new CSE_RA3_DELAY_RECORD_PHASE_OLD ifr4new CSE_RA3_NUGGET_FRAMES_OLD expect t1 health = 550   # (E222: F+T+1, at 22's segment 1)
+21: ifr4old CSE_RA3_NUGGET_FRAMES_OLD expect t1 health = 550   # (not yet: 100 ms rounded up, 2)
 22: expect t1 health = 350
 22: expect v1 health = 500
 40: tt fire RA3_SovietHeavyAntiVehicleInfantryShortCircuit h1
 41: expect h1 disabled EMP
 55: expect h1 disabled EMP
-56: ifr4new GGC_RA3_NUGGET_FRAMES_OLD expect h1 enabled
-56: ifr4old GGC_RA3_NUGGET_FRAMES_OLD expect h1 disabled EMP
+56: ifr4new CSE_RA3_NUGGET_FRAMES_OLD expect h1 enabled
+56: ifr4old CSE_RA3_NUGGET_FRAMES_OLD expect h1 disabled EMP
 58: expect h1 enabled
 60: tt fire RA3_PlayerPowerIrradiateTargetWeapon w1
-70: ifr4new GGC_RA3_NUGGET_FRAMES_OLD expect w1 health = 40   # (the hit at 60, then 10 a frame: 7AD9F0)
-70: ifr4old GGC_RA3_NUGGET_FRAMES_OLD expect w1 health = 90   # (the hit at 60, then 10 every 2 frames)
+70: ifr4new CSE_RA3_NUGGET_FRAMES_OLD expect w1 health = 40   # (the hit at 60, then 10 a frame: 7AD9F0)
+70: ifr4old CSE_RA3_NUGGET_FRAMES_OLD expect w1 health = 90   # (the hit at 60, then 10 every 2 frames)
 90: quit

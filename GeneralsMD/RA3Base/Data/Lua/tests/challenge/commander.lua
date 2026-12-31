@@ -2,7 +2,7 @@
 -- says once he is beaten, or has beaten the player (CAMPAIGN_FRAMES=1). Uprising: the Commander's Challenge CAMPAIGN_MISSION
 -- (default 1); Red Alert 3: a skirmish. At the game's own speed: the announcer and the films take their time. An installation without
 -- the films (Data\Movies\*.vp6) says so: then only that the film was asked for is checked.
---   generalszh.exe ... -raugame <Uprising dir> -win -ra3ui tests/challenge/commander
+--   customsageengine.exe ... -raugame <Uprising dir> -win -ra3ui tests/challenge/commander
 
 local ui = require("ui")
 require("main")

@@ -1,4 +1,4 @@
--- tests/game/hotkeys.lua -- OpenCNC (R11.3): Red Alert 3's keys (its DefaultHotKeys, GameClient/RA3HotKeys.h), each
+-- tests/game/hotkeys.lua -- CustomSageEngine (R11.3): Red Alert 3's keys (its DefaultHotKeys, GameClient/RA3HotKeys.h), each
 -- pressed as the keyboard gives it (ui.input.gameKey: a raw key message on the game's message stream, the interface
 -- first, then the engine's key map), as the scenario tools/ra3/scenarios/hotkeys.txt sets it up (windowed): the local
 -- player's two Guardian tanks (gt1, gt2), three peacekeepers (pk1..pk3), an engineer (en), two ore collectors (m1, m2),

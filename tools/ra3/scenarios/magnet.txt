@@ -15,13 +15,13 @@ every 30: report ad f1 e1
 12: expect ad status GENERIC_TOGGLE_STATE
 20: e1 attack f1
 40: expect e1 status MAGNETIZED
-# (E178 12-06, MCB1-5 / WPN-19, GGC_RA3_MAGNET_PULL_OLD; the coordinator 12-06) the Stingray's tesla guns have NOT_ATTRACTED_BY_MAGNETS
+# (E178 12-06, MCB1-5 / WPN-19, CSE_RA3_MAGNET_PULL_OLD; the coordinator 12-06) the Stingray's tesla guns have NOT_ATTRACTED_BY_MAGNETS
 # (Weapon.xml, E2): the armor does not turn them (757060, E1), the Dolphin (250 from it: not protected) is hurt (192 of 300, e178cal),
 # the destroyer not; MAGNETIZED on and off (let go each frame it is not turned, drawn again the next). Before (=1): told to attack it
-150: ifr4old GGC_RA3_MAGNET_PULL_OLD expect f1 health = 300
-150: ifr4new GGC_RA3_MAGNET_PULL_OLD expect f1 health < 300
-150: ifr4old GGC_RA3_MAGNET_PULL_OLD expect ad health < 1200
-150: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad health = 1200
+150: ifr4old CSE_RA3_MAGNET_PULL_OLD expect f1 health = 300
+150: ifr4new CSE_RA3_MAGNET_PULL_OLD expect f1 health < 300
+150: ifr4old CSE_RA3_MAGNET_PULL_OLD expect ad health < 1200
+150: ifr4new CSE_RA3_MAGNET_PULL_OLD expect ad health = 1200
 # the armor off: the Stingray may do as it is told
 155: ad ability RA3_SpecialPower_ToggleMagneticArmor
 157: expect ad nostatus GENERIC_TOGGLE_STATE

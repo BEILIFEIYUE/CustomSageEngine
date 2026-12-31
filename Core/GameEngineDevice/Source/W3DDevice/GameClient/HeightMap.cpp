@@ -2024,7 +2024,7 @@ void HeightMapRenderObjClass::Render(RenderInfoClass & rinfo)
 			GfxWrapper::Set_Gfx_Render_State(GFXRS_COLORWRITEENABLE,GFXCOLORWRITEENABLE_BLUE|GFXCOLORWRITEENABLE_GREEN|GFXCOLORWRITEENABLE_RED);
 	}
 
-	// OpenCNC: a game that draws its terrain itself: not in reflections
+	// CustomSageEngine: a game that draws its terrain itself: not in reflections
 	Bool ownTerrain = FALSE;
 	if (!ShaderClass::Is_Backface_Culling_Inverted())
 	{

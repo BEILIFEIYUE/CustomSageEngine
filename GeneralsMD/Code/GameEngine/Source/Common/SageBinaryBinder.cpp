@@ -458,11 +458,11 @@ void collectStatusNames(const Sage::TokenObject &t, const char *field, std::vect
 
 bool ra3LocoXsdBindOn()
 {
-	if (GGC_LOGIC_ENV("GGC_RA3_LOCO_XSD_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCO_XSD_OLD")[0] == '1')
+	if (CSE_LOGIC_ENV("CSE_RA3_LOCO_XSD_OLD") && CSE_LOGIC_ENV("CSE_RA3_LOCO_XSD_OLD")[0] == '1')
 		return false;
 	if (Sage::isUprisingData() &&
-		((GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') ||
-		 (GGC_LOGIC_ENV("GGC_RAU_LOCOMOTOR_OLD") && GGC_LOGIC_ENV("GGC_RAU_LOCOMOTOR_OLD")[0] == '1')))
+		((CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD") && CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD")[0] == '1') ||
+		 (CSE_LOGIC_ENV("CSE_RAU_LOCOMOTOR_OLD") && CSE_LOGIC_ENV("CSE_RAU_LOCOMOTOR_OLD")[0] == '1')))
 		return false;
 	return true;
 }
@@ -471,12 +471,12 @@ bool ra3LocoXsdBindOn()
 
 Bool SageBinaryBinder::directBinaryOn()
 {
-	if (GGC_LOGIC_ENV("GGC_SAGE_INI_IMPORT_OLD") && GGC_LOGIC_ENV("GGC_SAGE_INI_IMPORT_OLD")[0] == '1')
+	if (CSE_LOGIC_ENV("CSE_SAGE_INI_IMPORT_OLD") && CSE_LOGIC_ENV("CSE_SAGE_INI_IMPORT_OLD")[0] == '1')
 		return FALSE;
-	const char *skip = GGC_LOGIC_ENV("RA3_IMPORT_SKIP");
+	const char *skip = CSE_LOGIC_ENV("RA3_IMPORT_SKIP");
 	if (skip && *skip)
 		return FALSE;
-	const char *dump1 = getenv("GGC_RA3_INI_DUMP");
+	const char *dump1 = getenv("CSE_RA3_INI_DUMP");
 	if (dump1 && *dump1)
 		return FALSE;
 	const char *dump2 = getenv("RA3_DUMP_INI");
@@ -1293,7 +1293,7 @@ void bindRA3SpecialPowerBaseData(const Sage::BinarySpecialPowerBaseSpec &src, RA
 
 UnsignedInt abilityMsToFrames(uint32_t ms)
 {
-	const bool timingOld = GGC_LOGIC_ENV("GGC_RA3_ABILITY_TIMING_OLD") && GGC_LOGIC_ENV("GGC_RA3_ABILITY_TIMING_OLD")[0] == '1';
+	const bool timingOld = CSE_LOGIC_ENV("CSE_RA3_ABILITY_TIMING_OLD") && CSE_LOGIC_ENV("CSE_RA3_ABILITY_TIMING_OLD")[0] == '1';
 	if (!timingOld && TheGlobalData  && TheGlobalData->m_ra3Only)
 	{
 		return ((UnsignedInt)ms * 15u / 1000u) * (UnsignedInt)(LOGICFRAMES_PER_SECOND / 15);
@@ -4502,7 +4502,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 		ThingTemplate *tt = nullptr;
 		const ThingTemplate *before = TheThingFactory->findTemplate(name, FALSE);
 		// (what an object makes comes with it: another import brought this one already; its modules once, as the original's data has them)
-		static const char *const twice = GGC_LOGIC_ENV("GGC_RA3_IMPORT_TWICE_OLD");
+		static const char *const twice = CSE_LOGIC_ENV("CSE_RA3_IMPORT_TWICE_OLD");
 		if (before && (before->getBehaviorModuleInfo().getCount() > 0 || before->getDrawModuleInfo().getCount() > 0) && !(twice && twice[0] == '1'))
 			continue;
 		RA3GameObjectTemplate *made = TheRA3GameObjectStore->createOrFind(name, tt);
@@ -6772,7 +6772,7 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 			case Sage::BinaryModuleSpec::MOD_INI_SNIPPET:
 			default:
 			{
-				if (getenv("GGC_SAGE_ASSERT_NO_SNIPPET") && getenv("GGC_SAGE_ASSERT_NO_SNIPPET")[0] == '1')
+				if (getenv("CSE_SAGE_ASSERT_NO_SNIPPET") && getenv("CSE_SAGE_ASSERT_NO_SNIPPET")[0] == '1')
 				{
 					fprintf(stderr, "[SNIPPET_FALLBACK] obj=%s cls=%s tag=%s\n%s\n",
 						item.name.c_str(), ms.className.c_str(), ms.moduleTag.c_str(), ms.iniSnippet.c_str());

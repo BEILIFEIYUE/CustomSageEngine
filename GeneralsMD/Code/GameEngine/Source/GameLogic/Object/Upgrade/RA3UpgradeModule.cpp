@@ -37,19 +37,19 @@
 #include <algorithm>
 
 //-------------------------------------------------------------------------------------------------
-/// Red Alert 3's own steps (759D80, 6DBE30, 78B5A0); GGC_RA3_UPGRADE_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath: the Old.inl files
+/// Red Alert 3's own steps (759D80, 6DBE30, 78B5A0); CSE_RA3_UPGRADE_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath: the Old.inl files
 Bool RA3UpgradeMuxData::ownSteps()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_STEPS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UPGRADE_STEPS_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 /// (6E8580, 7279C0; 7BDD40, 79AAF0, 79AB80, E1) a SubObjectsUpgrade is taken back like the others, and a modifier or a command set only if
-/// its module had given it. GGC_RA3_UPGRADE_TAKEBACK_OLD=1: the parts stay as they are, and what another gave goes too
+/// its module had given it. CSE_RA3_UPGRADE_TAKEBACK_OLD=1: the parts stay as they are, and what another gave goes too
 Bool RA3UpgradeMuxData::ownTakeBack()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_TAKEBACK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UPGRADE_TAKEBACK_OLD");
 	return ownSteps() && !(old != nullptr && old[0] == '1');
 }
 
@@ -252,5 +252,5 @@ void RA3UpgradeModule::loadPostProcess()
 }
 
 //-------------------------------------------------------------------------------------------------
-// GGC_RA3_UPGRADE_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+// CSE_RA3_UPGRADE_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
 #include "RA3UpgradeModuleOld.inl"

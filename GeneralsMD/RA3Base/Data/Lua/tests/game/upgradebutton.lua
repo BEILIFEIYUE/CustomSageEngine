@@ -1,4 +1,4 @@
--- tests/game/upgradebutton.lua -- OpenCNC (2026-10-30, the user's Advanced Clearance): the construction yard's upgrade
+-- tests/game/upgradebutton.lua -- CustomSageEngine (2026-10-30, the user's Advanced Clearance): the construction yard's upgrade
 -- buttons (game.commands: available, why). Advanced Clearance needs a refinery (its GameDependency's RequiredObject):
 -- grey before one is up ("no prerequisite"), then it can be researched; cancelled half-way, it can be researched again
 -- (before, the player's mark of it stayed and the button was grey for the rest of the game). (Top Secret's button

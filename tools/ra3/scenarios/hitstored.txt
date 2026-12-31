@@ -4,7 +4,7 @@
 # at, lands on that object instead. The molotov (HitStoredObjectFilter: STRUCTURE) on a garrisoned hotel: on the hotel,
 # its DamageContainedNugget burns the Peacekeeper inside; at an infantryman: where it comes down. The dog's bite (its
 # leap, AlliedScoutInfantryMaulWarhead): on the one it jumped at.
-# GGC_RA3_HITSTORED_OLD=1: as before; GGC_RA3_EFFECTS=1 logs each warhead at a projectile's end ("on its stored
+# CSE_RA3_HITSTORED_OLD=1: as before; CSE_RA3_EFFECTS=1 logs each warhead at a projectile's end ("on its stored
 # target" / "where it is").
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay, as grapple.txt); without
 #   graphics: -headless -noFPSLimit.

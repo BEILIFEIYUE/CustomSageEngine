@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3Plan.h -- OpenCNC (Red Alert 3, R11.3): Red Alert 3's planning mode (its PlanningMode button and key, CTRL+Z).
+// RA3Plan.h -- CustomSageEngine (Red Alert 3, R11.3): Red Alert 3's planning mode (its PlanningMode button and key, CTRL+Z).
 //
 // Its description (DESC:PlanningMode): "give coordinated commands to multiple units ... Left-click icon then issue a
 // sequence of commands as needed. Left-click icon again to make units execute the plan." Done here so:
@@ -35,7 +35,7 @@
 // described; how the original decides that a step is done has not been checked.
 // Only the interface uses it; the logic sees the orders it gives (the replays have them, not the plan).
 //
-// (S3-1, 11-01: so above only with GGC_RA3_PLAN_UI_OLD=1, or GGC_RA3_ORDERCHAIN_OLD=1) As the original (IDA round 11,
+// (S3-1, 11-01: so above only with CSE_RA3_PLAN_UI_OLD=1, or CSE_RA3_ORDERCHAIN_OLD=1) As the original (IDA round 11,
 // 11.4; round 13, 13.4): the button and its key send the order mode (MSG_RA3_ORDER_MODE 2 on, 0 off), and the waypoint
 // mode (its button, ALT held) is the queue mode (1); the logic keeps the orders in each unit's chain
 // (GameLogic/RA3OrderChain) and, the planning mode off, starts every unit's planned orders at once, each unit going on

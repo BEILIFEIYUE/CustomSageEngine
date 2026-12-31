@@ -16,11 +16,11 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3SpecialAbilityUpdateOld.inl -- the abilities as they were before they had 1.12's own machine: GGC_RA3_ABILITY_MACHINE_OLD=1, Command &
+// RA3SpecialAbilityUpdateOld.inl -- the abilities as they were before they had 1.12's own machine: CSE_RA3_ABILITY_MACHINE_OLD=1, Command &
 // Conquer 3's games, and what only Uprising's abilities do (a beam, a unit that flies itself there and is another where it lands)
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_REPLACE_SWAP_OLD=1, Command & Conquer 3's games, and Uprising's unit that flies itself there
+/// CSE_RA3_REPLACE_SWAP_OLD=1, Command & Conquer 3's games, and Uprising's unit that flies itself there
 void RA3SpecialAbilityUpdate::replaceSelfWithOld( const ThingTemplate *tt, Bool last )
 {
 	const RA3SpecialAbilityUpdateModuleData *d = getRA3SpecialAbilityUpdateModuleData();
@@ -51,7 +51,7 @@ void RA3SpecialAbilityUpdate::replaceSelfWithOld( const ThingTemplate *tt, Bool 
 	// (its place cleared: shrubs gone, units told to move off)
 	if (d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_CLEAR_LOCATION)
 	{
-		// (E131 12-01, GGC_RA3_REPLACE_CLEAR_SELF_OLD above) nobody left out; the clearing's box at the replaced unit's height
+		// (E131 12-01, CSE_RA3_REPLACE_CLEAR_SELF_OLD above) nobody left out; the clearing's box at the replaced unit's height
 		// (the place is on the ground, under the water for a core on the sea: the box missed it there; the original's query,
 		// 551B90's radius from the place in 3D, reaches it, t44s E3. RA3BuildAssistant's)
 		Coord3D clearPos = pos;
@@ -62,8 +62,8 @@ void RA3SpecialAbilityUpdate::replaceSelfWithOld( const ThingTemplate *tt, Bool 
 	Object *n = TheThingFactory->newObject(tt, obj->getTeam(),
 	                                       (structure || hasUnitUnpack) ? MAKE_OBJECT_STATUS_MASK(OBJECT_STATUS_UNDER_CONSTRUCTION) : ObjectStatusMaskType());
 	// (7D8FA0 -> 8513A0 with -1, E1) in the tally the old one was never built, the new one is: a building as it is complete (RA3Player::
-	// onStructureConstructionComplete). GGC_RA3_SWAP_SCORED_OLD=1: both, but for a unit out of a building
-	if (Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SWAP_SCORED_OLD")))
+	// onStructureConstructionComplete). CSE_RA3_SWAP_SCORED_OLD=1: both, but for a unit out of a building
+	if (Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SWAP_SCORED_OLD")))
 	{
 		player->getScoreKeeper()->removeObjectBuilt(obj);
 		if (!structure)
@@ -105,7 +105,7 @@ void RA3SpecialAbilityUpdate::replaceSelfWithOld( const ThingTemplate *tt, Bool 
 		TheTerrainLogic->flattenTerrain(n);
 		pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 		n->setPosition(&pos);
-		const char *platOld = GGC_LOGIC_ENV("GGC_RA3_JAPAN_WATER_PLATFORM_OLD");
+		const char *platOld = CSE_LOGIC_ENV("CSE_RA3_JAPAN_WATER_PLATFORM_OLD");
 		if (!(platOld != nullptr && platOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 			RA3BuildabilityGrid::settleOnWater(n);
 		TheAI->pathfinder()->addObjectToPathfindMap(n);
@@ -134,16 +134,16 @@ void RA3SpecialAbilityUpdate::replaceSelfWithOld( const ThingTemplate *tt, Bool 
 	// (rules 4, e22_reach; the coordinator 11-15) a yard packing up: what its queue holds (in the making, or ready to be put down)
 	// given back first, as when it is sold (RA3StructureSellUpdate: cancelAll); before, it went with the yard (ai2: a ready,
 	// paid refinery, 2000, when the AI packed its yard under fire: e21p). The original gives it back at the trigger (7DB8D0 ->
-	// 6DA9A0), and so does RA3ReplaceSelfSpecialAbility: nothing is left here then, but for the old ways. GGC_RA3_PACK_REFUND_OLD=1, or not rules 4: as before
+	// 6DA9A0), and so does RA3ReplaceSelfSpecialAbility: nothing is left here then, but for the old ways. CSE_RA3_PACK_REFUND_OLD=1, or not rules 4: as before
 	{
-		const char *packOld = GGC_LOGIC_ENV("GGC_RA3_PACK_REFUND_OLD");
-		const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+		const char *packOld = CSE_LOGIC_ENV("CSE_RA3_PACK_REFUND_OLD");
+		const Bool rules4 = CustomSageRules::has(CustomSageRules::FEATURE_NEW_PHYSICS) || CustomSageRules::has(CustomSageRules::FEATURE_RA3_STATE_MACHINE);
 		if (!(packOld != nullptr && packOld[0] == '1') && rules4)
 			if (RA3ConstructionQueue *cq = RA3ConstructionQueue::of(obj))
 				cq->cancelAll();
 	}
-	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0 -> 73B5E0, E1) its attachments with TRANSFER_ON_REPLACE_SELF (the
-	// chrono marker, the vision observer, the kickback helper) told to take the new object. GGC_RA3_ATTACH_FLAGS2_OLD=1: nothing
+	// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0 -> 73B5E0, E1) its attachments with TRANSFER_ON_REPLACE_SELF (the
+	// chrono marker, the vision observer, the kickback helper) told to take the new object. CSE_RA3_ATTACH_FLAGS2_OLD=1: nothing
 	RA3AttachUpdate::ra3TransferOnReplace(obj, n);
 	if (RA3GameLogic *logic = RA3GameLogic::get())
 		logic->noteReplaced(obj->getID(), n->getID());		// (7D8FA0 -> 4EE210)
@@ -160,7 +160,7 @@ void RA3SpecialAbilityUpdate::replaceSelfWithOld( const ThingTemplate *tt, Bool 
 	{
 		if (RA3StructureUnpackUpdate *unpack = RA3StructureUnpackUpdate::of(n))
 		{
-			unpack->begin(nullptr, unpackFrames, RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);	// (rules 4, RP11 12: GGC_RA3_UNPACK_FULLHP_ALL_OLD)
+			unpack->begin(nullptr, unpackFrames, RA3StructureUnpackUpdate::RA3_FULLHP_OTHER);	// (rules 4, RP11 12: CSE_RA3_UNPACK_FULLHP_ALL_OLD)
 			if (unpackFrames > 0)
 				unpack->ra3NoteStatusCleared();	// (7D8FA0, E1)
 		}
@@ -175,19 +175,19 @@ void RA3SpecialAbilityUpdate::replaceSelfWithOld( const ThingTemplate *tt, Bool 
 				create->onBuildComplete();
 		if ((d->m_replaceOptions & RA3SpecialAbilityUpdateModuleData::REPLACE_DISABLE_NEW_OBJECT_DURING_UNPACK) && unpackFrames > 0)
 		{
-			// OpenCNC (rules 4, result-A package 3 A; R40A-5 / R41B-3: pa30.c 7D8FA0, E1; ReplaceOptions bit 5 0x20 by the game's
+			// CustomSageEngine (rules 4, result-A package 3 A; R40A-5 / R41B-3: pa30.c 7D8FA0, E1; ReplaceOptions bit 5 0x20 by the game's
 			// name table BDEC84-BDECB4, E2) the original's new object is TEMPORARILY_BUSY (8) for the unpack time, not HELD:
 			// frozen here (ra3StartFreeze, type 8's: its AI not updated, a command given meanwhile kept and run at the
 			// end; the MCV out of its construction yard, 30 frames). One without an AI, which no data becomes, is held.
-			// GGC_RA3_REPLACE_BUSY_OLD=1: HELD, as before
+			// CSE_RA3_REPLACE_BUSY_OLD=1: HELD, as before
 			if (replaceBusyOn() && n->getAI() != nullptr)
 				RA3AIUpdateInterface::fromAI(n->getAI())->ra3StartFreeze(TheGameLogic->getFrame() + unpackFrames);
 			else
 				n->setDisabledUntil(DISABLED_HELD, TheGameLogic->getFrame() + unpackFrames);
 		}
 	}
-	// OpenCNC (rules 4, MC-1, R41A-17 + Route 1 R1-1 REPLACE_UNPACK_TRUNC; pa30.c 7D8FA0, E1 + E2: NewObjectUnpackTime > 0 sets timed
-	// model condition 201 for truncated frames and clears status 2 UNDER_CONSTRUCTION). GGC_RA3_REPLACE_UNPACK201_OLD=1: none
+	// CustomSageEngine (rules 4, MC-1, R41A-17 + Route 1 R1-1 REPLACE_UNPACK_TRUNC; pa30.c 7D8FA0, E1 + E2: NewObjectUnpackTime > 0 sets timed
+	// model condition 201 for truncated frames and clears status 2 UNDER_CONSTRUCTION). CSE_RA3_REPLACE_UNPACK201_OLD=1: none
 	if (replaceUnpack201On() && unpackFrames > 0)
 	{
 		RA3WeaponStatuses::setTimedCondition(n, MODELCONDITION_UNPACKING, TheGameLogic->getFrame() + unpackFrames);
@@ -200,8 +200,8 @@ void RA3SpecialAbilityUpdate::replaceSelfWithOld( const ThingTemplate *tt, Bool 
 }
 
 // ---- the switches and helpers only these bodies ask
-// (S-A2) B6 GGC_RA3_ABILITY_NOTARGET_OLD (noTargetScatter), K GGC_RA3_ABILITY_KEEPPOWER_OLD (the store slot for a power's order)
-static Bool noTargetOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ABILITY_NOTARGET_OLD")); }
+// (S-A2) B6 CSE_RA3_ABILITY_NOTARGET_OLD (noTargetScatter), K CSE_RA3_ABILITY_KEEPPOWER_OLD (the store slot for a power's order)
+static Bool noTargetOn() { return abilitySwitchOn(CSE_LOGIC_ENV("CSE_RA3_ABILITY_NOTARGET_OLD")); }
 //-------------------------------------------------------------------------------------------------
 /** (S-A2, B6; R34-05b, E1: 7CBA60 with no target object and no place fires where it stands; 70B2A0 then moves that point by
 	the weapon's scatter: a radius above 0.001 -> angle = rand(0, 2 pi), then radius = rand(0, it), two logic draws, point
@@ -222,13 +222,13 @@ static void noTargetScatter( Coord3D &at, const Object *target, Bool atPos, cons
 	at.y += r * DETMATH_sinf(angle);
 }
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E218 12-08, the 10' leftovers package 10'-c; R47B-1 / R47B-4: 7DB8D0, ReplaceSelfSpecialAbility's trigger (its
+/** CustomSageEngine (rules 4, E218 12-08, the 10' leftovers package 10'-c; R47B-1 / R47B-4: 7DB8D0, ReplaceSelfSpecialAbility's trigger (its
 	vtable C43BF8 slot 27), busy34.c 553 on, its machine code 7DBA40-7DBB05, E1 + E2)
-	GGC_RA3_REPLACE_STRUCT_GATE_OLD: the build assistant's check (5535F0) looked at for a replacement that is a STRUCTURE (KindOf 9), not
+	CSE_RA3_REPLACE_STRUCT_GATE_OLD: the build assistant's check (5535F0) looked at for a replacement that is a STRUCTURE (KindOf 9), not
 	by ReplaceOptions' CHECK_BUILD_ASSISTANT (bit 4: no reader in the game, E2); no room at the trigger: nothing (no announcer: the
 	original's bug B-R1, kept), then the ability ends (our finish: STAND-IN for 773A60's way on, E0); lastFailedAt, our computer's
 	stand-in (e19_exp), still written.
-	GGC_RA3_REPLACE_TRIGGER_BUSY_OLD: as its stage begins its unit gets UNPACKING (162) and, with NewObjectUnpackTime > 0,
+	CSE_RA3_REPLACE_TRIGGER_BUSY_OLD: as its stage begins its unit gets UNPACKING (162) and, with NewObjectUnpackTime > 0,
 	IGNORE_AI_COMMAND (77) and the busy deadline now + that (727930's way: ra3StartBusy): a command meanwhile is kept, not a call-off
 	(the MCVs' 2 s outlast their stage; the cores' 0 do not); finish (784C90) takes 162 off. STAND-IN: the time our frames
 	(ReplaceUnpackTime, rounded up; the original's trunc(x [CD8CE4]+0x1BC x 15), the global not known: 1); none on a unit replaced at
@@ -244,20 +244,20 @@ static void noTargetScatter( Coord3D &at, const Object *target, Bool atPos, cons
 // differ, a test29 item). Correction (R51-23 = R51B-89, E2 + E1): R47B-1's "no room: no announcer" (B-R1) is the trigger's alone; the
 // ability's end, a PackTime later, plays it (784C90(1, 0) -> 6EB220): REPLACE_NOROOM_PACK
 //-------------------------------------------------------------------------------------------------
-static Bool replaceStructGateOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_STRUCT_GATE_OLD")); }
-static Bool replaceTriggerBusyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_TRIGGER_BUSY_OLD")); }
-/** OpenCNC (rules 4, E238 12-12, the third cycle's group 2 no. 11 L5b PACK_REFUND_TRIGGER: R50-24 = r50_result_D R50-24 1 (R50D-28), E2:
+static Bool replaceStructGateOn() { return abilitySwitchOn(CSE_LOGIC_ENV("CSE_RA3_REPLACE_STRUCT_GATE_OLD")); }
+static Bool replaceTriggerBusyOn() { return abilitySwitchOn(CSE_LOGIC_ENV("CSE_RA3_REPLACE_TRIGGER_BUSY_OLD")); }
+/** CustomSageEngine (rules 4, E238 12-12, the third cycle's group 2 no. 11 L5b PACK_REFUND_TRIGGER: R50-24 = r50_result_D R50-24 1 (R50D-28), E2:
 	7DB8D0's step 1, 7DB930-7DB98A, 717A60 inlined for the 7 production queues, each one's C3F8C8+0x4C = 6DA9A0 cancelAndRefund, before
-	the room test) GGC_RA3_PACK_REFUND_TRIGGER_OLD: under PACK_REFUND's way, a ReplaceSelf's unit gives back what its queue holds in its
+	the room test) CSE_RA3_PACK_REFUND_TRIGGER_OLD: under PACK_REFUND's way, a ReplaceSelf's unit gives back what its queue holds in its
 	trigger's frame (a construction yard packing up: not at the swap, our stage's next frame). STAND-IN: our construction queue only
 	(RA3ConstructionQueue, PACK_REFUND's). (E260 12-14, the 51st round's: R51-80 = R51E-62, 6DA9A0 gives back what was paid (+0x68, type 9,
 	no cap) for an item not finished or finished and not put down, 7ABA60(..., 3) for one put down unpacking with ACTIVATE_AFTER_UNPACK,
 	nothing for one without, E2 + E1: our cancelAll's way, the refund made final; its stop at an item neither 1 nor 2, the original's
-	quirk, meets no item of ours). =1 (or GGC_RA3_PACK_REFUND_OLD=1): at the swap, as before */
+	quirk, meets no item of ours). =1 (or CSE_RA3_PACK_REFUND_OLD=1): at the swap, as before */
 static Bool packRefundTriggerOn()
 {
-	const char *packOld = GGC_LOGIC_ENV("GGC_RA3_PACK_REFUND_OLD");
-	return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_PACK_REFUND_TRIGGER_OLD")) && !(packOld != nullptr && packOld[0] == '1');
+	const char *packOld = CSE_LOGIC_ENV("CSE_RA3_PACK_REFUND_OLD");
+	return abilitySwitchOn(CSE_LOGIC_ENV("CSE_RA3_PACK_REFUND_TRIGGER_OLD")) && !(packOld != nullptr && packOld[0] == '1');
 }
 /// (E218, REPLACE_STRUCT_GATE) a ReplaceSelf looks for room: what it becomes is a STRUCTURE (=1: its CHECK_BUILD_ASSISTANT)
 static Bool replaceNeedsRoom( const RA3SpecialAbilityUpdateModuleData *d )
@@ -285,29 +285,29 @@ static void replaceTriggerBusy( Object *obj, const RA3SpecialAbilityUpdateModule
 		fprintf(stderr, "[ra3ability] frame %u %s: its trigger's unit: %s%s till %u\n", now, obj->getTemplate()->getName().str(),
 			stage ? "UNPACKING, " : "", busy ? "busy" : "not busy", busy ? now + unpackFrames : now);
 }
-/** OpenCNC (rules 4, E239 12-12, the third cycle's group 2 no. 12 ASSEMBLE_BUSY: E218-ASM's engineer half; t50e W-b = R50T-12, E3: the
-	trace's 1215 / 1220 / 1223; 7C6690's machine code, E2) GGC_RA3_ASSEMBLE_BUSY_OLD: AssembleStructure (the Soviet combat engineer's
+/** CustomSageEngine (rules 4, E239 12-12, the third cycle's group 2 no. 12 ASSEMBLE_BUSY: E218-ASM's engineer half; t50e W-b = R50T-12, E3: the
+	trace's 1215 / 1220 / 1223; 7C6690's machine code, E2) CSE_RA3_ASSEMBLE_BUSY_OLD: AssembleStructure (the Soviet combat engineer's
 	bunker) puts its building up and is over in that frame (773E10 twice: finish, giveCommandBack), its unit TEMPORARILY_BUSY (7AE860(8,
 	now + frames) with BusyDuringAssembly: ra3StartFreeze, our stand-in for that disabled type: a command meanwhile kept in the one slot,
 	the last one wins, given at the deadline's AI update, 7DA0D9; t50e: 1215's three moves kept, the last one given at +150) and
 	ModelConditionsOnAssembly timed for the same frames (734FC0: setTimedCondition). =1: the HEAD's (the ability waits in STATE_ASSEMBLE
 	till the building is finished, its unit HELD and idle meanwhile, then given its command back) */
-static Bool assembleBusyOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_BUSY_OLD")); }
-/** OpenCNC (rules 4, E239 12-12, group 2 no. 12 REPLACE_NOROOM_UNPACK: R50-10 = R50B-16 / R50B-17, E2: 7DB8D0 puts 162 on before any
-	room test, 784C90 takes it off at the ability's end) GGC_RA3_REPLACE_NOROOM_UNPACK_OLD: a no-room trigger (REPLACE_STRUCT_GATE) puts
+static Bool assembleBusyOn() { return abilitySwitchOn(CSE_LOGIC_ENV("CSE_RA3_ASSEMBLE_BUSY_OLD")); }
+/** CustomSageEngine (rules 4, E239 12-12, group 2 no. 12 REPLACE_NOROOM_UNPACK: R50-10 = R50B-16 / R50B-17, E2: 7DB8D0 puts 162 on before any
+	room test, 784C90 takes it off at the ability's end) CSE_RA3_REPLACE_NOROOM_UNPACK_OLD: a no-room trigger (REPLACE_STRUCT_GATE) puts
 	UNPACKING on its unit too, off at our end in the same update (STAND-IN: the original's end after a no-room trigger, E0). =1: none */
-static Bool replaceNoRoomUnpackOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_NOROOM_UNPACK_OLD")); }
-/** OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 REPLACE_NOROOM_PACK: R51-23 = R51B-89, r51_result_B-cont2 23-2: no room, 7DB8D0
+static Bool replaceNoRoomUnpackOn() { return abilitySwitchOn(CSE_LOGIC_ENV("CSE_RA3_REPLACE_NOROOM_UNPACK_OLD")); }
+/** CustomSageEngine (rules 4, E256 12-14, the fourth cycle's no. 6 REPLACE_NOROOM_PACK: R51-23 = R51B-89, r51_result_B-cont2 23-2: no room, 7DB8D0
 	leaves +0xC9 0, 7D9670 goes to 773A60, whose ability machine (8107C0) runs 101 Trigger -> 102 Pack (PackTime: the Allied MCV 2 s, the
 	Japanese barracks core 3 s) -> 103 Finish; then 773DD1 calls 784C90(1, 0): +0xC9 0, its 2nd argument (quiet) 0, +0x9D (never written)
 	0 -> 6EB220, the announcer's "no room" (event 0x17, the local player's), 162 off, 773E10; E2 + E1 for the machine's order)
-	GGC_RA3_REPLACE_NOROOM_PACK_OLD: under REPLACE_STRUCT_GATE's way a no-room trigger leaves the ability on for its PackTime
+	CSE_RA3_REPLACE_NOROOM_PACK_OLD: under REPLACE_STRUCT_GATE's way a no-room trigger leaves the ability on for its PackTime
 	(STATE_NOROOM_PACK: its unit in 96, UNPACKING on with REPLACE_NOROOM_UNPACK), then the announcer, UNPACKING off (finish), the end;
 	a command or the cold meanwhile calls it off quietly (callOff, ra3CancelForFreeze: 102 Pack's). This replaces REPLACE_NOROOM_UNPACK's
 	STAND-IN (the end in the trigger's update). (E274 12-18, R52-16, t52a 17637->17667, E3 + E2: end at trigger + PackTime and no command
 	given back on ReplaceSelf confirmed exact -- promoted final; packing conditions / BUSY_DURING_PACK unused on MCV / cores).
 	=1: the end in the trigger's update, as before */
-static Bool replaceNoRoomPackOn() { return abilitySwitchOn(GGC_LOGIC_ENV("GGC_RA3_REPLACE_NOROOM_PACK_OLD")); }
+static Bool replaceNoRoomPackOn() { return abilitySwitchOn(CSE_LOGIC_ENV("CSE_RA3_REPLACE_NOROOM_PACK_OLD")); }
 
 
 //-------------------------------------------------------------------------------------------------
@@ -337,7 +337,7 @@ Bool RA3SpecialAbilityUpdate::initiateOld( const RA3SpecialPowerTemplate *specia
 		return FALSE;
 	if (d->m_requireAndSpendTiberium > 0)
 	{
-		const char *thiefOld = GGC_LOGIC_ENV("GGC_CC3_TIBERIUM_THIEF_OLD");
+		const char *thiefOld = CSE_LOGIC_ENV("CSE_CC3_TIBERIUM_THIEF_OLD");
 		if (!(thiefOld != nullptr && thiefOld[0] == '1'))
 		{
 			const CC3TiberiumThiefSpecialAbilityUpdate *thief = CC3TiberiumThiefSpecialAbilityUpdate::of(getObject());
@@ -354,29 +354,29 @@ Bool RA3SpecialAbilityUpdate::initiateOld( const RA3SpecialPowerTemplate *specia
 		m_targetPos = *targetPos;
 	// (2026-10-30, test5) the order's angle (the nanocores' building turned as the player turned its ghost: the original's
 	// replay gives refineries -135 degrees, the war factory 135); before, the building's PlacementViewAngle, and its room
-	// was looked for turned as the core stood. GGC_RA3_UNPACK_ANGLE_OLD=1: as before
-	const bool angleOld = GGC_LOGIC_ENV("GGC_RA3_UNPACK_ANGLE_OLD") && GGC_LOGIC_ENV("GGC_RA3_UNPACK_ANGLE_OLD")[0] == '1';
+	// was looked for turned as the core stood. CSE_RA3_UNPACK_ANGLE_OLD=1: as before
+	const bool angleOld = CSE_LOGIC_ENV("CSE_RA3_UNPACK_ANGLE_OLD") && CSE_LOGIC_ENV("CSE_RA3_UNPACK_ANGLE_OLD")[0] == '1';
 	m_angle = m_atPos && !angleOld ? s_orderAngle : INVALID_ANGLE;
 	m_moving = FALSE;
 	m_state = STATE_APPROACH;
 	m_landWalks = 0;
 	m_landPathSeen = m_landSpotSet = FALSE;
-	// OpenCNC (rules 4, E147 12-04, RP11 (a) / (b)) a new order: its stage's turn and its early clearing not yet, its frame
+	// CustomSageEngine (rules 4, E147 12-04, RP11 (a) / (b)) a new order: its stage's turn and its early clearing not yet, its frame
 	m_stageTurning = FALSE;
 	m_earlyCleared = FALSE;
 	m_orderFrame = TheGameLogic->getFrame();
-	// OpenCNC (rules 4, result-A package 1; R40A-3 / R41A-3; busy34.c 73F6E0, E1: with a target object, a place, or Options
+	// CustomSageEngine (rules 4, result-A package 1; R40A-3 / R41A-3; busy34.c 73F6E0, E1: with a target object, a place, or Options
 	// without INSTANT (+44 bit 15), on a unit with an AI) Red Alert 3's statuses 25 NO_AUTO_ACQUIRE and 153 SPECIALABILITY_ACTIVE
 	// on (inline, then 727370, whose hook does nothing for these two): the scan's gate reads 25 (ra3ScanMayRun: no scan without
 	// a victim), the data's weapon sets 153; finish clears them (773E10). STAND-IN: AI+0x449 = 1 not ported (its reader not
-	// known). GGC_RA3_ABILITY_ACTIVE_OLD=1: not
+	// known). CSE_RA3_ABILITY_ACTIVE_OLD=1: not
 	if (abilityActiveOn() && getObject()->getAI() != nullptr && (targetObj != nullptr || targetPos != nullptr || !optBit(15)))
 	{
 		RA3WeaponStatuses::set(getObject(), "NO_AUTO_ACQUIRE", TRUE);
 		RA3WeaponStatuses::set(getObject(), "SPECIALABILITY_ACTIVE", TRUE);
 	}
-	// OpenCNC (rules 4, E103 11-30, AP1-7; R42A-9) the target chooser's freeze noted as 25 goes on (its AI may sleep through
-	// the ability: RA3AIUpdateInterface::ra3ScanFreezeEdge). GGC_RA3_SCAN_FREEZE_EDGE_OLD=1: not
+	// CustomSageEngine (rules 4, E103 11-30, AP1-7; R42A-9) the target chooser's freeze noted as 25 goes on (its AI may sleep through
+	// the ability: RA3AIUpdateInterface::ra3ScanFreezeEdge). CSE_RA3_SCAN_FREEZE_EDGE_OLD=1: not
 	if (AIUpdateInterface *ai = getObject()->getAI())
 		RA3AIUpdateInterface::fromAI(ai)->ra3ScanFreezeEdge();
 	m_bestDistance = 1.0e9f;
@@ -402,18 +402,18 @@ Bool RA3SpecialAbilityUpdate::initiateOld( const RA3SpecialPowerTemplate *specia
 	if (!abilityTimingOld())
 	{
 		getObject()->setModelConditionFlags(d->m_activeConditions);
-		// OpenCNC (rules 4, S-A1b) a kept power's order given back when the busy time is over (setReexecDelay): from the next
+		// CustomSageEngine (rules 4, S-A1b) a kept power's order given back when the busy time is over (setReexecDelay): from the next
 		// frame (t35a, E3: 1021 re-sent 2260, unpack from 2261, trigger 2268); a first order as before
 		TheGameLogic->friend_awakenUpdateModule(getObject(), this, TheGameLogic->getFrame() + (s_reexecDelay ? 1 : 0));
 	}
 	else
 		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
-	// OpenCNC (rules 4, E147 12-04, RP11 (c)-1; R46T-3: t46c f130, the order in segment 1 (787500 cmd 85) and the same frame's AI
+	// CustomSageEngine (rules 4, E147 12-04, RP11 (c)-1; R46T-3: t46c f130, the order in segment 1 (787500 cmd 85) and the same frame's AI
 	// update already 1.0 on its way, E3) the walk into range sent with the order, not in the module's update (phase 2, after its
 	// unit's AI update: its first step a frame later): the path asked before the pathfinder's first batch, its first step this
 	// frame. Not a chained power's order (inside another update), not a kept order given back (its first steps the next frame:
 	// setReexecDelay). STAND-IN: the approach is our move order (RA3Orders::aiAbilityApproach), not the original's 96 / 8107C0's 1.
-	// GGC_RA3_ABILITY_WALK_AT_ORDER_OLD=1: in the update, as before
+	// CSE_RA3_ABILITY_WALK_AT_ORDER_OLD=1: in the update, as before
 	if (walkAtOrderOn() && rangeBitsOn() && !abilityTimingOld() && !s_reexecDelay && s_ownCalls == 0)
 		if (AIUpdateInterface *ai = getObject()->getAI())
 		{
@@ -436,23 +436,23 @@ void RA3SpecialAbilityUpdate::finishOld()
 	const Bool cc3Land = d->m_switchLocomotors == RA3SpecialAbilityUpdateModuleData::SWITCH_LAND && m_state != STATE_IDLE && cc3GlideLandOn();
 	const Bool cc3LandDone = m_state == STATE_PACK && TheGameLogic->getFrame() >= m_stateEnd && !getObject()->isEffectivelyDead();
 	onEnded();
-	// OpenCNC (rules 4, E218 12-08, 10'-c REPLACE_TRIGGER_BUSY; 784C90 (+0x90, the end / abort) clears 162, E1) the UNPACKING its
-	// stage's trigger put on its unit, off. GGC_RA3_REPLACE_TRIGGER_BUSY_OLD=1: none was put on
+	// CustomSageEngine (rules 4, E218 12-08, 10'-c REPLACE_TRIGGER_BUSY; 784C90 (+0x90, the end / abort) clears 162, E1) the UNPACKING its
+	// stage's trigger put on its unit, off. CSE_RA3_REPLACE_TRIGGER_BUSY_OLD=1: none was put on
 	if (m_state == STATE_REPLACE_STAGE && replaceTriggerBusyOn())
 		RA3WeaponStatuses::set(getObject(), "UNPACKING", FALSE);
-	// OpenCNC (rules 4, E256 12-14, REPLACE_NOROOM_PACK: 784C90 clears 162 at any end, the quiet one too, E2) the no-room wait's UNPACKING off
+	// CustomSageEngine (rules 4, E256 12-14, REPLACE_NOROOM_PACK: 784C90 clears 162 at any end, the quiet one too, E2) the no-room wait's UNPACKING off
 	if (m_state == STATE_NOROOM_PACK)
 		RA3WeaponStatuses::set(getObject(), "UNPACKING", FALSE);
-	// OpenCNC (rules 4, result-A package 1; R41A-3; 773E10, E2: 773E65 clears the stack mask {25, 26, 73}, then 153 through its
+	// CustomSageEngine (rules 4, result-A package 1; R41A-3; 773E10, E2: 773E65 clears the stack mask {25, 26, 73}, then 153 through its
 	// hook, then ClearObjectStatusOnExit, below) NO_AUTO_ACQUIRE, USING_ABILITY, SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING and
 	// SPECIALABILITY_ACTIVE off, whoever set them (Red Alert 3's statuses; USING_ABILITY's engine mirror is left: nothing sets it
-	// for Red Alert 3). GGC_RA3_ABILITY_ACTIVE_OLD=1: not
+	// for Red Alert 3). CSE_RA3_ABILITY_ACTIVE_OLD=1: not
 	static const char *const ENDED[] = { "NO_AUTO_ACQUIRE", "USING_ABILITY", "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING", "SPECIALABILITY_ACTIVE" };
 	if (abilityActiveOn())
 		for (const char *status : ENDED)
 			RA3WeaponStatuses::set(getObject(), status, FALSE);
-	// OpenCNC (rules 4, E103 11-30, AP1-7; R42A-9) and as 25 goes off: the timer runs again, its dues moved on by the frames it
-	// stood still. GGC_RA3_SCAN_FREEZE_EDGE_OLD=1: not
+	// CustomSageEngine (rules 4, E103 11-30, AP1-7; R42A-9) and as 25 goes off: the timer runs again, its dues moved on by the frames it
+	// stood still. CSE_RA3_SCAN_FREEZE_EDGE_OLD=1: not
 	if (AIUpdateInterface *ai = getObject()->getAI())
 		RA3AIUpdateInterface::fromAI(ai)->ra3ScanFreezeEdge();
 	if (m_heldForReplace)
@@ -493,19 +493,19 @@ void RA3SpecialAbilityUpdate::finishOld()
 		m_madeBusy = FALSE;
 		// (rules 4, S-B3 B3-1; r35 R35-02 (4), E1: 773E10 -> cmd 45 / 5 / 0, 774000-7740A4) through 787500. STAND-IN: our
 		// finish taken as 773E10, its idle as its cmd 5 (its 45 and 0 not sent by ours)
-		RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ABILITY_OLD" ) );
+		RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "CSE_RA3_DUPCMD_MOD_ABILITY_OLD" ) );
 		if (AIUpdateInterface *ai = getObject()->getAI())
 			if (ai->getAIStateType() == AI_BUSY && !getObject()->isEffectivelyDead())
 				RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 	}
 	// (rules 4, S-B3 B3-2; r35 R35-03 (2), E1: 773E10 calls 76D5D0 at 7740CF, after its commands: AI+0x4A4 = -1, the
 	// frame 0) the memory forgotten as the ability ends. STAND-IN: 76D5D0's 76D500 (the stored slot) is S-A's; our finish as
-	// 773E10. GGC_RA3_DUPCMD_FORGET_OLD=1: not
-	// OpenCNC (rules 4, E47 11-24, GB-7 = T38G-2; t38g, E3: 1041's bark (its end 785889), 1060's engineer heal and 1145's
+	// 773E10. CSE_RA3_DUPCMD_FORGET_OLD=1: not
+	// CustomSageEngine (rules 4, E47 11-24, GB-7 = T38G-2; t38g, E3: 1041's bark (its end 785889), 1060's engineer heal and 1145's
 	// bribe (773DD3) end without 76D5D0: the next command finds the memory as their command 85 left it, its type and frame; it
 	// is forgotten only where 76D5D0 runs: 773E10's RECONSTITUTE done branch (7740D4) and the throw (7714E0)) not here but in
 	// giveCommandBack's RECONSTITUTE branch: an abort, a call-off, a target gone, a walk given up, an end without RECONSTITUTE
-	// keep it. GGC_RA3_FORGET_GIVEBACK_OLD=1: here at every end, as before
+	// keep it. CSE_RA3_FORGET_GIVEBACK_OLD=1: here at every end, as before
 	if (AIUpdateInterface *ai = forgetGiveBackOn() ? nullptr : getObject()->getAI())
 		RA3AIUpdateInterface::fromAI(ai)->ra3DupForgetB3();	// (rules 4 only: E11's review F)
 	m_state = STATE_IDLE;
@@ -521,7 +521,7 @@ void RA3SpecialAbilityUpdate::finishOld()
 				st->setForceWantingState(TRUE);
 			}
 	}
-	// OpenCNC (rules 4, MC-1 L2; busy34.c 785870, E1: WeaponFire's end, after 773E10) SPECIAL_WEAPON_n off (the WEAPONSLOTID_*
+	// CustomSageEngine (rules 4, MC-1 L2; busy34.c 785870, E1: WeaponFire's end, after 773E10) SPECIAL_WEAPON_n off (the WEAPONSLOTID_*
 	// 785870 clears too: no names of ours)
 	if (specialWeaponMcOn() && d->m_specialWeaponConditions.any())
 		getObject()->clearModelConditionFlags(d->m_specialWeaponConditions);
@@ -554,23 +554,23 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 		finishOld();
 		return UPDATE_SLEEP_FOREVER;
 	}
-	// OpenCNC (rules 4, F-13 = S-A5b; IDA R37-13, E1: 7EDA50 sends a unit whose power 6FB480 refuses from 96 to 0, and 96's
+	// CustomSageEngine (rules 4, F-13 = S-A5b; IDA R37-13, E1: 7EDA50 sends a unit whose power 6FB480 refuses from 96 to 0, and 96's
 	// exit 7EEA40 aborts the module, 773E10(0, 1)) ours is in 96 only from waitForIt on (its approach is a move, its stages in
 	// 96 aborted by the machine: callOff): aborted here whatever its stage, its walk stopped (the original's machine from 96
-	// to 0). STAND-IN: looked at in its own update (the original's in its unit's AI update). GGC_RA3_SCRAMBLE96_OLD=1: not
+	// to 0). STAND-IN: looked at in its own update (the original's in its unit's AI update). CSE_RA3_SCRAMBLE96_OLD=1: not
 	if (scramble96On() && ra3PowerRefused() && ra3AbortOld(FALSE))
 		return UPDATE_SLEEP_FOREVER;
 	// (Command & Conquer 3) CHECK_SPECIALPOWER_REQUIREMENTS_DURING_UPDATE
 	if (cc3TargetRefused() && ra3AbortOld(FALSE))
 		return UPDATE_SLEEP_FOREVER;
-	// OpenCNC (rules 4, E147 12-04, RP11 (b); 7D9670 calls 70A300 first in each of its updates, E2) CLEAR_LOCATION's early clearing.
-	// GGC_RA3_REPLACE_EARLY_CLEAR_OLD=1: none
+	// CustomSageEngine (rules 4, E147 12-04, RP11 (b); 7D9670 calls 70A300 first in each of its updates, E2) CLEAR_LOCATION's early clearing.
+	// CSE_RA3_REPLACE_EARLY_CLEAR_OLD=1: none
 	if (replaceEarlyClearOn())
 		ra3EarlyClear(now);
-	// OpenCNC (rules 4, E147 12-04, RP11 (a); 7D9670 with its stage flag set, E2) a ReplaceSelf triggered: its stage
+	// CustomSageEngine (rules 4, E147 12-04, RP11 (a); 7D9670 with its stage flag set, E2) a ReplaceSelf triggered: its stage
 	if (m_state == STATE_REPLACE_STAGE)
 		return ra3ReplaceStageOld(now);
-	// OpenCNC (rules 4, E256 12-14, REPLACE_NOROOM_PACK: 102 Pack's PackTime, then 773DD1 784C90(1, 0), E2 + E1) a no-room trigger's wait
+	// CustomSageEngine (rules 4, E256 12-14, REPLACE_NOROOM_PACK: 102 Pack's PackTime, then 773DD1 784C90(1, 0), E2 + E1) a no-room trigger's wait
 	// (below, the trigger's room test): at its end the announcer (6EB220: "no room", the local player's), UNPACKING off (finish), the end
 	if (m_state == STATE_NOROOM_PACK)
 	{
@@ -604,7 +604,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 		if (logAbility() && now % 15 == 0)
 			fprintf(stderr, "[ra3ability] frame %u %s: %.1f from it, range %.1f, moving %d\n", now, obj->getTemplate()->getName().str(),
 				sqrtf(dx * dx + dy * dy), range, (int)m_moving);
-		// (rules 4, SM-17) GGC_RA3_ABILITY_RANGEBITS_OLD unset: neither stand-in below (R6.10's, R8.7's) but the original's walk
+		// (rules 4, SM-17) CSE_RA3_ABILITY_RANGEBITS_OLD unset: neither stand-in below (R6.10's, R8.7's) but the original's walk
 		// into range (8107C0's 1 / 110, further below)
 		const Bool rangeBits = rangeBitsOn();
 		// (R6.10) at a place: one that has gone as near as the pathfinder takes it (a cell from it) and stopped is there (a
@@ -670,7 +670,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 					loco->setPreferredHeight(full * k);
 				}
 			}
-		// OpenCNC (rules 4, SM-17; IDA R34-14, E1 opts34.c + E2 8107C0 / 73FB70 / 7F44D0) the original's ability machine 8107C0:
+		// CustomSageEngine (rules 4, SM-17; IDA R34-14, E1 opts34.c + E2 8107C0 / 73FB70 / 7F44D0) the original's ability machine 8107C0:
 		// its 1 (SA_AIApproachTargetState) succeeds as soon as it is in range (7F23F0 -> 73FB70: ra3InStartRange, Options bit 20 at
 		// a place less its own radius) or when its walk there is over; its conditions (C5932C) also send it to 83 (the goal set
 		// again, then 1 walks again) when its target object has moved off the walk's goal (7FDC60(157): ra3TargetMoved). Then 110
@@ -679,7 +679,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 		// without it, it goes on where it stands (87: faces, unpacks, triggers). No 10 s give-up (R8.7's), no "stopped within 15
 		// is there" (R6.10's). STAND-IN: the walk is over when its AI no longer moves (nor waits for a path) a second at least
 		// after it was given, arrived or not (the original's walk failing goes to 9999 whatever bit 30); status 157
-		// (RESET_GOAL_POSITION) not set. GGC_RA3_ABILITY_RANGEBITS_OLD=1: as before
+		// (RESET_GOAL_POSITION) not set. CSE_RA3_ABILITY_RANGEBITS_OLD=1: as before
 		if (!cc3Land && rangeBits && !ra3InStartRangeOld(aim, range))
 		{
 			AIUpdateInterface *ai = obj->getAI();
@@ -747,7 +747,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 		// Akula's SuperTorpedos does not clear an active force-attack order. In retail RA3 1.12, ModuleTag_SuperTorpedosUpdate
 		// (WeaponFireSpecialAbilityUpdate) has BusyForDuration="1.0s" and ClipSize="2" / FiringDuration="1s", preserving/resuming
 		// the unit's attack state across the ability's busy window rather than skipping BusyForDuration altogether.
-		const char *akulaOld = GGC_LOGIC_ENV("GGC_RA3_AKULA_SUPERTORPEDO_OLD");
+		const char *akulaOld = CSE_LOGIC_ENV("CSE_RA3_AKULA_SUPERTORPEDO_OLD");
 		const Bool instantUntargetedShot = !(akulaOld != nullptr && akulaOld[0] == '1') &&
 			TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!m_atPos && m_target == INVALID_ID && !m_moving && !d->m_faceTarget &&
@@ -763,8 +763,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 			waitForItOld();
 		m_moving = FALSE;
 		// (R5.13) turning to face what it is aimed at first (at most 3 s); (2026-10-29, test4) not a building (the
-		// superweapons: they cannot turn, they waited the 3 s; GGC_RA3_FACE_OLD=1: as before)
-		const Bool faceOld = GGC_LOGIC_ENV("GGC_RA3_FACE_OLD") && GGC_LOGIC_ENV("GGC_RA3_FACE_OLD")[0] == '1';
+		// superweapons: they cannot turn, they waited the 3 s; CSE_RA3_FACE_OLD=1: as before)
+		const Bool faceOld = CSE_LOGIC_ENV("CSE_RA3_FACE_OLD") && CSE_LOGIC_ENV("CSE_RA3_FACE_OLD")[0] == '1';
 		const Bool cannotTurn = !faceOld && (obj->isKindOf(KINDOF_IMMOBILE) || obj->isKindOf(KINDOF_STRUCTURE));
 		// (6357A3: IGNORE_FACING_CHECK, the Shadows' members: at once)
 		if (d->m_faceTarget && !cannotTurn && (m_atPos || m_target != INVALID_ID) && obj->getAI() && !(cc3Land && optBit(19)))
@@ -818,11 +818,11 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 		if (logAbility())
 			fprintf(stderr, "[ra3ability] frame %u %s: faces it (%.1f degrees off)\n", now, obj->getTemplate()->getName().str(),
 				off * 180.0f / PI);
-		// OpenCNC (rules 4, E47 11-24, T38G-13 = R38-17 F1; IDA R38-17, E1: 87 SA_AIFaceTargetState's enter 8014D0 and update
+		// CustomSageEngine (rules 4, E47 11-24, T38G-13 = R38-17 F1; IDA R38-17, E1: 87 SA_AIFaceTargetState's enter 8014D0 and update
 		// 7F4410 -> 7EF080 AI_rotateStep: within 0.15707964 of the aim 7E3170 sets the facing to it, then success; t38f, E3
 		// indirect: 1021's facing 2.0752 -> 1.9435 (7.55 degrees) in its order's frame, still the next) within the tolerance the
 		// facing set to the aim, at once or after turning; not when its time ran out (3 s). STAND-IN: in the module's own update
-		// (that frame's phase 2; the original's enter chain in segment 1). GGC_RA3_ABILITY_FACE_SNAP_OLD=1: not (the residual kept)
+		// (that frame's phase 2; the original's enter chain in segment 1). CSE_RA3_ABILITY_FACE_SNAP_OLD=1: not (the residual kept)
 		if (fabsf(off) < tolerance && faceSnapOn())
 			obj->setOrientation(DETMATH_atan2f(aim.y - obj->getPosition()->y, aim.x - obj->getPosition()->x));
 		if (fsmOld())
@@ -852,8 +852,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 	}
 	if (m_state == STATE_UNPACK || m_state == STATE_PREPARE)
 	{
-		// OpenCNC (rules 4, E103 11-30, the ability leftovers package MC1-8; R42A-12: 76C540, E1) while its unit flies itself the
-		// step stands still: its end one frame on (the original's count not taken down). GGC_RA3_THROWN_HOLD_OLD=1: not
+		// CustomSageEngine (rules 4, E103 11-30, the ability leftovers package MC1-8; R42A-12: 76C540, E1) while its unit flies itself the
+		// step stands still: its end one frame on (the original's count not taken down). CSE_RA3_THROWN_HOLD_OLD=1: not
 		if (thrownHoldNow(obj, d))
 		{
 			m_stateEnd = (m_stateEnd > now ? m_stateEnd : now) + 1;
@@ -887,7 +887,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 		}
 		if (d->m_requireAndSpendTiberium > 0)
 		{
-			const char *thiefOld = GGC_LOGIC_ENV("GGC_CC3_TIBERIUM_THIEF_OLD");
+			const char *thiefOld = CSE_LOGIC_ENV("CSE_CC3_TIBERIUM_THIEF_OLD");
 			if (!(thiefOld != nullptr && thiefOld[0] == '1'))
 			{
 				CC3TiberiumThiefSpecialAbilityUpdate *thief = CC3TiberiumThiefSpecialAbilityUpdate::of(obj);
@@ -899,8 +899,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 				thief->spendStolenTiberium(d->m_requireAndSpendTiberium);
 			}
 		}
-		// OpenCNC (rules 4, E238 12-12, L5b PACK_REFUND_TRIGGER: R50-24, 7DB8D0 step 1, E2) a ReplaceSelf's queue given back now, before the
-		// room test (room or not). GGC_RA3_PACK_REFUND_TRIGGER_OLD=1: at the swap (replaceSelf), as before
+		// CustomSageEngine (rules 4, E238 12-12, L5b PACK_REFUND_TRIGGER: R50-24, 7DB8D0 step 1, E2) a ReplaceSelf's queue given back now, before the
+		// room test (room or not). CSE_RA3_PACK_REFUND_TRIGGER_OLD=1: at the swap (replaceSelf), as before
 		if (!d->m_replaceWith.empty() && packRefundTriggerOn())
 			if (RA3ConstructionQueue *cq = RA3ConstructionQueue::of(obj))
 			{
@@ -910,7 +910,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 				cq->cancelAll();
 			}
 		// (R6.4) about to become a building: only where it may stand (else nothing happens)
-		// (rules 4, E218 12-08, 10'-c: replaceNeedsRoom, GGC_RA3_REPLACE_STRUCT_GATE_OLD) a STRUCTURE replacement (=1: CHECK_BUILD_ASSISTANT)
+		// (rules 4, E218 12-08, 10'-c: replaceNeedsRoom, CSE_RA3_REPLACE_STRUCT_GATE_OLD) a STRUCTURE replacement (=1: CHECK_BUILD_ASSISTANT)
 		const Bool rauSelfProj = rauProjReplaceOn() && d->m_weapon != nullptr && RA3WeaponTemplate::of(d->m_weapon).isRA3ProjectileSelf();
 		if (!d->m_replaceWith.empty() && !rauSelfProj && replaceNeedsRoom(d) &&
 		    !canReplaceHere())
@@ -924,18 +924,18 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 				m_failPos = m_targetPos;
 				m_failWhy = 0;
 			}
-			// OpenCNC (rules 4, E218 12-08, 10'-c REPLACE_STRUCT_GATE; R47B-1: 7DB8D0 with no room does nothing: no 6EB220, no +0xC9,
+			// CustomSageEngine (rules 4, E218 12-08, 10'-c REPLACE_STRUCT_GATE; R47B-1: 7DB8D0 with no room does nothing: no 6EB220, no +0xC9,
 			// E1 + E2; the original's bug B-R1, kept) no announcer; the ability ends (STAND-IN: 773A60's way on, E0), its unit busy as the
 			// trigger's step 3 left it (REPLACE_TRIGGER_BUSY; no stage, no UNPACKING). lastFailedAt (above) stays: our computer's own
 			// stand-in (e19_exp: the place kept off 60 s; without it a Sputnik tried one place 248 times), no state of the original's.
-			// GGC_RA3_REPLACE_STRUCT_GATE_OLD=1: the announcer, as before (below)
+			// CSE_RA3_REPLACE_STRUCT_GATE_OLD=1: the announcer, as before (below)
 			if (replaceStructGateOn())
 			{
 				if (logAbility())
 					fprintf(stderr, "[ra3ability] frame %u %s: nothing (the original's: no announcer)\n", now,
 						obj->getTemplate()->getName().str());
-				// OpenCNC (rules 4, E239 12-12, group 2 no. 12 REPLACE_NOROOM_UNPACK: R50-10 = R50B-16, E2: 7DB8D0 puts 162 UNPACKING on
-				// its unit at 7DB903, before the room test, room or not) on now. GGC_RA3_REPLACE_NOROOM_UNPACK_OLD=1: not, as before
+				// CustomSageEngine (rules 4, E239 12-12, group 2 no. 12 REPLACE_NOROOM_UNPACK: R50-10 = R50B-16, E2: 7DB8D0 puts 162 UNPACKING on
+				// its unit at 7DB903, before the room test, room or not) on now. CSE_RA3_REPLACE_NOROOM_UNPACK_OLD=1: not, as before
 				const Bool ra3Unpack162 = replaceNoRoomUnpackOn();
 				if (ra3Unpack162)
 				{
@@ -944,9 +944,9 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 						fprintf(stderr, "[ra3ability] frame %u %s: UNPACKING on (its trigger, before the room test)\n", now,
 							obj->getTemplate()->getName().str());
 				}
-				// OpenCNC (rules 4, E256 12-14, REPLACE_NOROOM_PACK: R51-23, E2 + E1) the ability on for its PackTime (STATE_NOROOM_PACK, its
+				// CustomSageEngine (rules 4, E256 12-14, REPLACE_NOROOM_PACK: R51-23, E2 + E1) the ability on for its PackTime (STATE_NOROOM_PACK, its
 				// unit kept in 96, UNPACKING as above), the busy time from the trigger as below; the announcer and the end then (above).
-				// GGC_RA3_REPLACE_NOROOM_PACK_OLD=1: the end now, as before
+				// CSE_RA3_REPLACE_NOROOM_PACK_OLD=1: the end now, as before
 				if (replaceNoRoomPackOn())
 				{
 					replaceTriggerBusy(obj, d, now, FALSE);
@@ -959,7 +959,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 				}
 				finishOld();
 				replaceTriggerBusy(obj, d, now, FALSE);
-				// OpenCNC (rules 4, E239 12-12, group 2 no. 12 REPLACE_NOROOM_UNPACK: R50-10, E2) 784C90's clear of 162 at the end (ours:
+				// CustomSageEngine (rules 4, E239 12-12, group 2 no. 12 REPLACE_NOROOM_UNPACK: R50-10, E2) 784C90's clear of 162 at the end (ours:
 				// this update, STAND-IN). Its 6EB220 there (+0xC9 == 0, its 2nd argument 0, +0x9D 0) is the announcer, not a reload (6EB220's
 				// machine code: TheEva [CDB744], event 0x17, the local player's): with what our no-room end compares to E0, not played here
 				if (ra3Unpack162)
@@ -977,8 +977,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 			return UPDATE_SLEEP_FOREVER;
 		}
 		// (R6.4 (3)) about to put a building up: only where it may stand
-		// OpenCNC (rules 4, E256 12-14, ASSEMBLE_PLACE_OPTS: E239-D4 / D8, R51E-63 / -66, E2 + E1) under ASSEMBLE_BUSY's way no room (off the
-		// map now) is not the end here: nothing built below, no announcer (ra3AssembleNoRoom). GGC_RA3_ASSEMBLE_PLACE_OPTS_OLD=1: as before
+		// CustomSageEngine (rules 4, E256 12-14, ASSEMBLE_PLACE_OPTS: E239-D4 / D8, R51E-63 / -66, E2 + E1) under ASSEMBLE_BUSY's way no room (off the
+		// map now) is not the end here: nothing built below, no announcer (ra3AssembleNoRoom). CSE_RA3_ASSEMBLE_PLACE_OPTS_OLD=1: as before
 		const Bool ra3AssembleGoesOn = assemblePlaceOptsOn() && assembleBusyOn();
 		const Bool ra3AssembleNoRoom = ra3AssembleGoesOn && !d->m_assemble.empty() && !canAssembleThere();
 		if (ra3AssembleNoRoom && logAbility())
@@ -996,10 +996,10 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 			finishOld();
 			return UPDATE_SLEEP_FOREVER;
 		}
-		// OpenCNC (rules 4, SM-17; IDA R34-14, E2: the trigger 7BBFD0 tests Options bit 9, LOSE_STEALTH_ON_TRIGGER: the spy's
+		// CustomSageEngine (rules 4, SM-17; IDA R34-14, E2: the trigger 7BBFD0 tests Options bit 9, LOSE_STEALTH_ON_TRIGGER: the spy's
 		// bribe) its disguise off as it triggers (its SpecialDisguiseUpdate's module, 753BB0(module, 0): RA3DisguiseUpdate::
 		// ra3Undisguise), then 4F9A00(GameLogic+396, it, 0, 0, 1): its invisibility looked at anew.
-		// GGC_RA3_ABILITY_RANGEBITS_OLD=1: not
+		// CSE_RA3_ABILITY_RANGEBITS_OLD=1: not
 		if (rangeBitsOn() && optBit(9))
 			if (RA3SpecialDisguiseUpdate *disguise = RA3SpecialDisguiseUpdate::of(obj))
 			{
@@ -1026,7 +1026,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 			if (freezeOn() && d->m_freezeTime > 0)
 				RA3AIUpdateInterface::fromAI(ai)->ra3StartFreeze(now + d->m_freezeTime);
 		}
-		// (the spy's bribe: those around it become its owner's; CC3DominateEnemySpecialPower runs its own onTriggered unless GGC_CC3_DOMINATE_ENEMY_OLD=1)
+		// (the spy's bribe: those around it become its owner's; CC3DominateEnemySpecialPower runs its own onTriggered unless CSE_CC3_DOMINATE_ENEMY_OLD=1)
 		const Bool cc3OwnDominate = dynamic_cast<const CC3DominateEnemySpecialPower *>(this) != nullptr && CC3DominateEnemySpecialPower::cc3DominateOn();
 		if (d->m_dominateRadius > 0.0f && !cc3OwnDominate && obj->getControllingPlayer())
 		{
@@ -1084,8 +1084,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 			// weapon reaches 80)
 			// (2026-10-29, the user's issue) from the bones of the game's weapon slot the ability names (WeaponSlotID,
 			// WeaponSlotType: the carrier's EMP missile from slot 2's RunwayTakeOff, not the drones' slot 1 of the engine
-			// PRIMARY), while it fires (RA3DrawableExtension::firingSlot). GGC_RA3_ABILITY_SLOT_OLD=1: the engine PRIMARY's, as before
-			const Bool slotOld = GGC_LOGIC_ENV("GGC_RA3_ABILITY_SLOT_OLD") && GGC_LOGIC_ENV("GGC_RA3_ABILITY_SLOT_OLD")[0] == '1';
+			// PRIMARY), while it fires (RA3DrawableExtension::firingSlot). CSE_RA3_ABILITY_SLOT_OLD=1: the engine PRIMARY's, as before
+			const Bool slotOld = CSE_LOGIC_ENV("CSE_RA3_ABILITY_SLOT_OLD") && CSE_LOGIC_ENV("CSE_RA3_ABILITY_SLOT_OLD")[0] == '1';
 			Int *firing = RA3DrawableExtension::firingSlot();
 			if (d->m_weaponSlotId >= 0 && !slotOld)
 			{
@@ -1093,7 +1093,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 				firing[1] = d->m_weaponSlotOrdering;
 				firing[2] = (Int)obj->getID();
 			}
-			// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b R50-28 (1): 7CBA60 WeaponFireSpecialAbilityUpdate calls 747810 before its
+			// CustomSageEngine (rules 4, E222 12-12, the 10' leftovers 10'-b R50-28 (1): 7CBA60 WeaponFireSpecialAbilityUpdate calls 747810 before its
 			// shot, each time, E2) its temporary weapon chooses its contact point at its victim (WeaponStore::RA3AbilityWeaponScope)
 			const RA3WeaponTemplateStore::RA3AbilityWeaponScope ra3AbilityWeapon;
 			if (target)
@@ -1179,7 +1179,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 		// (R6.4 (3)) the building it puts up: there under construction, it busy till it is finished
 		if (!d->m_assemble.empty())
 		{
-			// OpenCNC (rules 4, E239 12-12, the third cycle's group 2 no. 12 ASSEMBLE_BUSY: E218-ASM's engineer half; t50e W-b = R50T-12, E3:
+			// CustomSageEngine (rules 4, E239 12-12, the third cycle's group 2 no. 12 ASSEMBLE_BUSY: E218-ASM's engineer half; t50e W-b = R50T-12, E3:
 			// 1215 at 18541 put the bunker up, TEMPORARILY_BUSY to 18691 (+150), its moves at 18566 / 18571 / 18576 kept, the last one given
 			// at 18691 by 7DA0D9; 7C6690 7C681E-7C690B, E2: frames = trunc(trunc(NewObjectAssemblyTime) x 15 x [CD8CE4]+0x1BC), 7AE860(8,
 			// now + frames) only with BusyDuringAssembly, 734FC0(ModelConditionsOnAssembly, frames) whatever, then 7BBFD0, whose 773E10 ends
@@ -1188,12 +1188,12 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 			// timed, the ability over now: finish's idle and giveCommandBack's command go into the slot (frozen), given at the deadline.
 			// STAND-INs: AssemblyTime our ms rounded up (the data's 10 s: 150, as the original's), the global taken as 1; the frozen time not
 			// saved (ra3StartFreeze's). BUILD_VARIATION_ONE (the data's condition) is no name of ours: nothing set, as before.
-			// GGC_RA3_ASSEMBLE_BUSY_OLD=1: STATE_ASSEMBLE, HELD till finished (below)
+			// CSE_RA3_ASSEMBLE_BUSY_OLD=1: STATE_ASSEMBLE, HELD till finished (below)
 			// (E256 12-14, R51-81 = R51E-67: the global is 1 in an ordinary game, E2 + E3) "the global taken as 1" is the original's: no longer a
 			// STAND-IN (the comment only)
 			if (assembleBusyOn())
 			{
-				// OpenCNC (rules 4, E256 12-14, ASSEMBLE_PLACE_OPTS: 7C6690's loop makes nothing, the rest after it all the same, E2) no room:
+				// CustomSageEngine (rules 4, E256 12-14, ASSEMBLE_PLACE_OPTS: 7C6690's loop makes nothing, the rest after it all the same, E2) no room:
 				// no building; its unit TEMPORARILY_BUSY, the condition timed, the end, as with one
 				if (ra3AssembleNoRoom)
 				{
@@ -1257,8 +1257,8 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 		// nanocores: the power plant's core reached its place at f194-197 and was the building at f199-200, which then
 		// finished its 10 s unpacking at f350; the barracks' likewise within a few frames). The transition is the new
 		// object's own (the building's unpacking, the MCV's UNPACKING fold-up for NewObjectUnpackTime).
-		// GGC_RA3_REPLACE_PACK_OLD=1: it packs for its PackTime first, as before
-		const Bool replacePackOld = GGC_LOGIC_ENV("GGC_RA3_REPLACE_PACK_OLD") && GGC_LOGIC_ENV("GGC_RA3_REPLACE_PACK_OLD")[0] == '1';
+		// CSE_RA3_REPLACE_PACK_OLD=1: it packs for its PackTime first, as before
+		const Bool replacePackOld = CSE_LOGIC_ENV("CSE_RA3_REPLACE_PACK_OLD") && CSE_LOGIC_ENV("CSE_RA3_REPLACE_PACK_OLD")[0] == '1';
 		if (self && !d->m_replaceWith.empty())
 		{
 			// Uprising ProjectileReplaceSelfSpecialAbility (0x769900): wait in STATE_PACK while airborne (thrownHoldNow),
@@ -1272,16 +1272,16 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 		}
 		if (!d->m_replaceWith.empty() && !replacePackOld)
 		{
-			// OpenCNC (rules 4, E147 12-04, RP11 (a); R46T-1: 7D9670 with +0xC9 set from the trigger on, E2; t46c E3: 977 triggered f144,
+			// CustomSageEngine (rules 4, E147 12-04, RP11 (a); R46T-1: 7D9670 with +0xC9 set from the trigger on, E2; t46c E3: 977 triggered f144,
 			// slid f145-f150, turned f151-f154, the power plant f155) not now: its stage from its next update (ra3ReplaceStage); its
-			// unit stays waiting (96 / busy: no walk). STAND-IN: a command calls it off meanwhile (callOff's rules). GGC_RA3_REPLACE_SLIDE_OLD=1:
+			// unit stays waiting (96 / busy: no walk). STAND-IN: a command calls it off meanwhile (callOff's rules). CSE_RA3_REPLACE_SLIDE_OLD=1:
 			// now, as before
 			if (replaceSlideOn())
 			{
 				m_state = STATE_REPLACE_STAGE;
 				m_stageTurning = FALSE;
-				// OpenCNC (rules 4, E218 12-08, 10'-c REPLACE_TRIGGER_BUSY; 7DB8D0 steps 1 / 3, E1) UNPACKING and the busy time on its
-				// unit: a command meanwhile kept (the MCVs' stage goes on). GGC_RA3_REPLACE_TRIGGER_BUSY_OLD=1: none
+				// CustomSageEngine (rules 4, E218 12-08, 10'-c REPLACE_TRIGGER_BUSY; 7DB8D0 steps 1 / 3, E1) UNPACKING and the busy time on its
+				// unit: a command meanwhile kept (the MCVs' stage goes on). CSE_RA3_REPLACE_TRIGGER_BUSY_OLD=1: none
 				replaceTriggerBusy(obj, d, now, TRUE);
 				if (logAbility())
 					fprintf(stderr, "[ra3ability] frame %u %s: triggered; its stage from the next frame (at %.4f %.4f facing %.4f)\n", now,
@@ -1458,9 +1458,9 @@ UpdateSleepTime RA3SpecialAbilityUpdate::updateOld()
 	}
 	if (m_state == STATE_PACK)
 	{
-		// OpenCNC (rules 4, E103 11-30, MC1-8; R42A-12: 76C540 / 758550, E1) the same for its pack: the Sickle's leap (PackTime 0)
+		// CustomSageEngine (rules 4, E103 11-30, MC1-8; R42A-12: 76C540 / 758550, E1) the same for its pack: the Sickle's leap (PackTime 0)
 		// ends after it has landed (RA3SelfProjectileUpdate::land clears THROWN_PROJECTILE), SPECIAL_WEAPON_ONE on through the
-		// flight, the command given back then. GGC_RA3_THROWN_HOLD_OLD=1: at the trigger, as before
+		// flight, the command given back then. CSE_RA3_THROWN_HOLD_OLD=1: at the trigger, as before
 		if (thrownHoldNow(obj, d))
 		{
 			m_stateEnd = (m_stateEnd > now ? m_stateEnd : now) + 1;
@@ -1490,7 +1490,7 @@ void RA3SpecialAbilityUpdate::waitForItOld()
 	if (AIUpdateInterface *ai = getObject()->getAI())
 	{
 		// (rules 4, F7: IDA round 22 B 22.4.3) in state 96 when the unit's machine has it native (order96: the power, the
-		// target; GGC_RA3_SPECIALPOWER96_OLD=1: none), else busy (S3-3)
+		// target; CSE_RA3_SPECIALPOWER96_OLD=1: none), else busy (S3-3)
 		const RA3SpecialPowerTemplate *power = getRA3SpecialAbilityUpdateModuleData()->m_specialPowerTemplate;
 		if (power == nullptr || !RA3Orders::aiDoSpecialPower(ai, RA3Orders::ORIGIN_ABILITY, power->getID(),
 			TheGameLogic->findObjectByID(m_target), CMD_FROM_AI))
@@ -1502,8 +1502,8 @@ void RA3SpecialAbilityUpdate::waitForItOld()
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialAbilityUpdate::callOffOld()
 {
-	// OpenCNC (rules 4, F-13; R37-13, E1: 7EEA40 -> 773E10(0, 1) asks nothing but isActive) a power its unit may not use now:
-	// aborted whatever MUST_FINISH / BUSY_DURING_*. GGC_RA3_SCRAMBLE96_OLD=1: callOff's rules
+	// CustomSageEngine (rules 4, F-13; R37-13, E1: 7EEA40 -> 773E10(0, 1) asks nothing but isActive) a power its unit may not use now:
+	// aborted whatever MUST_FINISH / BUSY_DURING_*. CSE_RA3_SCRAMBLE96_OLD=1: callOff's rules
 	if (m_state != STATE_IDLE && scramble96On() && ra3PowerRefused())
 		return ra3AbortOld(TRUE);
 	// (S-A1 v3, B4; R34-03, E1+E2: BUSY_DURING_UNPACK / PACK are the busy time (727930) as the unpack / pack starts, its
@@ -1532,7 +1532,7 @@ Bool RA3SpecialAbilityUpdate::ra3PowerRefused() const
 
 //-------------------------------------------------------------------------------------------------
 /** (rules 4, F-13 = S-A5b; IDA R37-13, E1: 773E10(a = 0, b = 1), sb336.c 865-997) the abort: statuses 25 / 26 / 73 / 153 (ours
-	sets 25 / 153 from the order and finish clears the four: GGC_RA3_ABILITY_ACTIVE_OLD), ClearObjectStatusOnExit (finish), only
+	sets 25 / 153 from the order and finish clears the four: CSE_RA3_ABILITY_ACTIVE_OLD), ClearObjectStatusOnExit (finish), only
 	the abort's paralysis (909: cmd 45 for ParalyzeDurationWhen-
 	Aborted), no give-back (940's RECONSTITUTE is in the done branch), not back to idle (918's cmd 5 / 0 likewise), the kept
 	command AI+0x3D0 left. Ours: finish without its idle; its walk (the approach, not 96) stopped as the machine's 96 -> 0.
@@ -1573,9 +1573,9 @@ void RA3SpecialAbilityUpdate::giveCommandBackOld()
 	if (reconstitute())
 		if (AIUpdateInterface *ai = getObject()->getAI())
 		{
-			// OpenCNC (rules 4, E47 11-24, GB-7 = T38G-2) 76D5D0 forgets the repeated-command memory (AI+0x4A4 = -1, +0x504 = 0;
+			// CustomSageEngine (rules 4, E47 11-24, GB-7 = T38G-2) 76D5D0 forgets the repeated-command memory (AI+0x4A4 = -1, +0x504 = 0;
 			// R35-03 (2), E1) as it puts 976 back: here, no longer in finish. STAND-IN: 976 != -1 taken as always (773E10 tests
-			// it); the give-back itself forgets again before its command (F-21a). GGC_RA3_FORGET_GIVEBACK_OLD=1: in finish, as before
+			// it); the give-back itself forgets again before its command (F-21a). CSE_RA3_FORGET_GIVEBACK_OLD=1: in finish, as before
 			if (forgetGiveBackOn())
 				RA3AIUpdateInterface::fromAI(ai)->ra3DupForgetB3();	// (rules 4 only: E11's review F)
 			RA3AIUpdateInterface::fromAI(ai)->ra3RestoreStoredCommand();
@@ -1626,14 +1626,14 @@ void RA3SpecialAbilityUpdate::startUnpackBusyOld( UnsignedInt now )
 //-------------------------------------------------------------------------------------------------
 /** Command & Conquer 3's option 0, CHECK_SPECIALPOWER_REQUIREMENTS_DURING_UPDATE (63556F-6355AE): each of its updates asks whether
 	its power may still have that object (5E78BF, not whether it is ready); not: aborted (6358F5: +4C(0, 1)). Asked here until it
-	triggers. (A place: 635642, not here.) GGC_CC3_MINDCONTROL_OLD=1: not asked, as before */
+	triggers. (A place: 635642, not here.) CSE_CC3_MINDCONTROL_OLD=1: not asked, as before */
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialAbilityUpdate::cc3TargetRefused() const
 {
 	if (!optBit(0) || m_target == INVALID_ID  || (m_state != STATE_APPROACH && m_state != STATE_FACE && m_state != STATE_UNPACK && m_state != STATE_PREPARE)  ||
 		!Sage::structuredGame(Sage::currentGame()))
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_MINDCONTROL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_MINDCONTROL_OLD");
 	if (old != nullptr && old[0] == '1')
 		return FALSE;
 	const Object *target = TheGameLogic->findObjectByID(m_target);
@@ -1654,7 +1654,7 @@ Bool RA3SpecialAbilityUpdate::cc3TargetRefused() const
 Bool RA3SpecialAbilityUpdate::ra3InStartRangeOld( const Coord3D &aim, Real range ) const
 {
 	const Object *obj = getObject();
-	// OpenCNC (rules 4, E147 12-04, RP11 (c)-2) where it is after this frame's step (ra3PosAfterStep). GGC_RA3_ABILITY_RANGE_POSE_OLD=1:
+	// CustomSageEngine (rules 4, E147 12-04, RP11 (c)-2) where it is after this frame's step (ra3PosAfterStep). CSE_RA3_ABILITY_RANGE_POSE_OLD=1:
 	// where it was put last
 	Coord3D at = *obj->getPosition();
 	if (rangePoseOn())
@@ -1830,10 +1830,10 @@ void RA3SpecialAbilityUpdate::ra3WalkOld( AIUpdateInterface *ai, Coord3D aim, Un
 	if (logAbility() && m_moving)
 		fprintf(stderr, "[ra3ability] frame %u %s: its target moved off its walk's goal: walks again\n", now,
 			getObject()->getTemplate()->getName().str());
-	// OpenCNC (rules 4, E208 12-08, ABILITY_APPROACH_SPOT; R47T3-2 / R47T3-4: 81F990's enter, E1) the spot it walks to: 81F800's
+	// CustomSageEngine (rules 4, E208 12-08, ABILITY_APPROACH_SPOT; R47T3-2 / R47T3-4: 81F990's enter, E1) the spot it walks to: 81F800's
 	// (ra3ApproachSpot), from where it is toward the place as it was given (before its z is put on the ground); none: the place, as
 	// before (81F990's +124 = 1, the goal as it is). Its goal for ra3TargetMoved stays the place (7FDC60 reads the machine's +56;
-	// Goal_setPoint writes +44 / +72, E1). GGC_RA3_ABILITY_APPROACH_SPOT_OLD=1: the place
+	// Goal_setPoint writes +44 / +72, E1). CSE_RA3_ABILITY_APPROACH_SPOT_OLD=1: the place
 	Coord3D spot;
 	// (623740: a glider's goes to the place itself)
 	const Bool cc3Land = getRA3SpecialAbilityUpdateModuleData()->m_switchLocomotors == RA3SpecialAbilityUpdateModuleData::SWITCH_LAND && cc3GlideLandOn();
@@ -1870,7 +1870,7 @@ Real RA3SpecialAbilityUpdate::ra3StartRangeOld() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E147 12-04, the RP11 package (a): claude_docs/rp11pkg_1204.md 2; r46_trace_result.md 2-2 / 2-5 (a); R46T-1 /
+/** CustomSageEngine (rules 4, E147 12-04, the RP11 package (a): claude_docs/rp11pkg_1204.md 2; r46_trace_result.md 2-2 / 2-5 (a); R46T-1 /
 	R46T-5: 7D9670 after 70A300 with +0xC9 set, E2; t46c 977 E3) a ReplaceSelf's stage after its trigger, a step an update:
 	1. more than REPLACE_SLIDE_NEAR (2D) from its place, with an AI and a locomotor: a straight step toward it, the locomotor's
 	   speed (777A40: Locomotor::getMaxSpeedForCondition) or what is left, its facing and z as they are (7D7BA0(obj, place,
@@ -1936,7 +1936,7 @@ UpdateSleepTime RA3SpecialAbilityUpdate::ra3ReplaceStageOld( UnsignedInt now )
 		return UPDATE_SLEEP_NONE;
 	}
 	const Real checkAngle = m_angle != INVALID_ANGLE ? m_stageNow : replaceAngle();
-	// (rules 4, E218 12-08, 10'-c: replaceNeedsRoom, GGC_RA3_REPLACE_STRUCT_GATE_OLD; 7D9670's end checks every time, its stage is a
+	// (rules 4, E218 12-08, 10'-c: replaceNeedsRoom, CSE_RA3_REPLACE_STRUCT_GATE_OLD; 7D9670's end checks every time, its stage is a
 	// STRUCTURE's only) a STRUCTURE replacement (=1: CHECK_BUILD_ASSISTANT); no room: its announcer, as before
 	if (replaceNeedsRoom(d) && !ra3StageCanPlace(checkAngle))
 	{

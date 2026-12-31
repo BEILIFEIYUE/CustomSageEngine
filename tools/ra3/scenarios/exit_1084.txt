@@ -2,12 +2,12 @@
 # original (E1: 802610 sets AI+1084, 802690 clears it; 68B140's query flags 0x3C with it, 0x3E without: 0x02, a standing
 # friend, blocks the line only without it; 7866A0 flags the path +31 with it; E3: t38m's three exit line queries b26 = 1, the
 # other ten 0). A Hammer from a Soviet war factory (1100, 1720) facing 0 to its rally point (1600, 1721), a Conscript standing
-# on the line at (1400, 1721) (its path priority below the Hammer's: 0x20 does not stop it). Ours new (GGC_RA3_EXIT_1084_OLD
+# on the line at (1400, 1721) (its path priority below the Hammer's: 0x20 does not stop it). Ours new (CSE_RA3_EXIT_1084_OLD
 # unset; e44x2c4c): the second leg's request (logic 191) is served at once, "line query 0x3C through, flagged" (requestPath's
 # ra3LineNow and computePath's query as one), the Conscript asked to give way (48); =1: the line refused (0x3E), the grid20
 # search's path (flagged: it passes a friend), the Conscript asked the same. Where the two drive is the same here (the
 # search's path is the straight one once the Conscript gives way): these lines hold what both do; which way the path came is
-# in the log (GGC_RA3_PUSH_LOG=<the Hammer's id>, 981): the smoke's extra (~/p2tools/land/diag/e44/ana/exit2_extra.py) reads it.
+# in the log (CSE_RA3_PUSH_LOG=<the Hammer's id>, 981): the smoke's extra (~/p2tools/land/diag/e44/ana/exit2_extra.py) reads it.
 # Scenario t = logic frame - 2. Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
 timebase: 15
 players: 1

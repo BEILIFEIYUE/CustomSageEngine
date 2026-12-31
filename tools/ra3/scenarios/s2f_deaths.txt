@@ -2,7 +2,7 @@
 # r32_results_C 1). Rules 4, as the original: a slow death's delays are its seconds x 15 truncated (x87 PC_24, single precision): the
 # conscript's DestructionDelay 8.5 s = 127 frames (ours before 128), the engineer's 7.5 s = 112 (113); the corpse sinks the asset's SinkRate
 # each frame (SinkRate 2.4 is stored as 0.48: the original takes off 0.48 a frame, ours before 2.4 / 15 = 0.16) from SinkDelay (7 s = 105,
-# 6 s = 90: whole frames either way). GGC_RA3_SLOWDEATH_TRUNC_OLD=1 / GGC_RA3_SLOWDEATH_SINKRATE_OLD=1: as before.
+# 6 s = 90: whole frames either way). CSE_RA3_SLOWDEATH_TRUNC_OLD=1 / CSE_RA3_SLOWDEATH_SINKRATE_OLD=1: as before.
 # The process: c1 (a conscript) and en (an Allied engineer) killed at 10; c1 here till K + 126, gone at K + 127 (=1: K + 128); en gone at
 # K + 112 (=1: K + 113); c1 15 frames into its sinking 7.2 down (=1: 2.4). K = the frame the death begins (cal).
 # Lines marked (cal): from the calibration run (e179ca2).
@@ -25,18 +25,18 @@ every 1: report c1 en
 # (207.4); c1 here till 136, gone at 137 (=1: here at 137, gone at 138); en here till 121, gone at 122 (=1: 122 / 123)
 99: expect en z > 209.9
 100: expect en z < 209.9
-115: ifr4new GGC_RA3_SLOWDEATH_SINKRATE_OLD expect en z < 203
-115: ifr4old GGC_RA3_SLOWDEATH_SINKRATE_OLD expect en z > 207
+115: ifr4new CSE_RA3_SLOWDEATH_SINKRATE_OLD expect en z < 203
+115: ifr4old CSE_RA3_SLOWDEATH_SINKRATE_OLD expect en z > 207
 121: expect en here
-122: ifr4new GGC_RA3_SLOWDEATH_TRUNC_OLD expect en gone
-122: ifr4old GGC_RA3_SLOWDEATH_TRUNC_OLD expect en here
+122: ifr4new CSE_RA3_SLOWDEATH_TRUNC_OLD expect en gone
+122: ifr4old CSE_RA3_SLOWDEATH_TRUNC_OLD expect en here
 123: expect en gone
 114: expect c1 z > 209.9
 115: expect c1 z < 209.9
-130: ifr4new GGC_RA3_SLOWDEATH_SINKRATE_OLD expect c1 z < 203
-130: ifr4old GGC_RA3_SLOWDEATH_SINKRATE_OLD expect c1 z > 207
+130: ifr4new CSE_RA3_SLOWDEATH_SINKRATE_OLD expect c1 z < 203
+130: ifr4old CSE_RA3_SLOWDEATH_SINKRATE_OLD expect c1 z > 207
 136: expect c1 here
-137: ifr4new GGC_RA3_SLOWDEATH_TRUNC_OLD expect c1 gone
-137: ifr4old GGC_RA3_SLOWDEATH_TRUNC_OLD expect c1 here
+137: ifr4new CSE_RA3_SLOWDEATH_TRUNC_OLD expect c1 gone
+137: ifr4old CSE_RA3_SLOWDEATH_TRUNC_OLD expect c1 here
 138: expect c1 gone
 160: quit

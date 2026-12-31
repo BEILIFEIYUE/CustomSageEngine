@@ -1,4 +1,4 @@
-// RA3StoreObjectsSpecialPowerOld.inl: storing as it went before (GGC_RA3_CHRONO_POWERS_OLD=1). Part of RA3StoreObjectsSpecialPower.cpp
+// RA3StoreObjectsSpecialPowerOld.inl: storing as it went before (CSE_RA3_CHRONO_POWERS_OLD=1). Part of RA3StoreObjectsSpecialPower.cpp
 
 void RA3StoreObjectsSpecialPower::doSpecialPowerAtObjectOld( Object *obj, UnsignedInt commandOptions )
 {
@@ -13,8 +13,8 @@ void RA3StoreObjectsSpecialPower::doSpecialPowerAtObjectOld( Object *obj, Unsign
 		return;
 	}
 	RA3SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
-	const Bool stage1CancelFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD"));
-	const Bool chronoSwapFxFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD"));
+	const Bool stage1CancelFix = ra3StoreChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONO_STAGE1_CANCEL_OLD"));
+	const Bool chronoSwapFxFix = ra3StoreChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONOSWAP_FX_OLD"));
 	if (chronoSwapFxFix && d->m_initiateFX)
 		SageFXList::doFXPos(d->m_initiateFX, obj->getPosition());
 	if (ra3NewWay())
@@ -37,8 +37,8 @@ void RA3StoreObjectsSpecialPower::doSpecialPowerAtLocationOld( const Coord3D *lo
 	if (!loc || getObject()->isDisabled() || !ra3ConditionsAllow(nullptr))
 		return;
 	RA3SpecialPowerModule::doSpecialPowerAtLocation(loc, angle, commandOptions);
-	const Bool stage1CancelFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD"));
-	const Bool chronoSwapFxFix = ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD"));
+	const Bool stage1CancelFix = ra3StoreChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONO_STAGE1_CANCEL_OLD"));
+	const Bool chronoSwapFxFix = ra3StoreChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONOSWAP_FX_OLD"));
 	if (chronoSwapFxFix && d->m_initiateFX)
 		SageFXList::doFXPos(d->m_initiateFX, loc);
 	if (ra3NewWay())

@@ -1,18 +1,18 @@
 # route1_b1_abilities_parity (Route 1 Batch R1-1: Abilities, Player Powers, Toggle/Statuses, SlaveWatcher, Chrono/OCL Snap & NotifyFilter)
 # Verifies all 7 Batch R1-1 IDA 1.12 retail fidelity switches in both d (ifr4new) and o (ifr4old) modes:
-#  1. GGC_RA3_ASSEMBLE_NOCLEAR_OLD (0x7C6690 -> 0x7694F0): AssembleStructureSpecialAbility does NOT call clearForConstruction
+#  1. CSE_RA3_ASSEMBLE_NOCLEAR_OLD (0x7C6690 -> 0x7694F0): AssembleStructureSpecialAbility does NOT call clearForConstruction
 #     (overlapping Hammer hm_ov stays put in d; nudged away in o).
-#  2. GGC_RA3_REPLACE_UNPACK_TRUNC_OLD (0x7D8FA0 / 0x7DB8D0): ReplaceSelfSpecialAbility truncates NewObjectUnpackTime * 15,
+#  2. CSE_RA3_REPLACE_UNPACK_TRUNC_OLD (0x7D8FA0 / 0x7DB8D0): ReplaceSelfSpecialAbility truncates NewObjectUnpackTime * 15,
 #     sets timed MODELCONDITION_UNPACKING (30 frames on packed AlliedMCV) and clears UNDER_CONSTRUCTION.
-#  3. GGC_RA3_TOGGLE_STATUS_EXACT_OLD (0x73F6E0 -> 0x740440 -> 0x773E10): non-INSTANT toggle (AlliedEngineer medical tent 1s unpack)
+#  3. CSE_RA3_TOGGLE_STATUS_EXACT_OLD (0x73F6E0 -> 0x740440 -> 0x773E10): non-INSTANT toggle (AlliedEngineer medical tent 1s unpack)
 #     sets NO_AUTO_ACQUIRE (25) + SPECIALABILITY_ACTIVE (153) during unpack and clears 25/26/73/153 on completion; instant toggle
 #     (AlliedAntiVehicleInfantry RadarLock) negative control leaves SPECIALABILITY_ACTIVE clear.
-#  4. GGC_RA3_STRAFE_DIVE_FLIGHT_OLD (0x6F6830 / 0x6F68D0 / 0x710F00 + 0x744BA0 / 0x6FAF10): AlliedSatelliteSweepShroudRevealer
+#  4. CSE_RA3_STRAFE_DIVE_FLIGHT_OLD (0x6F6830 / 0x6F68D0 / 0x710F00 + 0x744BA0 / 0x6FAF10): AlliedSatelliteSweepShroudRevealer
 #     flies surface-relative toward PreferredHeight=200 (height > 80 over water in d; < 0 on seafloor in o).
-#  5. GGC_RA3_SLAVE_WATCHER_RA3_OLD (0x7E0380 / 0x7A29D0 / 0x77C980): Hammer leech drone removes upgrade on slave death and dies
+#  5. CSE_RA3_SLAVE_WATCHER_RA3_OLD (0x7E0380 / 0x7A29D0 / 0x77C980): Hammer leech drone removes upgrade on slave death and dies
 #     when master Hammer dies (!LetSlaveLive default false in RA3 1.12).
-#  6. GGC_RA3_CHRONO_OCL_SNAP_OLD (0x6940E0 -> 0x692F00 -> 0x68E310): Surveillance Sweep two-point edge clip + 20-unit cell snap.
-#  7. GGC_RA3_NOTIFY_FILTER_EXACT_OLD (0x71C650): SovietBaseDefenseAdvanced AcceptableFriends ObjectFilter + AttackAssistResponse
+#  6. CSE_RA3_CHRONO_OCL_SNAP_OLD (0x6940E0 -> 0x692F00 -> 0x68E310): Surveillance Sweep two-point edge clip + 20-unit cell snap.
+#  7. CSE_RA3_NOTIFY_FILTER_EXACT_OLD (0x71C650): SovietBaseDefenseAdvanced AcceptableFriends ObjectFilter + AttackAssistResponse
 #     notifies nearby SovietHeavyAntiVehicleInfantry (tr) while excluding non-listed SovietAntiInfantryInfantry (cn).
 # Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
 timebase: 15
@@ -53,9 +53,9 @@ faction: Soviet Allies
 12: expect jv status GENERIC_TOGGLE_STATE
 12: expect jv nostatus SPECIALABILITY_ACTIVE
 # During ae's 1s (15-frame) unpack window: 25 NO_AUTO_ACQUIRE + 153 SPECIALABILITY_ACTIVE set in d, clear in o
-15: ifr4new GGC_RA3_TOGGLE_STATUS_EXACT_OLD expect ae status NO_AUTO_ACQUIRE
-15: ifr4new GGC_RA3_TOGGLE_STATUS_EXACT_OLD expect ae status SPECIALABILITY_ACTIVE
-15: ifr4old GGC_RA3_TOGGLE_STATUS_EXACT_OLD expect ae nostatus SPECIALABILITY_ACTIVE
+15: ifr4new CSE_RA3_TOGGLE_STATUS_EXACT_OLD expect ae status NO_AUTO_ACQUIRE
+15: ifr4new CSE_RA3_TOGGLE_STATUS_EXACT_OLD expect ae status SPECIALABILITY_ACTIVE
+15: ifr4old CSE_RA3_TOGGLE_STATUS_EXACT_OLD expect ae nostatus SPECIALABILITY_ACTIVE
 # Newly packed AlliedMCV from cy_pack: UNPACKING condition for 30 frames, UNDER_CONSTRUCTION cleared
 15: find mcv_p AlliedMCV near start 250 -250
 15: expect mcv_p condition UNPACKING
@@ -90,9 +90,9 @@ every 2: within 22 200 ev_c1 heal
 75: expect cn nostatus CHARGING_BASE_DEFENSES
 # AssembleStructure noclear check once en reaches (-150, 200) and places SovietBunker
 160: expect objects SovietBunker = 1
-160: ifr4new GGC_RA3_ASSEMBLE_NOCLEAR_OLD expect gv_ov displacement < 1.0
-160: ifr4old GGC_RA3_ASSEMBLE_NOCLEAR_OLD expect gv_ov displacement > 10.0
+160: ifr4new CSE_RA3_ASSEMBLE_NOCLEAR_OLD expect gv_ov displacement < 1.0
+160: ifr4old CSE_RA3_ASSEMBLE_NOCLEAR_OLD expect gv_ov displacement > 10.0
 # Strafe dive surface-relative flight height check over water bay at frame 196
-196: ifr4new GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height > 80.0
-196: ifr4old GGC_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height < 0.0
+196: ifr4new CSE_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height > 80.0
+196: ifr4old CSE_RA3_STRAFE_DIVE_FLIGHT_OLD expect sr height < 0.0
 215: quit

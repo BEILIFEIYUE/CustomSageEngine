@@ -64,10 +64,10 @@ RA3GiveProductionBonusSpecialPower::~RA3GiveProductionBonusSpecialPower()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_PRODUCTION_BONUS_POWER_OLD=1, and Command & Conquer 3's games: used, it gives nothing
+/// CSE_RA3_PRODUCTION_BONUS_POWER_OLD=1, and Command & Conquer 3's games: used, it gives nothing
 static Bool ownSteps()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PRODUCTION_BONUS_POWER_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_PRODUCTION_BONUS_POWER_OLD" );
 	return TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 

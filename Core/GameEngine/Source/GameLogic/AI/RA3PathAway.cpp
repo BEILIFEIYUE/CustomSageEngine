@@ -117,7 +117,7 @@ struct FarFromBoth : public RA3Pathfinder::RA3SearchEnd
 	nullptr after 500. toCorner (type 3): the map's first cell is its goal, so it goes that way first (693C20); it has to be there and,
 	when obj ignores nothing, obj has to have room on it (69F990). The path as 69A070 and 6ADDD0 (mode 0) make it.
 	(6A2350, 6B3C90, 68A720, 68F480, 6A61A0, E1) a search of type 3 has its route to that corner first, as any other of the queue (one of type 7 has none:
-	6B4CF0), keeps to it, and goes on from the path it is to make longer (ra3SetSeed). GGC_RA3_SAFE_ROUTE_OLD=1: neither, as before */
+	6B4CF0), keeps to it, and goes on from the path it is to make longer (ra3SetSeed). CSE_RA3_SAFE_ROUTE_OLD=1: neither, as before */
 //-------------------------------------------------------------------------------------------------
 Path *RA3Pathfinder::ra3SearchOut( const Object *obj, const Coord3D &from, RA3SearchEnd &end, Bool toCorner )
 {
@@ -140,7 +140,7 @@ Path *RA3Pathfinder::ra3SearchOut( const Object *obj, const Coord3D &from, RA3Se
 		return c != nullptr && (!layers || c->layer == L) ? c : nullptr;
 	};
 
-	const Bool withRoute = toCorner && ra3Search23( GGC_LOGIC_ENV("GGC_RA3_SAFE_ROUTE_OLD") );
+	const Bool withRoute = toCorner && ra3Search23( CSE_LOGIC_ENV("CSE_RA3_SAFE_ROUTE_OLD") );
 	Coord3D corner, begin = from;
 	corner.zero();
 	if (withRoute)
@@ -153,16 +153,16 @@ Path *RA3Pathfinder::ra3SearchOut( const Object *obj, const Coord3D &from, RA3Se
 	// 69F990
 	const Int gX = ra3CellOf( corner.x, odd ), gY = ra3CellOf( corner.y, odd ), gL = layers ? ra3PointLayer( corner ) : 1;
 	// (69B5E0 asks 69F990 before 696880, E1: the unit's own cell is not known yet, so one on the goal's cell is not refused.
-	// GGC_RA3_SAFE_CORNER_OLD=1: it is, as before)
+	// CSE_RA3_SAFE_CORNER_OLD=1: it is, as before)
 	std::vector<RA3RoutePt> route;
 	RA3RouteOut routeOut;
 	routeOut.ranV8 = FALSE;
 	if (withRoute && cellAt( gL, gX, gY ) != nullptr)
 		ra3RouteFor( obj, begin, corner, sX, sY, sL, gX, gY, gL, route, routeOut );
-	if (toCorner && (cellAt( gL, gX, gY ) == nullptr || (gX == sX && gY == sY && gL == sL && !ra3Search23( GGC_LOGIC_ENV("GGC_RA3_SAFE_CORNER_OLD") ))
+	if (toCorner && (cellAt( gL, gX, gY ) == nullptr || (gX == sX && gY == sY && gL == sL && !ra3Search23( CSE_LOGIC_ENV("CSE_RA3_SAFE_CORNER_OLD") ))
 		|| (ignore == INVALID_ID && !ra3CanStandAt( const_cast<Object *>( obj ), corner, FALSE ))))
 		return nullptr;
-	const Bool exact = ra3Search23( GGC_LOGIC_ENV("GGC_RA3_CORRIDOR_PREC_OLD") );
+	const Bool exact = ra3Search23( CSE_LOGIC_ENV("CSE_RA3_CORRIDOR_PREC_OLD") );
 	auto guess = [&]( Int X, Int Y, Bool hasParent, UnsignedShort parentProg, UnsignedShort &prog ) -> Int	// 693C20
 	{
 		const Int dx = abs( X - gX ), dy = abs( Y - gY );
@@ -238,7 +238,7 @@ Path *RA3Pathfinder::ra3SearchOut( const Object *obj, const Coord3D &from, RA3Se
 	UnsignedShort startProg = again ? met[first].prog : ra3RouteStart( route, beginX, beginY, beginL );
 	const Int startF = guess( beginX, beginY, before >= 0, before >= 0 ? met[before].prog : startProg, startProg );
 	// one of the old path's cells already: it stays where it is in the list, its f alone made anew; any other goes in with an f of 0, before all of those
-	// (E2, as ra3Grid20Search's: GGC_RA3_HEAP_LIVE_F_OLD)
+	// (E2, as ra3Grid20Search's: CSE_RA3_HEAP_LIVE_F_OLD)
 	if (!again)
 		put( first, before, 0, 0, FALSE, startProg );
 	met[first].f = (UnsignedShort)std::min( startF, 0xFFFF );

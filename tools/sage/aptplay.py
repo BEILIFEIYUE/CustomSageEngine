@@ -1,4 +1,4 @@
-"""aptplay.py -- OpenCNC (R7.3): plays Red Alert 3's interface screens as the engine does (GameClient/RA3Apt.cpp) and
+"""aptplay.py -- CustomSageEngine (R7.3): plays Red Alert 3's interface screens as the engine does (GameClient/RA3Apt.cpp) and
 lists what it draws, to check the engine's drawing (RA3_APT_DUMP with RA3_APT_STEP) line by line.
 
     python apt.py layout <folder> <screen>[@<frame or label>][,<screen>...] <frames> <width> <height>

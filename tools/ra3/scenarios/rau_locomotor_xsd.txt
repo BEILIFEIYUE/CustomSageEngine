@@ -60,8 +60,8 @@ timebase: 15
 
 # At frame 75: Hydrofoil at full speed rises onto hydrofoils; drone cruising near PreferredHeight=80
 75: report gr1 hf dr st_tgt gr2 st
-75: ifr4new GGC_RA3_LOCO_XSD_OLD ifr4new GGC_RAU_LOCOMOTOR_OLD expect hf height > 4.5
-75: ifr4old GGC_RA3_LOCO_XSD_OLD expect hf height < 0.5
+75: ifr4new CSE_RA3_LOCO_XSD_OLD ifr4new CSE_RAU_LOCOMOTOR_OLD expect hf height > 4.5
+75: ifr4old CSE_RA3_LOCO_XSD_OLD expect hf height < 0.5
 75: expect dr airborne
 75: expect gr2 status SHRUNK
 
@@ -71,9 +71,9 @@ timebase: 15
 77: dr attack st_tgt
 
 84: report dr st_tgt
-84: ifr4new GGC_RA3_FLY_HEIGHT_OLD ifr4new GGC_RA3_LOCO_XSD_OLD expect dr height < 85
-84: ifr4old GGC_RA3_FLY_HEIGHT_OLD ifr4new GGC_RA3_LOCO_XSD_OLD ifr4new GGC_RAU_LOCOMOTOR_OLD expect dr height > 85
-84: ifr4old GGC_RA3_LOCO_XSD_OLD expect dr height < 81
+84: ifr4new CSE_RA3_FLY_HEIGHT_OLD ifr4new CSE_RA3_LOCO_XSD_OLD expect dr height < 85
+84: ifr4old CSE_RA3_FLY_HEIGHT_OLD ifr4new CSE_RA3_LOCO_XSD_OLD ifr4new CSE_RAU_LOCOMOTOR_OLD expect dr height > 85
+84: ifr4old CSE_RA3_LOCO_XSD_OLD expect dr height < 81
 
 105: report gr1 hf dr st_tgt gr2
 

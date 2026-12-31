@@ -1,4 +1,4 @@
-# wall_mid_killed (rules 4; GGC_RA3_WALL_DEATH_OLD=1, the ifr4old lines: as before): a piece in the middle of a wall that grew between two posts dies.
+# wall_mid_killed (rules 4; CSE_RA3_WALL_DEATH_OLD=1, the ifr4old lines: as before): a piece in the middle of a wall that grew between two posts dies.
 # 1.12 (E1): WallBuilderBehavior (made by 72F193) has nothing of its own at a death; WALL_SEGMENT is given and taken only in 77DAF0, as a post is put down, and
 # the links of 6E6750 have no reader. So the pieces next to the hole stay segments. Before: a piece left with one neighbour became a post.
 # The two posts are 120 apart (allies_playtest17_parity's places), so 120 / 30 - 1 = 3 pieces between, 21.2132 a step along each axis.
@@ -23,10 +23,10 @@ faction: Allies Soviet
 108: expect h1 nocondition WALL_SEGMENT
 200: s2 kill
 205: expect s2 gone
-205: ifr4new GGC_RA3_WALL_DEATH_OLD expect s1 condition WALL_SEGMENT
-205: ifr4new GGC_RA3_WALL_DEATH_OLD expect s3 condition WALL_SEGMENT
-205: ifr4old GGC_RA3_WALL_DEATH_OLD expect s1 nocondition WALL_SEGMENT
-205: ifr4old GGC_RA3_WALL_DEATH_OLD expect s3 nocondition WALL_SEGMENT
+205: ifr4new CSE_RA3_WALL_DEATH_OLD expect s1 condition WALL_SEGMENT
+205: ifr4new CSE_RA3_WALL_DEATH_OLD expect s3 condition WALL_SEGMENT
+205: ifr4old CSE_RA3_WALL_DEATH_OLD expect s1 nocondition WALL_SEGMENT
+205: ifr4old CSE_RA3_WALL_DEATH_OLD expect s3 nocondition WALL_SEGMENT
 205: expect h1 nocondition WALL_SEGMENT
 205: expect hb nocondition WALL_SEGMENT
 206: quit

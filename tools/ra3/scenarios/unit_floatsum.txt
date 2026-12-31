@@ -1,4 +1,4 @@
-# unit_floatsum (rules 4, the production queue package 1, E90 11-29; GGC_RA3_UNIT_FLOATSUM_OLD + GGC_RA3_DOOR_TRUNC_OLD;
+# unit_floatsum (rules 4, the production queue package 1, E90 11-29; CSE_RA3_UNIT_FLOATSUM_OLD + CSE_RA3_DOOR_TRUNC_OLD;
 # claude_docs/prodq1_1129.md): T42-1 / T42-2 / T42-3 (UG-3b). As the original (t42u, E3: 7BA770 -> 6F4870 / 70F440 /
 # 6F4D00 for units as for upgrades; 70F600 the door): a unit's progress is a float summed, min(100, p + 100 / frames) each
 # update, paid as it is made min(price, ceil(f32(f32(price x p) x 0.01f))) less what is paid, done in the update it reaches
@@ -20,38 +20,38 @@ timebase: 15
 11: expect wf queue = 3
 11: expect money = 9995
 # the miner's steps (k = frame - 10)
-28: ifr4new GGC_RA3_UNIT_FLOATSUM_OLD expect money = 9915
-28: ifr4old GGC_RA3_UNIT_FLOATSUM_OLD expect money = 9916
-55: ifr4new GGC_RA3_UNIT_FLOATSUM_OLD expect money = 9790
-55: ifr4old GGC_RA3_UNIT_FLOATSUM_OLD expect money = 9789
+28: ifr4new CSE_RA3_UNIT_FLOATSUM_OLD expect money = 9915
+28: ifr4old CSE_RA3_UNIT_FLOATSUM_OLD expect money = 9916
+55: ifr4new CSE_RA3_UNIT_FLOATSUM_OLD expect money = 9790
+55: ifr4old CSE_RA3_UNIT_FLOATSUM_OLD expect money = 9789
 73: expect money = 9706
-172: ifr4new GGC_RA3_UNIT_FLOATSUM_OLD expect money = 9244
-172: ifr4old GGC_RA3_UNIT_FLOATSUM_OLD expect money = 9243
+172: ifr4new CSE_RA3_UNIT_FLOATSUM_OLD expect money = 9244
+172: ifr4old CSE_RA3_UNIT_FLOATSUM_OLD expect money = 9243
 309: expect wf making SovietMiner > 99.6
 309: expect wf making SovietMiner < 100
 310: expect money = 8600
 310: expect objects SovietMiner = 0
 # out 10 frames after it is done (before 11)
 319: expect objects SovietMiner = 0
-320: ifr4new GGC_RA3_DOOR_TRUNC_OLD expect objects SovietMiner = 1
-320: ifr4old GGC_RA3_DOOR_TRUNC_OLD expect objects SovietMiner = 0
+320: ifr4new CSE_RA3_DOOR_TRUNC_OLD expect objects SovietMiner = 1
+320: ifr4old CSE_RA3_DOOR_TRUNC_OLD expect objects SovietMiner = 0
 321: expect objects SovietMiner = 1
 # the first Hammer: 150 updates (frames 321..470): 99.9999 %, all 1000 paid, still in the queue (before: 149, 994 paid)
-470: ifr4new GGC_RA3_UNIT_FLOATSUM_OLD expect wf making SovietAntiVehicleVehicleTech1 > 99.99
-470: ifr4new GGC_RA3_UNIT_FLOATSUM_OLD expect money = 7600
-470: ifr4old GGC_RA3_UNIT_FLOATSUM_OLD expect wf making SovietAntiVehicleVehicleTech1 < 99.4
-470: ifr4old GGC_RA3_UNIT_FLOATSUM_OLD expect money = 7606
+470: ifr4new CSE_RA3_UNIT_FLOATSUM_OLD expect wf making SovietAntiVehicleVehicleTech1 > 99.99
+470: ifr4new CSE_RA3_UNIT_FLOATSUM_OLD expect money = 7600
+470: ifr4old CSE_RA3_UNIT_FLOATSUM_OLD expect wf making SovietAntiVehicleVehicleTech1 < 99.4
+470: ifr4old CSE_RA3_UNIT_FLOATSUM_OLD expect money = 7606
 471: expect money = 7600
 471: expect wf making SovietAntiVehicleVehicleTech1 >= 100
 471: expect objects SovietAntiVehicleVehicleTech1 = 0
 480: expect objects SovietAntiVehicleVehicleTech1 = 0
-481: ifr4new GGC_RA3_DOOR_TRUNC_OLD expect objects SovietAntiVehicleVehicleTech1 = 1
-481: ifr4old GGC_RA3_DOOR_TRUNC_OLD expect objects SovietAntiVehicleVehicleTech1 = 0
+481: ifr4new CSE_RA3_DOOR_TRUNC_OLD expect objects SovietAntiVehicleVehicleTech1 = 1
+481: ifr4old CSE_RA3_DOOR_TRUNC_OLD expect objects SovietAntiVehicleVehicleTech1 = 0
 482: expect objects SovietAntiVehicleVehicleTech1 = 1
 # the second: 161 later (new: 482..632 151 updates, out 642; before 483..632 150, out 643)
 641: expect objects SovietAntiVehicleVehicleTech1 = 1
-642: ifr4new GGC_RA3_DOOR_TRUNC_OLD expect objects SovietAntiVehicleVehicleTech1 = 2
-642: ifr4old GGC_RA3_DOOR_TRUNC_OLD expect objects SovietAntiVehicleVehicleTech1 = 1
+642: ifr4new CSE_RA3_DOOR_TRUNC_OLD expect objects SovietAntiVehicleVehicleTech1 = 2
+642: ifr4old CSE_RA3_DOOR_TRUNC_OLD expect objects SovietAntiVehicleVehicleTech1 = 1
 643: expect objects SovietAntiVehicleVehicleTech1 = 2
 643: expect wf queue = 0
 643: expect money = 6600

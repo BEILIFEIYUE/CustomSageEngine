@@ -1,4 +1,4 @@
-# Map: -ra3skirmish map_mp_2_feasel5. (2026-11-04) The bridges are in every Red Alert 3 game (GGC_RA3_BRIDGE_OFF=1:
+# Map: -ra3skirmish map_mp_2_feasel5. (2026-11-04) The bridges are in every Red Alert 3 game (CSE_RA3_BRIDGE_OFF=1:
 # none). (bridges, commits 4 and 5; claude_docs/test13_bridge_decode.md, five, T1, T9-T11; IDA round 19 reader B, 19.5.5)
 # Snow Plow, one Allied player, messages on. Bridge 2 (the low one: bridge_break.txt has its numbers).
 #   - An engineer may not go into its gatehouse 0 while the bridge is whole (72B150: nothing to repair; test15: the
@@ -15,8 +15,8 @@
 #     IFV crosses the bridge to the far bank. The rebuilt pieces fade in (0.45 to 1 in 20 frames: the client only) and are
 #     UNPACKING for 3 seconds. The gatehouses are at full health again, AttributeModifier_BridgeImmortalDeath off
 #     (test14's U10).
-# Switches: GGC_RA3_BRIDGE_REPAIR_OFF=1 (the gatehouse an ordinary building: the engineer captures it),
-# GGC_RA3_BRIDGE_REPAIR_GAPONLY=1 (only a missing piece needs repairing: refuted by test15 (E3: a whole bridge at 0.37
+# Switches: CSE_RA3_BRIDGE_REPAIR_OFF=1 (the gatehouse an ordinary building: the engineer captures it),
+# CSE_RA3_BRIDGE_REPAIR_GAPONLY=1 (only a missing piece needs repairing: refuted by test15 (E3: a whole bridge at 0.37
 # was repaired), experiment only; these lines hold either way),
 # plus bridge_break.txt's.
 timebase: 15

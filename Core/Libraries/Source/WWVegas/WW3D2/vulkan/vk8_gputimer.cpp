@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// vk8_gputimer.cpp -- OpenCNC (R7.8 (4)): the GPU's time of a frame and of
+// vk8_gputimer.cpp -- CustomSageEngine (R7.8 (4)): the GPU's time of a frame and of
 // parts of it, with timestamp queries; for the game's -perfReport.
 //
 // Off until VK8_GpuTimerEnable(1).  Then each frame's command buffer writes a

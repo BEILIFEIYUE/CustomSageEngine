@@ -1,4 +1,4 @@
-// RA3TeleportStoredObjectsSpecialPowerOld.inl: sending as it went before (GGC_RA3_CHRONO_POWERS_OLD=1). Part of RA3TeleportStoredObjectsSpecialPower.cpp
+// RA3TeleportStoredObjectsSpecialPowerOld.inl: sending as it went before (CSE_RA3_CHRONO_POWERS_OLD=1). Part of RA3TeleportStoredObjectsSpecialPower.cpp
 
 void RA3TeleportStoredObjectsSpecialPower::doSpecialPowerAtObjectOld( Object *obj, UnsignedInt commandOptions )
 {
@@ -8,7 +8,7 @@ void RA3TeleportStoredObjectsSpecialPower::doSpecialPowerAtObjectOld( Object *ob
 	if (d->m_filter.isSet() && !d->m_filter.matches(obj, getObject()))
 		return;
 	RA3SpecialPowerModule::doSpecialPowerAtObject(obj, commandOptions);
-	if (ra3TpChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_initiateFX)
+	if (ra3TpChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONOSWAP_FX_OLD")) && d->m_initiateFX)
 		SageFXList::doFXPos(d->m_initiateFX, obj->getPosition());
 	RA3TeleportStoredObjectsUpdate *chrono = linkedUpdate();
 	if (RA3StoreObjectsSpecialPower::ra3TimeOn() && chrono && chrono->ra3HasTeleportData())
@@ -30,7 +30,7 @@ void RA3TeleportStoredObjectsSpecialPower::doSpecialPowerAtLocationOld( const Co
 	if (!loc || getObject()->isDisabled() || !ra3ConditionsAllow(nullptr))
 		return;
 	RA3SpecialPowerModule::doSpecialPowerAtLocation(loc, angle, commandOptions);
-	if (ra3TpChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_initiateFX)
+	if (ra3TpChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONOSWAP_FX_OLD")) && d->m_initiateFX)
 		SageFXList::doFXPos(d->m_initiateFX, loc);
 	RA3TeleportStoredObjectsUpdate *chrono = linkedUpdate();
 	if (RA3StoreObjectsSpecialPower::ra3TimeOn() && chrono && chrono->ra3HasTeleportData())

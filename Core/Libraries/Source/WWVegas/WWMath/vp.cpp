@@ -44,7 +44,7 @@
 #include "WWDebug/wwdebug.h"
 #include "WWLib/cpudetect.h"
 #include <memory.h>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
 void VectorProcessorClass::Prefetch(void* /*address*/)
 {

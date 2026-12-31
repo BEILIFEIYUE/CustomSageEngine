@@ -663,13 +663,13 @@ bool draw(WorldHeightMap *map, CameraClass *camera)
 		return true;
 	RA3Render::View view;
 	makeView(camera, view);
-	// GGC_RA3_BURST=<from>,<count>[,<every>]: count of the frames drawn from the from-th on (every every-th) saved as
+	// CSE_RA3_BURST=<from>,<count>[,<every>]: count of the frames drawn from the from-th on (every every-th) saved as
 	// VK8_DUMP_DIR\burst_<n>_<ms>.jpg (<ms>: the effects' time), to see how the clouds and the waves move from frame to frame
 	static int burstFrom = -1, burstCount = 0, burstEvery = 1, drawn = 0;
 	if (burstFrom < 0)
 	{
 		burstFrom = 0;
-		if (const char *e = getenv("GGC_RA3_BURST"))
+		if (const char *e = getenv("CSE_RA3_BURST"))
 			if (sscanf(e, "%d,%d,%d", &burstFrom, &burstCount, &burstEvery) < 2)
 				burstCount = 0;
 		if (burstEvery < 1)
@@ -710,7 +710,7 @@ void pointLightsOf(RA3Render::EffectDraw &fx, const Chunk &c)
 /// (V4, step 3) the scorch marks (TerrainScorch): each a grid over the ground around it (its height and normal looked up
 /// at every vertex, as the original's terrain-hugging decal), drawn with Terrain.fx technique Scorch (VS_TerrainScorch:
 /// position, packed normal, colour, UV * 30000, packed tangent and binormal; blended over the ground with a depth bias)
-/// and EXScorch01 (16 marks, 4 x 4) with its normal map. GGC_RA3_SCORCH=0: none
+/// and EXScorch01 (16 marks, 4 x 4) with its normal map. CSE_RA3_SCORCH=0: none
 struct ScorchVertex
 {
 	float position[4];
@@ -724,10 +724,10 @@ struct ScorchVertex
 #include "RA3TerrainRenderOld.inl"
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_SCORCH_MARKS_OLD=1 (and Command & Conquer 3, Kane's Wrath): a scorch mark at any height but none over water, never turned, on a grid of its own, the oldest first
+/// CSE_RA3_SCORCH_MARKS_OLD=1 (and Command & Conquer 3, Kane's Wrath): a scorch mark at any height but none over water, never turned, on a grid of its own, the oldest first
 static bool scorchMarksOn()
 {
-	static const bool old = getenv("GGC_RA3_SCORCH_MARKS_OLD") && getenv("GGC_RA3_SCORCH_MARKS_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_SCORCH_MARKS_OLD") && getenv("CSE_RA3_SCORCH_MARKS_OLD")[0] == '1';
 	return !old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
@@ -795,7 +795,7 @@ void scorchGrids(WorldHeightMap *map, std::vector<ScorchVertex> &vertices, std::
 
 void drawScorches(const RA3Render::View &view)
 {
-	static const bool on = !getenv("GGC_RA3_SCORCH") || getenv("GGC_RA3_SCORCH")[0] != '0';
+	static const bool on = !getenv("CSE_RA3_SCORCH") || getenv("CSE_RA3_SCORCH")[0] != '0';
 	if (!on || g.scorches.empty() || !TheTerrainLogic)
 		return;
 	if (!g.scorchLooked)
@@ -856,7 +856,7 @@ struct DecalVertex
 /// (V4, step 3) the decals (DynamicDecal), each a grid lying on the ground, Decal.fx technique Alpha or Add
 void drawDecals(const RA3Render::View &view)
 {
-	static const bool on = !getenv("GGC_RA3_DECALS") || getenv("GGC_RA3_DECALS")[0] != '0';
+	static const bool on = !getenv("CSE_RA3_DECALS") || getenv("CSE_RA3_DECALS")[0] != '0';
 	if (!on || g.decals.empty() || !TheTerrainLogic)
 		return;
 	const float now = decalSeconds();
@@ -1034,8 +1034,8 @@ void drawUnderwater(const RA3Render::View &view, unsigned long long depthLut, un
 	};
 	static bool logged = false;
 	unsigned drawn = 0;
-	// (GGC_RA3_WATERDBG: 1 no tint, 2 no caustics: for comparing pictures)
-	static const int dbg = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
+	// (CSE_RA3_WATERDBG: 1 no tint, 2 no caustics: for comparing pictures)
+	static const int dbg = getenv("CSE_RA3_WATERDBG") ? atoi(getenv("CSE_RA3_WATERDBG")) : 0;
 	for (const char *technique : {"Tint", "Caustics"})
 	{
 		if ((dbg & 1) && technique[0] == 'T')
@@ -1043,7 +1043,7 @@ void drawUnderwater(const RA3Render::View &view, unsigned long long depthLut, un
 		if ((dbg & 2) && technique[0] == 'C')
 			continue;
 		RA3Render::EffectDraw fx;
-		if (!fx.begin("OpenCNCUnderwater", technique, view, true))
+		if (!fx.begin("CustomSageEngineUnderwater", technique, view, true))
 		{
 			if (!logged)
 				fprintf(stderr, "[ra3terrain] underwater: no technique %s\n", technique);
@@ -1144,8 +1144,8 @@ void addScorch(float x, float y, float radius, int type, float turn)
 	s.type = type;
 	s.turn = turn;
 	g.scorches.push_back(s);
-	// GGC_RA3_SCORCH_TEST=1: with the first one, the 16 marks in a row east of it, 60 apart (types 1..16, radius 25)
-	static bool test = getenv("GGC_RA3_SCORCH_TEST") != nullptr;
+	// CSE_RA3_SCORCH_TEST=1: with the first one, the 16 marks in a row east of it, 60 apart (types 1..16, radius 25)
+	static bool test = getenv("CSE_RA3_SCORCH_TEST") != nullptr;
 	if (test)
 	{
 		test = false;
@@ -1205,8 +1205,8 @@ void addDecal(float x, float y, const DecalSpec &d)
 	const Sage::Asset *t = SageAssetManager::findAny("Texture", d.texture);
 	decal.texture = t ? RA3Render::assetTexture(t) : 0;
 	decal.start = decalSeconds() + d.delay;
-	// GGC_RA3_TEXTURE_DUMP=<folder>: the decal's texture written there as .dds (to look at it)
-	if (const char *dir = getenv("GGC_RA3_TEXTURE_DUMP"))
+	// CSE_RA3_TEXTURE_DUMP=<folder>: the decal's texture written there as .dds (to look at it)
+	if (const char *dir = getenv("CSE_RA3_TEXTURE_DUMP"))
 	{
 		const uint8_t *dds = nullptr;
 		uint32_t bytes = 0;

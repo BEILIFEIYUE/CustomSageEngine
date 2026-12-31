@@ -40,7 +40,7 @@ public:
 		CC3_AI_REBUILD_CORE_OPTIONS = TERRAIN_RESTRICTIONS | NO_OBJECT_OVERLAP,
 	};
 
-	/// Active iff Sage::tiberiumGame() (CC3 & KW) and GGC_CC3_BUILD_PLACEMENT_OLD != 1.
+	/// Active iff Sage::tiberiumGame() (CC3 & KW) and CSE_CC3_BUILD_PLACEMENT_OLD != 1.
 	static Bool freePlacementOn();
 
 	/// CC3 1.9 0x7DDE79 -> 0x7DDDB1: whether live object `projector` projects a DecalCloud buildability circle

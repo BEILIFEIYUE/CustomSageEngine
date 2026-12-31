@@ -436,7 +436,7 @@ void Win32Mouse::initCursorResources()
 //-------------------------------------------------------------------------------------------------
 void Win32Mouse::setCursor( MouseCursor cursor )
 {
-	// OpenCNC (R10.2): the interface's command mode shows its own cursor
+	// CustomSageEngine (R10.2): the interface's command mode shows its own cursor
 	if (getCursorOverride() != INVALID_MOUSE_CURSOR && cursor != NONE)
 		cursor = getCursorOverride();
 
@@ -462,8 +462,8 @@ void Win32Mouse::setCursor( MouseCursor cursor )
 		SetCursor(hcur);
 	}
 
-	// OpenCNC (R10.1): GGC_CURSOR_LOG=1: each change of the cursor, and whether Windows shows ours
-	static const Bool s_log = getenv("GGC_CURSOR_LOG") != nullptr;
+	// CustomSageEngine (R10.1): CSE_CURSOR_LOG=1: each change of the cursor, and whether Windows shows ours
+	static const Bool s_log = getenv("CSE_CURSOR_LOG") != nullptr;
 	if (s_log && cursor != m_currentWin32Cursor)
 		fprintf(stderr, "[cursor] %d %s (%s)\n", (Int)cursor, m_cursorInfo[cursor].textureName.str(),
 		        cursor == NONE || !m_visible ? "hidden"

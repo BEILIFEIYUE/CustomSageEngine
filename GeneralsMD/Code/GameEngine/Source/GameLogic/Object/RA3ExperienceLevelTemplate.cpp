@@ -151,8 +151,8 @@ Bool RA3ExperienceLevelTemplate::initFromAsset(const Sage::Asset &asset, SageAss
 	m_experienceAwardOwnGuysDie = t.getInt("ExperienceAwardOwnGuysDie", 0);
 
 	// (the data's own layout, which 4DB0B0 reads) a list, each with its FxList; the data gives one, on no bone.
-	// GGC_RA3_LEVELUP_DATA_OLD=1: its count is taken for the effect, and every level flashes, in black
-	const Bool asData = RA3ObjectExtension::isNew(getenv("GGC_RA3_LEVELUP_DATA_OLD"));
+	// CSE_RA3_LEVELUP_DATA_OLD=1: its count is taken for the effect, and every level flashes, in black
+	const Bool asData = RA3ObjectExtension::isNew(getenv("CSE_RA3_LEVELUP_DATA_OLD"));
 	if (asData)
 	{
 		m_levelUpFX = 0u;

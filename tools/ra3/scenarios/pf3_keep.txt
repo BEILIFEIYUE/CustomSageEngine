@@ -1,11 +1,11 @@
-# pf3_keep (rules 4; E49 11-27, the pathfinding small package: GGC_RA3_EXTEND_NONE_KEEP_OLD; claude_docs/pf3_1127.md).
+# pf3_keep (rules 4; E49 11-27, the pathfinding small package: CSE_RA3_EXTEND_NONE_KEEP_OLD; claude_docs/pf3_1127.md).
 # Map: -ra3skirmish map_mp_2_feasel5 (Snow Plow). bridge_underdeck's dg alone: a dog in the water right under bridge 1's deck
 # (970, 3490) ordered to the south end (965, 3317: the end cap over the bank, deck and bank both 280; the scenario's direct
-# mode at the deck's height, GGC_RA3_SCN_DECKZ_OLD unset; the goal's cell (970, 3310) on the bridge's layer).
+# mode at the deck's height, CSE_RA3_SCN_DECKZ_OLD unset; the goal's cell (970, 3310) on the bridge's layer).
 # The original (t22e, E3; claude_docs/r39_result_A_p2.md section 6): dogs in the water under the deck ordered onto it swim
 # away south-west, their extends at the cap with no best cell keep the path in hand (11 frames running for dog A), find one
 # again, leave the water by the south ramp and stop on the deck at the clicked cell's centre. This case itself: no recording.
-# Ours (e49pf3bc, E3): new (GGC_RA3_EXTEND_NONE_KEEP_OLD unset): extends with no best cell at f82 / f83 keep the path; out of
+# Ours (e49pf3bc, E3): new (CSE_RA3_EXTEND_NONE_KEEP_OLD unset): extends with no best cell at f82 / f83 keep the path; out of
 # the water at the south ramp by t=300, on the deck at (970, 3310, 280), still, by t=400 (the times ours). Before (=1, the
 # HEAD): the closest path in place of the extend's: it stops in the water at (737.2, 3370.5, 198) by t=150 (R37-06's stop).
 timebase: 15
@@ -24,12 +24,12 @@ players: 1
 200: expect dg z < 270
 300: report dg
 400: report dg
-400: ifr4new GGC_RA3_EXTEND_NONE_KEEP_OLD expect dg layer bridge
-400: ifr4new GGC_RA3_EXTEND_NONE_KEEP_OLD expect dg z > 270
-400: ifr4new GGC_RA3_EXTEND_NONE_KEEP_OLD expect dg distance at 970 3310 < 10
-400: ifr4old GGC_RA3_EXTEND_NONE_KEEP_OLD expect dg water
-400: ifr4old GGC_RA3_EXTEND_NONE_KEEP_OLD expect dg z < 215
-400: ifr4old GGC_RA3_EXTEND_NONE_KEEP_OLD expect dg distance at 737.2 3370.5 < 3
+400: ifr4new CSE_RA3_EXTEND_NONE_KEEP_OLD expect dg layer bridge
+400: ifr4new CSE_RA3_EXTEND_NONE_KEEP_OLD expect dg z > 270
+400: ifr4new CSE_RA3_EXTEND_NONE_KEEP_OLD expect dg distance at 970 3310 < 10
+400: ifr4old CSE_RA3_EXTEND_NONE_KEEP_OLD expect dg water
+400: ifr4old CSE_RA3_EXTEND_NONE_KEEP_OLD expect dg z < 215
+400: ifr4old CSE_RA3_EXTEND_NONE_KEEP_OLD expect dg distance at 737.2 3370.5 < 3
 400: expect dg still
 400: measure dg report
 401: quit

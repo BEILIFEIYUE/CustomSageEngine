@@ -1,4 +1,4 @@
--- tests/game/battle.lua -- OpenCNC (R7.8 (4)): the in-game interface during the frame rate's test
+-- tests/game/battle.lua -- CustomSageEngine (R7.8 (4)): the in-game interface during the frame rate's test
 -- (tools/ra3/scenarios/battle12.txt, windowed): the interface shown as in a game (hud/tactical.lua: the command bar, the
 -- radar, the power meter, the selection panel), the local player's tanks selected with a box (the view goes to them
 -- for it, then back to the middle; the selection panel shows them), so that its drawing is measured with the rest.

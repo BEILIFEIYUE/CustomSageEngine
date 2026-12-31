@@ -537,7 +537,7 @@ void ActiveBody::attemptDamage( DamageInfo *damageInfo )
 
 		if (!alreadyHandled)
 		{
-			// do the damage simplistic damage subtraction ((OpenCNC, multi-game 1.3.15) less what a shield takes first:
+			// do the damage simplistic damage subtraction ((CustomSageEngine, multi-game 1.3.15) less what a shield takes first:
 			// absorbDamage, which leaves it as it is but in CC3ShieldBody)
 			internalChangeHealth( -absorbDamage( damageInfo, amount ) );
 		}

@@ -47,13 +47,13 @@ namespace
 {
 Bool ra3PlayerStoreOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_BOMBARD_PLAYER_STORE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_BOMBARD_PLAYER_STORE_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Bool ra3StoreConsumeOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_STORE_CONSUME_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_STORE_CONSUME_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
@@ -127,14 +127,14 @@ void RA3ReplaceDrawModuleBehavior::applyOnBirth( Object *obj )
 	if (p == nullptr || RA3Player::of(p)->ra3StoreCount() == 0)
 		return;
 	const AsciiString name = RA3Player::of(p)->ra3StorePop();
-	const char *orbOld = GGC_LOGIC_ENV("GGC_RA3_ORBITAL_STORE_MODEL_OLD");
+	const char *orbOld = CSE_LOGIC_ENV("CSE_RA3_ORBITAL_STORE_MODEL_OLD");
 	if (name.isNotEmpty() && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(orbOld != nullptr && orbOld[0] == '1'))
 	{
 		if (Drawable *dr = obj->getDrawable())
 			RA3DrawableExtension::setStoreReplacementTemplate(dr, name);
 	}
-	if (getenv("GGC_RA3_DRAW_ENTER_LOG") != nullptr && getenv("GGC_RA3_DRAW_ENTER_LOG")[0] == '1')
+	if (getenv("CSE_RA3_DRAW_ENTER_LOG") != nullptr && getenv("CSE_RA3_DRAW_ENTER_LOG")[0] == '1')
 		fprintf(stderr, "[drawenter] f%u %u %s: born, store of player %d gives %s (%u left)\n",
 			TheGameLogic->getFrame(), (unsigned)obj->getID(), obj->getTemplate()->getName().str(),
 			(int)p->getPlayerIndex(), name.str(), RA3Player::of(p)->ra3StoreCount());

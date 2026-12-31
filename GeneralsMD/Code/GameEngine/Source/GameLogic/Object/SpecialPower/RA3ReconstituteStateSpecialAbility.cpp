@@ -46,29 +46,29 @@ namespace
 {
 Bool ra3ReconstituteRestoreOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIMEBELT_RESTORE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TIMEBELT_RESTORE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
-/// GGC_RA3_TIMEBELT_LAND_OLD=1: the ground's height alone, and it lives wherever it comes back to, as before
+/// CSE_RA3_TIMEBELT_LAND_OLD=1: the ground's height alone, and it lives wherever it comes back to, as before
 Bool ra3BeltLandsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIMEBELT_LAND_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TIMEBELT_LAND_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
 /// (7D42E0, 866350, 85B3A0 E1) not onto the stored place itself but the nearest free one, within 1000 of it, under water too: one logic
-/// draw, the search's first angle. Nothing is searched for when it has not moved. GGC_RA3_TIMEBELT_SPOT_OLD=1: the stored place, as before
-/// GGC_RA3_TIMEBELT_STATE_OLD=1: it keeps its statuses, its layer is worked out from the place, as before
+/// draw, the search's first angle. Nothing is searched for when it has not moved. CSE_RA3_TIMEBELT_SPOT_OLD=1: the stored place, as before
+/// CSE_RA3_TIMEBELT_STATE_OLD=1: it keeps its statuses, its layer is worked out from the place, as before
 Bool ra3BeltStateOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIMEBELT_STATE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TIMEBELT_STATE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
 Coord3D ra3PlaceToReturnTo( const Object *obj, const Coord3D &stored, Int storedLayer, Bool *cannotStand )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIMEBELT_SPOT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TIMEBELT_SPOT_OLD");
 	const Coord3D *now = obj->getPosition();
 	if ((old != nullptr && old[0] == '1') || (stored.x == now->x && stored.y == now->y && stored.z == now->z))
 		return stored;
@@ -170,10 +170,10 @@ void RA3ReconstituteStateSpecialAbility::trigger()
 			if( !RA3Pathfinder::get()->ra3PointTakes( obj, place, (Int)obj->getLayer(), ai->getIgnoredObstacleID() ) )	// (69BB70 E1)
 				obj->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
 		place.z = TheTerrainLogic->getLayerHeight( place.x, place.y, obj->getLayer() );
-		// (85B9D0) off the bridges the sea's surface where it is higher. GGC_RA3_RETURN_WATER_OLD=1: the ground under it
+		// (85B9D0) off the bridges the sea's surface where it is higher. CSE_RA3_RETURN_WATER_OLD=1: the ground under it
 		Real sea = 0.0f;
 		const Bool water = TheTerrainLogic->isUnderwater( place.x, place.y, &sea );
-		if( water && sea > place.z && obj->getLayer() <= LAYER_GROUND && RA3PhysicsBehavior::ra3Own( GGC_LOGIC_ENV("GGC_RA3_RETURN_WATER_OLD") ) )
+		if( water && sea > place.z && obj->getLayer() <= LAYER_GROUND && RA3PhysicsBehavior::ra3Own( CSE_LOGIC_ENV("CSE_RA3_RETURN_WATER_OLD") ) )
 			place.z = sea;
 		if( then.pos.z > place.z && !water )
 		{
@@ -182,8 +182,8 @@ void RA3ReconstituteStateSpecialAbility::trigger()
 		}
 		else
 		{
-			// (7D45C2-7D45DB, E2) higher than where it was then, not than the ground there. GGC_RA3_RETURN_FALL_OLD=1: than the ground
-			const Bool old = !RA3PhysicsBehavior::ra3Own( GGC_LOGIC_ENV("GGC_RA3_RETURN_FALL_OLD") );
+			// (7D45C2-7D45DB, E2) higher than where it was then, not than the ground there. CSE_RA3_RETURN_FALL_OLD=1: than the ground
+			const Bool old = !RA3PhysicsBehavior::ra3Own( CSE_LOGIC_ENV("CSE_RA3_RETURN_FALL_OLD") );
 			falls = !water && now->z - ( old ? place.z : then.pos.z ) > 5.0f;
 		}
 	}

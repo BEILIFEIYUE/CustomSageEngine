@@ -55,7 +55,7 @@ public:
 
 //-------------------------------------------------------------------------------------------------
 /** (7123A0, C1F9C4, E2) an update and an upgrade in one: the upgrade only sets it going (6DBB00), its update makes the object once the Delay is over, the frame
-	* after at the soonest (78AA80). GGC_RA3_CREATION_UPDATE_OLD=1: it has no update, the upgrade makes it at once */
+	* after at the soonest (78AA80). CSE_RA3_CREATION_UPDATE_OLD=1: it has no update, the upgrade makes it at once */
 class RA3ObjectCreationUpgrade : public UpdateModule,
                                  public RA3UpgradeMux,
                                  public RA3UpgradeUndoInterface

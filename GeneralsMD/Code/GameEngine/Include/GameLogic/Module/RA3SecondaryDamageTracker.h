@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3SecondaryDamageTracker.h -- OpenCNC (Red Alert 3, R5.10): Red Alert 3's SecondaryDamageTracker, the cold the
+// RA3SecondaryDamageTracker.h -- CustomSageEngine (Red Alert 3, R5.10): Red Alert 3's SecondaryDamageTracker, the cold the
 // Cryocopter's beam and the Cryo satellite put into an object (a weapon's SecondaryDamageNugget: the SecondaryDamage
 // effect, WeaponEffect.h). What comes in adds up (up to MaxDamageClamp times the full health) and goes down by
 // DissipateAmount every UpdateDuration. Each Effect is a part of the full health: with that much or more the object
@@ -28,7 +28,7 @@
 // statuses: UNDER_IRON_CURTAIN).
 // (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0, E1 + E2) An Effect may also say CANCEL (OnEnterCancelSpecialAbilities:
 // entering it, the object's abilities unpacking .. packing up are called off) and DIE (Options DIE_ON_ENTER: entering it, the object dies,
-// UNRESISTABLE, SHATTERED: the Burst drone, the point-defence drone). GGC_RA3_SDT_ENTER_OLD=1: neither
+// UNRESISTABLE, SHATTERED: the Burst drone, the point-defence drone). CSE_RA3_SDT_ENTER_OLD=1: neither
 //
 //   Behavior = RA3SecondaryDamageTracker ModuleTag_RA3SecondaryDamage
 //     UpdateDuration = 1000
@@ -92,7 +92,7 @@ public:
 	/// made, one going on counted up to this frame; 0 without a tracker (JetAIUpdate's reload on the pad leaves them out)
 	static UnsignedInt frozenFrames(const Object *obj);
 	static Bool isFrozen(const Object *obj);	///< a DISABLE effect of its own is on now
-	/// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: R50-21 = R50D-19, E2) rules 4 and GGC_RA3_COLD_LEECH_OLD not 1
+	/// CustomSageEngine (rules 4, E238 12-12, L5b COLD_LEECH: R50-21 = R50D-19, E2) rules 4 and CSE_RA3_COLD_LEECH_OLD not 1
 	static Bool ra3ColdLeechOn();
 	/// (E238, COLD_LEECH) the parent's leech drone (its tracker's +0x34): set as a LEECH drone picks it (7981CB), INVALID_ID as any LEECH
 	/// drone leaves it (76F84E); nothing without a tracker or with the switch at 1

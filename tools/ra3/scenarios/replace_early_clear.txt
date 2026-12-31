@@ -6,7 +6,7 @@
 # stock data writes none) of it, once an order, the unit itself left out, turned as the unit then faces (B-2: east here, the
 # order's angle 90); then again as the building is made there. The conscript is told off when the core is still about 120 away
 # (about f72), long before the core gets there (in range about f94; then its slide, its turn from east to 90 in 4 frames: the
-# power plant about f105); GGC_RA3_REPLACE_EARLY_CLEAR_OLD=1 (the HEAD's): only then.
+# power plant about f105); CSE_RA3_REPLACE_EARLY_CLEAR_OLD=1 (the HEAD's): only then.
 #   (cal e147rp1: the core within 120 at f80 (116.9, 3D; turned 0.077 rad = its facing), the conscript told off then.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as deploy.txt); without
 #   graphics: -headless -noFPSLimit.
@@ -22,8 +22,8 @@ faction: Allies Soviet
 every 5: report eg gi
 # the early clearing: the conscript told off when the core is 120 from the place (not the core itself)
 60: expect gi moved < 2
-90: ifr4new GGC_RA3_REPLACE_EARLY_CLEAR_OLD expect gi moved > 8
-90: ifr4old GGC_RA3_REPLACE_EARLY_CLEAR_OLD expect gi moved < 2
+90: ifr4new CSE_RA3_REPLACE_EARLY_CLEAR_OLD expect gi moved > 8
+90: ifr4old CSE_RA3_REPLACE_EARLY_CLEAR_OLD expect gi moved < 2
 90: expect eg here
 90: expect eg distance near start 100 150 < 120
 # the power plant there in the end either way, the conscript off its footprint

@@ -51,10 +51,10 @@ void RA3BuildingBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_NIGHT_WINDOWS_OLD=1: a building's windows are left as its model has them, as before
+/// CSE_RA3_NIGHT_WINDOWS_OLD=1: a building's windows are left as its model has them, as before
 static Bool windowsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_NIGHT_WINDOWS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_NIGHT_WINDOWS_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 

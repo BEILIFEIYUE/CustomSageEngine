@@ -39,7 +39,7 @@ public:
 	static RA3Path *of( Path *path ) { return static_cast<RA3Path *>( path ); }
 	static const RA3Path *of( const Path *path ) { return static_cast<const RA3Path *>( path ); }
 
-	/// OpenCNC (rules 4, the four-switch package B; r32 B R32-06, E1 + E2) Red Alert 3's cursor on the path (+0x24 the node,
+	/// CustomSageEngine (rules 4, the four-switch package B; r32 B R32-06, E1 + E2) Red Alert 3's cursor on the path (+0x24 the node,
 	/// +0x28 its t), moved on by 69D770 only (each move step: AIUpdateInterface::ra3PathStepped); a new path: none (the head),
 	/// t 0. Saved (version 3)
 	PathNode *ra3CursorNode() { return m_ra3Cursor != nullptr ? m_ra3Cursor : m_path; }
@@ -72,7 +72,7 @@ public:
 	/// (its request's +56, E1: 6B4830 copies the request, 6B1F50 reads it) the lines tested for it look at moving friends too
 	Bool ra3LineMoving() const { return m_ra3LineMoving; }
 	void ra3SetLineMoving( Bool moving ) { m_ra3LineMoving = moving; }
-	/// OpenCNC (rules 4, P-D PF-04; RA3Pathfinder::ra3Ring2CurveOn, GGC_RA3_RING2_CURVE_OLD) 6AD3A0 (goal20.c) builds the curve in
+	/// CustomSageEngine (rules 4, P-D PF-04; RA3Pathfinder::ra3Ring2CurveOn, CSE_RA3_RING2_CURVE_OLD) 6AD3A0 (goal20.c) builds the curve in
 	/// the path itself: the nodes before it become the +0x40 / +0x44 copy (698B70 along +0; here the nodes themselves, their
 	/// links kept: the seed cursor's and the seeds' raw chain), the path's chain the curve's points (698A40 / 6967B0: +0 and
 	/// +8 linear, +28 = canOpt), the cursor the head, ring 2's state anew. out: the nodes made, in order. Again on a curved
@@ -101,7 +101,7 @@ protected:
 
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3Path, "RA3Path" );
 
-	PathNode*								m_ra3Cursor;					///< OpenCNC (B) +0x24 (nullptr: the head)
+	PathNode*								m_ra3Cursor;					///< CustomSageEngine (B) +0x24 (nullptr: the head)
 	Real										m_ra3CursorT;					///< +0x28
 	Bool										m_ra3Ring2Done;				///< +0x1E
 	PathNode*								m_ra3Ring2From;

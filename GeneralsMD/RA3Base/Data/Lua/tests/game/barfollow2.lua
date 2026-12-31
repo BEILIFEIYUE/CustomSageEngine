@@ -1,8 +1,8 @@
--- tests/game/barfollow2.lua -- OpenCNC (E262 12-14: the tester's report 1): the build bar follows a selected construction yard to
+-- tests/game/barfollow2.lua -- CustomSageEngine (E262 12-14: the tester's report 1): the build bar follows a selected construction yard to
 -- the main structures page whatever its command set begins with, as tools/ra3/scenarios/barfollow2.txt sets it up (the player's
 -- Allied yard; a Soviet yard sy, a Japanese yard jy, a Soviet crane sc, all the player's). Each is selected with the real mouse
 -- (ui.input.win32, as tests/game/barfollow.lua; windowed), the infantry page shown before each click:
---   1. the Soviet yard: the main structures page (o, GGC_RA3_BAR_FOLLOW_MAIN_OLD=1: the other structures', its wall first);
+--   1. the Soviet yard: the main structures page (o, CSE_RA3_BAR_FOLLOW_MAIN_OLD=1: the other structures', its wall first);
 --   2. the Japanese yard: the same;
 --   3. the Soviet crane: the same (STAND-IN: the original's E0);
 --   4. the Allied yard: the main structures page (d and o).

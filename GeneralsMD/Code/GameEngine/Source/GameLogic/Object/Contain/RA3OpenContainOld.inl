@@ -16,8 +16,8 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3OpenContainOld.inl -- the end of RA3OpenContain.cpp: its functions as they were before their switches (GGC_RA3_CONTAIN_STEPS_OLD,
-// GGC_RA3_CONTAIN_WHO_OLD, GGC_RA3_CONTAIN_TOUCH_OLD, GGC_RA3_CONTAIN_DEATH_OLD, GGC_RA3_CONTAIN_DOOR_OLD, GGC_RA3_PASSENGER_SEATS_OLD).
+// RA3OpenContainOld.inl -- the end of RA3OpenContain.cpp: its functions as they were before their switches (CSE_RA3_CONTAIN_STEPS_OLD,
+// CSE_RA3_CONTAIN_WHO_OLD, CSE_RA3_CONTAIN_TOUCH_OLD, CSE_RA3_CONTAIN_DEATH_OLD, CSE_RA3_CONTAIN_DOOR_OLD, CSE_RA3_PASSENGER_SEATS_OLD).
 // Red Alert 3 and Uprising come here with a switch only. Command & Conquer 3 and Kane's Wrath, whose containers are built on this class and
 // were not read in 1.9, still come here always: to be moved to CC3's classes when these go.
 
@@ -197,7 +197,7 @@ void RA3OpenContain::passengersChangedOld( Object *rider, Bool entered )
 
 void RA3OpenContain::onCollideOld( Object *other )
 {
-	const char *contestOld = GGC_LOGIC_ENV( "GGC_RA3_CONTEST_GARRISON_OLD" );
+	const char *contestOld = CSE_LOGIC_ENV( "CSE_RA3_CONTEST_GARRISON_OLD" );
 	const Bool ra3StealthEvictOnly = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( contestOld && contestOld[0] == '1' );
 	for ( ContainedItemsList::iterator it = m_containList.begin(); it != m_containList.end(); )
 	{
@@ -223,8 +223,8 @@ void RA3OpenContain::onCollideOld( Object *other )
 	if ( !isValidContainerFor( other, TRUE ) )
 		return;
 
-	const Bool heliBoardOld = ( GGC_LOGIC_ENV( "GGC_RA3_TWINBLADE_TRANSPORT_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_TWINBLADE_TRANSPORT_OLD" )[0] == '1' ) ||
-		( GGC_LOGIC_ENV( "GGC_RA3_HELI_TRANSPORT_BOARD_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_HELI_TRANSPORT_BOARD_OLD" )[0] == '1' );
+	const Bool heliBoardOld = ( CSE_LOGIC_ENV( "CSE_RA3_TWINBLADE_TRANSPORT_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_TWINBLADE_TRANSPORT_OLD" )[0] == '1' ) ||
+		( CSE_LOGIC_ENV( "CSE_RA3_HELI_TRANSPORT_BOARD_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_HELI_TRANSPORT_BOARD_OLD" )[0] == '1' );
 	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
 	if ( !heliBoardOld && !takesWhileFlying() && !RA3JetAIUpdate::ra3TakesBoarders( getObject() ) && RA3Pathfinder::ra3Rules4Game() && getObject()->isKindOf( KINDOF_AIRCRAFT ) &&
 		!( parked >= 0 && RA3WeaponStatuses::isOn( getObject(), parked ) ) &&
@@ -304,7 +304,7 @@ static Bool ra3GarrisonParkedBarsForContain( const Object *us )
 {
 	if ( !RA3GameObjectTemplate::of(us->getTemplate()).hasKindOfExtra( RA3GameObjectTemplate::RA3_KIND_AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED ) )
 		return FALSE;
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_GARRISON_PARKED_OLD" );
+	const char *v = CSE_LOGIC_ENV( "CSE_RA3_GARRISON_PARKED_OLD" );
 	if ( !RA3Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
 		return FALSE;
 	static const Int parked = RA3WeaponStatuses::statusIndex( "PARKED_AT_AIRFIELD" );
@@ -315,7 +315,7 @@ Bool RA3OpenContain::isSlingRider( const Object *obj ) const
 {
 	if ( obj == nullptr || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TWINBLADE_VEHICLE_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_TWINBLADE_VEHICLE_OLD" );
 	if ( old != nullptr && old[0] == '1' )
 		return FALSE;
 	const RA3OpenContainModuleData *modData = getRA3OpenContainModuleData();
@@ -327,7 +327,7 @@ Bool RA3OpenContain::isValidContainerForOld( const Object *obj, Bool checkCapaci
 {
 	const Object *us = getObject();
 	const RA3OpenContainModuleData *modData = getRA3OpenContainModuleData();
-	const char *twinVehOld = GGC_LOGIC_ENV( "GGC_RA3_TWINBLADE_VEHICLE_OLD" );
+	const char *twinVehOld = CSE_LOGIC_ENV( "CSE_RA3_TWINBLADE_VEHICLE_OLD" );
 	const Bool ra3FilterOverridesAllowKind = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!( twinVehOld != nullptr && twinVehOld[0] == '1' ) && modData->m_passengerFilter.isSet();
 

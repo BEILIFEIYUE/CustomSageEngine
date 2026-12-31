@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3ActivateLiftObjectNugget.h"
 
 #include "Common/GlobalData.h"
@@ -52,10 +52,10 @@ void RA3ActivateLiftObjectNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 }
 
 /// (Uprising 7D7A80 -> 6E9D70, E2) the module with the nugget's number, and no other. Red Alert 3's have none: the first. Uprising's Yuriko has two, her
-/// slam's (101) first. GGC_RAU_LIFT_RECORDS_OLD=1: always the first
+/// slam's (101) first. CSE_RAU_LIFT_RECORDS_OLD=1: always the first
 static RA3LiftObjectUpdate *lifterOf(const Object *shooter, Int linkId)
 {
-	return linkId != 0 && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_LIFT_RECORDS_OLD")) ? RA3LiftObjectUpdate::ofLink(shooter, linkId) :
+	return linkId != 0 && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RAU_LIFT_RECORDS_OLD")) ? RA3LiftObjectUpdate::ofLink(shooter, linkId) :
 		RA3LiftObjectUpdate::of(shooter);
 }
 

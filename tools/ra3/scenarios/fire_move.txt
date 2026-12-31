@@ -2,9 +2,9 @@
 # original (759DF0, E1 + E2: a weapon without CanFireWhileMoving and MeleeWeapon gets no fire request while its unit moves, the gate
 # each frame; 755BD0 with lv1: only turning is not moving): a conscript, a Javelin trooper and a V4 (no CanFireWhileMoving) attack-
 # moving past enemies stop to fire, none of their shots while they move; a Guardian (CanFireWhileMoving) as ever. Ours did not fire
-# on the move here before either (GGC_RA3_FIREMOVE_OLD=1: the same): a guard of the rule. The frames: E145's calibration w2c3.
+# on the move here before either (CSE_RA3_FIREMOVE_OLD=1: the same): a guard of the rule. The frames: E145's calibration w2c3.
 # (E203 12-08, 8c TOGGLE_BIRTH_RELOAD: R47T-18 / R47T3-11) the V4's birth reload drawn twice: its first rocket two frames later (e203ca4 d)
-# (E228 12-11, L3 TOGGLE_BIRTH_UNMADE: R49-25 (4), 742470, E1 + E2) with GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD unset the V4's unmade entries draw
+# (E228 12-11, L3 TOGGLE_BIRTH_UNMADE: R49-25 (4), 742470, E1 + E2) with CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD unset the V4's unmade entries draw
 # at its birth: its first shot two frames later (e228bk2).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 # -headless -noFPSLimit.
@@ -61,9 +61,9 @@ every 30: report v4 jv c1 g1
 126: expect g1 shots = 2
 # the V4: its first rocket at 84 from where it stands
 85: expect v4 still
-85: ifr4old GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect v4 shots = 1
-85: ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect v4 shots = 0
-86: ifr4old GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect v4 shots = 1
-87: ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect v4 shots = 0
-88: ifr4new GGC_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new GGC_RA3_TOGGLE_BIRTH_RELOAD_OLD expect v4 shots = 1
+85: ifr4old CSE_RA3_TOGGLE_BIRTH_RELOAD_OLD expect v4 shots = 1
+85: ifr4new CSE_RA3_TOGGLE_BIRTH_RELOAD_OLD expect v4 shots = 0
+86: ifr4old CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new CSE_RA3_TOGGLE_BIRTH_RELOAD_OLD expect v4 shots = 1
+87: ifr4new CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new CSE_RA3_TOGGLE_BIRTH_RELOAD_OLD expect v4 shots = 0
+88: ifr4new CSE_RA3_TOGGLE_BIRTH_UNMADE_OLD ifr4new CSE_RA3_TOGGLE_BIRTH_RELOAD_OLD expect v4 shots = 1
 300: quit

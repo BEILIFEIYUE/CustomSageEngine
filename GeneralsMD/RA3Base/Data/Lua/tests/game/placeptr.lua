@@ -1,11 +1,11 @@
--- tests/game/placeptr.lua -- OpenCNC (E262 12-14: the tester's report 8, E3: the original draws no mouse cursor while a building is
+-- tests/game/placeptr.lua -- CustomSageEngine (E262 12-14: the tester's report 8, E3: the original draws no mouse cursor while a building is
 -- being placed), as tools/ra3/scenarios/ui_placeptr.txt sets it up (the player's Allied yard cy, money):
 --   1. the yard builds a power plant; ready, the build bar places it (bar.place): the mouse over the world, the cursor "None";
 --   2. the mouse over the build bar (the interface): a cursor (STAND-IN, as E229's: the interface's own);
 --   3. over the world again: "None";
 --   4. placing given up (bar.cancelPlacing): a cursor again;
 --   5. placed again and put down (bar.putDownAt): a cursor again.
--- With PLACEPTR_OLD (tests/game/placeptrold.lua, GGC_RA3_PLACE_HIDE_POINTER_OLD=1, the o runs): never "None".
+-- With PLACEPTR_OLD (tests/game/placeptrold.lua, CSE_RA3_PLACE_HIDE_POINTER_OLD=1, the o runs): never "None".
 -- Windowed (without graphics the game's interface sets no cursor each frame: only logged, as tests/game/uiplace3.lua's (35)).
 
 local ui = require("ui")

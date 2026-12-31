@@ -92,7 +92,7 @@ protected:
 	Path *findClosestHierarchicalPath( Bool isHuman, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to, Bool crusher);
 	Bool checkForTarget(const Object *obj, 	Int cellX, Int cellY, const Weapon *weapon, const Object *victim, const Coord3D *victimPos, Int iRadius, Bool center,Coord3D *dest) ;
 	Path *findNavMeshAttackPath(const Object *obj, const Coord3D *from, const Object *victim, const Coord3D *victimPos,
-		const Weapon *weapon, Int radius, Bool centerInCell);	///< OpenCNC (new pathfinding): the navmesh's attack path, or null
+		const Weapon *weapon, Int radius, Bool centerInCell);	///< CustomSageEngine (new pathfinding): the navmesh's attack path, or null
 	enum {NO_ATTACK=0};
 	Int checkPathCost(Object *obj, const PathfindLocoProps& locomotorSet, const Coord3D *from, const Coord3D *to);
 	void tightenPath(Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *from, const Coord3D *to);
@@ -107,7 +107,7 @@ protected:
 	static Int tightenPathCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
 	static Int groundCellsCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
 	static Int moveAlliesDestinationCallback(Pathfinder* pathfinder, PathfindCell* from, PathfindCell* to, Int to_x, Int to_y, void* userData);
-	void noteWalkabilityChange( Object *obj, Bool insert );	///< OpenCNC: its cells change: the navmesh tiles, the flow fields
+	void noteWalkabilityChange( Object *obj, Bool insert );	///< CustomSageEngine: its cells change: the navmesh tiles, the flow fields
 	Path *buildGroundPath( Bool isCrusher,const Coord3D *fromPos, PathfindCell *goalCell, Bool center, Int pathDiameter );	///< Work backwards from goal cell to construct final path
 	Path *buildHierarchicalPath( const Coord3D *fromPos, PathfindCell *goalCell);	///< Work backwards from goal cell to construct final path
 	void  prependCells( Path *path, const Coord3D *fromPos, PathfindCell *goalCell, Bool center ); ///< Add pathfind cells to a path.

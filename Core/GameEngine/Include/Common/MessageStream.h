@@ -605,7 +605,7 @@ public:
 		MSG_SET_MINE_CLEARING_DETAIL,								///< CRC from the logic passed around in a network game :)
 		MSG_ENABLE_RETALIATION_MODE,								///< Turn retaliation mode on or off.
 
-		// OpenCNC (Red Alert 3, R7.5): Red Alert 3's commands (GameLogic/RA3Commands.h). Each names the object it is for
+		// CustomSageEngine (Red Alert 3, R7.5): Red Alert 3's commands (GameLogic/RA3Commands.h). Each names the object it is for
 		// (the sender must control it); added at the end, so the numbers of the messages above stay as replays have them.
 		MSG_RA3_CONSTRUCT,													///< (yard, building templateID) a construction yard starts building it
 		MSG_RA3_CANCEL_CONSTRUCT,										///< (yard, building templateID) stops building it, its money back

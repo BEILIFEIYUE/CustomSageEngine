@@ -1,4 +1,4 @@
-// RA3MoverTest.cpp -- OpenCNC (rules 4, M1): ra3mover_test, the unit test of GameLogic/RA3MoverPath.h.
+// RA3MoverTest.cpp -- CustomSageEngine (rules 4, M1): ra3mover_test, the unit test of GameLogic/RA3MoverPath.h.
 //   1. IDA round 15's hammer sample (hammer_three_segments_30_steps.tsv, b2; SAMPLES.md): three legs of 35 at 0, 41 and
 //      141 degrees, speed 5 a step, 30 steps. The sample ran the original's sampling (691A70 / 691D70), projection
 //      (69D770), speed and turning (777DC0 / 79C930 / 78D6C0) on a given polyline: 6AD3A0's arcs did not run, and its

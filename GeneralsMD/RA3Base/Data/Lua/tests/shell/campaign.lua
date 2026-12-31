@@ -1,4 +1,4 @@
--- tests/shell/campaign.lua -- OpenCNC: end-to-end UI & screenshot test for the Campaign front-end UI
+-- tests/shell/campaign.lua -- CustomSageEngine: end-to-end UI & screenshot test for the Campaign front-end UI
 -- (without loading actual 3D gameplay maps):
 --   1. Main Menu CAMPAIGN accordion (New, Load, Continue, Chapters)
 --   2. Faction Select (fes_m_factionmenu: Soviet / Allies / Empire cards & localized descriptions -> PLAY)

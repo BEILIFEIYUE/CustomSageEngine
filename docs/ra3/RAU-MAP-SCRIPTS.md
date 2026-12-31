@@ -4,7 +4,7 @@
 
 - 起义时刻比红警 3 多 4 个条件（156–159）和 28 个动作名（573–604，其中 598–602 共用一个名字）。两边都有的脚本编号和参数相同（条件表 0x571760，动作表 0x5619F0）。
 - 代码：`RAUScriptTables.inl`、`RAUScriptConds.inl`、`RAUScriptOps.inl`、`RAUScriptEvents.inl`，只在起义时刻的数据下生效。
-- 关掉：`GGC_RAU_SCRIPTS_OLD=1`。
+- 关掉：`CSE_RAU_SCRIPTS_OLD=1`。
 - 检查：场景 `rau_script_actions`、`rau_script_events`；窗口测试 `-ra3ui tests/challenge/one`（`CAMPAIGN_MISSION` 1–50）和 `tests/campaign/rau_one`（1–13）。
 
 ## 1. 指挥官挑战 50 关

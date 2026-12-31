@@ -1,4 +1,4 @@
--- hud/helpbox.lua -- OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md; the playtest 12-06 issue 11,
+-- hud/helpbox.lua -- CustomSageEngine (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md; the playtest 12-06 issue 11,
 -- PT6-C1 / R47D-12): Red Alert 3's tooltip, the movie "helpbox" (data\aptui, the user's Apt.big) that hud/tactical.lua loads into
 -- TacticalHUD's "main.helpBox" layer (depth 27, over the rest; its coordinates the HUD's, 1365 x 768).
 --
@@ -28,7 +28,7 @@
 -- helpbox.meterSpec(); anchor = helpbox.siteAnchor(site) / helpbox.besideAnchor(obj). For tests: helpbox.shown() -> the spec
 -- shown (nil: none), helpbox.blocks() -> the exports shown, in order, helpbox.box() -> the box.
 --
--- OpenCNC (E225 12-11, UI-1 "the help box": the playtest 12-09 issues 5, 6, 7, 9, 12, 16, 17, 37, 38; diag/e225; the game's own
+-- CustomSageEngine (E225 12-11, UI-1 "the help box": the playtest 12-09 issues 5, 6, 7, 9, 12, 16, 17, 37, 38; diag/e225; the game's own
 -- movies = EA's listings (HelpBox.tac ...), E2; the user's screenshots 12-09, E3):
 --   the box at its site as the movie's AlignVertically / AlignHorizontally put it, by the site's own vertAlignment /
 --     horzAlignment (its construct event: site:params()): the selection panel's portraitHelpSite / helpSite0 bottom right (Q5),
@@ -62,7 +62,7 @@ local ENERGY_X = 132         -- HelpEnergy beside HelpBuildTime (0x00AD8B50 / He
 local LINE = 14              -- a line of 12-unit text (05: 21 pixels apart)
 local TEXT_EXTRA = 2         -- a text block over its lines
 local METER = 52
--- OpenCNC (Playtest-6 #5) the meter's labels' left (the movie's labelX 4 + its content's 5 less our content's FRAME) and the
+-- CustomSageEngine (Playtest-6 #5) the meter's labels' left (the movie's labelX 4 + its content's 5 less our content's FRAME) and the
 -- gap from a label's text to the widest number's (its margin 2 + the autoSize'd fields' gutters 4: E2)
 local METER_LABEL_X = 8
 local METER_GAP = 6
@@ -74,7 +74,7 @@ local STAGE_W, STAGE_H = 1365, 768
 
 local TITLE_BAND = 0x224656  -- (the title's band on every screenshot: 34, 70, 86; the movie's is black, its script colours it)
 local CANT_AFFORD = 0xFF0000 -- (04: the cost in red while the money is short)
--- OpenCNC (E225 12-11, UI-1) an ability's title band by its kind (Q16-1 Toggle (192, 92, 0), Q16-2 Instant (11, 137, 23): E3) =
+-- CustomSageEngine (E225 12-11, UI-1) an ability's title band by its kind (Q16-1 Toggle (192, 92, 0), Q16-2 Instant (11, 137, 23): E3) =
 -- the colour of its kind's line in the movie (CommandHelpDescription's characters 53 / 55 / 57: 0x0C8A18, 0xC15D00, 0xA60203, E2;
 -- what colours the band is not in the movie: the engine's, E0); Targeted the same way: STAND-IN (no screenshot yet)
 local CATEGORY_BAND = { Instant = 0x0C8A18, Toggle = 0xC15D00, Targeted = 0xA60203 }
@@ -153,7 +153,7 @@ function helpbox.detach()
   under = nil   -- (E225 12-11)
 end
 
--- OpenCNC (E225 12-11, UI-1: issue 37, Q37) a dialog's own box (its movie loaded into the dialog's helpBox, over the dialog: the
+-- CustomSageEngine (E225 12-11, UI-1: issue 37, Q37) a dialog's own box (its movie loaded into the dialog's helpBox, over the dialog: the
 -- protocol store, igm_PlayerTechStoreDialog's GetHelpBox, E2) used instead of the HUD's until helpbox.back(); the HUD's hidden
 function helpbox.over(stage, stageW, stageH)
   if s then
@@ -190,8 +190,8 @@ local function find(block, path)
 end
 
 local function setText(field, text)
-  -- OpenCNC (Playtest-6 #6, HelpBox.tac: each block's text + "&outline", E2) drawn outlined as the original's;
-  -- GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD=1: plain, as before
+  -- CustomSageEngine (Playtest-6 #6, HelpBox.tac: each block's text + "&outline", E2) drawn outlined as the original's;
+  -- CSE_RA3_HELPBOX_HEIGHT_LEADING_OLD=1: plain, as before
   if text and text ~= "" and helpbox.typographyOn() and not text:find("&[Oo]utline$") then
     text = text .. "&Outline"
   end
@@ -200,20 +200,20 @@ local function setText(field, text)
   end
 end
 
--- OpenCNC (Playtest-6 #5 / #6) the retail typography of the box (cached per call: game.ruleSwitch reads its switch)
+-- CustomSageEngine (Playtest-6 #5 / #6) the retail typography of the box (cached per call: game.ruleSwitch reads its switch)
 function helpbox.typographyOn()
-  return game ~= nil and game.ruleSwitch ~= nil and game.ruleSwitch("GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD") == true
+  return game ~= nil and game.ruleSwitch ~= nil and game.ruleSwitch("CSE_RA3_HELPBOX_HEIGHT_LEADING_OLD") == true
 end
 
 function helpbox.meterLayoutOn()
-  return game ~= nil and game.ruleSwitch ~= nil and game.ruleSwitch("GGC_RA3_HELPBOX_METER_LAYOUT_OLD") == true
+  return game ~= nil and game.ruleSwitch ~= nil and game.ruleSwitch("CSE_RA3_HELPBOX_METER_LAYOUT_OLD") == true
 end
 
--- OpenCNC (Empire Playtest-2 E8, HelpBox.apt char 107 & bytecode 0x4099..0x41ad, 0x4a8f, 0x4d5f, 0x56de): retail contentStage._x = 5
+-- CustomSageEngine (Empire Playtest-2 E8, HelpBox.apt char 107 & bytecode 0x4099..0x41ad, 0x4a8f, 0x4d5f, 0x56de): retail contentStage._x = 5
 -- (so HelpPrerequisites ChecklistItem yellow checkbox at local x = -0.5 sits at box.x = 4.5, 3.5 units inside frameLeft) while full-bleed
--- title/cost background bands shift back by FRAME - contentStage._x (-4) to span w - 2 * FRAME. GGC_RA3_HELPBOX_CONTENT_MARGIN_OLD=1: 1 / 204
+-- title/cost background bands shift back by FRAME - contentStage._x (-4) to span w - 2 * FRAME. CSE_RA3_HELPBOX_CONTENT_MARGIN_OLD=1: 1 / 204
 function helpbox.contentMarginOn()
-  return game ~= nil and game.ruleSwitch ~= nil and game.ruleSwitch("GGC_RA3_HELPBOX_CONTENT_MARGIN_OLD") == true
+  return game ~= nil and game.ruleSwitch ~= nil and game.ruleSwitch("CSE_RA3_HELPBOX_CONTENT_MARGIN_OLD") == true
 end
 
 function helpbox.contentLeft()
@@ -224,9 +224,9 @@ function helpbox.boxWidth()
   return helpbox.contentMarginOn() and RETAIL_WIDTH or WIDTH
 end
 
--- OpenCNC (Playtest-6 #6) a text block's height from its field's textHeight h (k: the window's scale of the movie). The field's
+-- CustomSageEngine (Playtest-6 #6) a text block's height from its field's textHeight h (k: the window's scale of the movie). The field's
 -- textHeight is in the movie's units already (RA3Apt.cpp: drawn height / the matrix's scale + 4): not divided by k again (at
--- 1080p the block was 71 % of its text, the last line under the frame); GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD=1: divided, as before
+-- 1080p the block was 71 % of its text, the last line under the frame); CSE_RA3_HELPBOX_HEIGHT_LEADING_OLD=1: divided, as before
 function helpbox.blockHeight(h, k)
   if helpbox.typographyOn() or not k or k <= 0 then
     return math.ceil(h)
@@ -247,7 +247,7 @@ local function linesOf(field, text)
     local c = text:byte(i)
     local len = c >= 0xF0 and 4 or c >= 0xE0 and 3 or c >= 0xC0 and 2 or 1
     if c == 10 and helpbox.typographyOn() then
-      -- OpenCNC (Playtest-6 #6) an explicit line break starts a line (GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD=1: not counted)
+      -- CustomSageEngine (Playtest-6 #6) an explicit line break starts a line (CSE_RA3_HELPBOX_HEIGHT_LEADING_OLD=1: not counted)
       lines = lines + math.max(0, math.ceil(width / 194) - 1)
       lines, width = lines + 1, 0
     else
@@ -319,7 +319,7 @@ local function titleBlock(export, frame, text, width, hotKey, bandColor)   -- (E
     mc:gotoAndStop(hotKey and 1 or "_noHotKey")
   end
   setText(find(b.object, "textMC.titleText.field"), text)
-  -- OpenCNC (E225 12-11, UI-1: Q7 / Q16) the hot key after the title as drawn (b.place, each layout: the script's spacing)
+  -- CustomSageEngine (E225 12-11, UI-1: Q7 / Q16) the hot key after the title as drawn (b.place, each layout: the script's spacing)
   if hotKey and mc then
     local title, hot = find(b.object, "textMC.titleText.field"), mc:child("hotKeyText")
     setText(find(b.object, "textMC.hotKeyText.field"), hotKey)
@@ -350,7 +350,7 @@ local function titleBlock(export, frame, text, width, hotKey, bandColor)   -- (E
 end
 
 local function costBlocks(spec)
-  local energyBgOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_HELPBOX_ENERGY_BG_OLD")
+  local energyBgOn = not game.ruleSwitch or game.ruleSwitch("CSE_RA3_HELPBOX_ENERGY_BG_OLD")
   local cost = add("HelpCost", "cost")
   if cost then
     local f = find(cost.object, "textClip.field")
@@ -463,11 +463,11 @@ local function meterBlock(spec)
   b.height = function()
     return METER
   end
-  -- OpenCNC (Playtest-6 #5, HelpBox.tac HelpEnergyMeter's onLoad: the four fields autoSize'd, the labels right-aligned to
+  -- CustomSageEngine (Playtest-6 #5, HelpBox.tac HelpEnergyMeter's onLoad: the four fields autoSize'd, the labels right-aligned to
   -- labelX + the wider label, the numbers right-aligned to valueX + the wider number (valueX = labelX + labelWidth + its
   -- margin 2), the background as wide as that and hidden, the box around it; E2) each layout, from the widths as drawn
   -- (a field not drawn yet: its letters counted); the fields keep their movie bounds (align 1: the text's right edge is
-  -- the field's x + its right bound less the gutter: 96 for a label, 45 for a number); GGC_RA3_HELPBOX_METER_LAYOUT_OLD=1:
+  -- the field's x + its right bound less the gutter: 96 for a label, 45 for a number); CSE_RA3_HELPBOX_METER_LAYOUT_OLD=1:
   -- the fixed 110-unit box, as before (the numbers on the labels' colons)
   if not helpbox.meterLayoutOn() then
     return
@@ -516,7 +516,7 @@ local function meterBlock(spec)
   end
 end
 
--- OpenCNC (E225 12-11, UI-1: Q16 / Q42) an ability's description at its kind's frame: the kind's line over it in the kind's colour
+-- CustomSageEngine (E225 12-11, UI-1: Q16 / Q42) an ability's description at its kind's frame: the kind's line over it in the kind's colour
 -- (the movie's; its text $UNITABILITYCATEGORY:<kind>, which the line's own script set: done here); None: no line (Q7, Q37)
 local function commandDescription(spec)
   local category = spec.category or "None"
@@ -780,7 +780,7 @@ function helpbox.objectSpec(name, opts)
   opts = opts or {}
   local spec = { kind = "object", title = t.displayName, type = str(t.typeDescription), description = str(t.description) }
   if opts.build then
-    local checkAllPrereqs = game and game.ruleSwitch and game.ruleSwitch("GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD") == true
+    local checkAllPrereqs = game and game.ruleSwitch and game.ruleSwitch("CSE_RA3_TECH_ROTATED_RANGE_LINES_OLD") == true
     local list, anyUnmet = nil, false
     if t.prerequisites and #t.prerequisites > 0 and (t.prereqMet == false or checkAllPrereqs) then
       list = {}
@@ -799,7 +799,7 @@ function helpbox.objectSpec(name, opts)
       local p = me()
       spec.afford = not p or (p.money or 0) >= spec.cost
       spec.time = t.buildTime
-      if (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_HELPBOX_ENERGY_BG_OLD")) and (t.energy or 0) < 0 then
+      if (not game.ruleSwitch or game.ruleSwitch("CSE_RA3_HELPBOX_ENERGY_BG_OLD")) and (t.energy or 0) < 0 then
         spec.energy = -t.energy
         spec.energyAfford = not p or ((p.powerProduced or 0) - (p.powerConsumed or 0)) >= spec.energy
       end
@@ -821,9 +821,9 @@ function helpbox.upgradeSpec(cmd)
     spec.acquiredText = ui.string("TOOLTIP:AlreadyPurchaseHeading") or "Already Purchased"
     return spec
   end
-  -- (GGC_RA3_UPGRADE_UI_EVA_BAR_OLD: 0x00AD8B50 -> 0x00AD8BC0 -> 0x00ACE630 -> 0x00AC81B0, E1 + E2) unmet upgrade prerequisites
+  -- (CSE_RA3_UPGRADE_UI_EVA_BAR_OLD: 0x00AD8B50 -> 0x00AD8BC0 -> 0x00ACE630 -> 0x00AC81B0, E1 + E2) unmet upgrade prerequisites
   -- show HelpPrerequisites in place of Cost & BuildTime
-  if (not game or not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD")) and
+  if (not game or not game.ruleSwitch or game.ruleSwitch("CSE_RA3_UPGRADE_UI_EVA_BAR_OLD")) and
      cmd.prerequisites and #cmd.prerequisites > 0 and cmd.prereqMet == false then
     local list, anyUnmet = {}, false
     for _, p in ipairs(cmd.prerequisites) do
@@ -856,13 +856,13 @@ function helpbox.commandSpec(button, category, hotKeySlot)   -- (E225 12-11: hot
            description = str(button.description), hotKey = hotKeySlot and helpbox.hotKeyText(hotKeySlot) or nil }
 end
 
--- OpenCNC (E225 12-11, UI-1: Q7 / Q16; Phase 3, 0xB9A930 / 0x876D50) a hot key as the box shows it: TOOLTIP:HotKeyNameFormat ("(%s)")
--- formatted via HOTKEY:Separator and HOTKEY:KEY_* (game.hotKeyDisplay when GGC_RA3_TACTICAL_UI_DATA_OLD unset); nil when unassigned
+-- CustomSageEngine (E225 12-11, UI-1: Q7 / Q16; Phase 3, 0xB9A930 / 0x876D50) a hot key as the box shows it: TOOLTIP:HotKeyNameFormat ("(%s)")
+-- formatted via HOTKEY:Separator and HOTKEY:KEY_* (game.hotKeyDisplay when CSE_RA3_TACTICAL_UI_DATA_OLD unset); nil when unassigned
 function helpbox.hotKeyText(slot)
   if not slot then
     return nil
   end
-  if game.hotKeyDisplay and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_UI_DATA_OLD")) then
+  if game.hotKeyDisplay and (not game.ruleSwitch or game.ruleSwitch("CSE_RA3_TACTICAL_UI_DATA_OLD")) then
     return game.hotKeyDisplay(slot)
   end
   if not game.hotKeys then
@@ -881,7 +881,7 @@ function helpbox.hotKeyText(slot)
   return nil
 end
 
--- OpenCNC (E225 12-11, UI-1: issue 7, Q7) a panel element's box (a tab, a sub-tab, the sell / repair / mission menu buttons, the
+-- CustomSageEngine (E225 12-11, UI-1: issue 7, Q7) a panel element's box (a tab, a sub-tab, the sell / repair / mission menu buttons, the
 -- protocol store's button: the data's MouseOverHelp, Data/UI/Mouse/Settings.xml, E2): CommandHelpTitle and CommandHelpDescription
 -- at None (the band 0x224656, the text white: Q7, E3; which of the movie's title exports the original takes there: E0, they look
 -- the same at None), its hot key when the data maps one to it (UIMouseHUDElementHotKeyGate: the tabs', sell, repair, the store's)

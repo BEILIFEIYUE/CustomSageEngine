@@ -6,8 +6,8 @@
 # 200 when the outage comes (two more coils): both stay on, c2 / c3 go off. c9's 200 off at t 30: it stays on (200 going off does not put
 # the outage back: tesla_powerdown). c1's 200 off at t 40: its tail (not disabled, its player low, no 200) powers down again (T_TAIL:
 # the first frame c1 is off). New: every object of its player (845320 -> 841E40: c1 and c9 off in that frame; c2 / c3 off already);
-# GGC_RA3_POWERDOWN_ALL_OLD=1 (the HEAD's: this object only): c1 off, c9 on to the end.
-# The process: GGC_RA3_ASSIST_LOG=1, the [powerdown] line (new: one, c1's, at T_TAIL; =1: none); the disabled states of c1 / c9 at
+# CSE_RA3_POWERDOWN_ALL_OLD=1 (the HEAD's: this object only): c1 off, c9 on to the end.
+# The process: CSE_RA3_ASSIST_LOG=1, the [powerdown] line (new: one, c1's, at T_TAIL; =1: none); the disabled states of c1 / c9 at
 # T_TAIL - 1 and T_TAIL. T_TAIL = 41 (e219ck1: the window 39-46, the [powerdown] line at f43 = t 41 + 2).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (as tesla_powerdown); without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -36,11 +36,11 @@ every 5: report c1 c9 c2
 40: expect c1 enabled UNDERPOWERED
 40: expect c9 enabled UNDERPOWERED
 41: expect c1 disabled UNDERPOWERED
-41: ifr4new GGC_RA3_POWERDOWN_ALL_OLD expect c9 disabled UNDERPOWERED
-41: ifr4old GGC_RA3_POWERDOWN_ALL_OLD expect c9 enabled UNDERPOWERED
+41: ifr4new CSE_RA3_POWERDOWN_ALL_OLD expect c9 disabled UNDERPOWERED
+41: ifr4old CSE_RA3_POWERDOWN_ALL_OLD expect c9 enabled UNDERPOWERED
 60: expect power low
 60: expect c1 disabled UNDERPOWERED
 60: expect c2 disabled UNDERPOWERED
-60: ifr4new GGC_RA3_POWERDOWN_ALL_OLD expect c9 disabled UNDERPOWERED
-60: ifr4old GGC_RA3_POWERDOWN_ALL_OLD expect c9 enabled UNDERPOWERED
+60: ifr4new CSE_RA3_POWERDOWN_ALL_OLD expect c9 disabled UNDERPOWERED
+60: ifr4old CSE_RA3_POWERDOWN_ALL_OLD expect c9 enabled UNDERPOWERED
 61: quit

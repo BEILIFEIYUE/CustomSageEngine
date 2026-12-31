@@ -485,7 +485,7 @@ void Player::setPlayerType(PlayerType t, Bool skirmish)
 	if (t == PLAYER_COMPUTER)
 	{
 		m_ai = createAI(skirmish);
-		// OpenCNC (844850): the game's own skirmish AI beside it, when he has one
+		// CustomSageEngine (844850): the game's own skirmish AI beside it, when he has one
 		m_skirmishAI = createSkirmishAI();
 	}
 }

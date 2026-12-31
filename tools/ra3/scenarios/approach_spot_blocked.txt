@@ -3,10 +3,10 @@
 #  mc: an Allied MCV (Options 19 20 30, StartAbilityRange 2, our bounding circle 43) told to unpack 300 north (as abilityrange B), a
 #      Soviet power plant (ours) standing on the line half way: its line stops at the plant's cells, none of the cells before them in
 #      range (all more than 150 from the place): no approach spot, so the walk goes to the place, round the plant, as with
-#      GGC_RA3_ABILITY_APPROACH_SPOT_OLD=1: d and o the same (the calibration compares their CRC), the yard on the place (RP11's slide).
+#      CSE_RA3_ABILITY_APPROACH_SPOT_OLD=1: d and o the same (the calibration compares their CRC), the yard on the place (RP11's slide).
 #  (A spot found: approach_spot_t22d2; the library's abilityrange B. e208ca1: a second MCV drafted at (1770, 2130) met rough ground at
 #  (1760, 2200) and its walk failed both ways: dropped.)
-# With GGC_RA3_ABILITY=1 the .err has "[ra3ability] ... no approach spot (a cell it may not stand on, cell 68 111, 6 of 16 ...)" (e208ca1).
+# With CSE_RA3_ABILITY=1 the .err has "[ra3ability] ... no approach spot (a cell it may not stand on, cell 68 111, 6 of 16 ...)" (e208ca1).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 0: money 10000

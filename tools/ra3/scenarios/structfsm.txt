@@ -1,11 +1,11 @@
 # S-D (the coordinator 11-19): Red Alert 3's structure roots (SM-11; IDA round 34 R34-34, E1 + E2): mode 5
 # OffensiveStructureAIStateMachine (the base defences: 0 / 42 / 96 / 13, 10 AimFireAtObject, 11 AimForceFireAtObject,
 # 9 AimFireAtPosition, 94, 95) and mode 6 StructureAIStateMachine (the other buildings: 0 / 42 / 96 / 13 only), rules 4
-# unless GGC_RA3_STRUCT_ROOT_OLD=1. No data of the original (r35 candidate 14): the first shots are recorded (measure
+# unless CSE_RA3_STRUCT_ROOT_OLD=1. No data of the original (r35 candidate 14): the first shots are recorded (measure
 # ... report), the expectations qualitative and the same both ways: each defence (a Soviet sentry gun, an Allied
 # multigunner turret, an Imperial defence) fires at an enemy Guardian tank put 150 from it (holding its fire); a sentry
 # gun told to force-attack one of ours (11) and one told to attack the ground (9) fire; a barracks told to move stays
-# (its machine stays in 0: the smoke's [fsm] log, GGC_FSM_LOG=1). (messages: on: forceattack / attackground are the
+# (its machine stays in 0: the smoke's [fsm] log, CSE_FSM_LOG=1). (messages: on: forceattack / attackground are the
 # player's commands, GameMessages to what is selected)
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.

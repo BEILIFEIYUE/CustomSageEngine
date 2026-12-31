@@ -6,7 +6,7 @@
 # itself: UnpackTime 1 s, PackTime 2 s; its turret's TeslaGun, range 125) with an enemy Dreadnought (holding fire) put 110
 # from it the frame after the order: the new way's turret fires only after the ability (11-28 calibration e71apc2: first shot
 # at 69), the old way's during its unpack (24). Natasha's pilot snipe at a tank 400 away (a target object): the statuses.
-# Before (GGC_RA3_ABILITY_ACTIVE_OLD=1, the package's o run; and the HEAD): neither status.
+# Before (CSE_RA3_ABILITY_ACTIVE_OLD=1, the package's o run; and the HEAD): neither status.
 # Map: -ra3skirmish map_mp_2_feasel1 (anchor: the flat grass north of the first start position's bay, abilities.txt's
 # Natasha; the sea west of it: x 270..420, y 1830..2580, as navalabilities); without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -25,19 +25,19 @@ every 15: report st na gt
 10: na ability RA3_SpecialPower_PilotSnipe gt
 11: spawn dn enemy SovietAntiStructureShip at 345 2010 facing 270
 11: dn stance HOLD_FIRE
-12: ifr4new GGC_RA3_ABILITY_ACTIVE_OLD expect st status NO_AUTO_ACQUIRE
-12: ifr4new GGC_RA3_ABILITY_ACTIVE_OLD expect st status SPECIALABILITY_ACTIVE
-12: ifr4new GGC_RA3_ABILITY_ACTIVE_OLD expect na status NO_AUTO_ACQUIRE
-12: ifr4new GGC_RA3_ABILITY_ACTIVE_OLD expect na status SPECIALABILITY_ACTIVE
-12: ifr4old GGC_RA3_ABILITY_ACTIVE_OLD expect st nostatus NO_AUTO_ACQUIRE
-12: ifr4old GGC_RA3_ABILITY_ACTIVE_OLD expect st nostatus SPECIALABILITY_ACTIVE
-12: ifr4old GGC_RA3_ABILITY_ACTIVE_OLD expect na nostatus NO_AUTO_ACQUIRE
-12: ifr4old GGC_RA3_ABILITY_ACTIVE_OLD expect na nostatus SPECIALABILITY_ACTIVE
-30: ifr4new GGC_RA3_ABILITY_ACTIVE_OLD expect st shots = 0
-30: ifr4old GGC_RA3_ABILITY_ACTIVE_OLD expect st shots > 0
-30: ifr4new GGC_RA3_ABILITY_ACTIVE_OLD expect na status NO_AUTO_ACQUIRE
-40: ifr4new GGC_RA3_ABILITY_ACTIVE_OLD expect st status NO_AUTO_ACQUIRE
-60: ifr4new GGC_RA3_ABILITY_ACTIVE_OLD expect st shots = 0
+12: ifr4new CSE_RA3_ABILITY_ACTIVE_OLD expect st status NO_AUTO_ACQUIRE
+12: ifr4new CSE_RA3_ABILITY_ACTIVE_OLD expect st status SPECIALABILITY_ACTIVE
+12: ifr4new CSE_RA3_ABILITY_ACTIVE_OLD expect na status NO_AUTO_ACQUIRE
+12: ifr4new CSE_RA3_ABILITY_ACTIVE_OLD expect na status SPECIALABILITY_ACTIVE
+12: ifr4old CSE_RA3_ABILITY_ACTIVE_OLD expect st nostatus NO_AUTO_ACQUIRE
+12: ifr4old CSE_RA3_ABILITY_ACTIVE_OLD expect st nostatus SPECIALABILITY_ACTIVE
+12: ifr4old CSE_RA3_ABILITY_ACTIVE_OLD expect na nostatus NO_AUTO_ACQUIRE
+12: ifr4old CSE_RA3_ABILITY_ACTIVE_OLD expect na nostatus SPECIALABILITY_ACTIVE
+30: ifr4new CSE_RA3_ABILITY_ACTIVE_OLD expect st shots = 0
+30: ifr4old CSE_RA3_ABILITY_ACTIVE_OLD expect st shots > 0
+30: ifr4new CSE_RA3_ABILITY_ACTIVE_OLD expect na status NO_AUTO_ACQUIRE
+40: ifr4new CSE_RA3_ABILITY_ACTIVE_OLD expect st status NO_AUTO_ACQUIRE
+60: ifr4new CSE_RA3_ABILITY_ACTIVE_OLD expect st shots = 0
 90: expect gt disabled UNMANNED
 120: expect st nostatus NO_AUTO_ACQUIRE
 120: expect st nostatus SPECIALABILITY_ACTIVE

@@ -1,4 +1,4 @@
--- hud/aim.lua -- OpenCNC (R7.6): aiming something of the interface's at the ground (a power, a unit's ability, an
+-- hud/aim.lua -- CustomSageEngine (R7.6): aiming something of the interface's at the ground (a power, a unit's ability, an
 -- attack move): the next left click on the ground (outside the interface) gives the place to the aim's function; the
 -- right button or Esc gives it up. One aim at a time; placing a building (hud/commandbar.lua) ends it too (ui.capture).
 -- (R10.15) A player power's radius cursor lies on the ground under the mouse meanwhile (game.aimCursor).

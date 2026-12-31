@@ -150,7 +150,7 @@
 #endif
 
 // Disable non retail fixes in the networking, such as putting more data per UDP packet
-// OpenCNC: off.  Network games have 16 slots with their own protocol (GameNetwork/NetworkDefs.h), so
+// CustomSageEngine: off.  Network games have 16 slots with their own protocol (GameNetwork/NetworkDefs.h), so
 // they can't be played with the original game anyway, and the bigger packets carry the commands
 // of 12 players and the LAN slot list of 16.
 #ifndef RETAIL_COMPATIBLE_NETWORKING

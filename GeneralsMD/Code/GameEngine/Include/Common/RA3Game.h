@@ -49,7 +49,7 @@ class GameInfo;
 
 namespace RA3Game
 {
-// --- (R11.1) the gap log ("[ra3gap]", GGC_RA3_GAP=1): where Red Alert 3's objects meet what the engine does not do,
+// --- (R11.1) the gap log ("[ra3gap]", CSE_RA3_GAP=1): where Red Alert 3's objects meet what the engine does not do,
 // as a game goes. It only writes to the log (the logic is the same with it on: the CRCs do not change).
 //   import     what the importer left out of an object's definition (its "left out" list): each item counted by the
 //              objects made with it;
@@ -60,7 +60,7 @@ namespace RA3Game
 //   rule       a place where the engine went by Zero Hour's rule for a Red Alert 3 object (note()).
 // The first of each is written as it happens ("[ra3gap] first ..."), the summary when the scenario quits or the game
 // ends ("[ra3gap] <kind> ..."). tools/ra3/gapsum.py adds up the logs of many runs.
-/// whether the gap log is on (GGC_RA3_GAP=1)
+/// whether the gap log is on (CSE_RA3_GAP=1)
 bool gapLogging();
 /// the importer left these out of the definition of this engine template (and its own objects', "<name>: ..." items)
 void gapTemplate(const std::string &templateName, const std::vector<std::string> &items);
@@ -104,8 +104,8 @@ bool ensureObjectImported(const char *name);
 /// the objects imported before it (R6.3); all: again, every one (InGameUI::recreateControlBar made a new control bar)
 void importCommands(bool all = false);
 /// (E263 12-14, the tester's reports 2 and 3) what game.mode() tells the interface's scripts: "shell", "loading" or "game" as
-/// the game logic has it, but "loading" too while a game is about to start (noteStartPending; GGC_RA3_START_PENDING_OLD=1:
-/// not) and for the first drawn frames after a load (GGC_RA3_LOAD_HOLD_OLD=1: not). Not without graphics, not in a scenario
+/// the game logic has it, but "loading" too while a game is about to start (noteStartPending; CSE_RA3_START_PENDING_OLD=1:
+/// not) and for the first drawn frames after a load (CSE_RA3_LOAD_HOLD_OLD=1: not). Not without graphics, not in a scenario
 const char *uiMode();
 /// (E263 12-14) a new game was asked for (MSG_NEW_GAME is on its way); afterClear: the game going on is cleared first
 void noteStartPending(bool afterClear = false);

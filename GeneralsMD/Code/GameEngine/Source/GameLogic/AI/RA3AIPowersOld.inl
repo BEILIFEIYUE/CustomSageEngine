@@ -16,8 +16,8 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3AIPowersOld.inl -- what GGC_RA3_AI_RED_ALERT_OLD=1 brings back: a red alert called at once, its units sent to hunt later; and
-// GGC_RA3_AI_PLAYER_POWERS_OLD=1: the player's powers by what is in the spell book and the buildings. Included at the end of RA3AIPowers.cpp
+// RA3AIPowersOld.inl -- what CSE_RA3_AI_RED_ALERT_OLD=1 brings back: a red alert called at once, its units sent to hunt later; and
+// CSE_RA3_AI_PLAYER_POWERS_OLD=1: the player's powers by what is in the spell book and the buildings. Included at the end of RA3AIPowers.cpp
 
 /// (E259 12-14, round 51 made it the original's, comment only: R51-53 = R51D-29, E2: 882FF0 sets +0x28 = (int64)(G x 15 x 6.0) = 90 and
 /// +0x2C its making frame, 87FDD0 counts +0x28 down by the time gone at each beat, 8A5B10 drops the record once it is spent: our
@@ -95,7 +95,7 @@ void RA3AIPlayer::updateRedAlertOld()
 		say("%s: red alert: %d units go for the enemy", nameOf(m_player), sent);
 }
 
-/** OpenCNC (rules 4, E132 12-01, STP-19 / STP-21, R44B-4 / R44B-11: r44_result_B 2-(c) / (i), E1; GGC_RA3_AI_PLAYERPOWER_SPOT_OLD)
+/** CustomSageEngine (rules 4, E132 12-01, STP-19 / STP-21, R44B-4 / R44B-11: r44_result_B 2-(c) / (i), E1; CSE_RA3_AI_PLAYERPOWER_SPOT_OLD)
 	* where a player's power goes, as the original's computer chooses (it looks at no fog: the targets its units fight, its own
 	* units, or every enemy not stealthed out of sight). R = the larger of its radius (83C7B0), its weapon's damage radius and
 	* SearchRadius. The registry's sets by the layout's RegisteredObjectSetId order (E2): 13 UNITS, 15 UNITS_AND_STRUCTURES, 10
@@ -114,10 +114,10 @@ void RA3AIPlayer::updateRedAlertOld()
 	*     see, not stealthed: at least two; three: Rand_rangeInt(1, 2) = k, the pair (k - 1, k); more: sorted (STAND-IN: by the distance
 	*     from its base, 891390 E0), Rand_rangeInt(0, n - 2) = k, the pair (k, k + 1) (logic random); the pair's first (STAND-IN: the
 	*     logic takes one point)
-	*   OpenCNC (rules 4, E198 12-07, the AI small package 8a): GGC_RA3_AI_MAGSAT_OLD unset: the magnetic satellite as 898BF0 itself
-	*     (its own branch below: no kill test, SearchRadius, MinKillValue, the costliest in the circle); GGC_RA3_AI_PAIR_SHUFFLE_OLD
+	*   CustomSageEngine (rules 4, E198 12-07, the AI small package 8a): CSE_RA3_AI_MAGSAT_OLD unset: the magnetic satellite as 898BF0 itself
+	*     (its own branch below: no kill test, SearchRadius, MinKillValue, the costliest in the circle); CSE_RA3_AI_PAIR_SHUFFLE_OLD
 	*     unset: four or more places shuffled (891390), not sorted
-	*   OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9): GGC_RA3_AI_PAIR_ORDER_OLD unset: the sweep's places every target player's
+	*   CustomSageEngine (rules 4, E259 12-14, the fourth cycle's no. 9): CSE_RA3_AI_PAIR_ORDER_OLD unset: the sweep's places every target player's
 	*     (AIEnemyManager's table from its end: ra3EnemyTable), each one's by their object ID up (8ADC90, R51-01)
 	* Not PLAYER_POSITION_SWAP (as before). */
 //-------------------------------------------------------------------------------------------------
@@ -183,9 +183,9 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 		case RA3AI::PU_PLAYER_AOE_ATTACK:
 		case RA3AI::PU_PLAYER_POWER_MAGNETIC_SATELLITE:
 		{
-			// OpenCNC (rules 4, E198 12-07, the AI small package 8a of the 12-07 order; R47B-30 = r47_result_B (cont. 2) 11-6: 898BF0
+			// CustomSageEngine (rules 4, E198 12-07, the AI small package 8a of the 12-07 order; R47B-30 = r47_result_B (cont. 2) 11-6: 898BF0
 			// (8B91D0's), E1, round 27; the AISpecialPowerInfo layout (+116 MinKillValue, +140 SearchRadius, +160 SpecialPowerWeapon),
-			// E2; 4D8D60, E1, round 47; GGC_RA3_AI_MAGSAT_OLD) the magnetic satellite as the original's computer aims it. 898BF0 has no
+			// E2; 4D8D60, E1, round 47; CSE_RA3_AI_MAGSAT_OLD) the magnetic satellite as the original's computer aims it. 898BF0 has no
 			// "would its weapon kill it" (ours has none either: its weapon has no nugget and is not in our weapon store, so the
 			// branch below had no kill test to make). 898BF0 asks for its SpecialPowerWeapon (+160): the data's three ranks have it (E2);
 			// not asked here (STAND-IN: AbilityDef's weapon is null for it). What changes: a candidate is an enemy (C1CBCC) it sees
@@ -197,11 +197,11 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 			// largest sum at least MinKillValue (898BF0's own test: no MinTargetsHit, no MaxTargetSpeed); the target is the costliest
 			// in that circle (strictly costlier than the candidate, else the candidate; on a tie the first: STAND-IN our list's order
 			// for 9977E0's). STAND-IN: its beam is not steered after it comes down (AIP4: 8A5AA0 / 8A58D0 / 532, E0, round 49), as
-			// before. GGC_RA3_AI_MAGSAT_OLD=1: as before (as PLAYER_AOE_ATTACK below: any enemy the centre, R the largest radius, the
+			// before. CSE_RA3_AI_MAGSAT_OLD=1: as before (as PLAYER_AOE_ATTACK below: any enemy the centre, R the largest radius, the
 			// target the centre)
 			if (a.use == RA3AI::PU_PLAYER_POWER_MAGNETIC_SATELLITE && magsatNew())
 			{
-				// OpenCNC (rules 4, E220 12-08, 10'-e WEAPON_NONUGGET) 898BF0 asks for its SpecialPowerWeapon (+160) first: none, not used (the
+				// CustomSageEngine (rules 4, E220 12-08, 10'-e WEAPON_NONUGGET) 898BF0 asks for its SpecialPowerWeapon (+160) first: none, not used (the
 				// data's three ranks have it, E2: imported now, RA3Game::prepareMap; the substitute above gone). =1: not asked, as before
 				if (weaponNonuggetNew() && a.weapon == nullptr)
 					return FALSE;
@@ -327,7 +327,7 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 		}
 		case RA3AI::PU_PLAYER_AOE_SHROUD_CLEAR:
 		{
-			// OpenCNC (rules 4, E259 12-14, AI_PAIR_ORDER: R51-01 = R51A-1..-5, R50-40, E2) 8ADC90's collection: the target players' table
+			// CustomSageEngine (rules 4, E259 12-14, AI_PAIR_ORDER: R51-01 = R51A-1..-5, R50-40, E2) 8ADC90's collection: the target players' table
 			// (ra3EnemyTable) from its end (the highest score first; a tie: the earlier put in first), each player's structures (CD8D08's
 			// set: by the object ID up) it does not see, not stealthed; none: the ore mines as before (STAND-IN). =1: the first enemy's in
 			// m_seen's order (the object list's, the newest first), as before
@@ -370,10 +370,10 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 			if (c.size() < 2)
 				return FALSE;
 			size_t k = 0;
-			size_t k2 = 1;    // OpenCNC (rules 4, E149 12-05) the pair's second (899060's place table's second; two: c1)
+			size_t k2 = 1;    // CustomSageEngine (rules 4, E149 12-05) the pair's second (899060's place table's second; two: c1)
 			if (c.size() == 3)
 			{
-				// (rules 4, E149 12-05; 899060, E1; GGC_RA3_AI_SWEEP_PAIR_OLD) three: the first and Rand_rangeInt(1, 2) (not
+				// (rules 4, E149 12-05; 899060, E1; CSE_RA3_AI_SWEEP_PAIR_OLD) three: the first and Rand_rangeInt(1, 2) (not
 				// adjacent, not sorted); =1: E132's (j - 1, j)
 				const size_t j = static_cast<size_t>(GameLogicRandomValue(1, 2));
 				k = sweepPairNew() ? 0 : j - 1;
@@ -384,8 +384,8 @@ Bool RA3AIPlayer::aimPowerR4( const RA3AI::AbilityDef &a, const Object *source, 
 				Coord3D home;
 				if (!baseCenter(home))
 					home = *c.front()->getPosition();
-				// OpenCNC (rules 4, E198 12-07, the AI small package 8a; R47B-31: 891390 E1 (ai47) + 899060 E1 (the pseudocode
-				// package); GGC_RA3_AI_PAIR_SHUFFLE_OLD) 899060 shuffles them (891390: i = 1 .. n - 1, j = Rand_rangeInt(0, i) of the
+				// CustomSageEngine (rules 4, E198 12-07, the AI small package 8a; R47B-31: 891390 E1 (ai47) + 899060 E1 (the pseudocode
+				// package); CSE_RA3_AI_PAIR_SHUFFLE_OLD) 899060 shuffles them (891390: i = 1 .. n - 1, j = Rand_rangeInt(0, i) of the
 				// logic stream, a[i] and a[j] swapped: n - 1 draws), not sorted; then k as before. STAND-IN: their order before it (the
 				// original's collection by 8B9630 / 8ADC90, E0): ours (m_seen's; the ore mines'). =1: sorted by the distance from its
 				// base (E132's reading of 891390), as before
@@ -488,17 +488,17 @@ void RA3AIPlayer::usePlayerPowersOld()
 		// (a superweapon carrying out the last one: it is ready till it fires)
 		if (h.source != book && RA3AI::usingPower(h.source))
 			continue;
-		// OpenCNC (rules 4, E132 12-01, R44B-8: 8893D0 / 889230, E1; GGC_RA3_AI_MAXUPDATABLES_OLD) the magnetic satellite: never
+		// CustomSageEngine (rules 4, E132 12-01, R44B-8: 8893D0 / 889230, E1; CSE_RA3_AI_MAXUPDATABLES_OLD) the magnetic satellite: never
 		// without MaxUpdatables; else fewer of its effects going than that (STAND-IN: one goes while its target lives)
 		if (h.a->use == RA3AI::PU_PLAYER_POWER_MAGNETIC_SATELLITE && maxUpdatablesNew())
 		{
 			if (!h.a->hasMaxUpdatables)
 				continue;
-			// OpenCNC (rules 4, E149 12-05, spec E: 896F50, E1; GGC_RA3_AI_UPDATABLE_LIFE_OLD) a record not holding its beam yet (state
+			// CustomSageEngine (rules 4, E149 12-05, spec E: 896F50, E1; CSE_RA3_AI_UPDATABLE_LIFE_OLD) a record not holding its beam yet (state
 			// 0) takes the first of its player's living objects of its UpdateObject (MagneticSatelliteEffectLvl1..3: KindOf
 			// AI_NEEDS_PLAYER_POWER_UPDATE, E2; made by the spawner's death, about 30 frames after the power)
-			// OpenCNC (rules 4, E230 12-12, L4 AI_UPDATABLE_BEAT) the records are updated on every beat after its powers (updatePowers),
-			// not here; GGC_RA3_AI_UPDATABLE_BEAT_OLD=1: here, as before
+			// CustomSageEngine (rules 4, E230 12-12, L4 AI_UPDATABLE_BEAT) the records are updated on every beat after its powers (updatePowers),
+			// not here; CSE_RA3_AI_UPDATABLE_BEAT_OLD=1: here, as before
 			if (!updatableBeatNew())
 			{
 			if (updatableLifeNew())
@@ -508,7 +508,7 @@ void RA3AIPlayer::usePlayerPowersOld()
 			m_updatables.erase(std::remove_if(m_updatables.begin(), m_updatables.end(),
 				[](const Updatable &e)
 				{
-					// OpenCNC (rules 4, E149 12-05, spec E: 8A5AA0 / 87FDD0, E1; GGC_RA3_AI_UPDATABLE_LIFE_OLD) holding its beam: gone with
+					// CustomSageEngine (rules 4, E149 12-05, spec E: 8A5AA0 / 87FDD0, E1; CSE_RA3_AI_UPDATABLE_LIFE_OLD) holding its beam: gone with
 					// it (state 3); not yet: gone once more than 90 frames went by since it was made; its target's life not asked (the
 					// original asks each time it is called, E0 how often: ours when the power is next looked at)
 					if (updatableLifeNew())
@@ -560,18 +560,18 @@ void RA3AIPlayer::usePlayerPowersOld()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_AI_PLAYER_POWERS_OLD=1: the beams, after a beat's powers
+/// CSE_RA3_AI_PLAYER_POWERS_OLD=1: the beams, after a beat's powers
 void RA3AIPlayer::steerBeamsOld()
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
-	// OpenCNC (rules 4, E230 12-12, the third cycle's L4 AI_UPDATABLE_BEAT: R49-27 (1) = R46A-17, r49_result_C 4 (1); R50-41,
+	// CustomSageEngine (rules 4, E230 12-12, the third cycle's L4 AI_UPDATABLE_BEAT: R49-27 (1) = R46A-17, r49_result_C 4 (1); R50-41,
 	// r50_result_D (cont.): 8C34E0 sets +0x8A4 = now + trunc(15 x G) and calls 8B8ED0 (its only caller), which sends this beat's powers
 	// (8B8F83 call 8970C0) and then updates the records (8B8FA6 call 8AD9F0: each one's vt+0x18 in the list's order, taken away when it
 	// says no), E1 + E2) its magnetic satellites' records are updated on the powers' beat (ours m_nextPowers), every beat, after this
 	// beat's powers (a record made now is updated now too); not with the magnetic satellite's next look while it is ready (the HEAD's:
 	// left out there, usePlayerPowers). A record: its beam found (8A5B10's state 0: 896F50, as UPDATABLE_LIFE); gone with its beam
-	// (8A5AA0's 3), never found: once more than 90 frames went by (87FDD0); GGC_RA3_AI_UPDATABLE_LIFE_OLD=1: its target gone, as there.
-	// AI_MAGSAT_STEER steers each beam held here. GGC_RA3_AI_UPDATABLE_BEAT_OLD=1: as before (the records looked at with the power);
+	// (8A5AA0's 3), never found: once more than 90 frames went by (87FDD0); CSE_RA3_AI_UPDATABLE_LIFE_OLD=1: its target gone, as there.
+	// AI_MAGSAT_STEER steers each beam held here. CSE_RA3_AI_UPDATABLE_BEAT_OLD=1: as before (the records looked at with the power);
 	// the steering (AI_MAGSAT_STEER unset) still here then, the records not taken away here
 	if (m_personality->usePlayerPowers && maxUpdatablesNew() && !m_updatables.empty() && (updatableBeatNew() || magsatSteerNew()))
 	{
@@ -609,7 +609,7 @@ void RA3AIPlayer::steerBeamsOld()
 			Object *beam = steer && e.controlled != INVALID_ID ? TheGameLogic->findObjectByID(e.controlled) : nullptr;
 			if (beam != nullptr && !beam->isEffectivelyDead() && beam->getAI() != nullptr)
 			{
-				// OpenCNC (rules 4, E230 12-12, the third cycle's L4 AI_MAGSAT_STEER: R49-09, r49_result_B (cont.) 8: 8A5AA0 (team36, E1):
+				// CustomSageEngine (rules 4, E230 12-12, the third cycle's L4 AI_MAGSAT_STEER: R49-09, r49_result_B (cont.) 8: 8A5AA0 (team36, E1):
 				// 8A5A10 / 8A58D0 (sm27, E1) its target, 888DD0 (ai46, E1 + E2) the point, 883210 (r37, E1 + E2: 501 the beam selected,
 				// 532 a move to the point, on the command list CE2FC0 for the next frame's first segment) or 896DC0 (no target)) the beam
 				// is steered as a player steers it: its target the nearest (Query_mid0's distance kind 1 = 2-D to the outer edge: ours

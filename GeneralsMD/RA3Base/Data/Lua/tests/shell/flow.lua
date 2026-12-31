@@ -1,6 +1,6 @@
--- tests/shell/flow.lua -- OpenCNC (R7.7): from a game to the front end, in a window:
+-- tests/shell/flow.lua -- CustomSageEngine (R7.7): from a game to the front end, in a window:
 --
---   generalszh.exe ... -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1 -ra3ui tests/shell/flow
+--   customsageengine.exe ... -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1 -ra3ui tests/shell/flow
 --
 -- starts the game's interface as main.lua does: the skirmish goes on, the in-game interface is shown by itself; Esc
 -- opens the pause menu, its QUIT leaves the game; the front end shows its statistics (R7.7), the in-game interface

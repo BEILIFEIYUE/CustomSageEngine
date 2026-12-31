@@ -1,4 +1,4 @@
--- shell/lanlobby.lua -- OpenCNC (R9.2): the network games' lobby (fem_m_lanLobby), the controller of the screen
+-- shell/lanlobby.lua -- CustomSageEngine (R9.2): the network games' lobby (fem_m_lanLobby), the controller of the screen
 -- "fem_m_lanlobby" (main menu: VERSUS > Network).
 --
 -- The screen, and what its class did (done here, through game.lan: GameClient/RA3Lan.h, Zero Hour's LAN protocol):

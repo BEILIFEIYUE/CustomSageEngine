@@ -1,5 +1,5 @@
-# squeeze_step_test (E257 12-14, the fourth cycle's no. 7 SQUEEZE_STEP_TEST; diag/e257/dl/s_e257.py, GGC_RA3_SQUEEZE_STEP_TEST_OLD under
-# GGC_RA3_SQUEEZE_KILL_OLD; R51-15 = R51B-49 / -50: 740A10 = 690C20 (the footprint: no one else's position or goal claim) and 6A7380 (the
+# squeeze_step_test (E257 12-14, the fourth cycle's no. 7 SQUEEZE_STEP_TEST; diag/e257/dl/s_e257.py, CSE_RA3_SQUEEZE_STEP_TEST_OLD under
+# CSE_RA3_SQUEEZE_KILL_OLD; R51-15 = R51B-49 / -50: 740A10 = 690C20 (the footprint: no one else's position or goal claim) and 6A7380 (the
 # 0x3E line query: a standing friend stops it), E2 + E1). Rules 4: three enemy Guardians in a row east of the singularity effect fx (spawned
 # at t 10): v1 120, v2 160, v3 195 (each within its 200 by the centre); recorded nearest first one an interval apart (1..4 frames), EMPed
 # 14 frames after each record and drawn in from the east along one line:
@@ -7,7 +7,7 @@
 #   n = 2) would meet the claims of the one ahead (each pulled one's goal claim follows it: 6B1B40), a step aside tried, then the speed 0
 #   and again from GatherAcceleration: the three end in a short queue, apart (the plane distance between two neighbours over 20);
 # =1 (the HEAD's: the cell's surfaces only, validMovementPosition): the three drawn on top of each other at the centre.
-# Process (rule 11-3): the [ra3squeeze] "no step (740A10: 690C20 / 6A7380)" lines of v2 / v3 (GGC_RA3_SQUEEZE_LOG=1) and the places each
+# Process (rule 11-3): the [ra3squeeze] "no step (740A10: 690C20 / 6A7380)" lines of v2 / v3 (CSE_RA3_SQUEEZE_LOG=1) and the places each
 # 10 frames; the exact gaps from the calibration.
 # Map: -ra3skirmish map_mp_2_feasel1 (as squeeze_vehicle.txt); without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
@@ -25,12 +25,12 @@ every 5: within 9 160 report v1 v2 v3 fx
 40: expect v3 disabled EMP
 # new: apart in the end (v1 at the centre)
 140: expect v1 distance fx < 6
-140: ifr4new GGC_RA3_SQUEEZE_STEP_TEST_OLD expect v2 distance v1 > 20
-140: ifr4new GGC_RA3_SQUEEZE_STEP_TEST_OLD expect v3 distance v2 > 20
-140: ifr4new GGC_RA3_SQUEEZE_STEP_TEST_OLD expect v3 distance v1 > 40
+140: ifr4new CSE_RA3_SQUEEZE_STEP_TEST_OLD expect v2 distance v1 > 20
+140: ifr4new CSE_RA3_SQUEEZE_STEP_TEST_OLD expect v3 distance v2 > 20
+140: ifr4new CSE_RA3_SQUEEZE_STEP_TEST_OLD expect v3 distance v1 > 40
 # =1: all three at the centre
-140: ifr4old GGC_RA3_SQUEEZE_STEP_TEST_OLD expect v2 distance fx < 6
-140: ifr4old GGC_RA3_SQUEEZE_STEP_TEST_OLD expect v3 distance fx < 6
+140: ifr4old CSE_RA3_SQUEEZE_STEP_TEST_OLD expect v2 distance fx < 6
+140: ifr4old CSE_RA3_SQUEEZE_STEP_TEST_OLD expect v3 distance fx < 6
 # both ways alive; let go when the effect dies
 every 30: within 30 150 expect v1 alive
 every 30: within 30 150 expect v3 alive

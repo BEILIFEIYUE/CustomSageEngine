@@ -16,10 +16,10 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3AIMicroOld.inl -- the teams' fight as it was before each part of it was written again after 1.12: only the switches (GGC_RA3_AI_..._OLD=1) come here.
+// RA3AIMicroOld.inl -- the teams' fight as it was before each part of it was written again after 1.12: only the switches (CSE_RA3_AI_..._OLD=1) come here.
 // Included by RA3AIMicro.cpp. What the comments below call the original's was not always so, and their STAND-INs were never settled: do not copy from here
 
-// RA3AIMicro.cpp -- OpenCNC (R8.6): Red Alert 3's skirmish AI, its micromanagers (AIMicroManagerData): how a team's
+// RA3AIMicro.cpp -- CustomSageEngine (R8.6): Red Alert 3's skirmish AI, its micromanagers (AIMicroManagerData): how a team's
 // units are handled while it fights. Every second, for each operation's team (our own rules, from the data's
 // parameters):
 //   - Retreat: an attack whose team is weaker than RetreatPowerAdvantage against the enemies round it (its units and
@@ -60,7 +60,7 @@
 //   The units in a transport are left to it (no orders, no abilities). What is seen (the enemies, their units that can
 //   attack, its own units) is listed once a frame (RA3AIPlayer::look: m_foes, m_threats, m_friends, m_mine); a team's
 //   units look at the enemies near the team only.
-// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) And each team's micromanager as the original's (updateTeamMicro:
+// CustomSageEngine (rules 4, E89 11-29, R42A-2; CSE_RA3_AI_MICRO_STATE_OLD) And each team's micromanager as the original's (updateTeamMicro:
 // claude_docs/r42_result_A.md 2.8, aimicro_1129.md): every UpdateTime it sorts the enemies round its members into walls,
 // passive and hostile targets, picks its target and its state; OPEN_TARGET: its free members attack the target, DEMOLISH_WALL:
 // the wall that blocks their view of it. The stuck units' walls above are not looked at then (the state instead).
@@ -93,8 +93,8 @@
 #include <cstdlib>
 #include <cstring>
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
-#include "Common/LogicSwitch.h"	// (c50) GGC_LOGIC_ENV
-#include "Common/OpenCNCRules.h"	// (c50) rules 4
+#include "Common/LogicSwitch.h"	// (c50) CSE_LOGIC_ENV
+#include "Common/CustomSageRules.h"	// (c50) rules 4
 #include "GameLogic/RA3Pathfinder.h"	// (S-A2) RA3Pathfinder::ra3Rules4Game
 #include "GameLogic/Module/SupplyTruckAIUpdate.h"	// (c50) the miners' forced wanting
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (E89) the micromanager's statuses
@@ -156,7 +156,7 @@ Real healthOf(const Object *o)
 /// Command_ToggleKamikazeAttackSpecialPower, _ActivatePilotSnipeSpecialPower, _ActivateEMPCruiseMissleSpecialPower,
 /// _TriggerRushAttackSpecialPower, _RammingSpeed, _TriggerEmperorRushAttackSpecialPower (before: at none; the Yari flew to
 /// its own feet, 266 times in ai6v6, e6y0). Only the micromanager's (the player's powers, RA3AIPowers: as they were).
-/// GGC_RA3_AI_POWER_TARGETTYPE_OLD=1: the Options only, as before
+/// CSE_RA3_AI_POWER_TARGETTYPE_OLD=1: the Options only, as before
 Bool atObjectOf(const RA3AI::AbilityDef &a)
 {
 	if (a.atObject)
@@ -164,10 +164,10 @@ Bool atObjectOf(const RA3AI::AbilityDef &a)
 	if (a.targetType != 2 && a.targetType != 3)
 		return FALSE;
 	return RA3Pathfinder::ra3Rules4Game() &&
-	       !(GGC_LOGIC_ENV("GGC_RA3_AI_POWER_TARGETTYPE_OLD") && GGC_LOGIC_ENV("GGC_RA3_AI_POWER_TARGETTYPE_OLD")[0] == '1');
+	       !(CSE_LOGIC_ENV("CSE_RA3_AI_POWER_TARGETTYPE_OLD") && CSE_LOGIC_ENV("CSE_RA3_AI_POWER_TARGETTYPE_OLD")[0] == '1');
 }
 
-/// OpenCNC (rules 4, E114 11-30, the special-power target validity package round 2; claude_docs/sptpkg_1130.md STP-18) an ability is
+/// CustomSageEngine (rules 4, E114 11-30, the special-power target validity package round 2; claude_docs/sptpkg_1130.md STP-18) an ability is
 /// used at a place when its command's Options say so (NEED_TARGET_POS), or when its power's TargetType is LOCATION or
 /// LOCATION_AND_ANGLE: the stock Command_ActivateLeapSpecialPower (the Sickle's leap: AOE_ATTACK with an
 /// AoeAttackPowerLocationPreference, empty Options). The original's computer sends a power at a place as 501 + 511 (8A5670: only
@@ -175,7 +175,7 @@ Bool atObjectOf(const RA3AI::AbilityDef &a)
 /// the data's AOE_ATTACK commands with a place's power (the leap, the EMP missile) are the ones with
 /// AoeAttackPowerLocationPreference, E2; which record picks the point and how: E0 (LCM-Q7). STAND-IN: the AOE place is the best
 /// enemy's within reach, not the centre of the enemies. Before: at none (refused under rules 4 since the package's L0).
-/// GGC_RA3_SP_OBJFILTER_OLD=1: the Options only, as before
+/// CSE_RA3_SP_OBJFILTER_OLD=1: the Options only, as before
 Bool atPositionOf(const RA3AI::AbilityDef &a)
 {
 	if (a.atPosition)
@@ -183,7 +183,7 @@ Bool atPositionOf(const RA3AI::AbilityDef &a)
 	if (a.targetType != 0 && a.targetType != 1)
 		return FALSE;
 	return RA3Pathfinder::ra3Rules4Game() &&
-		   !(GGC_LOGIC_ENV("GGC_RA3_SP_OBJFILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_SP_OBJFILTER_OLD")[0] == '1');
+		   !(CSE_LOGIC_ENV("CSE_RA3_SP_OBJFILTER_OLD") && CSE_LOGIC_ENV("CSE_RA3_SP_OBJFILTER_OLD")[0] == '1');
 }
 
 /// hit within that many frames
@@ -196,7 +196,7 @@ Bool hitLately(const Object *o, UnsignedInt frames)
 }
 
 /// what a weapon must be able to hit to hit it (WeaponSet.cpp's victim masks, Red Alert 3's classes; R11.2 (3): a
-/// building on land or the water as well, infantry and vehicles in the air as well, unless GGC_RA3_ANTI_OLD=1)
+/// building on land or the water as well, infantry and vehicles in the air as well, unless CSE_RA3_ANTI_OLD=1)
 Int victimMaskOf(const Object *o)
 {
 	const Bool old = RA3WeaponSet::ra3AntiOld();
@@ -253,7 +253,7 @@ Real rangeOf(const Object *o)
 	return best;
 }
 
-/// OpenCNC (rules 4, E89 11-29, R42A-2) the team micromanager's states (8A4A20's answers), by the original's names
+/// CustomSageEngine (rules 4, E89 11-29, R42A-2) the team micromanager's states (8A4A20's answers), by the original's names
 const char *microStateName(Int s)
 {
 	static const char *const names[] = {"ALPHA_STRIKE", "RETREAT", "COMBAT", "CLEANUP", "SIEGE", "GATHER", "OPEN_TARGET",
@@ -276,24 +276,24 @@ struct KindNamed
 	}
 };
 
-/// OpenCNC (rules 4, E132 12-01, the computer's powers package: claude_docs/aipwrpkg_1201.md) the package's switches (each unset =
+/// CustomSageEngine (rules 4, E132 12-01, the computer's powers package: claude_docs/aipwrpkg_1201.md) the package's switches (each unset =
 /// the original's way, under rules 4 only): the switch's value read
 Bool r4On(const char *v)
 {
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 /// (R44B-2 / R44B-10, STP-18: 8970C0 / 8B8FC0 / 8C7240) sent as the power's TargetType says; AOE_ATTACK as the original's
-Bool aoeSpotNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_AOE_SPOT_OLD")); }
+Bool aoeSpotNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_AOE_SPOT_OLD")); }
 /// (R35-10 / R44B-9: 8992C0) RUSH_ATTACK's gate
-Bool rushGateNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_RUSH_GATE_OLD")); }
+Bool rushGateNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_RUSH_GATE_OLD")); }
 /// (LCM-2 / R44B-6: 8839D0) SPEED_BOOST
-Bool speedBoostNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_SPEEDBOOST_OLD")); }
+Bool speedBoostNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_SPEEDBOOST_OLD")); }
 /// (LCM-1 / R44B-5: 897E90) INVULNERABILITY
-Bool invulnNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_INVULN_OLD")); }
+Bool invulnNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_INVULN_OLD")); }
 /// (LCM-3, R44B-1's table) TIME_WARP, DOMINATE, DISCHARGE, INSTAKILL, ATTACHED_BOMB, DUMB_FIRE
-Bool microPowersNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_POWERS_OLD")); }
+Bool microPowersNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_MICRO_POWERS_OLD")); }
 /// (AIK-4) a toggle state's NeverUseWhenTargetIsAnyKindOf
-Bool neverKindNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_TOGGLE_NEVERKIND_OLD")); }
+Bool neverKindNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_TOGGLE_NEVERKIND_OLD")); }
 
 /// (R8.6) an enemy round a unit, how far (squared)
 struct Near
@@ -336,7 +336,7 @@ Bool neverKind(const RA3AI::ToggleStateDef &on, const Object *victim)
 }
 
 /// (R8.6) the state a toggle is wanted in now, by its "on" state's hint (E132 12-01: moved out of useAbilities as it was, the new
-/// driver asks it too); (rules 4, AIK-4; GGC_RA3_AI_TOGGLE_NEVERKIND_OLD) not on while its target is one of the "on" state's
+/// driver asks it too); (rules 4, AIK-4; CSE_RA3_AI_TOGGLE_NEVERKIND_OLD) not on while its target is one of the "on" state's
 /// NeverUseWhenTargetIsAnyKindOf (STAND-IN: the original's reading of it E0, the XSD's note)
 template <class Worth>
 Int toggleWant(Object *unit, const RA3AI::AbilityDef &a, Int state, Real advantage, const std::vector<Near> &enemies,
@@ -438,7 +438,7 @@ Int toggleWant(Object *unit, const RA3AI::AbilityDef &a, Int state, Real advanta
 	return want;
 }
 
-/// OpenCNC (rules 4, E152 12-05, package 8B: claude_docs/aicombat_los_1205.md; r43_result_C 2-(d), R43C-7, E1 + E2) 6F9680: a weapon's
+/// CustomSageEngine (rules 4, E152 12-05, package 8B: claude_docs/aicombat_los_1205.md; r43_result_C 2-(d), R43C-7, E1 + E2) 6F9680: a weapon's
 /// shots a second. m(x) = (Min + Max + 1) >> 1 of its time (the original's frames, 15 a second; G 1); no clip (ClipSize <= 0): 15 /
 /// ([+0xB0 0: m(PreAttackDelay)] + m(FiringDuration) + m(+0xF4)); a clip of n: n x 15 / ([+0xB0 1: m(Pre)] + [+0xB0 0: n m(Pre)] +
 /// n m(Fire) + (n - 1) m(+0xF4) + [+0xB8 0: m(ClipReloadTime)]); a period of 0: 1. STAND-IN (the fields' names E0): +0xB0 its
@@ -483,13 +483,13 @@ Real healthNow(const Object *o)
 	return b != nullptr ? b->getHealth() : 0.0f;
 }
 
-/// GGC_RA3_AI_MICRO_TARGET_OLD: a team's target is one its members do damage to (8886D0: 86E880 > 0), and that rate asks as for a
+/// CSE_RA3_AI_MICRO_TARGET_OLD: a team's target is one its members do damage to (8886D0: 86E880 > 0), and that rate asks as for a
 /// player's order (86E5F0: 7AE610's last argument 0), which looks at the relation (7AC770): none at an ally it only follows
-static Bool microTargetNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_TARGET_OLD")); }
+static Bool microTargetNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_MICRO_TARGET_OLD")); }
 
-/// GGC_RA3_AI_MICRO_DPS_OLD=1, and the other games: one that cannot attack now counts too, the data's own rate is good against everything, and
+/// CSE_RA3_AI_MICRO_DPS_OLD=1, and the other games: one that cannot attack now counts too, the data's own rate is good against everything, and
 /// the first shot's wait counts for the weapons with a clip
-static Bool microDpsNew() { return Sage::isRedAlert3Family() && r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_DPS_OLD")); }
+static Bool microDpsNew() { return Sage::isRedAlert3Family() && r4On(CSE_LOGIC_ENV("CSE_RA3_AI_MICRO_DPS_OLD")); }
 
 /// (868DF0, E1) the seconds until its first shot at t: nothing while it fires at it already or waits between two shots, what is left of its
 /// aiming, else the mean of its PreAttackDelay
@@ -842,7 +842,7 @@ void RA3AIPlayer::updateMicroOld()
 	if (!teamMovesAsOriginal())
 		updateDodge();
 	updateHarvesters();	// (c50)
-	// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) each team's micromanager: its time every frame, it thinks
+	// CustomSageEngine (rules 4, E89 11-29, R42A-2; CSE_RA3_AI_MICRO_STATE_OLD) each team's micromanager: its time every frame, it thinks
 	// every UpdateTime (updateTeamMicro)
 	if (microStateNew())
 		for (size_t i = 0; i < m_ops.size(); ++i)
@@ -962,7 +962,7 @@ void RA3AIPlayer::updateMicroOld()
 		// crush, garrisons, the stuck
 		if (micro)
 			handleUnits(i, *micro, members, foes);
-		// OpenCNC (rules 4, E132 12-01; GGC_RA3_AI_POWER_DRAWS_OLD) the team micromanagers' powers instead (microPowers)
+		// CustomSageEngine (rules 4, E132 12-01; CSE_RA3_AI_POWER_DRAWS_OLD) the team micromanagers' powers instead (microPowers)
 		if (powerDriverNew())
 			continue;
 		// the abilities
@@ -1102,7 +1102,7 @@ void RA3AIPlayer::handleUnits( size_t i, const RA3AI::MicroDef &micro, const std
 		}
 	}
 
-	// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) not these: the team micromanager's DEMOLISH_WALL instead
+	// CustomSageEngine (rules 4, E89 11-29, R42A-2; CSE_RA3_AI_MICRO_STATE_OLD) not these: the team micromanager's DEMOLISH_WALL instead
 	// (updateTeamMicro; the original has no such stuck rule, r42_result_A.md 2.7)
 	if (microStateNew())
 		return;
@@ -1169,16 +1169,16 @@ void RA3AIPlayer::handleUnits( size_t i, const RA3AI::MicroDef &micro, const std
 // 12000: both Soviet miners from ~5550 / ~7950, ore left, income 0). Its own miners only; the dodge as before; the player's
 // miners as before (the original's move 1 -> 0, idle). Not one a status keeps from work (isAvailableForSupplying), nor one
 // using an ability, nor one inside something. STAND-IN: what the original's harvester manager does is not known (round 32),
-// nor whether its dodge takes miners; the 30 frames are ours. Every DODGE_FRAMES (in a frame with the lists made). GGC_RA3_AI_HARVESTER_OLD=1, or not rules 4:
-// none of it. GGC_DIAG_HARVEST (prints only): each order, and each of its miners' idle spells of HARVEST_LONG frames or more
+// nor whether its dodge takes miners; the 30 frames are ours. Every DODGE_FRAMES (in a frame with the lists made). CSE_RA3_AI_HARVESTER_OLD=1, or not rules 4:
+// none of it. CSE_DIAG_HARVEST (prints only): each order, and each of its miners' idle spells of HARVEST_LONG frames or more
 #define HARVEST_IDLE ((UnsignedInt)30)
 #define HARVEST_LONG ((UnsignedInt)300)
 
 Bool RA3AIPlayer::harvesterNew()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_HARVESTER_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_HARVESTER_OLD");
 	const Bool old = v != nullptr && v[0] == '1';
-	const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+	const Bool rules4 = CustomSageRules::has(CustomSageRules::FEATURE_NEW_PHYSICS) || CustomSageRules::has(CustomSageRules::FEATURE_RA3_STATE_MACHINE);
 	return !old && rules4;
 }
 
@@ -1190,8 +1190,8 @@ void RA3AIPlayer::updateHarvesters()
 	if (now < m_nextHarvest || m_seenFrame != now)
 		return;
 	m_nextHarvest = now + DODGE_FRAMES;
-	static const Bool diag = getenv("GGC_DIAG_HARVEST") != nullptr;	// (prints only; a number above 1: spells of so many frames)
-	static const UnsignedInt spell = diag && atoi(getenv("GGC_DIAG_HARVEST")) > 1 ? static_cast<UnsignedInt>(atoi(getenv("GGC_DIAG_HARVEST"))) : HARVEST_LONG;
+	static const Bool diag = getenv("CSE_DIAG_HARVEST") != nullptr;	// (prints only; a number above 1: spells of so many frames)
+	static const UnsignedInt spell = diag && atoi(getenv("CSE_DIAG_HARVEST")) > 1 ? static_cast<UnsignedInt>(atoi(getenv("CSE_DIAG_HARVEST"))) : HARVEST_LONG;
 	auto idleMiner = [](Object *u) -> SupplyTruckAIInterface *
 	{
 		AIUpdateInterface *ai = u != nullptr ? u->getAI() : nullptr;
@@ -1356,11 +1356,11 @@ void RA3AIPlayer::updateDodge()
 				say("%s: %s gets out of the way of a power at %.0f %.0f", TheNameKeyGenerator->keyToName(m_player->getPlayerNameKey()).str(),
 				    u->getTemplate()->getName().str(), st.at.x, st.at.y);
 		}
-	// OpenCNC (GameObject XSD SkirmishAIInformation, 0x008C2750): map hazard objects with SKIRMISH_AI_ATTEMPT_TO_DODGE,
-	// honoring DodgeSafetyDistance, DodgingRequiredObjectStatus, and DodgeWithUnits (gated behind GGC_RA3_GAMEOBJECT_XSD_OLD / GGC_RAU_COMPAT_OLD)
+	// CustomSageEngine (GameObject XSD SkirmishAIInformation, 0x008C2750): map hazard objects with SKIRMISH_AI_ATTEMPT_TO_DODGE,
+	// honoring DodgeSafetyDistance, DodgingRequiredObjectStatus, and DodgeWithUnits (gated behind CSE_RA3_GAMEOBJECT_XSD_OLD / CSE_RAU_COMPAT_OLD)
 	{
-		const char *xsdOld1 = GGC_LOGIC_ENV("GGC_RA3_GAMEOBJECT_XSD_OLD");
-		const char *xsdOld2 = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+		const char *xsdOld1 = CSE_LOGIC_ENV("CSE_RA3_GAMEOBJECT_XSD_OLD");
+		const char *xsdOld2 = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
 		if (!dodgers.empty() && RA3Pathfinder::ra3Rules4Game() && !(xsdOld1 && xsdOld1[0] == '1') && !(xsdOld2 && xsdOld2[0] == '1'))
 		{
 			static const Int s_dodgeBit = RA3GameObjectTemplate::kindOfBit("SKIRMISH_AI_ATTEMPT_TO_DODGE");
@@ -1497,8 +1497,8 @@ void RA3AIPlayer::updateDodge()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E89 11-29, R42A-1 / R42A-2 / R42A-6; claude_docs/r42_result_A.md 2.2-2.5 and 2.8, aimicro_1129.md;
-	* GGC_RA3_AI_MICRO_STATE_OLD) each team's micromanager, as the original's AIMicroManager (8D98D0, E1): every frame it adds the
+/** CustomSageEngine (rules 4, E89 11-29, R42A-1 / R42A-2 / R42A-6; claude_docs/r42_result_A.md 2.2-2.5 and 2.8, aimicro_1129.md;
+	* CSE_RA3_AI_MICRO_STATE_OLD) each team's micromanager, as the original's AIMicroManager (8D98D0, E1): every frame it adds the
 	* frame's seconds (6D3D30: 1 / 15, the game's speed 1) and thinks when they reach its UpdateTime (then 0: 0.5 s
 	* every 8 frames, 2 s every 30, 3 s every 46); not a team without members or micromanager, nor the harvester manager's (its
 	* state 7: updateHarvesters). When it thinks:
@@ -1528,24 +1528,24 @@ void RA3AIPlayer::updateDodge()
 	*     blocked the last one's, as the original's out-parameter); 3 the free members not attacking at the target (STAND-IN);
 	*     2 / 5 / 8 none (STAND-IN: the attack move and the units' own targets, as before).
 	* orderMember leaves a member of a team in 0 / 3 / 6 / 9 alone; the ARRIVED attack and handleUnits' stuck units are not
-	* (this instead). The commands go at once (the original's next frame). RA3_AI_REPORT: each change of state. GGC_DIAG_AIMICRO
-	* (prints only): each time it thinks. GGC_RA3_AI_MICRO_STATE_OLD=1, or not rules 4: none of it (not its time either) */
+	* (this instead). The commands go at once (the original's next frame). RA3_AI_REPORT: each change of state. CSE_DIAG_AIMICRO
+	* (prints only): each time it thinks. CSE_RA3_AI_MICRO_STATE_OLD=1, or not rules 4: none of it (not its time either) */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::microStateNew()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_STATE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_MICRO_STATE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
-/// OpenCNC (rules 4, E152 12-05, package 8B: claude_docs/aicombat_los_1205.md) the combat states' switches (each unset: the original's
+/// CustomSageEngine (rules 4, E152 12-05, package 8B: claude_docs/aicombat_los_1205.md) the combat states' switches (each unset: the original's
 /// way; only while the team micromanagers run, microStateNew)
-Bool RA3AIPlayer::microCombatNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_COMBAT_OLD")); }
-Bool RA3AIPlayer::microCleanupNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_CLEANUP_OLD")); }
-Bool RA3AIPlayer::microSiegeNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_SIEGE_OLD")); }
-Bool RA3AIPlayer::microGatherNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_GATHER_OLD")); }
-Bool RA3AIPlayer::microAlphaNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_ALPHA_OLD")); }
-Bool RA3AIPlayer::microAdvantageNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_ADVANTAGE_OLD")); }
-Bool RA3AIPlayer::microQueryNew() { return r4On(GGC_LOGIC_ENV("GGC_RA3_AI_MICRO_QUERY_OLD")); }
+Bool RA3AIPlayer::microCombatNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_MICRO_COMBAT_OLD")); }
+Bool RA3AIPlayer::microCleanupNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_MICRO_CLEANUP_OLD")); }
+Bool RA3AIPlayer::microSiegeNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_MICRO_SIEGE_OLD")); }
+Bool RA3AIPlayer::microGatherNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_MICRO_GATHER_OLD")); }
+Bool RA3AIPlayer::microAlphaNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_MICRO_ALPHA_OLD")); }
+Bool RA3AIPlayer::microAdvantageNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_MICRO_ADVANTAGE_OLD")); }
+Bool RA3AIPlayer::microQueryNew() { return r4On(CSE_LOGIC_ENV("CSE_RA3_AI_MICRO_QUERY_OLD")); }
 
 
 
@@ -1631,7 +1631,7 @@ Int RA3AIPlayer::microOrderOld( Team &t, const RA3AI::MicroDef &micro, Object *m
 		if (send(AICMD_ATTACK_OBJECT))
 			RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_AI_PLAYER, target, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
 	}
-	// OpenCNC (rules 4, E152 12-05, package 8B; R43C-10, E2 ms32.asm) 8C5850's answer: 3 it gets in (528), 5 it picks it up (529), 1 the
+	// CustomSageEngine (rules 4, E152 12-05, package 8B; R43C-10, E2 ms32.asm) 8C5850's answer: 3 it gets in (528), 5 it picks it up (529), 1 the
 	// attack branch (sent or not)
 	return (c != nullptr && c->isValidContainerFor(m, TRUE)) ? 3 : crate.of(target) ? 5 : 1;
 }
@@ -1658,7 +1658,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 		return;
 	ms.acc = 0.0f;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	static const Bool diag = getenv("GGC_DIAG_AIMICRO") != nullptr;	// (prints only)
+	static const Bool diag = getenv("CSE_DIAG_AIMICRO") != nullptr;	// (prints only)
 	static const KindNamed wallPiece("WALL_PIECE"), wallHub("WALL_HUB"), wallSegment("WALL_SEGMENT"), harvester("HARVESTER"),
 	                       engineer("ENGINEER"), structure("STRUCTURE"), garrison("GARRISON"), baseDefense("FS_BASE_DEFENSE"),
 	                       crate("CRATE"), civilian("CIVILIAN_BUILDING");
@@ -1682,7 +1682,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 	Object *tactical = tacticalRaw;
 	if (tactical != nullptr && tactical->getContainedBy() != nullptr)
 		tactical = tactical->getContainedBy();
-	// OpenCNC (rules 4, E152 12-05, package 8B: claude_docs/aicombat_los_1205.md; r43_result_C 2-(a)..(h), r43_result_C-cont 7) the
+	// CustomSageEngine (rules 4, E152 12-05, package 8B: claude_docs/aicombat_los_1205.md; r43_result_C 2-(a)..(h), r43_result_C-cont 7) the
 	// combat states' switches; the army (+0x1EC) when one of them reads it
 	const Bool query = microQueryNew(), combat = microCombatNew(), cleanup = microCleanupNew(), siege = microSiegeNew(),
 			   gather = microGatherNew(), alphaNew = microAlphaNew(), advNew = microAdvantageNew();
@@ -1697,7 +1697,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 				return FALSE;
 		// (a GARRISON without anyone in it: not; an FS_BASE_DEFENSE once there is a target and Sched_anyPending: STAND-IN, let
 		// through)
-		// OpenCNC (rules 4, E152 12-05, package 8B; R43C-8, E1 + E2; GGC_RA3_AI_MICRO_QUERY_OLD) a slaved one (+0x38C: STAND-IN its
+		// CustomSageEngine (rules 4, E152 12-05, package 8B; R43C-8, E1 + E2; CSE_RA3_AI_MICRO_QUERY_OLD) a slaved one (+0x38C: STAND-IN its
 		// SlavedUpdate's slaver) not; an FS_BASE_DEFENSE once there is a target and it is disabled at all (Sched_anyPending, 4D7100: the
 		// disabled mask's first word) not
 		if (query && (slaverOf(o) != INVALID_ID || (ms.target != INVALID_ID && baseDefense.of(o) && o->isDisabled())))
@@ -1790,7 +1790,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 			if (o->isEffectivelyDead())
 				continue;
 			const Real dx = o->getPosition()->x - at.x, dy = o->getPosition()->y - at.y;
-			// OpenCNC (rules 4, E152 12-05, package 8B; R43C-8, E2; GGC_RA3_AI_MICRO_QUERY_OLD) 8C6780's query: the flat distance with the
+			// CustomSageEngine (rules 4, E152 12-05, package 8B; R43C-8, E2; CSE_RA3_AI_MICRO_QUERY_OLD) 8C6780's query: the flat distance with the
 			// enemy's bounding circle (9970F0's kind 1: 9946B0), only what its player sees (C202E4, script condition 95's filter: STAND-IN
 			// its shroud status for the player)
 			const Real rq = query ? r + o->getGeometryInfo().getBoundingCircleRadius() : r;
@@ -1970,7 +1970,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 			continue;
 		if (toggles && !powerLetsGo(i, t, *micro, members, hostiles, center, m))
 			continue;
-		// OpenCNC (rules 4, E132 12-01; GGC_RA3_AI_POWER_DRAWS_OLD) not while it carries out a power (STAND-IN for the task table's 6 / 7:
+		// CustomSageEngine (rules 4, E132 12-01; CSE_RA3_AI_POWER_DRAWS_OLD) not while it carries out a power (STAND-IN for the task table's 6 / 7:
 		// when the original frees it E0)
 		if (powerDriverNew() && RA3AI::usingPower(m))
 			continue;
@@ -1980,7 +1980,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 			continue;
 		ms.idle.push_back(m->getID());
 	}
-	// OpenCNC (rules 4, E152 12-05, package 8B) what the combat states read: the free members' longest current weapon range (+0x254,
+	// CustomSageEngine (rules 4, E152 12-05, package 8B) what the combat states read: the free members' longest current weapon range (+0x254,
 	// 8D2E80; the weapon template's +0x12E: E0, not left out); where each member was since when (GATHER's "there": STAND-IN for
 	// 8ACB40's record); the army as objects; the damage rates and times to kill (one think's cache)
 	ms.maxIdleRange = 0.0f;
@@ -2045,7 +2045,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 				alpha = TRUE;
 				break;
 			}
-	// OpenCNC (rules 4, E152 12-05, package 8B; R43C-5, E2 8A4A42-8A4B80 + E1; GGC_RA3_AI_MICRO_ALPHA_OLD) the engineer rule above with
+	// CustomSageEngine (rules 4, E152 12-05, package 8B; R43C-5, E2 8A4A42-8A4B80 + E1; CSE_RA3_AI_MICRO_ALPHA_OLD) the engineer rule above with
 	// the structure's bounding circle (the query's kind 1); the health rule: the target's health ratio <= AlphaStrikeTargetHealthPct,
 	// that ratio x the army's time to kill it (86EDC0) < AlphaStrikeTargetTimeToKill, and a member within its current weapon's range
 	// of it (Call_or292: STAND-IN Weapon::isWithinAttackRange) or flat nearer than 100 (851670); both before RETREAT and the attacked
@@ -2095,7 +2095,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 		for (size_t k = 0; k < hostiles.size() && micro->engageHostile && !able; ++k)
 			if (!ignored(hostiles[k]))
 				for (Object *m : members)
-					// (E152, R43C-1; GGC_RA3_AI_MICRO_COMBAT_OLD) 8965F0 by the damage rate (86E880 > 0)
+					// (E152, R43C-1; CSE_RA3_AI_MICRO_COMBAT_OLD) 8965F0 by the damage rate (86E880 > 0)
 					if (combat ? conquer.dps(m, hostiles[k]) > 0.0f
 							   : m->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, hostiles[k], CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE)
 					{
@@ -2107,10 +2107,10 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 			Real mine = 0.0f, theirs = 0.0f;
 			strengthAt(center, RETREAT_RADIUS, mine, theirs);
 			const Real advantage = theirs > 0.0f ? mine / theirs : FLT_MAX;
-			// OpenCNC (rules 4, E152 12-05, package 8B; R43C-6, E2 8CDDAF-8CDE7B; GGC_RA3_AI_MICRO_ADVANTAGE_OLD) +0x23C: the hostiles' time
+			// CustomSageEngine (rules 4, E152 12-05, package 8B; R43C-6, E2 8CDDAF-8CDE7B; CSE_RA3_AI_MICRO_ADVANTAGE_OLD) +0x23C: the hostiles' time
 			// to kill the army over the army's to kill them (86F030; the hostiles in the air that cannot attack the ground left out:
 			// STAND-IN none of their weapons against the ground; a divisor <= 0: no end). (R43C-3, E1 + E2 8A4C03-8A4C2E;
-			// GGC_RA3_AI_MICRO_SIEGE_OLD) SIEGE before CLEANUP: CanUseSiegeState, no hostile attacking a member, SiegeWeaponBuffer x the
+			// CSE_RA3_AI_MICRO_SIEGE_OLD) SIEGE before CLEANUP: CanUseSiegeState, no hostile attacking a member, SiegeWeaponBuffer x the
 			// hostiles' longest range < the free members' longest
 			Real strength = toggles ? ms.powerAdvantage : advantage;
 			if (advNew && !toggles)
@@ -2122,7 +2122,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 				const Real down = conquer.timeToKillAll(armyObjs, foes);
 				strength = down > 0.0f ? conquer.timeToKillAll(foes, armyObjs) / down : FLT_MAX;
 			}
-			static const Bool diag8b = getenv("GGC_DIAG_AIMICRO") != nullptr;	// (prints only)
+			static const Bool diag8b = getenv("CSE_DIAG_AIMICRO") != nullptr;	// (prints only)
 			if (diag8b)
 				fprintf(stderr, "[aimicro8b] f%u %s %s strength %.2f worth %.2f idle range %.0f hostile range %.0f army %d attacked %d target %d\n",
 						now, me, st.name, strength, advantage, ms.maxIdleRange, ms.maxHostileRange, (int)armyObjs.size(), (int)attacked,
@@ -2145,7 +2145,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 	ms.seenStates |= 1u << state;
 	ms.prevState = ms.state;
 	ms.state = state;
-	// OpenCNC (rules 4, E132 12-01, the computer's powers package; GGC_RA3_AI_POWER_DRAWS_OLD) its hostile targets kept (the powers,
+	// CustomSageEngine (rules 4, E132 12-01, the computer's powers package; CSE_RA3_AI_POWER_DRAWS_OLD) its hostile targets kept (the powers,
 	// the player's powers read them); its powers (8CE590: every state's handler runs it before its orders, r43_result_C (a))
 	ms.hostileIds.clear();
 	for (Object *h : hostiles)
@@ -2170,7 +2170,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 			enterBuildings(t, *micro, globalObjectSet(SET_GARRISONS));
 		sendInjured(ms, *micro);
 	}
-	// OpenCNC (rules 4, E152 12-05, package 8B: claude_docs/aicombat_los_1205.md; r43_result_C 2-(a), E1 + E2) the combat states' orders
+	// CustomSageEngine (rules 4, E152 12-05, package 8B: claude_docs/aicombat_los_1205.md; r43_result_C 2-(a), E1 + E2) the combat states' orders
 	// (each its switch; our dodging, garrisons, the injured and the rest run in handleUnits on their own beat as before: STAND-IN)
 	static const KindNamed dontMultiK("SKIRMISH_AI_DONT_MULTI_TARGET"), immobileK("IMMOBILE");
 	auto dropCrushers = [&](const std::vector<ObjectID> &crushers)    // (8A4E80)
@@ -2178,7 +2178,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 		for (ObjectID id : crushers)
 			ms.idle.erase(std::remove(ms.idle.begin(), ms.idle.end(), id), ms.idle.end());
 	};
-	// (8D5D90, R43C-1; GGC_RA3_AI_MICRO_COMBAT_OLD) the entries: the hostile targets no living crusher has and not ignored, each with its
+	// (8D5D90, R43C-1; CSE_RA3_AI_MICRO_COMBAT_OLD) the entries: the hostile targets no living crusher has and not ignored, each with its
 	// time to kill the army (86F030({h}, army)); each free member (+0x1BC order) whose kept target (TimeToKeepTarget) is gone, dead or
 	// due: over the entries it may attack (a GARRISON with a primary: one inside POSSIBLE at it; an IMMOBILE one: POSSIBLE itself;
 	// SKIRMISH_AI_DONT_MULTI_TARGET: an entry another such member has is passed, the entry's flag), the score = its time to kill h x h's
@@ -2275,7 +2275,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 		}
 		dropCrushers(crushers);
 	};
-	// (8CDF20, R43C-2; GGC_RA3_AI_MICRO_CLEANUP_OLD) each hostile target (no living crusher on it, not ignored), in the list's order:
+	// (8CDF20, R43C-2; CSE_RA3_AI_MICRO_CLEANUP_OLD) each hostile target (no living crusher on it, not ignored), in the list's order:
 	// the free members at it with B(m) are its group; while the group's time to kill it is not below its time to kill the group (896470),
 	// the free member not sent yet, not B(m), able to attack it (POSSIBLE / POSSIBLE_AFTER_MOVING) with the highest damage rate goes
 	// (8C5850); none such: no more orders this time (the original returns at once: the rest of the targets and members, and 8A4E80,
@@ -2330,7 +2330,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 					crushers.push_back(m->getID());
 		dropCrushers(crushers);
 	};
-	// (8CE480, R43C-3; GGC_RA3_AI_MICRO_SIEGE_OLD) the hostile target flat nearest the team's middle; each free member not B(m) whose
+	// (8CE480, R43C-3; CSE_RA3_AI_MICRO_SIEGE_OLD) the hostile target flat nearest the team's middle; each free member not B(m) whose
 	// current weapon's range is above SiegeWeaponBuffer x the hostiles' longest at it (8C5850 flag 1: not to crush it)
 	auto siegeOrders = [&]()
 	{
@@ -2354,7 +2354,7 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 						if (w->getAttackRange(m) > micro->siegeBuffer * ms.maxHostileRange)
 							microOrder(t, *micro, m, n, 1);
 	};
-	// (8ACCD0, R43C-4; GGC_RA3_AI_MICRO_GATHER_OLD) no free member: nothing; just come into GATHER: the free members to 20 % of the way
+	// (8ACCD0, R43C-4; CSE_RA3_AI_MICRO_GATHER_OLD) no free member: nothing; just come into GATHER: the free members to 20 % of the way
 	// from the team's middle to the hostiles' (the original sends 556 without a 501 first: the computer's last selection moves, a
 	// bug, claude_docs/aicombat_los_1205.md; STAND-IN the free members); later, MaxTeamIdleTime since it came in (87FA70) or every free
 	// member there (8ACB40: STAND-IN idle, attacking, PARKED_AT_AIRFIELD, or still (within MaxUnitIdleDistanceChange) for more than
@@ -2444,22 +2444,22 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 			minersWork(t, *micro, hostiles);
 			break;
 		case 2:
-			// (E152, R43C-1; GGC_RA3_AI_MICRO_COMBAT_OLD) 8D5D90
+			// (E152, R43C-1; CSE_RA3_AI_MICRO_COMBAT_OLD) 8D5D90
 			if (combat)
 				combatOrders();
 			break;
 		case 4:
-			// (E152, R43C-3; GGC_RA3_AI_MICRO_SIEGE_OLD) 8CE480
+			// (E152, R43C-3; CSE_RA3_AI_MICRO_SIEGE_OLD) 8CE480
 			if (siege)
 				siegeOrders();
 			break;
 		case 5:
-			// (E152, R43C-4; GGC_RA3_AI_MICRO_GATHER_OLD) 8ACCD0
+			// (E152, R43C-4; CSE_RA3_AI_MICRO_GATHER_OLD) 8ACCD0
 			if (gather)
 				gatherOrders();
 			break;
 		case 3:
-			// (E152, R43C-2; GGC_RA3_AI_MICRO_CLEANUP_OLD) 8CDF20
+			// (E152, R43C-2; CSE_RA3_AI_MICRO_CLEANUP_OLD) 8CDF20
 			if (cleanup)
 			{
 				cleanupOrders();
@@ -2503,8 +2503,8 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E132 12-01, the computer's powers package: claude_docs/r44_result_B.md 2-(b)..(h), r44_result_B-cont 8-1,
-	* aipwrpkg_1201.md; GGC_RA3_AI_POWER_DRAWS_OLD) the team micromanager's powers, as the original's 8CE590 -> 8C6440 (E1), each
+/** CustomSageEngine (rules 4, E132 12-01, the computer's powers package: claude_docs/r44_result_B.md 2-(b)..(h), r44_result_B-cont 8-1,
+	* aipwrpkg_1201.md; CSE_RA3_AI_POWER_DRAWS_OLD) the team micromanager's powers, as the original's 8CE590 -> 8C6440 (E1), each
 	* time it thinks (every state, before its orders; RETREAT's handler was not read: STAND-IN) when its micromanager uses powers:
 	*   - its global delay (+0xF0) not over: nothing;
 	*   - each free member (+0x1BC order): its records in its command set's order (8A5CF0; the same key's order E0) not marked
@@ -2520,12 +2520,12 @@ void RA3AIPlayer::updateTeamMicro( size_t i, Team &t )
 	*     ceil(15 x Random(min, max)) (SpecificSpecialPowerDelay; none: (0, 0), no draw): two draws of the logic's random numbers
 	*     (GameLogicRandomValueReal), whether anything was sent or not;
 	*   - a member that used one is not free this time (STAND-IN for the original's task 6 / 7, E0).
-	* RA3_AI_POWERS=1 (with RA3_AI_REPORT): each use. GGC_RA3_AI_POWER_DRAWS_OLD=1, or the team micromanagers off: useAbilities every
+	* RA3_AI_POWERS=1 (with RA3_AI_REPORT): each use. CSE_RA3_AI_POWER_DRAWS_OLD=1, or the team micromanagers off: useAbilities every
 	* MICRO_FRAMES, as before */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::powerDriverNew()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_POWER_DRAWS_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_POWER_DRAWS_OLD");
 	return microStateNew() && !(v != nullptr && v[0] == '1');
 }
 
@@ -2535,10 +2535,10 @@ void RA3AIPlayer::microPowers( size_t i, Team &t, const RA3AI::MicroDef &micro, 
 	TeamMicro &ms = t.micro;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	static const Bool tell = getenv("RA3_AI_POWERS") != nullptr;	// (prints only)
-	// OpenCNC (rules 4, E148 12-04, AP3 / R45B-11: 8D98D0 -> 8891C0 at 8D9A6E, E1 + E2) the original clears every "used" mark of the
-	// team's records each time it thinks, before its state's handler (8CE590). GGC_RA3_AI_USED_CLEAR_OLD=1: the STAND-IN below
+	// CustomSageEngine (rules 4, E148 12-04, AP3 / R45B-11: 8D98D0 -> 8891C0 at 8D9A6E, E1 + E2) the original clears every "used" mark of the
+	// team's records each time it thinks, before its state's handler (8CE590). CSE_RA3_AI_USED_CLEAR_OLD=1: the STAND-IN below
 	{
-		const char *usedOld = GGC_LOGIC_ENV("GGC_RA3_AI_USED_CLEAR_OLD");
+		const char *usedOld = CSE_LOGIC_ENV("CSE_RA3_AI_USED_CLEAR_OLD");
 		if (RA3Pathfinder::ra3Rules4Game() && !(usedOld != nullptr && usedOld[0] == '1'))
 			ms.used.clear();
 	}
@@ -2650,7 +2650,7 @@ void RA3AIPlayer::microPowers( size_t i, Team &t, const RA3AI::MicroDef &micro, 
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E132 12-01) a use object's say for the member (vt+0x40) and its aim (vt+4 / vt+0xC; r44_result_B 2-(c), E1).
+/** CustomSageEngine (rules 4, E132 12-01) a use object's say for the member (vt+0x40) and its aim (vt+4 / vt+0xC; r44_result_B 2-(c), E1).
 	* A use's switch set (=1): the old rule here (useAbilities' own, the nearest enemies from all it knows). The others' vt+0x40
 	* (87FD80) say 0. STAND-INs are named where they stand */
 //-------------------------------------------------------------------------------------------------
@@ -2927,7 +2927,7 @@ Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDe
 			if (!invulnNew())
 				return oldSays();
 			// 897E90: the damage coming within ceil(15 x LookAhead) original frames and taken within ceil(15 x LookBehind)
-			// (RA3AI's tracking: GGC_RA3_INFORM_TARGET_OLD=1 keeps none), over its health now
+			// (RA3AI's tracking: CSE_RA3_INFORM_TARGET_OLD=1 keeps none), over its health now
 			const RA3AI::DamageTracking &tr = RA3AI::damageTrackingOf(u->getTemplate());
 			auto frames = [](Real s) { return s > 0.0f ? static_cast<UnsignedInt>(static_cast<Int>(ceilf(s * 15.0f))) : 0u; };
 			Real dmg = 0.0f;
@@ -3092,7 +3092,7 @@ Int RA3AIPlayer::powerSays( size_t i, Team &t, Object *u, const RA3AI::AbilityDe
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E132 12-01, R44B-2: 8970C0, E1; GGC_RA3_AI_AOE_SPOT_OLD) a power sent as its TargetType says: LOCATION 501 +
+/** CustomSageEngine (rules 4, E132 12-01, R44B-2: 8970C0, E1; CSE_RA3_AI_AOE_SPOT_OLD) a power sent as its TargetType says: LOCATION 501 +
 	* 511 with its point (8A5670: none without one); LOCATION_AND_ANGLE 512, the angle drawn (87FD20: GameLogicRandomValueReal(0,
 	* 2 pi)); OBJECT 513 with NumTargets 1 and its object; OBJECT_OR_LOCATION the point first, else the object; NONE 510. =1: as the
 	* Options say (atObjectOf / atPositionOf), as useAbilities sends them */

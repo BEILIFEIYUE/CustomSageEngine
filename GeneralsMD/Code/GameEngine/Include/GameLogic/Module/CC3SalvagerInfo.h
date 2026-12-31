@@ -24,7 +24,7 @@
 // Object::scoreTheKill 0x00661DAD -> Player::doSalvage 0x004ACC63 ->
 // Object::getSalvageOrRefundValue 0x0060AD15 -> GlobalBonusObserver 0x0074D932
 // -> InGameUI floating cash text 0x007F1DB6).
-// Gated behind GGC_LOGIC_ENV("GGC_KW_SALVAGER_INFO_OLD").
+// Gated behind CSE_LOGIC_ENV("CSE_KW_SALVAGER_INFO_OLD").
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -61,7 +61,7 @@ public:
 
 	static Int getInterfaceMask() { return 0; }
 
-	/// Active in Tiberium SAGE 2.0 games unless GGC_KW_SALVAGER_INFO_OLD=1.
+	/// Active in Tiberium SAGE 2.0 games unless CSE_KW_SALVAGER_INFO_OLD=1.
 	static Bool kwSalvagerInfoOn();
 
 	/// KW 1.02 0x005F6969 -> BehaviorModule+16 slot [49] (+0xC4 = 0x0062B80D):

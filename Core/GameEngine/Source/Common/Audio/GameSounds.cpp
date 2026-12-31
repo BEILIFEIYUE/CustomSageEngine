@@ -183,7 +183,7 @@ Bool SoundManager::canPlayNow( AudioEventRTS *event )
 #endif
 				return false;
 			}
-			if (InGameUIExtension::get().soundIsTooQuiet( event, distance.length() ))	// OpenCNC
+			if (InGameUIExtension::get().soundIsTooQuiet( event, distance.length() ))	// CustomSageEngine
 				return false;
 
 			const Int localPlayerIndex = rts::getObservedOrLocalPlayer()->getPlayerIndex();

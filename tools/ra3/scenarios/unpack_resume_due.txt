@@ -4,7 +4,7 @@
 # How the numbers come about (SovietPowerPlant, UnpackTime 10 s: 150 frames; the lines count as in yard_soviet_resume: "place" at 6, begun at 7,
 # k steps at line 7 + k; an order is carried out the line after):
 # A, enough power: held at 56 after 49 steps, on again at 100: finished at 7 + 150 + (100 - 56) = 201. 6F6F20's begin is 100 - trunc(150 x
-#    float(49/150)) = 100 - 48: by that it would be 202 (GGC_RA3_UNPACK_RESUME_OLD=1). 49 is one of the few steps that lose a frame in floats too.
+#    float(49/150)) = 100 - 48: by that it would be 202 (CSE_RA3_UNPACK_RESUME_OLD=1). 49 is one of the few steps that lose a frame in floats too.
 # B: begun at 215, held at 325 after 110 steps; while it is held four Tesla coils (-75 each) take the power away; on again at 435: finished at
 #    215 + 150 + 110 = 475 all the same. By its new frames (225 at 0.5, 255 at 0.3) 60 or 68 are left: 495 or 503 (=1). It is not wholly
 #    paid for then (205 / 225 or 227 / 255 of the 800) and nobody asks for the rest (799390): the original's own oddity.
@@ -27,8 +27,8 @@ every 10: report pp pq
 99: cy build SovietPowerPlant
 101: expect cy construct SovietPowerPlant building
 200: expect pp status UNDER_CONSTRUCTION
-201: ifr4new GGC_RA3_UNPACK_RESUME_OLD expect pp nostatus UNDER_CONSTRUCTION
-201: ifr4old GGC_RA3_UNPACK_RESUME_OLD expect pp status UNDER_CONSTRUCTION
+201: ifr4new CSE_RA3_UNPACK_RESUME_OLD expect pp nostatus UNDER_CONSTRUCTION
+201: ifr4old CSE_RA3_UNPACK_RESUME_OLD expect pp status UNDER_CONSTRUCTION
 203: expect pp nostatus UNDER_CONSTRUCTION
 # B
 209: money 1300
@@ -47,10 +47,10 @@ every 10: report pp pq
 434: cy build SovietPowerPlant
 436: expect cy construct SovietPowerPlant building
 473: expect pq status UNDER_CONSTRUCTION
-477: ifr4new GGC_RA3_UNPACK_RESUME_OLD expect pq nostatus UNDER_CONSTRUCTION
-477: ifr4new GGC_RA3_UNPACK_RESUME_OLD expect cy construct SovietPowerPlant none
-477: ifr4new GGC_RA3_UNPACK_RESUME_OLD expect money > 510
-477: ifr4old GGC_RA3_UNPACK_RESUME_OLD expect pq status UNDER_CONSTRUCTION
+477: ifr4new CSE_RA3_UNPACK_RESUME_OLD expect pq nostatus UNDER_CONSTRUCTION
+477: ifr4new CSE_RA3_UNPACK_RESUME_OLD expect cy construct SovietPowerPlant none
+477: ifr4new CSE_RA3_UNPACK_RESUME_OLD expect money > 510
+477: ifr4old CSE_RA3_UNPACK_RESUME_OLD expect pq status UNDER_CONSTRUCTION
 506: expect pq nostatus UNDER_CONSTRUCTION
-506: ifr4old GGC_RA3_UNPACK_RESUME_OLD expect money = 500
+506: ifr4old CSE_RA3_UNPACK_RESUME_OLD expect money = 500
 510: quit

@@ -28,11 +28,11 @@
 
 #pragma once
 
-#include <vector>	// (OpenCNC push E change 1: the search's heap)
+#include <vector>	// (CustomSageEngine push E change 1: the search's heap)
 
 #include "Common/GameType.h"
-#include <map>	// (OpenCNC round 25 C b4: the resumed hierarchical searches)
-#include <set>	// (OpenCNC e4_r28: the 20-unit route searches kept)
+#include <map>	// (CustomSageEngine round 25 C b4: the resumed hierarchical searches)
+#include <set>	// (CustomSageEngine e4_r28: the 20-unit route searches kept)
 #include <vector>
 #include "Common/Snapshot.h"
 //#include "GameLogic/Locomotor.h"	// no, do not include this, unless you like long recompiles
@@ -166,7 +166,7 @@ public:
 		Bool crusher) = 0;	///< Find a short, valid path of the desired width on the ground.
 
 	void addObjectToPathfindMap( class Object *obj );				///< Classify the given object's cells in the map
-	/// OpenCNC (rules 4, M3): getRadiusAndCenter for Red Alert 3's cell queries (RA3PushGame.cpp: 69D240)
+	/// CustomSageEngine (rules 4, M3): getRadiusAndCenter for Red Alert 3's cell queries (RA3PushGame.cpp: 69D240)
 	void radiusAndCenterOf( const Object *obj, Int &iRadius, Bool &center ) { getRadiusAndCenter( obj, iRadius, center ); }
 	void removeObjectFromPathfindMap( class Object *obj );	///< De-classify the given object's cells in the map
 

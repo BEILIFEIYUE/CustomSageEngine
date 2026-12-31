@@ -3,7 +3,7 @@
 # ~/runwin.sh) and compares its CRCs with the ones the game printed while it was recorded (R7.8 (3)).
 #   <replay>           its file in the user's Replays folder, e.g. ocn_ra3_replay_test.rep (tests/shell/replay.lua
 #                      keeps one)
-#   <recorded stdout>  the recording game's stdout, run with GGC_CRC_LOG=1 ("logic crc frame N CRC" lines)
+#   <recorded stdout>  the recording game's stdout, run with CSE_CRC_LOG=1 ("logic crc frame N CRC" lines)
 # REPLAYCHECK_WINDOWED=1: played back in a window (muted, at the game's own pace) instead of without graphics.
 # Output: build/replaycheck/{out,err}.txt; prints "CRC SAME" when every CRC of the replay is the recorded one, in the
 # same order, and the replay's own check ("crc frame N game X replay Y") found no difference. (The game's last CRC may
@@ -23,9 +23,9 @@ B=$HOME/mnt/GeneralsGameCode/build
 if [ -z "$REPLAYCHECK_RESUME" ]; then
 cat > $JOB <<EOS
 REPO="\$(cd "\$(dirname "\$0")/.." && pwd)"
-EXE="\$REPO/build/xmake/GeneralsMD/generalszh.exe"
+EXE="\$REPO/build/xmake/GeneralsMD/customsageengine.exe"
 OUT="\$REPO/build/replaycheck"; rm -rf "\$OUT"; mkdir -p "\$OUT"
-${REPLAYCHECK_ENV} MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 ${REPLAYCHECK_TIMEOUT:-160} "\$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' \\
+${REPLAYCHECK_ENV} MILES_EMU_MUTE=1 CSE_CRC_LOG=1 timeout -k 5 ${REPLAYCHECK_TIMEOUT:-160} "\$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' \\
   -quickstart -nologo -noshellmap $MODE -ra3game C:/personal/56134 -ra3lang english -replay '$REP' > "\$OUT/out.txt" 2> "\$OUT/err.txt"
 echo "exit \$?" > "\$OUT/exit.txt"
 EOS

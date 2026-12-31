@@ -3,14 +3,14 @@
 # (FiringDuration 1 s) puts IS_FIRING_WEAPON on from her first shot (22) on, shot after shot; each shot's SpecialPowerNugget calls her
 # bombing run; her OCLMonitorUpdate watches the first bomber and destroys the ones made while it flies (their ids taken all the same:
 # t26a part N's gaps): two bombers in all, not 4 at 40 / 11 at 100. n1 is told to move at 90: IS_FIRING_WEAPON off at 98, her bomber
-# let go (OCLMONITOR_MONITOR_RELEASED): it drops nothing, c1 lives; n2 keeps at it, c2 dies. GGC_RA3_FIRING_STATUS_OLD=1: Red Alert 3's
-# shots never put the status on (with the monitor new her bomber is let go at once); GGC_RA3_OCLMONITOR_OLD=1: a bomber for each
+# let go (OCLMONITOR_MONITOR_RELEASED): it drops nothing, c1 lives; n2 keeps at it, c2 dies. CSE_RA3_FIRING_STATUS_OLD=1: Red Alert 3's
+# shots never put the status on (with the monitor new her bomber is let go at once); CSE_RA3_OCLMONITOR_OLD=1: a bomber for each
 # shot, all of them bomb. Calibrated: e154cale (natasha_cal). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 # (E202 12-08, 8b-3 PREFIRE_STATUS: R47A-15 / R47T3-10) her laser's PreFire (from t 14) puts IS_FIRING_WEAPON on before her first shot
 # (e202dg1: on t 14, as the original's 727740)
 # (E247 12-13, group 2 no. 18 (one) PP_CURVE_HAND: R50-02 = r50_result_A 2, E3: the original's bomber made +75 before it is let go
 # drops nothing, E1 7576E0 only hands the target) rules 4: n1's bomber handed when c1 is within its AttackRange in XY (centre to centre)
-# and fired from its next update: +78, after its release at +75: c1 lives (line 240, red since E154, green); GGC_RA3_PP_CURVE_HAND_OLD=1:
+# and fired from its next update: +78, after its release at +75: c1 lives (line 240, red since E154, green); CSE_RA3_PP_CURVE_HAND_OLD=1:
 # handed in reach less both bounding radii and fired at once (+74): c1 dies, as before.
 timebase: 15
 faction: Soviet Allies
@@ -24,25 +24,25 @@ faction: Soviet Allies
 10: c2 stance HOLD_FIRE
 12: n1 attack c1
 12: n2 attack c2
-20: ifr4old GGC_RA3_PREFIRE_STATUS_OLD expect n1 nostatus IS_FIRING_WEAPON
-13: ifr4new GGC_RA3_PREFIRE_STATUS_OLD expect n1 nostatus IS_FIRING_WEAPON
-14: ifr4new GGC_RA3_PREFIRE_STATUS_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect n1 status IS_FIRING_WEAPON
-20: ifr4new GGC_RA3_PREFIRE_STATUS_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect n1 status IS_FIRING_WEAPON
-22: ifr4new GGC_RA3_FIRING_STATUS_OLD expect n1 status IS_FIRING_WEAPON
-22: ifr4old GGC_RA3_FIRING_STATUS_OLD expect n1 nostatus IS_FIRING_WEAPON
-40: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect objects Soviet_BombingRun = 2
-40: ifr4old GGC_RA3_OCLMONITOR_OLD expect objects Soviet_BombingRun = 4
+20: ifr4old CSE_RA3_PREFIRE_STATUS_OLD expect n1 nostatus IS_FIRING_WEAPON
+13: ifr4new CSE_RA3_PREFIRE_STATUS_OLD expect n1 nostatus IS_FIRING_WEAPON
+14: ifr4new CSE_RA3_PREFIRE_STATUS_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect n1 status IS_FIRING_WEAPON
+20: ifr4new CSE_RA3_PREFIRE_STATUS_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect n1 status IS_FIRING_WEAPON
+22: ifr4new CSE_RA3_FIRING_STATUS_OLD expect n1 status IS_FIRING_WEAPON
+22: ifr4old CSE_RA3_FIRING_STATUS_OLD expect n1 nostatus IS_FIRING_WEAPON
+40: ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect objects Soviet_BombingRun = 2
+40: ifr4old CSE_RA3_OCLMONITOR_OLD expect objects Soviet_BombingRun = 4
 60: spawn z1 me SovietAntiInfantryInfantry near start 0 600
 61: expect z1 id = 989
 90: n1 move near start 0 0
-96: ifr4new GGC_RA3_FIRING_STATUS_OLD expect n1 status IS_FIRING_WEAPON
+96: ifr4new CSE_RA3_FIRING_STATUS_OLD expect n1 status IS_FIRING_WEAPON
 98: expect n1 nostatus IS_FIRING_WEAPON
-100: ifr4new GGC_RA3_FIRING_STATUS_OLD expect n2 status IS_FIRING_WEAPON
-100: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect objects Soviet_BombingRun = 2
-100: ifr4old GGC_RA3_OCLMONITOR_OLD expect objects Soviet_BombingRun = 11
-240: ifr4new GGC_RA3_PP_CURVE_HAND_OLD ifr4new GGC_RA3_OCLMONITOR_OLD expect c1 alive
-240: ifr4old GGC_RA3_PP_CURVE_HAND_OLD ifr4new GGC_RA3_OCLMONITOR_OLD expect c1 dead   # (=1: dropped at +74, before the release)
-240: ifr4old GGC_RA3_OCLMONITOR_OLD expect c1 dead
-240: ifr4new GGC_RA3_OCLMONITOR_OLD ifr4new GGC_RA3_FIRING_STATUS_OLD expect c2 dead
-240: ifr4old GGC_RA3_OCLMONITOR_OLD expect c2 dead
+100: ifr4new CSE_RA3_FIRING_STATUS_OLD expect n2 status IS_FIRING_WEAPON
+100: ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect objects Soviet_BombingRun = 2
+100: ifr4old CSE_RA3_OCLMONITOR_OLD expect objects Soviet_BombingRun = 11
+240: ifr4new CSE_RA3_PP_CURVE_HAND_OLD ifr4new CSE_RA3_OCLMONITOR_OLD expect c1 alive
+240: ifr4old CSE_RA3_PP_CURVE_HAND_OLD ifr4new CSE_RA3_OCLMONITOR_OLD expect c1 dead   # (=1: dropped at +74, before the release)
+240: ifr4old CSE_RA3_OCLMONITOR_OLD expect c1 dead
+240: ifr4new CSE_RA3_OCLMONITOR_OLD ifr4new CSE_RA3_FIRING_STATUS_OLD expect c2 dead
+240: ifr4old CSE_RA3_OCLMONITOR_OLD expect c2 dead
 241: quit

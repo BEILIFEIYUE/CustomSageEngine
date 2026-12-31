@@ -101,7 +101,7 @@ public:
 	Int getEnergyBonus() const { return m_energyBonus; }
 	Int getTransportSlotCount() const { return m_transportSlotCount; }
 	/// (GOA-1) JustBuiltTime in seconds; 0: none given. ProductionUpdate holds a new unit trunc(x 15) frames from its exit
-	/// (GGC_RA3_JUSTBUILT_HELD_OLD)
+	/// (CSE_RA3_JUSTBUILT_HELD_OLD)
 	Real getJustBuiltTime() const { return m_justBuiltTime; }
 	Real getCaptureTime() const { return m_captureTime; }
 	/// ReinvisibilityDelay in seconds
@@ -163,7 +163,7 @@ public:
 	Bool hasKindOfExtra(RA3KindOfExtra k) const { return (m_kindOfExtra & (1u << k)) != 0; }
 
 	/// (M-09; 4E39C0 judges an object's every KindOf) all of its Red Alert 3 KindOfs, those the engine has not got too:
-	/// WeaponObjectFilter judges by them under rules 4 (GGC_RA3_KINDOF_OLD=1: not; the victory filters: always). The bits are
+	/// WeaponObjectFilter judges by them under rules 4 (CSE_RA3_KINDOF_OLD=1: not; the victory filters: always). The bits are
 	/// the current game's table's (Common/SageEnums.h KindOfNames: Red Alert 3's 284 in 9 words, Uprising's 10)
 	enum { KINDOF_WORDS = 11 };
 	static Bool cc3KindOfModelCondOn();

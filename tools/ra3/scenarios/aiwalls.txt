@@ -141,13 +141,13 @@ every 1200: report h1 yd
 # (M3 commit D, IDA round 20 A 20.13.1: the computer's moves are orders, E1) frame 3000: not 109 any more (our own
 # interim check, from the Generals temporary move); the count of a run of commit D (calibrated), at least (105; 100 since rules 4 left 102, 11-06)
 6000: expect objects AlliedWallPiece >= 100
-# 10800 (once lines 144 / 145): not in the test overrides' rules 2 with the physics forced (GGC_NEW_GAME_RULES=2 with
-# GGC_RULES_ON=physics,fsm: the hr4g2 / xr4g2 sets), voided there by the user 11-19 (PF-13): that game is no rules-4 game
+# 10800 (once lines 144 / 145): not in the test overrides' rules 2 with the physics forced (CSE_NEW_GAME_RULES=2 with
+# CSE_RULES_ON=physics,fsm: the hr4g2 / xr4g2 sets), voided there by the user 11-19 (PF-13): that game is no rules-4 game
 # (Pathfinder::ra3Rules4Game: path=off, every path Generals' grid search under the rules-4 path cap, its Hammers never
 # stuck: the computer breaks no wall), and Red Alert 3 has no such mode to take an expectation from. Rules 2 / 3 / 4 keep
 # them (rules 4: they pass, lr67hr4 / lr67g4)
-10800: ifenv GGC_NEW_GAME_RULES!=2 expect yd dead
-10800: ifenv GGC_NEW_GAME_RULES!=2 expect objects AlliedWallPiece < 109
-10800: ifenv GGC_NEW_GAME_RULES=2 ifenv GGC_RULES_ON!=physics,fsm expect yd dead
-10800: ifenv GGC_NEW_GAME_RULES=2 ifenv GGC_RULES_ON!=physics,fsm expect objects AlliedWallPiece < 109
+10800: ifenv CSE_NEW_GAME_RULES!=2 expect yd dead
+10800: ifenv CSE_NEW_GAME_RULES!=2 expect objects AlliedWallPiece < 109
+10800: ifenv CSE_NEW_GAME_RULES=2 ifenv CSE_RULES_ON!=physics,fsm expect yd dead
+10800: ifenv CSE_NEW_GAME_RULES=2 ifenv CSE_RULES_ON!=physics,fsm expect objects AlliedWallPiece < 109
 10800: quit

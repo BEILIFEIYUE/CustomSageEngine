@@ -1,4 +1,4 @@
-# wall_joins_enemy (rules 4; GGC_RA3_WALL_OWNERS_OLD=1, the ifr4old lines: as before): a post put down in line with another player's wall.
+# wall_joins_enemy (rules 4; CSE_RA3_WALL_OWNERS_OLD=1, the ifr4old lines: as before): a post put down in line with another player's wall.
 # 1.12 (E1): 71DAF0 asks of a wall only that it lives, is on the map, passes ConnectingObjectFilter and has the module; the data's filter names two things and no
 # Relationship, and 4E39C0 with none takes anyone's. 764990 even asks the grid for the other wall's owner. The pieces between are the hub's player's, and he
 # pays for them (77DAF0). Before: only the player's own walls.
@@ -13,13 +13,13 @@ faction: Allies Allies
 0: spawn e1 enemy AlliedWallPiece at 1418.38 2081.80 facing -135
 10: cy build AlliedWallPiece
 14: cy place h1 AlliedWallPiece at 1503.23 2166.65 facing -135
-18: ifr4new GGC_RA3_WALL_OWNERS_OLD expect objects AlliedWallPiece = 5
-18: ifr4old GGC_RA3_WALL_OWNERS_OLD expect objects AlliedWallPiece = 2
-18: ifr4new GGC_RA3_WALL_OWNERS_OLD find s1 AlliedWallPiece at 1460.81 2124.22
-19: ifr4new GGC_RA3_WALL_OWNERS_OLD expect s1 owner me
-19: ifr4new GGC_RA3_WALL_OWNERS_OLD expect s1 condition WALL_SEGMENT
+18: ifr4new CSE_RA3_WALL_OWNERS_OLD expect objects AlliedWallPiece = 5
+18: ifr4old CSE_RA3_WALL_OWNERS_OLD expect objects AlliedWallPiece = 2
+18: ifr4new CSE_RA3_WALL_OWNERS_OLD find s1 AlliedWallPiece at 1460.81 2124.22
+19: ifr4new CSE_RA3_WALL_OWNERS_OLD expect s1 owner me
+19: ifr4new CSE_RA3_WALL_OWNERS_OLD expect s1 condition WALL_SEGMENT
 19: expect e1 nocondition WALL_SEGMENT
 19: expect e1 owner enemy
-120: ifr4new GGC_RA3_WALL_OWNERS_OLD expect money = 960
-120: ifr4old GGC_RA3_WALL_OWNERS_OLD expect money = 990
+120: ifr4new CSE_RA3_WALL_OWNERS_OLD expect money = 960
+120: ifr4old CSE_RA3_WALL_OWNERS_OLD expect money = 990
 121: quit

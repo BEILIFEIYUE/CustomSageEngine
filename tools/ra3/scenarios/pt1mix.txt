@@ -1,13 +1,13 @@
 # pt1mix (rules 4; E10 11-22, the expectations E14 11-22 for the package SURFGOAL; the user's pt1.rep frame 5747,
-# (E14 11-22, the coordinator 15:20Z) only (b) is in the package: (a) GGC_RA3_GOAL_SURFGATE_OLD is not implemented (waits for R37).
+# (E14 11-22, the coordinator 15:20Z) only (b) is in the package: (a) CSE_RA3_GOAL_SURFGATE_OLD is not implemented (waits for R37).
 # claude_docs/pt1_1122.md section 7, pt1diag3): a Mirage tank (AlliedAntiVehicleVehicleTech3, RA3Surfaces 0x201: type 0 only)
 # and a Riptide ACV (AlliedAntiInfantryVehicle_Ground, amphibious) on the east plateau are sent together (the auto formation,
 # 2Wide, IDA round 14 14.6.1) to a point in the deep water off the shore. Each takes its own slot and path. Before (HEAD, and
 # both switches =1): the Mirage's slot (5846, 2371) stays in the deep cell 292 119 (our 690F20 port had no 696FC0 test on its
 # box) and computePath's (C3) navmesh branch gives the straight line to it: the Mirage drives to 5841 2381 at z 134, under the
-# water. (a) GGC_RA3_GOAL_SURFGATE_OLD unset (E1: IDA r27 B 27.1.4 (4), 69FCF0 asks 696FC0 first; r26 A 696FC0, CB122C): its goal
+# water. (a) CSE_RA3_GOAL_SURFGATE_OLD unset (E1: IDA r27 B 27.1.4 (4), 69FCF0 asks 696FC0 first; r26 A 696FC0, CB122C): its goal
 # goes to the nearest cell its 2 x 2 box may stand on, cell 284 118 (5681, 2361) on the shore, 161 from the deep point.
-# (b) GGC_RA3_INVALIDGOAL_SURF_OLD unset (STAND-IN): the navmesh's line into the water cut before the first cell it cannot use.
+# (b) CSE_RA3_INVALIDGOAL_SURF_OLD unset (STAND-IN): the navmesh's line into the water cut before the first cell it cannot use.
 # Either way it stays on the land. Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 messages: on
@@ -17,7 +17,7 @@ messages: on
 4: pair move at 5869 2338
 400: report mt acv
 # (b) (STAND-IN; the goal snap gate (a) waits for round 37)
-400: ifr4new GGC_RA3_INVALIDGOAL_SURF_OLD expect mt land
+400: ifr4new CSE_RA3_INVALIDGOAL_SURF_OLD expect mt land
 # the ACV goes on to its slot in the water, as before (HEAD: 5.3 from it)
 400: expect acv distance at 5892 2305 < 60
 405: quit

@@ -1,4 +1,4 @@
-# attrmod_fold (rules 4, the attribute modifier package, E92 11-30; GGC_RA3_ATTRMOD_FOLD_OLD / GGC_RA3_ATTRMOD_FRAMES_OLD;
+# attrmod_fold (rules 4, the attribute modifier package, E92 11-30; CSE_RA3_ATTRMOD_FOLD_OLD / CSE_RA3_ATTRMOD_FRAMES_OLD;
 # claude_docs/attrmodpkg_1130.md): AM-1 / AM-4 / AM-10. As the original (4ECC60 / 4DAA10, E1 + E2): one record a modifier with
 # layers; an attribute's fold is (1 + the sum of (v - 1) n of the values of 1 or more) times the product of v^n of those under
 # 1 (n the layers, no more than the StackingLimit), over the live records only (before their end).
@@ -32,38 +32,38 @@ timebase: 15
 6: v addmodifier AttributeMod_AlliedTeslaBoost
 6: s addmodifier AttributeMod_AlliedTeslaBoost
 6: s addmodifier AttributeMod_AlliedSupportAircraftShrinkRay
-7: ifr4new GGC_RA3_ATTRMOD_FOLD_OLD expect v modifier DAMAGE_MULT = 2.25
-7: ifr4old GGC_RA3_ATTRMOD_FOLD_OLD expect v modifier DAMAGE_MULT = 2.5
-7: ifr4new GGC_RA3_ATTRMOD_FOLD_OLD expect s modifier DAMAGE_MULT = 0.5625
-7: ifr4old GGC_RA3_ATTRMOD_FOLD_OLD expect s modifier DAMAGE_MULT = 0.625
+7: ifr4new CSE_RA3_ATTRMOD_FOLD_OLD expect v modifier DAMAGE_MULT = 2.25
+7: ifr4old CSE_RA3_ATTRMOD_FOLD_OLD expect v modifier DAMAGE_MULT = 2.5
+7: ifr4new CSE_RA3_ATTRMOD_FOLD_OLD expect s modifier DAMAGE_MULT = 0.5625
+7: ifr4old CSE_RA3_ATTRMOD_FOLD_OLD expect s modifier DAMAGE_MULT = 0.625
 7: h addmodifier AttributeMod_AlliedAirPowerAttribute
 8: expect h maxhealth = 859.375
 8: expect h health = 429.6875
-16: ifr4new GGC_RA3_ATTRMOD_FOLD_OLD expect v modifier DAMAGE_MULT = 2.25
-16: ifr4old GGC_RA3_ATTRMOD_FOLD_OLD expect v modifier DAMAGE_MULT = 2.5
-17: ifr4new GGC_RA3_ATTRMOD_FOLD_OLD ifr4new GGC_RA3_ATTRMOD_FRAMES_OLD expect v modifier DAMAGE_MULT = 1.25
-17: ifr4new GGC_RA3_ATTRMOD_FOLD_OLD ifr4old GGC_RA3_ATTRMOD_FRAMES_OLD expect v modifier DAMAGE_MULT = 2.25
-17: ifr4old GGC_RA3_ATTRMOD_FOLD_OLD ifr4new GGC_RA3_ATTRMOD_FRAMES_OLD expect v modifier DAMAGE_MULT = 1.25
-17: ifr4old GGC_RA3_ATTRMOD_FOLD_OLD ifr4old GGC_RA3_ATTRMOD_FRAMES_OLD expect v modifier DAMAGE_MULT = 2.5
-18: ifr4new GGC_RA3_ATTRMOD_FOLD_OLD expect v modifier DAMAGE_MULT = 1.25
-18: ifr4old GGC_RA3_ATTRMOD_FOLD_OLD ifr4old GGC_RA3_ATTRMOD_FRAMES_OLD expect v modifier DAMAGE_MULT = 1.25
+16: ifr4new CSE_RA3_ATTRMOD_FOLD_OLD expect v modifier DAMAGE_MULT = 2.25
+16: ifr4old CSE_RA3_ATTRMOD_FOLD_OLD expect v modifier DAMAGE_MULT = 2.5
+17: ifr4new CSE_RA3_ATTRMOD_FOLD_OLD ifr4new CSE_RA3_ATTRMOD_FRAMES_OLD expect v modifier DAMAGE_MULT = 1.25
+17: ifr4new CSE_RA3_ATTRMOD_FOLD_OLD ifr4old CSE_RA3_ATTRMOD_FRAMES_OLD expect v modifier DAMAGE_MULT = 2.25
+17: ifr4old CSE_RA3_ATTRMOD_FOLD_OLD ifr4new CSE_RA3_ATTRMOD_FRAMES_OLD expect v modifier DAMAGE_MULT = 1.25
+17: ifr4old CSE_RA3_ATTRMOD_FOLD_OLD ifr4old CSE_RA3_ATTRMOD_FRAMES_OLD expect v modifier DAMAGE_MULT = 2.5
+18: ifr4new CSE_RA3_ATTRMOD_FOLD_OLD expect v modifier DAMAGE_MULT = 1.25
+18: ifr4old CSE_RA3_ATTRMOD_FOLD_OLD ifr4old CSE_RA3_ATTRMOD_FRAMES_OLD expect v modifier DAMAGE_MULT = 1.25
 19: expect v modifier DAMAGE_MULT = 1.25
 20: p addmodifier AttributeMod_AlliedPrismAttackBoost
 20: q addmodifier AttributeMod_AlliedPrismAttackBoost
 21: p addmodifier AttributeMod_AlliedPrismAttackBoost
 21: q addmodifier AttributeMod_AlliedPrismAttackBoost
 22: q addmodifier AttributeMod_AlliedPrismAttackBoost
-22: ifr4new GGC_RA3_ATTRMOD_FOLD_OLD expect p modifier DAMAGE_MULT = 2.25
-22: ifr4old GGC_RA3_ATTRMOD_FOLD_OLD expect p modifier DAMAGE_MULT = 2.8125
-23: ifr4new GGC_RA3_ATTRMOD_FOLD_OLD expect q modifier DAMAGE_MULT = 2.25
-23: ifr4old GGC_RA3_ATTRMOD_FOLD_OLD expect q modifier DAMAGE_MULT = 2.8125
-50: ifr4new GGC_RA3_ATTRMOD_FOLD_OLD expect p modifier DAMAGE_MULT = 2.25
-50: ifr4old GGC_RA3_ATTRMOD_FOLD_OLD expect p modifier DAMAGE_MULT = 1.875
-50: ifr4new GGC_RA3_ATTRMOD_FOLD_OLD expect p modified AttributeMod_AlliedPrismAttackBoost
+22: ifr4new CSE_RA3_ATTRMOD_FOLD_OLD expect p modifier DAMAGE_MULT = 2.25
+22: ifr4old CSE_RA3_ATTRMOD_FOLD_OLD expect p modifier DAMAGE_MULT = 2.8125
+23: ifr4new CSE_RA3_ATTRMOD_FOLD_OLD expect q modifier DAMAGE_MULT = 2.25
+23: ifr4old CSE_RA3_ATTRMOD_FOLD_OLD expect q modifier DAMAGE_MULT = 2.8125
+50: ifr4new CSE_RA3_ATTRMOD_FOLD_OLD expect p modifier DAMAGE_MULT = 2.25
+50: ifr4old CSE_RA3_ATTRMOD_FOLD_OLD expect p modifier DAMAGE_MULT = 1.875
+50: ifr4new CSE_RA3_ATTRMOD_FOLD_OLD expect p modified AttributeMod_AlliedPrismAttackBoost
 51: expect p modifier DAMAGE_MULT = 1.25
-51: ifr4new GGC_RA3_ATTRMOD_FOLD_OLD expect p unmodified AttributeMod_AlliedPrismAttackBoost
-51: ifr4new GGC_RA3_ATTRMOD_FOLD_OLD expect q modifier DAMAGE_MULT = 2.25
-51: ifr4old GGC_RA3_ATTRMOD_FOLD_OLD expect q modifier DAMAGE_MULT = 1.875
+51: ifr4new CSE_RA3_ATTRMOD_FOLD_OLD expect p unmodified AttributeMod_AlliedPrismAttackBoost
+51: ifr4new CSE_RA3_ATTRMOD_FOLD_OLD expect q modifier DAMAGE_MULT = 2.25
+51: ifr4old CSE_RA3_ATTRMOD_FOLD_OLD expect q modifier DAMAGE_MULT = 1.875
 52: expect q modifier DAMAGE_MULT = 1.25
 53: expect h maxhealth = 859.375
 54: quit

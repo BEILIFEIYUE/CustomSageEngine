@@ -2,10 +2,10 @@
 # the dead state's update (both machines' 13), = the locomotor's goal none (6D9420) and effectively dead (727890), nothing more; the unit
 # machine's enter 801FF0 calls 717480(owner, 0) first (the target none), AIDeadState's 8082B0 does not, E1 + E2; R50D-57: 727890's first
 # time stops nobody, E2; R50T-21, t50e R-d: Yuriko 1053 killed walking (4.667 a frame) moved 0 in her death's frame and 0 in the 107
-# frames after, E3; diag/e221/dl/s_e221.py; GGC_RA3_DEAD_LOCOGOAL_OLD). Rules 4.
+# frames after, E3; diag/e221/dl/s_e221.py; CSE_RA3_DEAD_LOCOGOAL_OLD). Rules 4.
 # A. c1 (SovietHeavyAntiVehicleInfantry, a Tesla trooper: an infantryman's slow death keeps it a while; e221fk2: the coil was gone at
 #    once) at the enemy Guardian ev (HOLD_FIRE) 110 away, killed at 60: new: its AI's target none as 13 is entered (61: attacking none;
-#    the [ra3dead] "enters 13" line, GGC_RA3_DEAD_LOG=1); =1: none too (e221fk3: the root's exit clears it before 13).
+#    the [ra3dead] "enters 13" line, CSE_RA3_DEAD_LOG=1); =1: none too (e221fk3: the root's exit clears it before 13).
 # B. y1 (JapanCommandoTech1, Yuriko: an infantryman whose locomotor works when dead, RA3LocomotorWorksWhenDead; a slow death) killed at 40
 #    on the move: she does not slide (R50T-21): moved 0 from the frame after her death on, both ways (new: no Generals 0.8 a frame, her
 #    locomotor's NONE holds her; =1: the same through AIDeadState); a red here in d is our bug (the coordinator 12-11, group 1 no. 6: locodead_yuriko 140

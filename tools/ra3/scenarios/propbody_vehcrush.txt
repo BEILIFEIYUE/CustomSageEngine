@@ -1,4 +1,4 @@
-# propbody_vehcrush (rules 4, E138 12-01, the damage package one; GGC_RA3_CRUSH_KILLFLAG_OLD / GGC_RA3_PROPBODY_OLD;
+# propbody_vehcrush (rules 4, E138 12-01, the damage package one; CSE_RA3_CRUSH_KILLFLAG_OLD / CSE_RA3_PROPBODY_OLD;
 # claude_docs/dmgpkg1_1201.md): NBM-2 / R44C-3. A Hammer (VEHICLE) drives at a rock of Snow Plow's (SV_Rocks01: BaseCrushableObstacle,
 # PropBody, SquishCollide with UseVehicleStyleCrush, no physics) put in its way (nosolid). The original (7A34E0's branch, then 7A3AD0)
 # crushes it the vehicle way: IMMOBILE at the contact, then after its CrushKillDelay (0.5 s: 7 frames, truncated) 79EA50 with the kill
@@ -13,7 +13,7 @@ timebase: 15
 2: all stop
 5: h move at 1650 3000
 every 2: report h r
-20: ifr4new GGC_RA3_CRUSH_KILLFLAG_OLD expect r alive
-20: ifr4old GGC_RA3_CRUSH_KILLFLAG_OLD expect r dead
+20: ifr4new CSE_RA3_CRUSH_KILLFLAG_OLD expect r alive
+20: ifr4old CSE_RA3_CRUSH_KILLFLAG_OLD expect r dead
 24: expect r dead
 30: quit

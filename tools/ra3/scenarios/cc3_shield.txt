@@ -30,21 +30,21 @@ every 300: report t p
 310: p fire CC3_GDIPredatorTankRailgun t
 340: p fire CC3_GDIPredatorTankRailgun t
 370: expect t shield = 0
-370: ifr4new GGC_CC3_SHIELD_BODY_OLD expect t health = 5032
-370: ifr4old GGC_CC3_SHIELD_BODY_OLD expect t health = 4852
+370: ifr4new CSE_CC3_SHIELD_BODY_OLD expect t health = 5032
+370: ifr4old CSE_CC3_SHIELD_BODY_OLD expect t health = 4852
 370: p fire CC3_GDIPredatorTankRailgun t
 400: expect t shield = 0
-400: ifr4new GGC_CC3_SHIELD_BODY_OLD expect t health = 4460
-400: ifr4old GGC_CC3_SHIELD_BODY_OLD expect t health = 4280
+400: ifr4new CSE_CC3_SHIELD_BODY_OLD expect t health = 4460
+400: ifr4old CSE_CC3_SHIELD_BODY_OLD expect t health = 4280
 400: expect t nocondition USER_1
 410: p fire CC3_GDIPredatorTankRailgun t
-440: ifr4new GGC_CC3_SHIELD_BODY_OLD expect t health = 3888
-440: ifr4old GGC_CC3_SHIELD_BODY_OLD expect t health = 3708
-3800: ifr4new GGC_CC3_SHIELD_BODY_OLD expect t shield = 0
-3900: ifr4new GGC_CC3_SHIELD_BODY_OLD expect t shield = 2500
-3900: ifr4old GGC_CC3_SHIELD_BODY_OLD expect t shield = 0
+440: ifr4new CSE_CC3_SHIELD_BODY_OLD expect t health = 3888
+440: ifr4old CSE_CC3_SHIELD_BODY_OLD expect t health = 3708
+3800: ifr4new CSE_CC3_SHIELD_BODY_OLD expect t shield = 0
+3900: ifr4new CSE_CC3_SHIELD_BODY_OLD expect t shield = 2500
+3900: ifr4old CSE_CC3_SHIELD_BODY_OLD expect t shield = 0
 4080: expect t shield = 2500
 4080: expect t condition USER_1
-4080: ifr4new GGC_CC3_SHIELD_BODY_OLD expect t health = 3888
-4080: ifr4old GGC_CC3_SHIELD_BODY_OLD expect t health = 3708
+4080: ifr4new CSE_CC3_SHIELD_BODY_OLD expect t health = 3888
+4080: ifr4old CSE_CC3_SHIELD_BODY_OLD expect t health = 3708
 4090: quit

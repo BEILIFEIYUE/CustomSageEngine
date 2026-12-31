@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// SageXmlView.h -- OpenCNC (R8.1): reads the "Xml"-group assets of the SAGE
+// SageXmlView.h -- CustomSageEngine (R8.1): reads the "Xml"-group assets of the SAGE
 // games by field name, through a table of their compiled layout.
 //
 // An "Xml"-group asset is a plain structure laid out from the XSD (the rules:

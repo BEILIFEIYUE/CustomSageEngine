@@ -1,7 +1,7 @@
--- tests/shell/replay.lua -- OpenCNC (R7.8 (3)): a game from the front end that its replay must play back the same,
+-- tests/shell/replay.lua -- CustomSageEngine (R7.8 (3)): a game from the front end that its replay must play back the same,
 -- in a window:
 --
---   generalszh.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/replay
+--   customsageengine.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/replay
 --
 -- With the mouse: VERSUS > Skirmish, map_mp_2_feasel1, the player Allies, the other slot a computer; BEGIN. In the game
 -- the player's commands (game.*: the logic's messages, so they are in the replay): a power plant built and put down, then
@@ -9,7 +9,7 @@
 -- PLAY_FRAMES the game is left (the pause menu's way); its statistics; SAVE: the replays (shell/saveload.lua, its save
 -- mode), the name REPLAY typed into the field (the keys, as the player types them), SAVE (when a file of that name is
 -- there already: the question, YES); back to the statistics; the replay in game.replays(), playable; MAIN MENU, EXIT.
--- With GGC_CRC_LOG=1 the game's
+-- With CSE_CRC_LOG=1 the game's
 -- logic CRCs go to stdout: a run of -replay REPLAY.rep must show the same (tools/ra3/README.md). The log has
 -- "[ra3lua] replay: ..." lines, "replay: N passed, M failed" at the end.
 

@@ -68,7 +68,7 @@ public:
 	static Int getInterfaceMask() { return UpdateModule::getInterfaceMask() | MODULEINTERFACE_COLLIDE; }
 	virtual CollideModuleInterface *getCollide() override { return this; }
 
-	/// an object's gate; none as well with GGC_RA3_GATE_MODULE_OLD=1, where no script reaches it
+	/// an object's gate; none as well with CSE_RA3_GATE_MODULE_OLD=1, where no script reaches it
 	static RA3GateOpenAndCloseBehavior *of(const Object *obj);
 	Bool isOpen() const { return m_state == GATE_IS_OPEN; }	///< (6D47A0) all the way
 	Bool isReady() const { return m_ready; }	///< (6D47C0) not on its way, alive, built
@@ -110,7 +110,7 @@ private:
 	Int m_openRequests = -1;				///< +68: the teams that want it open; -1: none has asked
 	Bool m_justLoaded = FALSE;
 
-	// GGC_RA3_GATE_MODULE_OLD=1
+	// CSE_RA3_GATE_MODULE_OLD=1
 	UpdateSleepTime updateOld();
 	void onCollideOld(Object *other);
 	void applyPassableState(Bool passable);

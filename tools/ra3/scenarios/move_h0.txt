@@ -1,4 +1,4 @@
-# move_h0 (E197 12-07, the 12-07 order's 8e; diag/e197/mover/s_mover_h0.py, GGC_RA3_MOVER_H0_CLEAR_OLD; R48A-19, E2 + E1: 6FAA30 / 778800
+# move_h0 (E197 12-07, the 12-07 order's 8e; diag/e197/mover/s_mover_h0.py, CSE_RA3_MOVER_H0_CLEAR_OLD; R48A-19, E2 + E1: 6FAA30 / 778800
 # clear Loc64 0x2000 for every locomotor): not only the miner. Rules 4: a Hammer's second 2-point path starts from the facing it has
 # then (the arrival at its first path's end dropped that path's h0). h1: 150 east, then turned to face north (87 RotateToAngle: no
 # path, h0 kept at HEAD), then 150 north: its facing on the second leg stays 90 (HEAD: its first steps turn toward the first leg's
@@ -31,33 +31,33 @@ every 5: report h1 h2 h3
 200: h1 move near start 150 150
 200: h2 move near start 0 120
 200: h3 move near start 300 240
-201: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h1 facing = 90
-201: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h1 frameturn <= 1
-202: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h1 facing = 90
-202: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h1 frameturn <= 1
-203: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h1 facing = 90
-203: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h1 frameturn <= 1
-204: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h1 facing = 90
-204: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h1 frameturn <= 1
-205: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h1 facing = 90
-205: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h1 frameturn <= 1
-206: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h1 facing = 90
-206: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h1 frameturn <= 1
-201: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect h1 facing < 88
-211: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h2 facing = 180
-212: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h2 facing = 180
-213: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h2 facing = 180
-214: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h2 facing = 180
-215: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h2 facing = 180
-216: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h2 facing = 180
-211: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect h2 facing = 161
-201: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h3 facing = 0
-202: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h3 facing = 0
-203: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h3 facing = 0
-204: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h3 facing = 0
-205: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h3 facing = 0
-206: ifr4new GGC_RA3_MOVER_H0_CLEAR_OLD expect h3 facing = 0
-201: ifr4old GGC_RA3_MOVER_H0_CLEAR_OLD expect h3 facing = -4
+201: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h1 facing = 90
+201: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h1 frameturn <= 1
+202: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h1 facing = 90
+202: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h1 frameturn <= 1
+203: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h1 facing = 90
+203: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h1 frameturn <= 1
+204: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h1 facing = 90
+204: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h1 frameturn <= 1
+205: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h1 facing = 90
+205: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h1 frameturn <= 1
+206: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h1 facing = 90
+206: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h1 frameturn <= 1
+201: ifr4old CSE_RA3_MOVER_H0_CLEAR_OLD expect h1 facing < 88
+211: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h2 facing = 180
+212: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h2 facing = 180
+213: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h2 facing = 180
+214: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h2 facing = 180
+215: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h2 facing = 180
+216: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h2 facing = 180
+211: ifr4old CSE_RA3_MOVER_H0_CLEAR_OLD expect h2 facing = 161
+201: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h3 facing = 0
+202: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h3 facing = 0
+203: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h3 facing = 0
+204: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h3 facing = 0
+205: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h3 facing = 0
+206: ifr4new CSE_RA3_MOVER_H0_CLEAR_OLD expect h3 facing = 0
+201: ifr4old CSE_RA3_MOVER_H0_CLEAR_OLD expect h3 facing = -4
 400: expect h1 distance near start 150 150 < 25
 400: expect h1 facing = 90
 400: expect h2 distance near start 0 120 < 25

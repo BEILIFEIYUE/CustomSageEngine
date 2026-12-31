@@ -1,7 +1,7 @@
 # Rules 4, the fourth cycle's no. 10 ANIM_PAUSE (E260 12-14; R51-78 = r51_result_C-cont2, 51E010 / 90EDAE / 8EED80, E2; the user's 12-13
 # playtest no. 28): a Red Alert 3 draw's animation stops where it is while its object is disabled by EMP, USER_PARALYZED (its type 1: ours is SUBDUED;
 # PARALYZED, its type 4, does not stop it) or UNMANNED, or (AnimationsRequirePower, every draw's: the data writes none) UNDERPOWERED; HELD does not stop it. The test asks
-# Drawable::ra3MayAnimate(TRUE) (what RA3ModelDraw asks each frame). The client's look only (0 CRC). GGC_RA3_ANIM_PAUSE_OLD=1 (and rules
+# Drawable::ra3MayAnimate(TRUE) (what RA3ModelDraw asks each frame). The client's look only (0 CRC). CSE_RA3_ANIM_PAUSE_OLD=1 (and rules
 # 2 / 3): never stopped, as before.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -11,8 +11,8 @@ timebase: 15
 5: expect t1 animpaused no
 10: t1 disable EMP 20
 15: expect t1 disabled EMP
-15: ifr4new GGC_RA3_ANIM_PAUSE_OLD expect t1 animpaused yes
-15: ifr4old GGC_RA3_ANIM_PAUSE_OLD expect t1 animpaused no
+15: ifr4new CSE_RA3_ANIM_PAUSE_OLD expect t1 animpaused yes
+15: ifr4old CSE_RA3_ANIM_PAUSE_OLD expect t1 animpaused no
 40: expect t1 enabled
 40: expect t1 animpaused no
 50: t1 disable HELD 20
@@ -20,13 +20,13 @@ timebase: 15
 55: expect t1 animpaused no
 80: t1 disable PARALYZED 20
 # (174) PARALYZED is the original's type 4 now, USER_PARALYZED (type 1: ours is SUBDUED) the one 51E010 asks of (7AE860, 745A50; E1)
-85: ifr4new GGC_RA3_ANIM_PAUSE_OLD ifr4new GGC_RA3_PARALYZED_SPLIT_OLD expect t1 animpaused no
-85: ifr4new GGC_RA3_ANIM_PAUSE_OLD ifr4old GGC_RA3_PARALYZED_SPLIT_OLD expect t1 animpaused yes
-85: ifr4old GGC_RA3_ANIM_PAUSE_OLD expect t1 animpaused no
+85: ifr4new CSE_RA3_ANIM_PAUSE_OLD ifr4new CSE_RA3_PARALYZED_SPLIT_OLD expect t1 animpaused no
+85: ifr4new CSE_RA3_ANIM_PAUSE_OLD ifr4old CSE_RA3_PARALYZED_SPLIT_OLD expect t1 animpaused yes
+85: ifr4old CSE_RA3_ANIM_PAUSE_OLD expect t1 animpaused no
 110: t1 disable UNDERPOWERED 20
-115: ifr4new GGC_RA3_ANIM_PAUSE_OLD expect t1 animpaused yes
-115: ifr4old GGC_RA3_ANIM_PAUSE_OLD expect t1 animpaused no
+115: ifr4new CSE_RA3_ANIM_PAUSE_OLD expect t1 animpaused yes
+115: ifr4old CSE_RA3_ANIM_PAUSE_OLD expect t1 animpaused no
 140: expect t1 animpaused no
-141: ifr4new GGC_RA3_PARALYZED_SPLIT_OLD t1 disable SUBDUED 6
-144: ifr4new GGC_RA3_ANIM_PAUSE_OLD ifr4new GGC_RA3_PARALYZED_SPLIT_OLD expect t1 animpaused yes
+141: ifr4new CSE_RA3_PARALYZED_SPLIT_OLD t1 disable SUBDUED 6
+144: ifr4new CSE_RA3_ANIM_PAUSE_OLD ifr4new CSE_RA3_PARALYZED_SPLIT_OLD expect t1 animpaused yes
 150: quit

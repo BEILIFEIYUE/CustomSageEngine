@@ -127,12 +127,12 @@ void MultiplayerSettings::addExtraPlayerColors()
 	// doesn't); the game's Chinese data is in traditional characters.
 	static const struct { const char *tooltipName; const WideChar *name; const WideChar *chineseName; Int rgb; } kExtraColors[] =
 	{
-		{ "Color:OpenCNCWhite", L"White", L"\u767D\u8272", 0xE6E6E6 },	// bai se
-		{ "Color:OpenCNCBrown", L"Brown", L"\u68D5\u8272", 0x8C5528 },	// zong se
-		{ "Color:OpenCNCOlive", L"Olive", L"\u6A44\u6B16\u7DA0", 0x828C1E },	// gan lan lv
-		{ "Color:OpenCNCSlate", L"Slate", L"\u7070\u8272", 0x8A8A96 },	// hui se (darker greys are hard to read as text)
+		{ "Color:CustomSageEngineWhite", L"White", L"\u767D\u8272", 0xE6E6E6 },	// bai se
+		{ "Color:CustomSageEngineBrown", L"Brown", L"\u68D5\u8272", 0x8C5528 },	// zong se
+		{ "Color:CustomSageEngineOlive", L"Olive", L"\u6A44\u6B16\u7DA0", 0x828C1E },	// gan lan lv
+		{ "Color:CustomSageEngineSlate", L"Slate", L"\u7070\u8272", 0x8A8A96 },	// hui se (darker greys are hard to read as text)
 		// (R7.7) Red Alert 3 has seven colours of its own: one more for 12 players
-		{ "Color:OpenCNCPink", L"Pink", L"\u7C89\u7D05\u8272", 0xF06EB4 },	// fen hong se
+		{ "Color:CustomSageEnginePink", L"Pink", L"\u7C89\u7D05\u8272", 0xF06EB4 },	// fen hong se
 	};
 	const Bool chinese = GetRegistryLanguage().compareNoCase("chinese") == 0;
 	for (Int i = 0; i < (Int)ARRAY_SIZE(kExtraColors) && getNumColors() < MAX_PLAYING_SLOTS; ++i)

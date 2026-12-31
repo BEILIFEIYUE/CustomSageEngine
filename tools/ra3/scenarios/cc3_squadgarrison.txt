@@ -3,7 +3,7 @@
 # three places; its members get in with it) and it is theirs; a fourth cannot (full). A Nod militant squad comes near:
 # the members fire from the building's fire points until it is gone. Everyone out: the building is neutral again and
 # the squads come out with their members and stand in formation. One squad in again, the building destroyed: the squad
-# and its members come out alive (EjectPassengersOnDeath, KillPassengersOnDeath No). GGC_RA3_BONES=1 logs the fire
+# and its members come out alive (EjectPassengersOnDeath, KillPassengersOnDeath No). CSE_RA3_BONES=1 logs the fire
 # points found.
 0: anchor at 1200 1000
 0: reveal

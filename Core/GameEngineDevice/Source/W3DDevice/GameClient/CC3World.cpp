@@ -54,19 +54,19 @@ namespace
 
 Bool cc3SelectionFeedbackOn()
 {
-	const char *v = getenv("GGC_CC3_SELECTION_FEEDBACK_OLD");
+	const char *v = getenv("CSE_CC3_SELECTION_FEEDBACK_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
 Bool cc3WaterRenderOn()
 {
-	static const bool old = getenv("GGC_CC3_WATER_RENDER_OLD") && getenv("GGC_CC3_WATER_RENDER_OLD")[0] == '1';
+	static const bool old = getenv("CSE_CC3_WATER_RENDER_OLD") && getenv("CSE_CC3_WATER_RENDER_OLD")[0] == '1';
 	return !old;
 }
 
 Bool cc3BuildPlacementOn()
 {
-	const char *v = getenv("GGC_CC3_BUILD_PLACEMENT_OLD");
+	const char *v = getenv("CSE_CC3_BUILD_PLACEMENT_OLD");
 	return Sage::tiberiumGame() && !(v != nullptr && v[0] == '1');
 }
 
@@ -547,7 +547,7 @@ Bool CC3World::isActive()
 
 Bool CC3World::renderParityOn()
 {
-	static const bool old = getenv("GGC_CC3_RENDER_PARITY_OLD") && getenv("GGC_CC3_RENDER_PARITY_OLD")[0] == '1';
+	static const bool old = getenv("CSE_CC3_RENDER_PARITY_OLD") && getenv("CSE_CC3_RENDER_PARITY_OLD")[0] == '1';
 	return !old;
 }
 
@@ -735,10 +735,10 @@ void CC3World::applyPostEffectsGrade(const void *lookupAsset, const void *mapPos
 		return;
 	const RA3Terrain::MapPostEffects &fx = *static_cast<const RA3Terrain::MapPostEffects *>(mapPostFx);
 	const Sage::Asset *lookup = static_cast<const Sage::Asset *>(lookupAsset);
-	const UnsignedInt useCurve = getenv("GGC_RA3_CURVE") ? defaultCurve : RA3Render::CURVE_GAMMA;
+	const UnsignedInt useCurve = getenv("CSE_RA3_CURVE") ? defaultCurve : RA3Render::CURVE_GAMMA;
 	const float rawBloom = fx.valid && fx.bloom ? fx.bloomIntensity : 0.0f;
 	// CC3 1.9 PostFX_Bloom.fx multiplies by BloomIntensity in both BlurU and BlurV (BloomIntensity^2) on a single
-	// 256x256 A8R8G8B8 buffer (vs OpenCNC's 3 summed mip octaves H1 + M1 + L1).
+	// 256x256 A8R8G8B8 buffer (vs CustomSageEngine's 3 summed mip octaves H1 + M1 + L1).
 	const float useBloom = (rawBloom * rawBloom) / 3.0f;
 	RA3Render::setSceneGrade(lookup, fx.valid && fx.lookupTable ? fx.lookupBlend : 0.0f,
 	                         useBloom, useCurve, exposure);

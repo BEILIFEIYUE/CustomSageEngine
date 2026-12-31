@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3AudioSettings4.cpp -- OpenCNC (Red Alert 3, Phase 4 Audio, EVA & PathMusic):
+// RA3AudioSettings4.cpp -- CustomSageEngine (Red Alert 3, Phase 4 Audio, EVA & PathMusic):
 // Client-only loader and IDA-verified runtime implementation for all 17 Phase 4
 // dynamic music, condition nugget, EVA settings, animation sound settings,
 // audio LOD, and LargeGroupAudioMap assets + LargeGroupAudioClientUpdate 4-grid
@@ -424,13 +424,13 @@ void stopAllLargeGroupLoops()
 }
 
 /// (92B700, 929350, 92B0D0, E1) the conditions of the battle music are about the local player, whoever that is.
-/// GGC_RA3_MUSIC_PLAYER_OLD=1: of an observer, about the first one that plays
+/// CSE_RA3_MUSIC_PLAYER_OLD=1: of an observer, about the first one that plays
 const Player *resolveObservedPlayer()
 {
 	if (!ThePlayerList)
 		return nullptr;
 	const Player *local = ThePlayerList->getLocalPlayer();
-	static const bool s_old = getenv("GGC_RA3_MUSIC_PLAYER_OLD") != nullptr && getenv("GGC_RA3_MUSIC_PLAYER_OLD")[0] == '1';
+	static const bool s_old = getenv("CSE_RA3_MUSIC_PLAYER_OLD") != nullptr && getenv("CSE_RA3_MUSIC_PLAYER_OLD")[0] == '1';
 	if (!s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame())
 		return local;
 	if (local && !local->isPlayerObserver())
@@ -450,10 +450,10 @@ const Player *resolveObservedPlayer()
 
 RA3AudioSettings4::OnScreenQuery s_onScreenQuery = nullptr;
 
-/// GGC_RA3_ON_SCREEN_OLD=1: its place alone on the screen, and none that is dead
+/// CSE_RA3_ON_SCREEN_OLD=1: its place alone on the screen, and none that is dead
 bool onScreenStepsOn()
 {
-	static const bool old = getenv("GGC_RA3_ON_SCREEN_OLD") && getenv("GGC_RA3_ON_SCREEN_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_ON_SCREEN_OLD") && getenv("CSE_RA3_ON_SCREEN_OLD")[0] == '1';
 	return !old && s_onScreenQuery != nullptr && TheGlobalData && !TheGlobalData->m_headless && TheGlobalData->m_ra3Only &&
 		RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
@@ -854,7 +854,7 @@ bool pathMusicDecodeOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return false;
-	const char *env = std::getenv("GGC_RA3_PATHMUSIC_DECODE_OLD");
+	const char *env = std::getenv("CSE_RA3_PATHMUSIC_DECODE_OLD");
 	return !(env && env[0] == '1');
 }
 
@@ -1324,7 +1324,7 @@ Bool pathMusicDynamicOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_PATH_MUSIC_DYNAMIC_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_PATH_MUSIC_DYNAMIC_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
@@ -1332,7 +1332,7 @@ Bool audioSettingsOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AUDIO_SETTINGS_P4_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AUDIO_SETTINGS_P4_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 

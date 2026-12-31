@@ -33,7 +33,7 @@
 /*static*/ void RA3Placing::choose()
 {
 	static RA3Placing s_ownWay;
-	const Bool own = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_PLACING_OLD") );
+	const Bool own = RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_PLACING_OLD") );
 	Thing::setPlacing( own ? &s_ownWay : nullptr );
 }
 

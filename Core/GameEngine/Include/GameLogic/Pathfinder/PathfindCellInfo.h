@@ -69,11 +69,11 @@ protected:
 	UnsignedInt m_open:1;													///< place for marking this cell as on the open list
 	UnsignedInt m_closed:1;												///< place for marking this cell as on the closed list
 
-	UnsignedInt m_lineStamp;	///< OpenCNC (R9.5): PathfindCell::isLineChecked
-	Int m_routeProgress;			///< OpenCNC (aiwalls step 1): PathfindCell::getRouteProgress
+	UnsignedInt m_lineStamp;	///< CustomSageEngine (R9.5): PathfindCell::isLineChecked
+	Int m_routeProgress;			///< CustomSageEngine (aiwalls step 1): PathfindCell::getRouteProgress
 
 #if RETAIL_COMPATIBLE_PATHFINDING
-	// OpenCNC (R9.5): the block of the open list's index holding this cell (PathfindCell.cpp, PathfindOpenIndex); it
+	// CustomSageEngine (R9.5): the block of the open list's index holding this cell (PathfindCell.cpp, PathfindOpenIndex); it
 	// counts only while m_openEpoch is the index's
 	PathfindOpenBlock *m_openBlock;
 	UnsignedInt m_openEpoch;

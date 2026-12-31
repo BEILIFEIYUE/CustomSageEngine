@@ -17,7 +17,7 @@
 */
 
 // RA3SlowDeathBehaviorOld.inl -- a thrown one held by a tree: Command & Conquer 3's, and Red Alert 3's with
-// GGC_RA3_FLUNG_LAND_OLD=1 (1.12's 7C4E40 has no such step). Included by RA3SlowDeathBehavior.cpp.
+// CSE_RA3_FLUNG_LAND_OLD=1 (1.12's 7C4E40 has no such step). Included by RA3SlowDeathBehavior.cpp.
 
 #pragma once
 

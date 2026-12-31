@@ -1,5 +1,5 @@
 #version 450
-// (OpenCNC) A rectangle of the scene's depth buffer (z / w as it holds it, 0 near .. 1 far)
+// (CustomSageEngine) A rectangle of the scene's depth buffer (z / w as it holds it, 0 near .. 1 far)
 // copied into a texture of 32-bit floats, its top left at the texture's (VK8_CopySceneDepth):
 // Red Alert 3's deferred passes rebuild each pixel's world position from it (the depth tint
 // and the caustics below the water, UnderwaterDeferred.fx).

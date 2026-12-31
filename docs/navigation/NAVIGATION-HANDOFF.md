@@ -34,7 +34,7 @@
 - `tools/ra3/scenarios/steer_{open,choke,column}.txt`、`tools/ra3/steerbench.sh`
 - `Dependencies/x64-deps/rvo2/`（Apache-2.0）、`Dependencies/x64-deps/recast/`（zlib）
 
-修改（grep `OpenCNC nav redesign` / `P1-S1` / `audit A` 可查）：
+修改（grep `CustomSageEngine nav redesign` / `P1-S1` / `audit A` 可查）：
 - `xmake/targets.lua`：z_gameengine 增三个新 .cpp、rvo2 六个 .cc、recast 18 个 .cpp；include 目录；`RVO_STATIC_DEFINE`、`DT_POLYREF64=0`
 - `GlobalData.h/.cpp`：`m_ra3Steering` / `m_ra3Navmesh` / `m_ra3NavQuery` / `m_ra3FlowField`（默认全 FALSE）
 - `CommandLine.cpp`：`-ra3steering` / `-ra3navmesh` / `-ra3navquery`（隐含开 navmesh）/ `-ra3flowfield`
@@ -47,14 +47,14 @@
 ## 三、关键实现事实（后续 Agent 必读）
 
 1. **双源码树共建**：`z_gameengine` 同时编译 `Core/GameEngine`（寻路核心）与 `GeneralsMD/Code/GameEngine`（物理/AI 执行）；新文件必须手动 `add_files`（targets.lua ~1384 行起）。
-2. **完整游戏目标名是 `z_generals`**（产出 `generalszh.exe`）。`xmake b z_generals` 验证。
+2. **完整游戏目标名是 `z_customsageengine`**（产出 `customsageengine.exe`）。`xmake b z_customsageengine` 验证。
 3. **RA3 数据可用**：`D:\Steam\steamapps\common\Command and Conquer Red Alert 3`（含 `RA3_english_*.SkuDef`）。headless 基准命令见 `tools/ra3/steerbench.sh`（`RA3GAME=<该目录>`）。本轮全部实测均以此跑通。
 4. **RVO2 API 与当前真实参数**：`addAgent(pos, 60.0f, 15, 5.0f, 5.0f, radius, 30.0f)`；复用槽位时逐个 `setAgent{Position,Radius,NeighborDist,MaxNeighbors,TimeHorizon,TimeHorizonObst,MaxSpeed,PrefVelocity,Velocity}`；`doStep()`；`getAgentVelocity(i)`。**timestep 每帧设为 1/LOGICFRAMES_PER_SECOND**（RA3 逻辑 15fps，此前设 1/30 导致解时域错位）。**RVO2 无 removeAgent：槽位复用 + 停靠（`parkAgent`/`retireAgent`/`Impl::freeAgents`）**。
 5. **期望速度来源**：方向取 `PathNode::getNextOptimized`；流场开启且同目标 ≥8 时改取场坡度（含 P3-2 车道偏移）；速度取**物理实测速度**（下限 15），距目标格 ≤1 格时置零（C1）。
 6. **施加点**：`SteeringSystem::update()` 在 `GameLogic::update` **末尾**（AI/locomotor 之后）——RA3 `applyMotiveForce` 同帧替换语义，必须后施加；力 = (vDes−vCur)×fps，下帧积分。物理侧：仅**本帧真施加了力**的单位（`m_appliedFrame`）跳过弹簧斥力；探针拒绝则保留弹簧。
 7. **CRC/联机红线**：新逻辑不得进入 retail 兼容路径；四个 flag 默认关=行为逐帧一致。
 8. **Scenario DSL**：完整命令表在 `RA3Game.cpp:423-545` 注释。坑：负角度 `facing` 解析失败（用 270 不用 -90）；`enemy` owner 在同队局为 null（用 `p2`）；scenario 路径要绝对路径（exe 工作目录是 RA3Base）。
-9. **崩溃诊断**：dump 在 `%USERPROFILE%\Documents\Command and Conquer Generals Zero Hour Data\CrashDumps\CrashFZ-*.dmp`；`python tools/crash/minidump_stack.py <dmp> build/xmake/GeneralsMD/generalszh.exe` 取 `generalszh.exe+offset`；用 VS BuildTools 的 `llvm-symbolizer.exe --obj=... --relative-address` 换函数名。已修的两处崩溃都是“Pathfinder 构造先于 newMap（m_map null、extent=0）”，守卫模式：`extent.x<=0||extent.y<=0` 直接 return 且**不置 built 标记**（下帧重试）。
+9. **崩溃诊断**：dump 在 `%USERPROFILE%\Documents\Command and Conquer Generals Zero Hour Data\CrashDumps\CrashFZ-*.dmp`；`python tools/crash/minidump_stack.py <dmp> build/xmake/GeneralsMD/customsageengine.exe` 取 `customsageengine.exe+offset`；用 VS BuildTools 的 `llvm-symbolizer.exe --obj=... --relative-address` 换函数名。已修的两处崩溃都是“Pathfinder 构造先于 newMap（m_map null、extent=0）”，守卫模式：`extent.x<=0||extent.y<=0` 直接 return 且**不置 built 标记**（下帧重试）。
 10. **编辑坑**：`AIPathfind.cpp`/`AIUpdate.cpp` 等是 **CRLF** 行尾，`SteeringSystem.cpp` 是 LF；用 edit 工具时行尾必须匹配，必要时按行处理。Python heredoc 经 shell 传输会吞 `\n` 转义与 tab，含转义的批量补丁不要走 heredoc。
 
 ## 四、下一步（均为文档化的未完成项）

@@ -1,4 +1,4 @@
--- tests/game/hud.lua -- OpenCNC (R7.6): the build bar played by clicks, as the player plays it (ui.input: the mouse
+-- tests/game/hud.lua -- CustomSageEngine (R7.6): the build bar played by clicks, as the player plays it (ui.input: the mouse
 -- and the keyboard; never game.* commands). The scenario tools/ra3/scenarios/hud_build.txt runs it, windowed (the
 -- clicks on the ground need the view):
 --   a power plant started, held, gone on with, built and put down where the yard may build;

@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3DamageContainedNugget.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
@@ -88,10 +88,10 @@ Bool RA3DamageContainedNugget::takesRider(const Object *rider, const Object *sou
 	return !m_damageObjectFilter.isSet() || m_damageObjectFilter.matches(rider, source);
 }
 
-/// GGC_RA3_CONTAINED_BLAST_OLD=1: anything that holds somebody; the dead are left in it
+/// CSE_RA3_CONTAINED_BLAST_OLD=1: anything that holds somebody; the dead are left in it
 Bool RA3DamageContainedNugget::blastOn()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CONTAINED_BLAST_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_CONTAINED_BLAST_OLD"));
 }
 
 /// 7BE5A0: the object alone, whatever the Radius
@@ -108,7 +108,7 @@ void RA3DamageContainedNugget::strikePlace(const RA3WeaponHitContext &hit) const
 	if (hit.impactPos == nullptr)
 		return;
 	// (742A60) a shield stopped the shot: its damage is the shield owner's alone. What the shield can not take goes on to him when the blast reaches him (995290)
-	if (Object *owner = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHIELD_CONTAINED_OLD")) ? shieldOwnerOf(hit) : nullptr)
+	if (Object *owner = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SHIELD_CONTAINED_OLD")) ? shieldOwnerOf(hit) : nullptr)
 	{
 		Object *shot = TheGameLogic->findObjectByID(hit.sourceID);
 		const RA3ProjectileEnd::KeepsRest rest(!ra3BlastReaches(m_partitionFilterTestType, owner, *hit.impactPos, std::max(1.0f, m_radius)));
@@ -202,13 +202,13 @@ void RA3DamageContainedNugget::hurtRider(const RA3WeaponHitContext &hit, Object 
 	way.set(way.x * 1.5f, way.y * 1.5f, 1.0f);
 	physics->ra3LaunchWithVelocity(way, nullptr, nullptr, FALSE);
 	physics->setAllowToFall(TRUE);
-	if (RA3PhysicsBehavior::ra3Own(GGC_LOGIC_ENV("GGC_RA3_THROWN_STUNNED_OLD")))	// (757950) =1: not stunned
+	if (RA3PhysicsBehavior::ra3Own(CSE_LOGIC_ENV("CSE_RA3_THROWN_STUNNED_OLD")))	// (757950) =1: not stunned
 		physics->setStunned(TRUE);
 	physics->ra3SetKillOnLand();
 	rider->setModelConditionState(MODELCONDITION_FREEFALL);
 }
 
-// as before GGC_RA3_CONTAINED_BLAST_OLD
+// as before CSE_RA3_CONTAINED_BLAST_OLD
 Bool RA3DamageContainedNugget::legalAgainstOld(const Object *source, const Object *victim) const
 {
 	// one of those inside it passes Inside

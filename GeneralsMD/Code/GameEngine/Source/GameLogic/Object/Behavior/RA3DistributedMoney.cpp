@@ -51,7 +51,7 @@ namespace
 {
 bool logTiberium()
 {
-	static const bool on = getenv("GGC_CC3_TIBERIUM") && getenv("GGC_CC3_TIBERIUM")[0] == '1';
+	static const bool on = getenv("CSE_CC3_TIBERIUM") && getenv("CSE_CC3_TIBERIUM")[0] == '1';
 	return on;
 }
 
@@ -81,7 +81,7 @@ void applyStorageVisualsAndStatus(Object *obj, UnsignedInt stored, UnsignedInt c
 	static const Int mc3 = ModelConditionFlags::getSingleBitFromName("MONEY_STORED_AMOUNT_3");
 	static const Int mc4 = ModelConditionFlags::getSingleBitFromName("MONEY_STORED_AMOUNT_4");
 
-	const char *thiefOld = GGC_LOGIC_ENV("GGC_CC3_TIBERIUM_THIEF_OLD");
+	const char *thiefOld = CSE_LOGIC_ENV("CSE_CC3_TIBERIUM_THIEF_OLD");
 	if (!(thiefOld != nullptr && thiefOld[0] == '1'))
 		RA3WeaponStatuses::set(obj, "DOES_CONTAIN_TIBERIUM", stored > 0);
 
@@ -277,10 +277,10 @@ Bool RA3DistributedMoney::retailDistributedOn()
 {
 	if (Sage::tiberiumGame())
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_CC3_DISTRIBUTED_MONEY_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_CC3_DISTRIBUTED_MONEY_OLD");
 		return !(old != nullptr && old[0] == '1');
 	}
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIBERIUM_ECONOMY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TIBERIUM_ECONOMY_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -458,7 +458,7 @@ Bool RA3DistributedMoney::keepsOld() const
 //-------------------------------------------------------------------------------------------------
 void RA3DistributedMoney::syncContainTiberiumStatusOld()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_TIBERIUM_THIEF_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_TIBERIUM_THIEF_OLD");
 	if (old != nullptr && old[0] == '1')
 		return;
 	RA3WeaponStatuses::set(getObject(), "DOES_CONTAIN_TIBERIUM", keepsOld() && m_storedOld > 0);

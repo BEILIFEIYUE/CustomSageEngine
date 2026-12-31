@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3TechUpgradeReceiverOld.inl -- RA3TechUpgradeReceiver before its steps were Red Alert 3's own (GGC_RA3_TECH_STEPS_OLD=1), and Command & Conquer 3's and
+// RA3TechUpgradeReceiverOld.inl -- RA3TechUpgradeReceiver before its steps were Red Alert 3's own (CSE_RA3_TECH_STEPS_OLD=1), and Command & Conquer 3's and
 // Kane's Wrath's. Part of RA3TechUpgradeReceiver.cpp; to go with the switch
 
 //-------------------------------------------------------------------------------------------------
@@ -104,8 +104,8 @@ void RA3TechUpgradeReceiver::onBuildCompleteOld()
 	if (!shouldDoOnBuildComplete())
 		return;
 	CreateModule::onBuildComplete();
-	// OpenCNC (rules 4, E91 11-29, GD-5 / R42C-11; 7A01E0 -> 79B840 -> 79B450, E1) a source looked for as the original's
-	// (ra3FindSource: its own player's, not EMP'd or frozen, that has it) and noted. GGC_RA3_DEP_TECH_SOURCE_OLD=1: its own or
+	// CustomSageEngine (rules 4, E91 11-29, GD-5 / R42C-11; 7A01E0 -> 79B840 -> 79B450, E1) a source looked for as the original's
+	// (ra3FindSource: its own player's, not EMP'd or frozen, that has it) and noted. CSE_RA3_DEP_TECH_SOURCE_OLD=1: its own or
 	// its allies', finished, as before (below)
 	if (ra3TechSourceOn())
 	{
@@ -137,7 +137,7 @@ Bool RA3TechUpgradeReceiver::ra3SourceBrokenOld() const
 	if (ra3TechRotatedRangeLinesOn() &&
 	    (src->testStatus(OBJECT_STATUS_UNDER_CONSTRUCTION) || src->testStatus(OBJECT_STATUS_SOLD)))
 		return TRUE;
-	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) frozen (type 1) too
+	// CustomSageEngine (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) frozen (type 1) too
 	return src->isDisabledByType(DISABLED_EMP) || src->isDisabledByType(DISABLED_PARALYZED) ||
 		(src->isDisabledByType(DISABLED_SUBDUED) && RA3ObjectExtension::freezeTypeOn());
 }
@@ -174,7 +174,7 @@ Bool RA3TechUpgradeReceiver::ra3FindSourceOld()
 		if (!RA3ObjectExtension::hasUpgrade(obj, u))
 			RA3ObjectExtension::giveUpgrade(obj, u);
 		m_ra3SourceID = bestSrc->getID();
-		if (getenv("GGC_RA3_TECH"))
+		if (getenv("CSE_RA3_TECH"))
 			fprintf(stderr, "[ra3tech] frame %u %s %u: %s, source %s %u\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
 			        (unsigned)obj->getID(), u->getUpgradeName().str(), bestSrc->getTemplate()->getName().str(), (unsigned)bestSrc->getID());
 		return TRUE;
@@ -187,7 +187,7 @@ Bool RA3TechUpgradeReceiver::ra3FindSourceOld()
 		if (!RA3ObjectExtension::hasUpgrade(obj, u))
 			RA3ObjectExtension::giveUpgrade(obj, u);
 		m_ra3SourceID = src->getID();
-		if (getenv("GGC_RA3_TECH"))
+		if (getenv("CSE_RA3_TECH"))
 			fprintf(stderr, "[ra3tech] frame %u %s %u: %s, source %s %u\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
 			        (unsigned)obj->getID(), u->getUpgradeName().str(), src->getTemplate()->getName().str(), (unsigned)src->getID());
 		return TRUE;

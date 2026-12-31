@@ -1,4 +1,4 @@
-# Rules 4, base package 1 (M-43; claude_docs/base1_1123.md), GGC_RA3_REFINERY_ZONE_OLD: a refinery's StructurePlacementBehavior
+# Rules 4, base package 1 (M-43; claude_docs/base1_1123.md), CSE_RA3_REFINERY_ZONE_OLD: a refinery's StructurePlacementBehavior
 # (RestrictedAreaShape: a box 30 x 45, Offset 90 0 0, the ground in front of its door) keeps other buildings out
 # (RA3BuildabilityGrid::restrictedBy: a cell of the new building's footprint among the area's cells on the placement grid;
 # STAND-IN on how the original's 4EB070 / 4EFB80 use it). A Soviet yard; its refinery faces east (0 degrees): a sentry gun
@@ -15,11 +15,11 @@ faction: Soviet Allies
 2: cy build SovietBaseDefenseGround
 3: expect cy construct SovietBaseDefenseGround ready
 60: cy place sg SovietBaseDefenseGround near start 395 650 facing 0
-61: ifr4new GGC_RA3_REFINERY_ZONE_OLD expect cy construct SovietBaseDefenseGround ready
-61: ifr4old GGC_RA3_REFINERY_ZONE_OLD expect sg status UNDER_CONSTRUCTION
+61: ifr4new CSE_RA3_REFINERY_ZONE_OLD expect cy construct SovietBaseDefenseGround ready
+61: ifr4old CSE_RA3_REFINERY_ZONE_OLD expect sg status UNDER_CONSTRUCTION
 62: cy place sg2 SovietBaseDefenseGround near start 300 800 facing 0
-63: ifr4new GGC_RA3_REFINERY_ZONE_OLD expect sg2 status UNDER_CONSTRUCTION
-63: ifr4old GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietBaseDefenseGround none
-63: ifr4new GGC_RA3_YARD_UNPACK_OLD expect cy construct SovietBaseDefenseGround building   # (E134 12-01, yard: the entry kept while it unpacks; T42-4 t42u E3)
+63: ifr4new CSE_RA3_REFINERY_ZONE_OLD expect sg2 status UNDER_CONSTRUCTION
+63: ifr4old CSE_RA3_YARD_UNPACK_OLD expect cy construct SovietBaseDefenseGround none
+63: ifr4new CSE_RA3_YARD_UNPACK_OLD expect cy construct SovietBaseDefenseGround building   # (E134 12-01, yard: the entry kept while it unpacks; T42-4 t42u E3)
 80: report rf
 80: quit

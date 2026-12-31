@@ -150,17 +150,17 @@ Bool readWorldDictReal(const char *keyName, Real &outVal)
 	return exists;
 }
 
-/// GGC_RA3_CAMERA_OLD=1: legacy pre-V2 camera toggle preserved for o-mode compatibility.
+/// CSE_RA3_CAMERA_OLD=1: legacy pre-V2 camera toggle preserved for o-mode compatibility.
 Bool cameraOldEnv()
 {
-	const char *e = GGC_LOGIC_ENV("GGC_RA3_CAMERA_OLD");
+	const char *e = CSE_LOGIC_ENV("CSE_RA3_CAMERA_OLD");
 	return e != nullptr && e[0] == '1';
 }
 
 Real drawableOverscan()
 {
 	static const Real s_overscan = [] {
-		const char *e = getenv("GGC_RA3_OVERSCAN");
+		const char *e = getenv("CSE_RA3_OVERSCAN");
 		return e ? static_cast<Real>(atof(e)) : 150.0f;
 	}();
 	return s_overscan;
@@ -169,7 +169,7 @@ Real drawableOverscan()
 Bool viewRegionWanted()
 {
 	static const Int s_wanted = [] {
-		const char *e = getenv("GGC_RA3_VIEWREGION");
+		const char *e = getenv("CSE_RA3_VIEWREGION");
 		return (e && e[0] == '0') ? 0 : 1;
 	}();
 	return s_wanted != 0;
@@ -880,7 +880,7 @@ void RA3View::applyFieldOfView()
 		return;
 
 	const Real aspect = static_cast<Real>(getWidth()) / static_cast<Real>(getHeight());
-	const char *fovOld = getenv("GGC_RA3_CAMERA_FOV_OLD");
+	const char *fovOld = getenv("CSE_RA3_CAMERA_FOV_OLD");
 	if (!isUsingDecoupled112Camera() && ((fovOld != nullptr && fovOld[0] == '1') || Sage::tiberiumGame()))
 	{
 		m_3DCamera->Set_View_Plane(2.0f * std::atan(0.3687f * aspect), -1);
@@ -1554,7 +1554,7 @@ void RA3View::scrollBy(const Coord2D *delta)
 		return;
 	}
 
-	// Legacy HEAD fallback (GGC_RA3_CAMERA_ENGINE_OLD=1 or Tiberium family):
+	// Legacy HEAD fallback (CSE_RA3_CAMERA_ENGINE_OLD=1 or Tiberium family):
 	if (RA3ViewControls::scrollOn())
 	{
 		m_scrollAmount.x = m_scrollAmount.y = 0.0f;
@@ -3533,7 +3533,7 @@ void RA3View::widenViewRegion(const Region3D &mapExtent, Region3D &region)
 
 void RA3View::logViewRegion(const Region3D &zeroHour, const Region3D &region)
 {
-	static const Bool s_wanted = getenv("GGC_RA3_VIEWREGION_LOG") != nullptr;
+	static const Bool s_wanted = getenv("CSE_RA3_VIEWREGION_LOG") != nullptr;
 	if (!s_wanted || !TheGameClient)
 		return;
 	static std::map<std::string, Real> s_seen;
@@ -3861,7 +3861,7 @@ void RA3View::draw()
 }
 
 // =================================================================================================
-// Legacy HEAD Camera Fallback (GGC_RA3_CAMERA_ENGINE_OLD=1 or Tiberium family)
+// Legacy HEAD Camera Fallback (CSE_RA3_CAMERA_ENGINE_OLD=1 or Tiberium family)
 // =================================================================================================
 
 Real RA3View::getHeightAroundPosLegacy(Real x, Real y, Real terrainSampleSize) const
@@ -4196,7 +4196,7 @@ void RA3View::calcCameraAreaConstraintsLegacy()
 	offset = std::min(offset, (mapRegion.hi.x - mapRegion.lo.x) * 0.5f);
 	offset = std::min(offset, (mapRegion.hi.y - mapRegion.lo.y) * 0.5f);
 
-	const char *camOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+	const char *camOld = CSE_LOGIC_ENV("CSE_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 	m_retailArea = RA3Pathfinder::ra3Rules4Game() && !(camOld != nullptr && camOld[0] == '1');
 	m_retailMargin = 0.0f;
 	if (m_retailArea)

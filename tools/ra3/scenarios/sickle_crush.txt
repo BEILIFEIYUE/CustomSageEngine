@@ -1,7 +1,7 @@
 # sickle_crush (E70 11-28; MC-1 L2: claude_docs/mc1_1128.md; busy34.c 76C3E0 / 785870, E1). Rules 4, as the original: a
 # WeaponFire ability's WhichSpecialWeapon sets SPECIAL_WEAPON_ONE..SIX as it starts unpacking and clears it as it ends; the
 # Sickle's leap (WhichSpecialWeapon 1) so has SPECIAL_WEAPON_ONE, and its ExtraCrushLevels' crusher level 11 (above
-# infantry's 10; its own 0) from its unpacking (0.5 s) to the leap's end. Before (GGC_RA3_SPECIAL_WEAPON_MC_OLD=1, the
+# infantry's 10; its own 0) from its unpacking (0.5 s) to the leap's end. Before (CSE_RA3_SPECIAL_WEAPON_MC_OLD=1, the
 # package's o run; and the HEAD: the name SPECIAL_WEAPON_ONE did not exist, the ExtraCrushLevels line was dropped): 0
 # throughout. Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start
 # position's bay: anchor); without graphics: -headless -noFPSLimit.
@@ -19,17 +19,17 @@ every 2: report sk
 5: expect sk nocondition SPECIAL_WEAPON_ONE
 5: expect i1 crushable < 11
 8: sk ability RA3_SpecialPower_TriggerLeap near sk 0 250
-12: ifr4new GGC_RA3_SPECIAL_WEAPON_MC_OLD expect sk condition SPECIAL_WEAPON_ONE
-12: ifr4new GGC_RA3_SPECIAL_WEAPON_MC_OLD expect sk crusher = 11
-12: ifr4old GGC_RA3_SPECIAL_WEAPON_MC_OLD expect sk nocondition SPECIAL_WEAPON_ONE
-12: ifr4old GGC_RA3_SPECIAL_WEAPON_MC_OLD expect sk crusher = 0
+12: ifr4new CSE_RA3_SPECIAL_WEAPON_MC_OLD expect sk condition SPECIAL_WEAPON_ONE
+12: ifr4new CSE_RA3_SPECIAL_WEAPON_MC_OLD expect sk crusher = 11
+12: ifr4old CSE_RA3_SPECIAL_WEAPON_MC_OLD expect sk nocondition SPECIAL_WEAPON_ONE
+12: ifr4old CSE_RA3_SPECIAL_WEAPON_MC_OLD expect sk crusher = 0
 # (E103 11-30, MC1-8 / R42A-12: 76C540, E1: WeaponFire's unpack / pack step stands still while THROWN_PROJECTILE is on;
-# GGC_RA3_THROWN_HOLD_OLD) the leap's ability ends after the landing (t 33, E103 cal c1): on for the flight. =1 (before):
+# CSE_RA3_THROWN_HOLD_OLD) the leap's ability ends after the landing (t 33, E103 cal c1): on for the flight. =1 (before):
 # it ends as it triggers, PackTime 0: off for the flight
-20: ifr4old GGC_RA3_THROWN_HOLD_OLD expect sk nocondition SPECIAL_WEAPON_ONE
-20: ifr4old GGC_RA3_THROWN_HOLD_OLD expect sk crusher = 0
-20: ifr4new GGC_RA3_THROWN_HOLD_OLD expect sk condition SPECIAL_WEAPON_ONE
-20: ifr4new GGC_RA3_THROWN_HOLD_OLD expect sk crusher = 11
+20: ifr4old CSE_RA3_THROWN_HOLD_OLD expect sk nocondition SPECIAL_WEAPON_ONE
+20: ifr4old CSE_RA3_THROWN_HOLD_OLD expect sk crusher = 0
+20: ifr4new CSE_RA3_THROWN_HOLD_OLD expect sk condition SPECIAL_WEAPON_ONE
+20: ifr4new CSE_RA3_THROWN_HOLD_OLD expect sk crusher = 11
 20: expect sk height > 20
 60: expect sk nocondition SPECIAL_WEAPON_ONE
 60: expect sk crusher = 0

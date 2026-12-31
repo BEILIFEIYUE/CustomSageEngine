@@ -12,8 +12,8 @@
 # (E242 12-13, group 2 no. 14 L8 MAGNET_STICKY: R50-33 / R50-35, 757060 / 75A460 / 75A5D0 E2; t50a b, E3) rules 4: the Conscript's weapon,
 # turned at its first negated hit, stays turned on the destroyer till a Ready entry (a clip's head) finds the east Guardian out of the
 # sphere: negated once, its shots on the destroyer meanwhile (whatever the range), and past the armor's end till its next clip's head;
-# GGC_RA3_MAGNET_STICKY_OLD=1: turned for the frame of each negation and the next (each shot negated, the old ">= 10").
-# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): the ones within 200 ordered to attack the
+# CSE_RA3_MAGNET_STICKY_OLD=1: turned for the frame of each negation and the next (each shot negated, the old ">= 10").
+# CSE_RA3_SHIELD_SWEEP_OLD=1 CSE_RA3_SHIELD_ABSORB_OLD=1 CSE_RA3_MAGNET_PULL_OLD=1 (as before): the ones within 200 ordered to attack the
 # destroyer (an AI command every scan, whatever the weapon); nothing negated: the Conscript hurts the east Guardian.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor;
 # the Assault destroyer is amphibious); without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers
@@ -32,8 +32,8 @@ timebase: 15
 every 10: report ad gd gw hm pr cs
 10: ad ability RA3_SpecialPower_ToggleMagneticArmor
 12: expect ad status GENERIC_TOGGLE_STATE
-14: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd status IN_SHIELD_SPHERE
-14: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gw status IN_SHIELD_SPHERE
+14: ifr4new CSE_RA3_MAGNET_PULL_OLD expect gd status IN_SHIELD_SPHERE
+14: ifr4new CSE_RA3_MAGNET_PULL_OLD expect gw status IN_SHIELD_SPHERE
 20: hm attack gd
 20: pr attack gw
 20: cs attack gd
@@ -41,27 +41,27 @@ every 10: report ad gd gw hm pr cs
 # the destroyer, pulled in: the destroyer 85.6% at 98); the Mirage at the west Guardian till it died (75), never turned; the Conscript
 # at the east Guardian, its shots negated (10 by 90; turned for the frame after each: STAND-IN), the east Guardian 100%. Before (=1):
 # the Hammer and the Mirage told at 22 to attack the destroyer, the Conscript's shots on the east Guardian)
-every 1: within 20 98 ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm attacking gd
-every 1: within 21 98 ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm turnedto ad
-every 1: within 20 70 ifr4new GGC_RA3_MAGNET_PULL_OLD expect pr attacking gw
+every 1: within 20 98 ifr4new CSE_RA3_MAGNET_PULL_OLD expect hm attacking gd
+every 1: within 21 98 ifr4new CSE_RA3_MAGNET_PULL_OLD expect hm turnedto ad
+every 1: within 20 70 ifr4new CSE_RA3_MAGNET_PULL_OLD expect pr attacking gw
 every 1: within 20 98 expect pr turnedto none
 every 1: within 20 98 expect cs attacking gd
 every 1: within 21 98 expect hm status MAGNETIZED
-every 10: within 20 90 ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd healthpct = 100
-90: ifr4new GGC_RA3_MAGNET_PULL_OLD ifr4old GGC_RA3_MAGNET_STICKY_OLD expect ad magnetnegated >= 10
-90: ifr4new GGC_RA3_MAGNET_PULL_OLD ifr4new GGC_RA3_MAGNET_STICKY_OLD expect ad magnetnegated = 1   # (E242: once, held till a Ready entry)
-90: ifr4old GGC_RA3_MAGNET_PULL_OLD expect gd healthpct < 100
-every 1: within 22 98 ifr4old GGC_RA3_MAGNET_PULL_OLD expect hm attacking ad
+every 10: within 20 90 ifr4new CSE_RA3_MAGNET_PULL_OLD expect gd healthpct = 100
+90: ifr4new CSE_RA3_MAGNET_PULL_OLD ifr4old CSE_RA3_MAGNET_STICKY_OLD expect ad magnetnegated >= 10
+90: ifr4new CSE_RA3_MAGNET_PULL_OLD ifr4new CSE_RA3_MAGNET_STICKY_OLD expect ad magnetnegated = 1   # (E242: once, held till a Ready entry)
+90: ifr4old CSE_RA3_MAGNET_PULL_OLD expect gd healthpct < 100
+every 1: within 22 98 ifr4old CSE_RA3_MAGNET_PULL_OLD expect hm attacking ad
 98: expect ad healthpct < 100
 100: ad ability RA3_SpecialPower_ToggleMagneticArmor
 102: expect ad nostatus GENERIC_TOGGLE_STATE
 # (armor off, each frame; cal: the Hammer back on the east Guardian (its order kept), turned no more from 101; before (=1): at the
 # destroyer till 144, then nothing (the order lost))
-every 1: within 100 180 ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm attacking gd
+every 1: within 100 180 ifr4new CSE_RA3_MAGNET_PULL_OLD expect hm attacking gd
 every 1: within 101 180 expect hm turnedto none
 every 1: within 100 180 expect cs attacking gd
-every 1: within 101 180 ifr4old GGC_RA3_MAGNET_STICKY_OLD expect cs turnedto none
-every 1: within 109 180 ifr4new GGC_RA3_MAGNET_STICKY_OLD expect cs turnedto none   # (E242: held till its next clip head after the armor's end)
-180: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd healthpct < 100
-every 1: within 145 180 ifr4old GGC_RA3_MAGNET_PULL_OLD expect hm attacking none
+every 1: within 101 180 ifr4old CSE_RA3_MAGNET_STICKY_OLD expect cs turnedto none
+every 1: within 109 180 ifr4new CSE_RA3_MAGNET_STICKY_OLD expect cs turnedto none   # (E242: held till its next clip head after the armor's end)
+180: ifr4new CSE_RA3_MAGNET_PULL_OLD expect gd healthpct < 100
+every 1: within 145 180 ifr4old CSE_RA3_MAGNET_PULL_OLD expect hm attacking none
 181: quit

@@ -33,7 +33,7 @@ namespace
 {
 Bool ra3StoreStateTruncOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIMEBELT_TRUNC_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TIMEBELT_TRUNC_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 } // namespace
@@ -89,7 +89,7 @@ void RA3StoreCurrentStateUpdate::onObjectCreated()
 
 Bool RA3StoreCurrentStateUpdate::ringOn() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIMEBELT_RING_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TIMEBELT_RING_OLD");
 	return getRA3StoreCurrentStateUpdateModuleData()->m_sleepSeconds > 0.0f && RA3Pathfinder::ra3Rules4Game() &&
 		!Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
@@ -132,11 +132,11 @@ void RA3StoreCurrentStateUpdate::resetSnapshotsAndWake()
 	setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
-/// (C1F404: 70A190, HELD, PARALYZED, EMP, UNMANNED, E1 + E2) it remembers where a transport took her too. GGC_RA3_TIMEBELT_DISABLED_OLD=1: not while
+/// (C1F404: 70A190, HELD, PARALYZED, EMP, UNMANNED, E1 + E2) it remembers where a transport took her too. CSE_RA3_TIMEBELT_DISABLED_OLD=1: not while
 /// she is disabled by any of them
 DisabledMaskType RA3StoreCurrentStateUpdate::getDisabledTypesToProcess() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIMEBELT_DISABLED_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TIMEBELT_DISABLED_OLD");
 	if (!Sage::isRedAlert3Family() || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return UpdateModule::getDisabledTypesToProcess();
 	return MAKE_DISABLED_MASK4(DISABLED_HELD, DISABLED_PARALYZED, DISABLED_EMP, DISABLED_UNMANNED);

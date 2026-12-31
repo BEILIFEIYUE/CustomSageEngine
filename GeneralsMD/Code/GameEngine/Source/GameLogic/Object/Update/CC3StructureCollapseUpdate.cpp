@@ -57,7 +57,7 @@ static_assert(ARRAY_SIZE(kCC3CollapsePhaseNames) == CC3_SC_PHASE_COUNT + 1, "Wro
 
 static Bool cc3StructureCollapseRuntimeOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_STRUCTURECOLLAPSE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_STRUCTURECOLLAPSE_OLD");
 	return Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 

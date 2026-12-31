@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3AIBase.cpp -- OpenCNC (R8.3): Red Alert 3's skirmish AI, its base: the opening, the buildings its build states
+// RA3AIBase.cpp -- CustomSageEngine (R8.3): Red Alert 3's skirmish AI, its base: the opening, the buildings its build states
 // ask for, where they go.
 //
 //   - The opening (SkirmishOpeningMove): its orders one after the other; an order waits for its time (since the AI
@@ -67,8 +67,8 @@
 #include "GameLogic/Module/RA3WallPiece.h"
 #include "GameLogic/Module/RA3SpecialAbilityUpdate.h"
 #include "GameLogic/RA3Orders.h"	// (the AI timing continuation, item 2b) its powers through the list
-#include "Common/LogicSwitch.h"	// (e19_exp) GGC_LOGIC_ENV
-#include "Common/OpenCNCRules.h"	// (e19_exp) rules 4
+#include "Common/LogicSwitch.h"	// (e19_exp) CSE_LOGIC_ENV
+#include "Common/CustomSageRules.h"	// (e19_exp) rules 4
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
 #include "GameLogic/Module/RA3AssistedPlacementBehavior.h"
 #include "GameLogic/Module/RA3AssistedPlacementInfoBehavior.h"
@@ -82,7 +82,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 #include "GameLogic/LogicRandomValue.h"	// (E149 12-05) spec F's draws
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
@@ -193,10 +193,10 @@ Bool usingPower(const Object *o)
 	return FALSE;
 }
 
-/// GGC_RA3_AI_PASSENGERS_OLD=1: a passenger is found where his transport is
+/// CSE_RA3_AI_PASSENGERS_OLD=1: a passenger is found where his transport is
 Bool isAbout(const Object *o)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_PASSENGERS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_PASSENGERS_OLD");
 	return o->friend_getPartitionData() != nullptr || !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1');
 }
 
@@ -236,7 +236,7 @@ Real RA3AIPlayer::aiSeconds() const
 
 //-------------------------------------------------------------------------------------------------
 /** The middle of its base (893320, 892E50, E1). Without one there is none, and who asks does nothing (895D70, 896270). What a script calls its main base
-	* is one all the same. GGC_RA3_AI_NO_BASE_OLD=1, and without the original's bases (Command & Conquer 3's games): its oldest building then */
+	* is one all the same. CSE_RA3_AI_NO_BASE_OLD=1, and without the original's bases (Command & Conquer 3's games): its oldest building then */
 Bool RA3AIPlayer::baseCenter( Coord3D &pos, const Object **yard ) const
 {
 	if (m_build)
@@ -259,7 +259,7 @@ Bool RA3AIPlayer::baseCenter( Coord3D &pos, const Object **yard ) const
 			*yard = !b.empty() && RA3ConstructionQueue::of(b.front()) ? b.front() : nullptr;
 		return TRUE;
 	}
-	const char *noBaseOld = GGC_LOGIC_ENV("GGC_RA3_AI_NO_BASE_OLD");
+	const char *noBaseOld = CSE_LOGIC_ENV("CSE_RA3_AI_NO_BASE_OLD");
 	if (m_build && !Sage::tiberiumGame() && !(noBaseOld != nullptr && noBaseOld[0] == '1'))
 	{
 		if (yard)
@@ -930,7 +930,7 @@ Bool RA3AIPlayer::placeAllowed( const ThingTemplate *t, const Object *builder, B
 	return TRUE;
 }
 
-/// (544E30, 544E40) the corner of its footprint on the grid's lines. GGC_RA3_AI_BUILD_OLD=1: its middle
+/// (544E30, 544E40) the corner of its footprint on the grid's lines. CSE_RA3_AI_BUILD_OLD=1: its middle
 static void snapBuilding( const ThingTemplate *t, Coord3D &at, Real &angle )
 {
 	if (CC3BuildAssistant::freePlacementOn())
@@ -1040,8 +1040,8 @@ Bool RA3AIPlayer::findPlace( const ThingTemplate *t, const Object *builder, Bool
 		r0 += 120.0f;
 	}
 	const Real mine = radiusOf(t);
-	// OpenCNC (rules 4, E82 11-29, R41B-11: 88BD30) off the refinery places (ra3OnRefinerySpot); none under
-	// GGC_RA3_AI_REFINERY_SPOT_OLD=1 (or not rules 4)
+	// CustomSageEngine (rules 4, E82 11-29, R41B-11: 88BD30) off the refinery places (ra3OnRefinerySpot); none under
+	// CSE_RA3_AI_REFINERY_SPOT_OLD=1 (or not rules 4)
 	std::vector<RefinerySpot> spots;
 	const ThingTemplate *spotRefinery = ra3RefinerySpots(spots);
 	for (Real r = r0; r <= r0 + 900.0f; r += 40.0f)
@@ -1276,7 +1276,7 @@ void RA3AIPlayer::updatePlacement()
 				    m_placeCodes[LBC_NO_CLEAR_PATH] + m_placeCodes[LBC_GENERIC_FAILURE]);
 			continue;
 		}
-		// OpenCNC (rules 4, E132 12-01, R43A-18; GGC_RA3_AI_UNPACK_SPOT_OLD) where and turned how as the original's 8893F0
+		// CustomSageEngine (rules 4, E132 12-01, R43A-18; CSE_RA3_AI_UNPACK_SPOT_OLD) where and turned how as the original's 8893F0
 		Real unpackAngle = INVALID_ANGLE;
 		unpackSpot(egg, u.power, u.building, pos, unpackAngle);
 		RA3Orders::aiPlayerPowerAtLocation(egg, spm, &pos, unpackAngle, 0);

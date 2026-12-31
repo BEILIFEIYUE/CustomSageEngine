@@ -1,11 +1,11 @@
 # water_wheels (E194 12-07, the playtest package: claude_docs/pkg_playtest_1207.md 1, PT7-1 / PT6-B1, the user's playtest issue 4;
-# gnd48 525AA0 from 526BD0, E1 cl30 + E2 data; GGC_RA3_WATER_WHEELS_OLD, the client only). Rules 4, as the original: a FOUR_WHEELS /
+# gnd48 525AA0 from 526BD0, E1 cl30 + E2 data; CSE_RA3_WATER_WHEELS_OLD, the client only). Rules 4, as the original: a FOUR_WHEELS /
 # TREADS body whose locomotor has UseTerrainSmoothing takes the ground's pitch / roll from its four corners, a corner over the water at
 # the water's surface: on the sea the Riptide ACV (AlliedAntiInfantryWaterLocomotor), the Tsunami (JapanAntiVehicleVehicleTech1_
 # WaterLocomotor) and the Japanese transport (JapanLightTransportVehicle_WaterLocomotor) ride level, not rocking with the sea floor's
 # slope; across the waterline the angle goes smoothly from the shore's to 0. The pose is the client's (0 CRC): this scenario holds the
 # logic (each drives off the grass into the deep water and on, the same frames in d and o); the pose is checked by the cal job's
-# windowed runs with GGC_RA3_WHEELS_LOG=<template> (diag/e194/tools/wheels_check.py: d's centre / corners / body angles; in the water
+# windowed runs with CSE_RA3_WHEELS_LOG=<template> (diag/e194/tools/wheels_check.py: d's centre / corners / body angles; in the water
 # with all four corners "w" the corners' angles 0 and the body's within 1 degree after 1 s; o rocking with the floor's slope as before).
 # The shore (probe e194 12-07, the HEAD's exe): x ~1000 at y 1820..2140 (start -500 on land at 204-208, -540 on the sea);
 # spawned at start -380 (x 1140, land), sent to start -1100 (x 420, deep water). The camera follows rw (windowed: drawn).

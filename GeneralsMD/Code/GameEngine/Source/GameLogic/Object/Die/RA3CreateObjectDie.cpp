@@ -63,7 +63,7 @@ void RA3CreateObjectDie::onDie(const DamageInfo *damageInfo)
 	const RA3ObjectCreationList *list = getRA3CreateObjectDieModuleData()->m_ocl;
 	if (!list || !isDieApplicable(damageInfo))
 		return;
-	const Object *killer = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DIE_OCL_KILLER_OLD"))
+	const Object *killer = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DIE_OCL_KILLER_OLD"))
 		? TheGameLogic->findObjectByID(damageInfo->in.m_sourceID) : nullptr;
 	RA3ObjectCreationList::create(list, getObject(), killer);
 }

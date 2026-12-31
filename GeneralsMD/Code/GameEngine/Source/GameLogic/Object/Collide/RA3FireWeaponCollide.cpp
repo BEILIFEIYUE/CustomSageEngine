@@ -30,7 +30,7 @@
 #include "GameLogic/Object.h"
 #include "GameLogic/Weapon.h"
 #include "Common/SageAssetManager.h"	// (E265M 12-16) SageAssetManager::gameForEngineName
-#include "Common/GlobalData.h"	// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) its switch
+#include "Common/GlobalData.h"	// CustomSageEngine (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) its switch
 #include "Common/NameKeyGenerator.h"
 #include "GameLogic/RA3CrushRules.h"
 #include "GameLogic/RA3Pathfinder.h"
@@ -99,7 +99,7 @@ void RA3FireWeaponCollideModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "NotProducer", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_notProducer) },
 		{ "RequiredStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_requiredStatus) },
 		{ "ForbiddenStatus", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_forbiddenStatus) },
-		// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) the importer's object way
+		// CustomSageEngine (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) the importer's object way
 		{ "RA3Own", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_ra3Own) },
 		{ "RA3MustBeMoving", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_ra3MustBeMoving) },
 		{ "OnlyWhileMoving", INI::parseBool, nullptr, offsetof(RA3FireWeaponCollideModuleData, m_onlyWhileMoving) },
@@ -137,7 +137,7 @@ RA3FireWeaponCollide::~RA3FireWeaponCollide()
 //-------------------------------------------------------------------------------------------------
 void RA3FireWeaponCollide::onCollide( Object *other, const Coord3D *, const Coord3D * )
 {
-	// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) an object's own (RA3Own, the importer's only with GGC_RA3_BALLOON_COLLIDE_OLD
+	// CustomSageEngine (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) an object's own (RA3Own, the importer's only with CSE_RA3_BALLOON_COLLIDE_OLD
 	// unset): 7A3350's way (ra3OwnCollide); not under rules 4, or with the switch =1 at play: nothing (the HEAD had no such module)
 	if (getRA3FireWeaponCollideModuleData()->m_ra3Own)
 	{
@@ -161,8 +161,8 @@ void RA3FireWeaponCollide::onCollide( Object *other, const Coord3D *, const Coor
 		if (RA3WeaponStatuses::isOn(me, st.str()))
 			return;
 	m_fired = TRUE;
-	// (GGC_RA3_EFFECTS=1: what it ran into, in the log)
-	static const bool logEffects = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '1';
+	// (CSE_RA3_EFFECTS=1: what it ran into, in the log)
+	static const bool logEffects = getenv("CSE_RA3_EFFECTS") && getenv("CSE_RA3_EFFECTS")[0] == '1';
 	if (logEffects)
 		fprintf(stderr, "[ra3effects] frame %u %s %u ran into %s %u\n", TheGameLogic->getFrame(), me->getTemplate()->getName().str(),
 			(unsigned)me->getID(), other->getTemplate()->getName().str(), (unsigned)other->getID());
@@ -174,8 +174,8 @@ void RA3FireWeaponCollide::onCollide( Object *other, const Coord3D *, const Coor
 			d->m_where == RA3FireWeaponCollideModuleData::AT_POSITION ? other->getPosition() : me->getPosition(), WeaponBonusConditionFlags());
 	// (2026-10-30, test5 f11156) it dies there, so what it does when it dies happens (the torpedo spread's
 	// FX_WaterTorpedoExplosion, the white column of water: before, it was taken away without a death).
-	// GGC_RA3_COLLIDE_KILL_OLD=1: taken away, as before
-	const Bool killOld = GGC_LOGIC_ENV("GGC_RA3_COLLIDE_KILL_OLD") && GGC_LOGIC_ENV("GGC_RA3_COLLIDE_KILL_OLD")[0] == '1';
+	// CSE_RA3_COLLIDE_KILL_OLD=1: taken away, as before
+	const Bool killOld = CSE_LOGIC_ENV("CSE_RA3_COLLIDE_KILL_OLD") && CSE_LOGIC_ENV("CSE_RA3_COLLIDE_KILL_OLD")[0] == '1';
 	if (d->m_destroySelf)
 	{
 		if (killOld)
@@ -188,16 +188,16 @@ void RA3FireWeaponCollide::onCollide( Object *other, const Coord3D *, const Coor
 //-------------------------------------------------------------------------------------------------
 Bool RA3FireWeaponCollide::ra3OwnOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_BALLOON_COLLIDE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_BALLOON_COLLIDE_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
-/// (747260: 7138F0, 713950, then its nuggets, E1) its weapon may be fired at the other, dead or not. GGC_RA3_COLLIDE_FILTER_OLD=1, and Uprising's objects: at
+/// (747260: 7138F0, 713950, then its nuggets, E1) its weapon may be fired at the other, dead or not. CSE_RA3_COLLIDE_FILTER_OLD=1, and Uprising's objects: at
 /// nobody dead and at no projectile, and not when it is dead itself (unless it is being crushed)
 static Bool mayFireAt( const Object *me, const Object *other, const WeaponTemplate *weapon, Bool beingCrushed )
 {
 	const Bool uprising = SageAssetManager::gameForEngineName( me->getTemplate()->getName().str() ) == Sage::Game::Uprising;
-	if (uprising || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_COLLIDE_FILTER_OLD") ))
+	if (uprising || !RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_COLLIDE_FILTER_OLD") ))
 		return (beingCrushed || !me->isEffectivelyDead()) && !other->isEffectivelyDead() && !other->isKindOf( KINDOF_PROJECTILE );
 	const RA3WeaponTemplate &its = RA3WeaponTemplate::of( weapon );
 	return RA3WeaponSet::antiMaskTakes( weapon->getAntiMask(), other, its.getForbiddenAntiMask() ) && RA3WeaponEffectNugget::weaponTakes( its, me, other, FALSE ) &&
@@ -206,15 +206,15 @@ static Bool mayFireAt( const Object *me, const Object *other, const WeaponTempla
 
 static Bool crushesAnew()
 {
-	return !Sage::isUprisingData() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_CRUSH_REVENGE_OLD") );
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_CRUSH_REVENGE_OLD") );
 }
 
 /** (75CE20 -> 75CD30 with 2, then 78E220, E1) a rush over one that is frozen; else neither ENCLOSED nor INSIDE_GARRISON, its level above mine (716770, 716800), on
 	* its way with a path or a quick one to me (755BD0, 6AF940). Then in either case my enemy, unless I am a VEHICLE without a crew; and fast enough.
-	* GGC_RA3_CRUSHED_BY_OLD=1: by the crusher's own rule (its own side's too when it crushes those), and at a rush whoever it is */
+	* CSE_RA3_CRUSHED_BY_OLD=1: by the crusher's own rule (its own side's too when it crushes those), and at a rush whoever it is */
 static Bool isCrushedBy( Object *me, Object *it )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSHED_BY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CRUSHED_BY_OLD");
 	if (!(old != nullptr && old[0] == '1'))
 	{
 		if (!RA3WeaponStatuses::isOn( it, "UNDER_RUSH_ATTACK" ) || !RA3WeaponStatuses::isOn( me, "UNDER_FROZEN" ))
@@ -244,13 +244,13 @@ static Bool isCrushedBy( Object *me, Object *it )
 
 Bool RA3FireWeaponCollide::rauGrinderCollideOn()
 {
-	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-	const char *grinderOld = GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD");
+	const char *compatOld = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
+	const char *grinderOld = CSE_LOGIC_ENV("CSE_RAU_GRINDER_COLLIDE_OLD");
 	return !(compatOld && compatOld[0] == '1') && !(grinderOld && grinderOld[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: R48B-9 blb48 / MCA-7 / PPW-16; 7A3350, E1; the data E2) an object's own
+/** CustomSageEngine (rules 4, E213 12-08, the 12-07 order's 9-4: R48B-9 blb48 / MCA-7 / PPW-16; 7A3350, E1; the data E2) an object's own
 	FireWeaponCollide (the balloon bomb's: JapanBalloonBombSuicideWeapon, FireOnce, DESTROY_SELF_ON_COLLIDE DO_NOT_COLLIDE_WITH_PRODUCER,
 	OWNER_POSITION) in the collision's callback: only with an object (a collision with the ground has none: never); TARGET_MUST_BE_MOVING
 	(RA3MustBeMoving): the other's speed above 0.1 (its locomotor's +56, the number the mover keeps: ra3LocomotorCurrentSpeed; no data has it);
@@ -283,9 +283,9 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 		return;
 	if (d->m_ra3MustBeMoving)
 	{
-		// OpenCNC (rules 4, Route 1 R1-2 COLLIDE_MOVING_LOCO: 0x7A3350 TARGET_MUST_BE_MOVING checks AI + CurLocomotor + *(float*)(loco+56) > 0.1f, E1)
+		// CustomSageEngine (rules 4, Route 1 R1-2 COLLIDE_MOVING_LOCO: 0x7A3350 TARGET_MUST_BE_MOVING checks AI + CurLocomotor + *(float*)(loco+56) > 0.1f, E1)
 		const Bool rauWay = SageAssetManager::gameForEngineName(me->getTemplate()->getName().str()) == Sage::Game::Uprising;
-		const char *locoOld = GGC_LOGIC_ENV("GGC_RA3_COLLIDE_MOVING_LOCO_OLD");
+		const char *locoOld = CSE_LOGIC_ENV("CSE_RA3_COLLIDE_MOVING_LOCO_OLD");
 		const Bool ra3LocoSpeed = !rauWay && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(locoOld != nullptr && locoOld[0] == '1');
 		const Bool otherMoving = ra3LocoSpeed
 			? (RA3AIUpdateInterface::of(other) != nullptr && RA3AIUpdateInterface::of(other)->ra3LocomotorSpeedAbove(0.1f))
@@ -341,8 +341,8 @@ void RA3FireWeaponCollide::ra3OwnCollide( Object *other )
 			return;
 	if (m_fired && d->m_fireOnce)
 		return;
-	// (GGC_RA3_BALLOON_LOG=1, prints only: diag/e213/tools/chkballoon.py)
-	static const Bool log = getenv("GGC_RA3_BALLOON_LOG") && getenv("GGC_RA3_BALLOON_LOG")[0] == '1';
+	// (CSE_RA3_BALLOON_LOG=1, prints only: diag/e213/tools/chkballoon.py)
+	static const Bool log = getenv("CSE_RA3_BALLOON_LOG") && getenv("CSE_RA3_BALLOON_LOG")[0] == '1';
 	if (log)
 		fprintf(stderr, "[ra3balloon] f%u %s %u collide %s %u fire %d z %.4f\n", TheGameLogic->getFrame(), me->getTemplate()->getName().str(),
 			(unsigned)me->getID(), other->getTemplate()->getName().str(), (unsigned)other->getID(), (int)d->m_where, (double)me->getPosition()->z);

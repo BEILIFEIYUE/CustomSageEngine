@@ -1,7 +1,7 @@
--- tests/shell/savedgames.lua -- OpenCNC: a mission's own saved game, gone on with from the front end, in a window (alone:
--- several games at once make none; GGC_USER_DATA_DIR: a folder of its own):
+-- tests/shell/savedgames.lua -- CustomSageEngine: a mission's own saved game, gone on with from the front end, in a window (alone:
+-- several games at once make none; CSE_USER_DATA_DIR: a folder of its own):
 --
---   generalszh.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/savedgames
+--   customsageengine.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/savedgames
 --
 -- The Soviets' second mission is played until its script CAMPAIGN_CREATE_AUTO_SAVE has saved it (frame 641) and to frame
 -- 660, and left; the front end's LOAD (shell/saveload.lua, "campaign_load") has the saved game; it is chosen and loaded:

@@ -49,10 +49,10 @@ Bool ra3PropBodyKillOnlyOn(const Object *obj)
 		return TRUE;
 	if (obj && obj->isKindOf(KINDOF_PROJECTILE))
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_RA3_PROJ_BODY_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_RA3_PROJ_BODY_OLD");
 		return !(old != nullptr && old[0] == '1');
 	}
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PROPBODY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PROPBODY_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 } // namespace
@@ -114,7 +114,7 @@ void RA3PropBody::doDamageFX(const DamageInfo *damageInfo)
 		}
 		Coord3D hitPt;
 		const Coord3D *fallbackHit = nullptr;
-		const char *hitLifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+		const char *hitLifeOld = CSE_LOGIC_ENV("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 		if (!source && RA3Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1') &&
 		    RA3BuildingDestruction::HitScope::hitPointFor(damageInfo, hitPt))
 		{
@@ -129,7 +129,7 @@ void RA3PropBody::doDamageFX(const DamageInfo *damageInfo)
 /** (73F690, E1) no weapon is worth anything against it */
 Real RA3PropBody::estimateDamage(DamageInfoInput &damageInfo) const
 {
-	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_WORTH_OLD")))
+	if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_PROP_WORTH_OLD")))
 		return 0.0f;
 	validateArmorAndDamageFX();
 	if (RA3ActiveBody::healNoArmorOn())
@@ -143,11 +143,11 @@ Real RA3PropBody::estimateDamage(DamageInfoInput &damageInfo) const
 
 //-------------------------------------------------------------------------------------------------
 /** (7A32D0, E1) a kill, and only that, makes it die (79ECB0): no health lost by degrees, no module told, no effect, nobody's
-	* score. Nor can it be made indestructible (C24238's 38: 5B8550). GGC_RA3_PROP_KILL_ALWAYS_OLD=1: it can */
+	* score. Nor can it be made indestructible (C24238's 38: 5B8550). CSE_RA3_PROP_KILL_ALWAYS_OLD=1: it can */
 void RA3PropBody::attemptDamage(DamageInfo *damageInfo)
 {
 	const Object *me = getObject();
-	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_DIE_ONLY_OLD")) || !ra3PropBodyKillOnlyOn(me))
+	if (!RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_PROP_DIE_ONLY_OLD")) || !ra3PropBodyKillOnlyOn(me))
 	{
 		attemptDamageOld(damageInfo);
 		return;
@@ -157,7 +157,7 @@ void RA3PropBody::attemptDamage(DamageInfo *damageInfo)
 	damageInfo->out.m_actualDamageDealt = 0.0f;
 	damageInfo->out.m_actualDamageClipped = 0.0f;
 	damageInfo->out.m_noEffect = !damageInfo->in.m_kill;
-	const Bool spared = m_indestructible && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_KILL_ALWAYS_OLD"));
+	const Bool spared = m_indestructible && !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_PROP_KILL_ALWAYS_OLD"));
 	if (!damageInfo->in.m_kill || spared || me->isEffectivelyDead())
 		return;
 	internalChangeHealth(-m_currentHealth);	// (ours: the engine asks a body whether it is dead)
@@ -167,19 +167,19 @@ void RA3PropBody::attemptDamage(DamageInfo *damageInfo)
 #include "RA3PropBodyOld.inl"
 
 //-------------------------------------------------------------------------------------------------
-/** (C24238's 5: 5B8550, E1) nothing heals it, and nothing else is done here either. GGC_RA3_PROP_HEAL_OLD=1: what is no healing hurts it */
+/** (C24238's 5: 5B8550, E1) nothing heals it, and nothing else is done here either. CSE_RA3_PROP_HEAL_OLD=1: what is no healing hurts it */
 void RA3PropBody::attemptHealing(DamageInfo *damageInfo)
 {
 	if (damageInfo && damageInfo->in.m_damageType == DAMAGE_HEALING)
 		damageInfo->out.m_noEffect = TRUE;
-	else if (damageInfo && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_HEAL_OLD")))
+	else if (damageInfo && !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_PROP_HEAL_OLD")))
 		attemptDamage(damageInfo);
 }
 
 //-------------------------------------------------------------------------------------------------
 /*static*/ Bool RA3PropBody::hasNoHealth()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PROP_HEALTH_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_PROP_HEALTH_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------

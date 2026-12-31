@@ -41,13 +41,13 @@ UnsignedInt wholeFrames(Real seconds)
 
 Bool harvestAnimOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_HARVEST_ANIM_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_HARVEST_ANIM_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
 Bool tiberiumThiefOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_TIBERIUM_THIEF_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_TIBERIUM_THIEF_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 

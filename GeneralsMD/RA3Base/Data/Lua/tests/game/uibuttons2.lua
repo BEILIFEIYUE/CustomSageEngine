@@ -1,4 +1,4 @@
--- tests/game/uibuttons2.lua -- OpenCNC (E227 12-11, the third round's UI-2 "the buttons' states": diag/e227; the playtest 12-09
+-- tests/game/uibuttons2.lua -- CustomSageEngine (E227 12-11, the third round's UI-2 "the buttons' states": diag/e227; the playtest 12-09
 -- issues 8, 13, 14, 15, 18, 20, 36, 42, 44, 45): the build bar (hud/commandbar.lua) and the selection panel's ability button
 -- (hud/selection.lua) as the scenario tools/ra3/scenarios/ui_buttons2.txt sets them up (without graphics; the window 1280 x 720;
 -- the mouse moved and clicked by ui.input as the player's would; the orders given here are the same in d and o):
@@ -13,7 +13,7 @@
 --   the outpost -> its upgrade's button (Command_PurchaseAlliedTech2, Q36-2), its box the upgrade's (NAME:UpgradeAlliedTech2);
 --   the yard selected -> the selection's page (tab 0) usable; shown: one button, the yard's picture, its health bar (Q8); two
 --   or several selected: as before (the tab not usable before anything is selected; several selected E0, the coordinator's 12-11 (2)).
--- With GGC_RA3_APT_CLICK_DISABLED_OLD=1 GGC_RA3_UPGRADE_BUTTON_BUSY_OLD=1 (o: tests/game/uibuttons2old.lua sets UIBUTTONS2_OLD):
+-- With CSE_RA3_APT_CLICK_DISABLED_OLD=1 CSE_RA3_UPGRADE_BUTTON_BUSY_OLD=1 (o: tests/game/uibuttons2old.lua sets UIBUTTONS2_OLD):
 -- the building's button stays as before (enabled, clickDisabled read false), the yard's upgrade not grey for the busy queue.
 
 local ui = require("ui")

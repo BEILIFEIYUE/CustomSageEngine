@@ -565,7 +565,7 @@ void IMEManager::init()
 	m_disabled = 0;
 	m_candidateWindow = TheWindowManager->winCreateFromScript( "IMECandidateWindow.wnd");
 
-	if ( m_candidateWindow )	// OpenCNC: Red Alert 3 mode has no Zero Hour window layouts
+	if ( m_candidateWindow )	// CustomSageEngine: Red Alert 3 mode has no Zero Hour window layouts
 	{
 		m_candidateWindow->winSetStatus(WIN_STATUS_ABOVE);
 		m_candidateWindow->winHide( TRUE );
@@ -635,7 +635,7 @@ void IMEManager::attach( GameWindow *window )
 	if ( m_window != window )
 	{
 		detach();
-		// OpenCNC E261: the input method only while a text entry has the keyboard (it took the game's keys otherwise)
+		// CustomSageEngine E261: the input method only while a text entry has the keyboard (it took the game's keys otherwise)
 		if ( m_disabled == 0 && window != nullptr )
 		{
 			ImmAssociateContext( ApplicationHWnd, m_context );
@@ -652,7 +652,7 @@ void IMEManager::attach( GameWindow *window )
 
 void IMEManager::detach()
 {
-	ImmAssociateContext( ApplicationHWnd, nullptr );	// OpenCNC E261: no text entry, no input method
+	ImmAssociateContext( ApplicationHWnd, nullptr );	// CustomSageEngine E261: no text entry, no input method
 	m_window = nullptr;
 
 }
@@ -996,7 +996,7 @@ void IMEManager::enable()
 	if ( --m_disabled <= 0 )
 	{
 		m_disabled = 0;
-		if ( m_window != nullptr )	// OpenCNC E261: only for a text entry (attach)
+		if ( m_window != nullptr )	// CustomSageEngine E261: only for a text entry (attach)
 			ImmAssociateContext( ApplicationHWnd, m_context );
 	}
 }

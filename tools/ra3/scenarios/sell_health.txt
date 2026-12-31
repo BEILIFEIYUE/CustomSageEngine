@@ -3,7 +3,7 @@
 # 54E400 pays it as the order is carried out (E1); t23c, E3: a whole battle lab (3000) sold at f8001, +1500 at f8003:
 # claude_docs/t23_decode.md III-1). Rules 4, as the original: a sale's money comes at the order, by the building's health: a
 # Soviet barracks at 625 / 1250 (500: 250 x 0.5 = 125) and a war factory at 1184 / 3200 (2000: 1000 x 0.37 = 370) sold
-# together give 495 then and nothing more; a whole power plant (800) 400 then. Before (GGC_RA3_REFUND_HEALTH_OLD=1, the
+# together give 495 then and nothing more; a whole power plant (800) 400 then. Before (CSE_RA3_REFUND_HEALTH_OLD=1, the
 # HEAD): nothing at the order, the whole base when the sale is done (1250; 400). Frames of the calibration (E81 cal 2,
 # e81tsc2): the money at the order's t; both gone by t 45.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start's bay); without graphics: -headless -noFPSLimit.
@@ -19,16 +19,16 @@ timebase: 15
 10: money 0
 11: bk sell
 11: wf sell
-12: ifr4new GGC_RA3_REFUND_HEALTH_OLD expect money = 495
-12: ifr4old GGC_RA3_REFUND_HEALTH_OLD expect money = 0
+12: ifr4new CSE_RA3_REFUND_HEALTH_OLD expect money = 495
+12: ifr4old CSE_RA3_REFUND_HEALTH_OLD expect money = 0
 50: expect bk gone
 50: expect wf gone
-50: ifr4new GGC_RA3_REFUND_HEALTH_OLD expect money = 495
-50: ifr4old GGC_RA3_REFUND_HEALTH_OLD expect money = 1250
+50: ifr4new CSE_RA3_REFUND_HEALTH_OLD expect money = 495
+50: ifr4old CSE_RA3_REFUND_HEALTH_OLD expect money = 1250
 100: money 0
 101: pp sell
-102: ifr4new GGC_RA3_REFUND_HEALTH_OLD expect money = 400
-102: ifr4old GGC_RA3_REFUND_HEALTH_OLD expect money = 0
+102: ifr4new CSE_RA3_REFUND_HEALTH_OLD expect money = 400
+102: ifr4old CSE_RA3_REFUND_HEALTH_OLD expect money = 0
 170: expect pp gone
 170: expect money = 400
 171: quit

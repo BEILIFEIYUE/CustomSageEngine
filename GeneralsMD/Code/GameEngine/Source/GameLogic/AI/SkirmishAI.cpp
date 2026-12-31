@@ -17,7 +17,7 @@
 */
 
 // SkirmishAI.cpp /////////////////////////////////////////////////////////////////////////////////
-// OpenCNC: which AI classes a computer player gets (SkirmishAI.h). The one place that knows the games.
+// CustomSageEngine: which AI classes a computer player gets (SkirmishAI.h). The one place that knows the games.
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"
@@ -41,7 +41,7 @@ SkirmishAI::~SkirmishAI()
 // (844850 / KW 1.02 49C718) a skirmish player, or every one with AIData's ForceSkirmishAI: the skirmish class
 AIPlayer *SkirmishAI::createEngineAI( Player *p, Bool skirmish )
 {
-	const char *cc3Old = GGC_LOGIC_ENV("GGC_CC3_ENGINE_AI_OLD");
+	const char *cc3Old = CSE_LOGIC_ENV("CSE_CC3_ENGINE_AI_OLD");
 	const Bool sage2 = TheGlobalData->m_ra3Only &&
 		(Sage::isRedAlert3Family() || (Sage::sage2PathsOn() && !(cc3Old != nullptr && cc3Old[0] == '1')));
 	if (!sage2 || RA3EngineAIPlayerOld::wanted())

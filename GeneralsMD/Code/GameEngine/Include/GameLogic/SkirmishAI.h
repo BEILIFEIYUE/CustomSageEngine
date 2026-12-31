@@ -17,7 +17,7 @@
 */
 
 // SkirmishAI.h ///////////////////////////////////////////////////////////////////////////////////
-// OpenCNC: a game's own skirmish AI, beside the engine's AIPlayer / AISkirmishPlayer and not derived from it. The
+// CustomSageEngine: a game's own skirmish AI, beside the engine's AIPlayer / AISkirmishPlayer and not derived from it. The
 // original's Player (Red Alert 3 1.12) has both: +8Ch the engine's class, +90h the SkirmishAI (844850 makes them; 859D50
 // updates the one, then the other). Player and AI know only this class; which game has which is in SkirmishAI.cpp.
 ///////////////////////////////////////////////////////////////////////////////////////////////////

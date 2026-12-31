@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""replay.py -- OpenCNC (R7.5): the commands a replay keeps, by kind (each player's).
+"""replay.py -- CustomSageEngine (R7.5): the commands a replay keeps, by kind (each player's).
 
     python replay.py <file.rep> [<message name prefix>]     counts; with a prefix, also each of those messages
 

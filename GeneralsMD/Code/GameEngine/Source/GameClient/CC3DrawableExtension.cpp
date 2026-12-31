@@ -514,14 +514,14 @@ Bool CC3DrawableExtension::isActive()
 //-------------------------------------------------------------------------------------------------
 Bool CC3DrawableExtension::selectionFeedbackOn()
 {
-	const char *v = getenv("GGC_CC3_SELECTION_FEEDBACK_OLD");
+	const char *v = getenv("CSE_CC3_SELECTION_FEEDBACK_OLD");
 	return isActive() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool CC3DrawableExtension::modelAnimOn()
 {
-	const char *v = getenv("GGC_CC3_MODEL_ANIM_OLD");
+	const char *v = getenv("CSE_CC3_MODEL_ANIM_OLD");
 	return isActive() && !(v != nullptr && v[0] == '1');
 }
 

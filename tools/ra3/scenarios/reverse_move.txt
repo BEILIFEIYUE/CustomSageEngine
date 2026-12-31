@@ -12,10 +12,10 @@ messages: on
 15: h2 move near start 150 80
 every 5: report h1 h2
 # (12-27) it never turns: status 50 is on before the command, so the turn its way begins with (37, 7F7400) is a backwards one already (82AD10, 820DB0,
-# E1). GGC_RA3_REVERSE_FIRST_OLD=1: round to its goal on the spot (180 at 25) and back again as it drives
-every 1: within 16 60 ifr4new GGC_RA3_REVERSE_FIRST_OLD expect h1 facing > -5
-every 1: within 16 60 ifr4new GGC_RA3_REVERSE_FIRST_OLD expect h1 facing < 5
-25: ifr4old GGC_RA3_REVERSE_FIRST_OLD expect h1 facing > 170
+# E1). CSE_RA3_REVERSE_FIRST_OLD=1: round to its goal on the spot (180 at 25) and back again as it drives
+every 1: within 16 60 ifr4new CSE_RA3_REVERSE_FIRST_OLD expect h1 facing > -5
+every 1: within 16 60 ifr4new CSE_RA3_REVERSE_FIRST_OLD expect h1 facing < 5
+25: ifr4old CSE_RA3_REVERSE_FIRST_OLD expect h1 facing > 170
 200: expect h1 distance near start -150 0 < 25
 200: expect h2 distance near start 150 80 < 25
 201: quit

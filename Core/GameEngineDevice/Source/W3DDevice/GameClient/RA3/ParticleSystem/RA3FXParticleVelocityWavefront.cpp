@@ -41,7 +41,7 @@ void RA3FXParticleVelocityWavefront::sampleVelocity(RA3FXParticleSystem & /*sys*
 void RA3FXParticleVelocityWavefront::emitWavefront(RA3FXParticleSystem &sys, const float worldPos[3]) const
 {
 	RA3FXParticleSystemManager &mgr = RA3FXParticleSystemManager::instance();
-	static const bool rings = getenv("GGC_RA3_WAVE_RINGS") && getenv("GGC_RA3_WAVE_RINGS")[0] == '1';
+	static const bool rings = getenv("CSE_RA3_WAVE_RINGS") && getenv("CSE_RA3_WAVE_RINGS")[0] == '1';
 	const float now = RA3FXParticleSystemManager::waveTime();
 
 	if (rings)

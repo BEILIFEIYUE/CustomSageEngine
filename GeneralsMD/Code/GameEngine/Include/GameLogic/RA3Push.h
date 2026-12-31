@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Push.h -- OpenCNC (rules 4, M3): Red Alert 3's pushing, the algorithm only (like RA3MoverPath.h). IDA round 17
+// RA3Push.h -- CustomSageEngine (rules 4, M3): Red Alert 3's pushing, the algorithm only (like RA3MoverPath.h). IDA round 17
 // (17.1.1, our checks 1 and 2 of its results): the disturbance queue every AI has at AI+340, the one channel by which a
 // collision moves another unit. A moving non-infantry unit that bumps into a moving infantryman writes into the
 // infantryman's queue (786210 -> the infantryman's AI 76D230, the bumper as the source); the infantryman's own step reads
@@ -198,7 +198,7 @@ struct RA3PushState
 	std::vector<Ignore> ignore;		///< AI+1140 (AI+0x474, 76F100): after a detour, the other for 2 seconds (7B78D0 drops collisions with it)
 	bool countsUpdates = false;		///< (7560C0) a flagged entry lives by its AI's updates, not by the frames: one asleep keeps it
 	unsigned int lastUpdate = 0;	///< (for that) the frame of the last of them; not saved
-	unsigned int stalledOn = 0;		///< (ours, off in a rules-4 game: GGC_RA3_STALL_IGNORE_OLD) the unit a pause after a failed detour is against: ignored 2 s when it ends
+	unsigned int stalledOn = 0;		///< (ours, off in a rules-4 game: CSE_RA3_STALL_IGNORE_OLD) the unit a pause after a failed detour is against: ignored 2 s when it ends
 	unsigned int queryExcept = 0;	///< (M3 commit C) AI+0x180 (384): the unit 69D240's query does not count (6F0360 -> 690680,
 									///< headon.c 4056, E1); 786210 classes 5 / 6 name the other round the ahead check and 76F200
 									///< (70CA90). 0: none (then AI+0x184: getIgnoredObstacleID). Not saved (set and put back in one call)

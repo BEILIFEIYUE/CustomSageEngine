@@ -92,7 +92,7 @@
 #include "GameLogic/Weapon.h"
 #include "WW3D2/ww3d.h"
 
-// OpenCNC (Red Alert 3, 2026-10-29): Red Alert 3's tints multiply the colour (its shaders' TintColor; its envelope rests at
+// CustomSageEngine (Red Alert 3, 2026-10-29): Red Alert 3's tints multiply the colour (its shaders' TintColor; its envelope rests at
 // 1 1 1), ours add to it from 0: these are its colours less one (RA3ModelDraw's lookOf adds the one back). Disabled (an EMP,
 // unpowered) a quarter as bright (0.25 0.25 0.25 at 0xCAD734), a sniped pilot's vehicle 0.8 (0xCAD758), each over 30 frames
 static const RGBColor DISABLED_COLOR						= {-0.75f, -0.75f, -0.75f};
@@ -129,7 +129,7 @@ RA3DrawableExtension::~RA3DrawableExtension()
 //-------------------------------------------------------------------------------------------------
 Bool RA3DrawableExtension::drawsAtItsScale()
 {
-	static const char *const old = getenv("GGC_RA3_MAP_SCALE_OLD");
+	static const char *const old = getenv("CSE_RA3_MAP_SCALE_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -154,16 +154,16 @@ Real RA3DrawableExtension::getScaleFactor(const ThingTemplate *tt)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 CREATE_FX: the playtest 12-09 issue 43; FXListBehavior's onCreate events, E2
+/** CustomSageEngine (E243 12-13, the third cycle's group 2 no. 16 V1 CREATE_FX: the playtest 12-09 issue 43; FXListBehavior's onCreate events, E2
 	data) the object's onCreate effects (the importer's UnitSpecificFX RA3CreateFX1, 2...: Importer::ra3CreateFXBlock), played once at
-	its place and facing (FXList::doFXObj: OrientToObject's default). Rules 4 in the Red Alert 3 mode only; GGC_RA3_CREATE_FX_OLD=1 (read
+	its place and facing (FXList::doFXObj: OrientToObject's default). Rules 4 in the Red Alert 3 mode only; CSE_RA3_CREATE_FX_OLD=1 (read
 	once): none, as before. The client's effects (TheRA3FXListPlayer: no logic random, 0 CRC). At the drawable's
 	first update: 7C1C90 plays them as the object is made, its place known already; ours gets its place a moment later in the same logic
 	frame, and nothing is drawn between the two. 2: played, 1: none */
 //-------------------------------------------------------------------------------------------------
 static Int ra3PlayCreateFX( const Object *obj )
 {
-	static const Bool s_old = getenv("GGC_RA3_CREATE_FX_OLD") != nullptr && getenv("GGC_RA3_CREATE_FX_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_CREATE_FX_OLD") != nullptr && getenv("CSE_RA3_CREATE_FX_OLD")[0] == '1';
 	if (s_old || obj == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return 1;
 	if (RA3FXListBehavior::playCreateFX(obj) == 2)
@@ -202,7 +202,7 @@ void RA3DrawableExtension::updating()
 	m_clientClock -= (Int)m_clientClock;
 	stepStealth();
 
-	// (E243 12-13, V1 CREATE_FX) the first update: its object's onCreate effects (rules 4; GGC_RA3_CREATE_FX_OLD=1: none)
+	// (E243 12-13, V1 CREATE_FX) the first update: its object's onCreate effects (rules 4; CSE_RA3_CREATE_FX_OLD=1: none)
 	if (m_createFXState == 0)
 		m_createFXState = ra3PlayCreateFX( m_drawable->getObject() );
 
@@ -253,7 +253,7 @@ void RA3DrawableExtension::updateMoveLoop()
 //-------------------------------------------------------------------------------------------------
 Bool RA3DrawableExtension::moveLoopOn()
 {
-	static const Bool s_old = getenv("GGC_RA3_MOVE_LOOP_OLD") != nullptr && getenv("GGC_RA3_MOVE_LOOP_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_MOVE_LOOP_OLD") != nullptr && getenv("CSE_RA3_MOVE_LOOP_OLD")[0] == '1';
 	return !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
@@ -313,7 +313,7 @@ void RA3DrawableExtension::showSubObject(const AsciiString &name, Bool show)
 
 //-------------------------------------------------------------------------------------------------
 // model conditions, animation
-// OpenCNC (Playtest-6 #1) GGC_RA3_MINER_DOCK_ORE_DRAW_OLD=1: a miner's load drawn by its boxes, as before
+// CustomSageEngine (Playtest-6 #1) CSE_RA3_MINER_DOCK_ORE_DRAW_OLD=1: a miner's load drawn by its boxes, as before
 /// (5292B0, E1) a part of a whole, a mine's or a miner's: CARRYING with any, and every quarter it reaches
 static void showPart(ModelConditionFlags &now, Real part)
 {
@@ -331,7 +331,7 @@ static void showPart(ModelConditionFlags &now, Real part)
 
 static Bool minerDockOreDrawOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_MINER_DOCK_ORE_DRAW_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_MINER_DOCK_ORE_DRAW_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -347,10 +347,10 @@ static const RA3Mover *moverUnderWay(const Object *obj)
 }
 
 /// (7DB200 -> 7C1330 -> 78D1D0 -> 7788C0, E1) the one that turns where it stands shows it too, on the move or not.
-/// GGC_RA3_TURN_PLACE_LOOK_OLD=1: only while it is MOVING, as before
+/// CSE_RA3_TURN_PLACE_LOOK_OLD=1: only while it is MOVING, as before
 static const RA3Mover *moverTurning(const Object *obj)
 {
-	static const Bool s_old = getenv("GGC_RA3_TURN_PLACE_LOOK_OLD") != nullptr && getenv("GGC_RA3_TURN_PLACE_LOOK_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_TURN_PLACE_LOOK_OLD") != nullptr && getenv("CSE_RA3_TURN_PLACE_LOOK_OLD")[0] == '1';
 	const RA3AIUpdateInterface *ai = s_old || Sage::tiberiumGame() ? nullptr : RA3AIUpdateInterface::of(obj);
 	const RA3Mover *mover = ai != nullptr && ai->hasLocomotorGoal() ? ai->getRA3Mover() : nullptr;
 	return mover != nullptr && mover->turnedLately(TheGameLogic->getFrame()) ? mover : nullptr;
@@ -367,7 +367,7 @@ static Int turnShownOf(const RA3Mover *mover)
 //-------------------------------------------------------------------------------------------------
 static Bool turnConditionsOn()
 {
-	static const Bool s_old = getenv("GGC_RA3_TURN_CONDITIONS_OLD") != nullptr && getenv("GGC_RA3_TURN_CONDITIONS_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_TURN_CONDITIONS_OLD") != nullptr && getenv("CSE_RA3_TURN_CONDITIONS_OLD")[0] == '1';
 	return !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
@@ -438,7 +438,7 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 	}
 	if (draw->isSelected())
 		now.set(MODELCONDITION_SELECTED);
-	// OpenCNC (Red Alert 3, R10.10): an airfield's hangar doors (PARKINGPLACE_<n>_DOOR_*): opening and closing as its doors
+	// CustomSageEngine (Red Alert 3, R10.10): an airfield's hangar doors (PARKINGPLACE_<n>_DOOR_*): opening and closing as its doors
 	// do (DOOR_<n>_*: an aircraft coming out), open while the place has an aircraft, else closed (the original: one
 	// aircraft, three hangars shut)
 	if (obj && TheGlobalData->m_ra3Only && !RA3ParkingPlaceBehavior::parkingDoorsFilterOn())
@@ -468,10 +468,10 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 			}
 	if (now.test(MODELCONDITION_ATTACKING))
 		now.set(MODELCONDITION_ENGAGED);
-	// OpenCNC (Red Alert 3, 2026-10-29): AFFECTED_BY_EMP while an EMP disables it (Red Alert 3 sets it with the disabling,
+	// CustomSageEngine (Red Alert 3, 2026-10-29): AFFECTED_BY_EMP while an EMP disables it (Red Alert 3 sets it with the disabling,
 	// 0x7AE860; here for the model states only): the infantry a dog's bark or a bear's roar stuns cower with sparks
-	// (Allied_DogStun01), the buildings' lights go out. GGC_RA3_EMP_CONDITION_OLD=1: never, as before
-	static const Bool empConditionOld = getenv("GGC_RA3_EMP_CONDITION_OLD") && getenv("GGC_RA3_EMP_CONDITION_OLD")[0] == '1';
+	// (Allied_DogStun01), the buildings' lights go out. CSE_RA3_EMP_CONDITION_OLD=1: never, as before
+	static const Bool empConditionOld = getenv("CSE_RA3_EMP_CONDITION_OLD") && getenv("CSE_RA3_EMP_CONDITION_OLD")[0] == '1';
 	if (obj && TheGlobalData->m_ra3Only && !empConditionOld && obj->isDisabledByType(DISABLED_EMP))
 		now.set(MODELCONDITION_AFFECTED_BY_EMP);
 	// three more the original sets with an object's state, for the model states only: PARALYZED with the disabled type
@@ -494,7 +494,7 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 		if (RA3WeaponStatuses::isOn(obj, INSIDE_GARRISON))
 			now.set(MODELCONDITION_INSIDE_GARRISON);
 	}
-	// OpenCNC (Red Alert 3, V4 step 3): MONEY_STORED_AMOUNT_1..4, how much ore an ore mine has left or a miner carries, a
+	// CustomSageEngine (Red Alert 3, V4 step 3): MONEY_STORED_AMOUNT_1..4, how much ore an ore mine has left or a miner carries, a
 	// quarter each (none: empty). The mine's states drain its pile a quarter at a time (AMOUNT_4 its first frame: full,
 	// the original's test3 f736; AMOUNT_3 to AMOUNT_1: NBOreNode1_VAL4..VAL2 to their ends; none: VAL1, empty); a miner
 	// shows its load in any of them (Ore_Gold_AHIDL)
@@ -506,7 +506,7 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 		{
 			if (oreNode->getStartingBoxes() > 0)
 				full = (Real)oreNode->getBoxesStored() / (Real)oreNode->getStartingBoxes();
-			const char *old = GGC_LOGIC_ENV("GGC_RA3_NODE_LOOK_OLD");
+			const char *old = CSE_LOGIC_ENV("CSE_RA3_NODE_LOOK_OLD");
 			if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 			{
 				showPart(now, full);
@@ -521,10 +521,10 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 		else if (const AIUpdateInterface *ai = obj->getAI())
 			if (const SupplyTruckAIInterface *truck = ai->getSupplyTruckAIInterface())
 			{
-				// OpenCNC (Playtest-6 #1, 0x71C8D0 -> 0x5292B0, E1) a miner's load as the original shows it: CARRYING with any,
+				// CustomSageEngine (Playtest-6 #1, 0x71C8D0 -> 0x5292B0, E1) a miner's load as the original shows it: CARRYING with any,
 				// MONEY_STORED_AMOUNT_1..4 all set at once (> 0, >= 1/4, >= 1/2, >= 3/4 of its DeliveryCapacity), from what
 				// its load is worth frame by frame (the mine's loading, the refinery's unloading; the Japanese miner has
-				// AMOUNT_1 only); GGC_RA3_MINER_DOCK_ORE_DRAW_OLD=1: one of them by the boxes, as before
+				// AMOUNT_1 only); CSE_RA3_MINER_DOCK_ORE_DRAW_OLD=1: one of them by the boxes, as before
 				const RA3OreMinerBehavior *miner = RA3OreMinerBehavior::of(obj);
 				if (minerDockOreDrawOn() && miner != nullptr && miner->getDeliveryCapacity() > 0)
 				{
@@ -538,7 +538,7 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 			now.set(full > 0.75f ? MODELCONDITION_MONEY_STORED_AMOUNT_4 : full > 0.5f ? MODELCONDITION_MONEY_STORED_AMOUNT_3 :
 			        full > 0.25f ? MODELCONDITION_MONEY_STORED_AMOUNT_2 : MODELCONDITION_MONEY_STORED_AMOUNT_1);
 	}
-	// OpenCNC (multi-game 1.3.10b): Command & Conquer 3's and Kane's Wrath's FLYING: in the air (an airborne target: the
+	// CustomSageEngine (multi-game 1.3.10b): Command & Conquer 3's and Kane's Wrath's FLYING: in the air (an airborne target: the
 	// Shadows on their gliders, the Orcas); LOCOMOTOR_NORMAL_UPGRADED: with its upgraded locomotor set (the Shadows'
 	// gliders open)
 	if (obj && TheGlobalData->m_ra3Only && Sage::structuredGame(Sage::currentGame()))
@@ -555,9 +555,9 @@ ModelConditionFlags RA3DrawableExtension::getDrawConditions(const Drawable *draw
 	{
 		if (const AIUpdateInterface *ai = obj->getAI())
 		{
-			// OpenCNC (Soviet Playtest-20 S15: retail bit 394 LOCOMOTOR_TAXIING, 0x00BE0F20)
+			// CustomSageEngine (Soviet Playtest-20 S15: retail bit 394 LOCOMOTOR_TAXIING, 0x00BE0F20)
 			// Suppresses MiG (SovietFighterAircraft) airborne hover/sway idle animation while parked/taxiing on airfield!
-			const char *migParkedOld = GGC_LOGIC_ENV("GGC_RA3_MIG_PARKED_ANIM_OLD");
+			const char *migParkedOld = CSE_LOGIC_ENV("CSE_RA3_MIG_PARKED_ANIM_OLD");
 			if (!(migParkedOld != nullptr && migParkedOld[0] == '1') && ai->getCurLocomotorSetType() == LOCOMOTORSET_TAXIING)
 				now.set(MODELCONDITION_LOCOMOTOR_TAXIING);
 		}
@@ -594,18 +594,18 @@ void RA3DrawableExtension::setTimedModelCondition(Drawable *draw, ModelCondition
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 ANIM_PAUSE: R51-78 = r51_result_C-cont2, 51E010 / 90EDAE / 8EED80, E2; the
+/** CustomSageEngine (rules 4, E260 12-14, the fourth cycle's no. 10 ANIM_PAUSE: R51-78 = r51_result_C-cont2, 51E010 / 90EDAE / 8EED80, E2; the
 	user's 12-13 playtest no. 28: a unit frozen full stops its animation) see the header. 8EED80 keeps the frame it stops at and goes on from
-	it (RA3ModelDraw: its clock not advanced meanwhile). GGC_RA3_ANIM_PAUSE_OLD=1 (and rules 2 / 3): TRUE, as before (Red Alert 3's draws
+	it (RA3ModelDraw: its clock not advanced meanwhile). CSE_RA3_ANIM_PAUSE_OLD=1 (and rules 2 / 3): TRUE, as before (Red Alert 3's draws
 	never stopped) */
 //-------------------------------------------------------------------------------------------------
 Bool RA3DrawableExtension::mayAnimate( const Drawable *draw, Bool requirePower )
 {
-	static const Bool old = getenv("GGC_RA3_ANIM_PAUSE_OLD") && getenv("GGC_RA3_ANIM_PAUSE_OLD")[0] == '1';
+	static const Bool old = getenv("CSE_RA3_ANIM_PAUSE_OLD") && getenv("CSE_RA3_ANIM_PAUSE_OLD")[0] == '1';
 	const Object *obj = draw->getObject();
 	// (51E010, E1) what its script has unpowered (+1136's 2), for a draw module that needs power; one its player switched off (107). And only
-	// USER_PARALYZED (type 1) stops it, PARALYZED (type 4) does not: status 145 goes with the first. GGC_RA3_ANIM_STOPS_OLD=1: as before
-	static const Bool stopsOld = getenv("GGC_RA3_ANIM_STOPS_OLD") && getenv("GGC_RA3_ANIM_STOPS_OLD")[0] == '1';
+	// USER_PARALYZED (type 1) stops it, PARALYZED (type 4) does not: status 145 goes with the first. CSE_RA3_ANIM_STOPS_OLD=1: as before
+	static const Bool stopsOld = getenv("CSE_RA3_ANIM_STOPS_OLD") && getenv("CSE_RA3_ANIM_STOPS_OLD")[0] == '1';
 	const Bool stops = !stopsOld && !Sage::tiberiumGame();
 	if (old || obj == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return TRUE;
@@ -613,7 +613,7 @@ Bool RA3DrawableExtension::mayAnimate( const Drawable *draw, Bool requirePower )
 		return FALSE;
 	if (!obj->isDisabled())
 		return TRUE;
-	static const Bool pantOld = getenv("GGC_RA3_PANT_ANIM_OLD") && getenv("GGC_RA3_PANT_ANIM_OLD")[0] == '1';
+	static const Bool pantOld = getenv("CSE_RA3_PANT_ANIM_OLD") && getenv("CSE_RA3_PANT_ANIM_OLD")[0] == '1';
 	if (!pantOld && draw->getModelConditionFlags().anyIntersectionWith(MAKE_MODELCONDITION_MASK5(
 		MODELCONDITION_PACKING_TYPE_1,
 		MODELCONDITION_STUNNED_FLAILING,
@@ -816,11 +816,11 @@ void RA3DrawableExtension::clearCustomTint(Drawable *draw)
 
 //-------------------------------------------------------------------------------------------------
 // The tints of 1.12 (E1): 52E280 chooses, 529450 begins one, 529500 is a client frame of it, 5261A0 and 51FBC0 what it does to the
-// colour. Its colours are multiplied, ours (TintEnvelope) are those less one. GGC_RA3_TINT_LADDER_OLD=1: Zero Hour's
+// colour. Its colours are multiplied, ours (TintEnvelope) are those less one. CSE_RA3_TINT_LADDER_OLD=1: Zero Hour's
 //-------------------------------------------------------------------------------------------------
 Bool RA3DrawableExtension::tintLadderOn()
 {
-	static const Bool s_old = getenv("GGC_RA3_TINT_LADDER_OLD") != nullptr && getenv("GGC_RA3_TINT_LADDER_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_TINT_LADDER_OLD") != nullptr && getenv("CSE_RA3_TINT_LADDER_OLD")[0] == '1';
 	return !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
@@ -1004,11 +1004,11 @@ void RA3DrawableExtension::tintPlaced(Drawable *draw, Bool refused)
 
 //-------------------------------------------------------------------------------------------------
 // How stealth looks (E1): 52E8E0 a new look, 532AC0 a client frame of it, 51B360 the going and the coming back.
-// GGC_RA3_STEALTH_FADE_OLD=1: at once, and as clear as Zero Hour's
+// CSE_RA3_STEALTH_FADE_OLD=1: at once, and as clear as Zero Hour's
 //-------------------------------------------------------------------------------------------------
 Bool RA3DrawableExtension::stealthFadeOn()
 {
-	static const Bool s_old = getenv("GGC_RA3_STEALTH_FADE_OLD") != nullptr && getenv("GGC_RA3_STEALTH_FADE_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_STEALTH_FADE_OLD") != nullptr && getenv("CSE_RA3_STEALTH_FADE_OLD")[0] == '1';
 	return !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
@@ -1100,9 +1100,9 @@ void RA3DrawableExtension::updateColorTint(TintEnvelope &envelope)
 {
 	if (tintLadderOn())		// (stepTint)
 		return;
-	// (52E280, by 53A730 each client frame, E1: every tint's frames are client frames, 30 a second; GGC_RA3_TINT_STEPS_OLD=1: only a
+	// (52E280, by 53A730 each client frame, E1: every tint's frames are client frames, 30 a second; CSE_RA3_TINT_STEPS_OLD=1: only a
 	// TintObjectsNugget's)
-	static const Bool s_stepsOld = getenv("GGC_RA3_TINT_STEPS_OLD") != nullptr && getenv("GGC_RA3_TINT_STEPS_OLD")[0] == '1';
+	static const Bool s_stepsOld = getenv("CSE_RA3_TINT_STEPS_OLD") != nullptr && getenv("CSE_RA3_TINT_STEPS_OLD")[0] == '1';
 	const Bool clientSteps = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		(m_customTintActive || (!s_stepsOld && !Sage::tiberiumGame()));
 	envelope.update( clientSteps ? 2.0f : 1.0f );
@@ -1130,7 +1130,7 @@ void RA3DrawableExtension::updateColorTint(TintEnvelope &envelope)
 /** (E273 SELECT_FLASH_MULT, 53A730: 30 client steps/s in RA3) */
 Real RA3DrawableExtension::getFlashRate() const
 {
-	static const Bool flashMultOld = getenv("GGC_RA3_SELECT_FLASH_MULT_OLD") && getenv("GGC_RA3_SELECT_FLASH_MULT_OLD")[0] == '1';
+	static const Bool flashMultOld = getenv("CSE_RA3_SELECT_FLASH_MULT_OLD") && getenv("CSE_RA3_SELECT_FLASH_MULT_OLD")[0] == '1';
 	return !flashMultOld && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() ? 2.0f : 1.0f;
 }
 
@@ -1252,7 +1252,7 @@ Bool RA3DrawableExtension::skipsBounce(Real maxSpeed) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3DrawableExtension::bodyPoseOn()
 {
-	static const Bool s_old = getenv("GGC_RA3_BODY_POSE_OLD") != nullptr && getenv("GGC_RA3_BODY_POSE_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_BODY_POSE_OLD") != nullptr && getenv("CSE_RA3_BODY_POSE_OLD")[0] == '1';
 	return !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
@@ -1737,13 +1737,13 @@ void RA3DrawableExtension::poseOnWaves(const RA3Locomotor *locomotor, DrawableLo
 // what is drawn over it
 static Bool ra3UiSelCursorOverlayOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 static Bool ra3ContainPipsRepairAnchorOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -1795,9 +1795,9 @@ void RA3DrawableExtension::adjustHealthRegion(const Object *obj, const ICoord2D 
 {
 	if (!TheGlobalData->m_ra3Only)
 		return;
-	// OpenCNC (E231 12-12, UI-4: the playtest 12-09 issue 36, Q36-1 E3; 52EA60 E1) Red Alert 3's: its HealthBarTemplate's Length times
+	// CustomSageEngine (E231 12-12, UI-4: the playtest 12-09 issue 36, Q36-1 E3; 52EA60 E1) Red Alert 3's: its HealthBarTemplate's Length times
 	// the interface's scale (the camera's zoom not in it), centred over it (RA3UIData::healthBarWidth; 0, or
-	// GGC_RA3_HEALTHBAR_TEMPLATE_OLD=1: as before)
+	// CSE_RA3_HEALTHBAR_TEMPLATE_OLD=1: as before)
 	const Real ownWidth = RA3UIData::healthBarWidth(obj);
 	if (ownWidth > 0.0f)
 	{
@@ -1811,12 +1811,12 @@ void RA3DrawableExtension::adjustHealthRegion(const Object *obj, const ICoord2D 
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 HEAL_ICON: R51-35 = r51_result_C-cont2, 527900-527B38, E2; the user's 12-09
+/** CustomSageEngine (rules 4, E260 12-14, the fourth cycle's no. 10 HEAL_ICON: R51-35 = r51_result_C-cont2, 527900-527B38, E2; the user's 12-09
 	playtest no. 41) see the header. The client's look only */
 //-------------------------------------------------------------------------------------------------
 Bool RA3DrawableExtension::healIconWanted( const Drawable *draw )
 {
-	static const Bool old = getenv("GGC_RA3_HEAL_ICON_OLD") && getenv("GGC_RA3_HEAL_ICON_OLD")[0] == '1';
+	static const Bool old = getenv("CSE_RA3_HEAL_ICON_OLD") && getenv("CSE_RA3_HEAL_ICON_OLD")[0] == '1';
 	const Object *obj = draw->getObject();
 	if (old || obj == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || TheGameLogic == nullptr)
 		return FALSE;
@@ -1825,8 +1825,8 @@ Bool RA3DrawableExtension::healIconWanted( const Drawable *draw )
 		return FALSE;
 	// 8498C0(the local player, it) == 2: its own or an ally's (E1: the value 2 as the relationship's ALLIES, the owner's own in it)
 	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
-	// (838E70: who only watches sees everybody's.) GGC_RA3_HEAL_SEEN_OLD=1: he does not
-	static const Bool seenOld = getenv("GGC_RA3_HEAL_SEEN_OLD") && getenv("GGC_RA3_HEAL_SEEN_OLD")[0] == '1';
+	// (838E70: who only watches sees everybody's.) CSE_RA3_HEAL_SEEN_OLD=1: he does not
+	static const Bool seenOld = getenv("CSE_RA3_HEAL_SEEN_OLD") && getenv("CSE_RA3_HEAL_SEEN_OLD")[0] == '1';
 	const Bool watches = Sage::isRedAlert3Family() && !seenOld && me && me->isPlayerObserver();
 	if (me && !watches && obj->getControllingPlayer() != me && (obj->getTeam() == nullptr || me->getRelationship(obj->getTeam()) != ALLIES))
 		return FALSE;
@@ -1843,16 +1843,16 @@ Bool RA3DrawableExtension::healIconWanted( const Drawable *draw )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 HEAL_ICON: R51-35 = 527900, E2) Red Alert 3's heal / repair icon over a unit
+/** CustomSageEngine (rules 4, E260 12-14, the fourth cycle's no. 10 HEAL_ICON: R51-35 = 527900, E2) Red Alert 3's heal / repair icon over a unit
 	(healIconWanted): a VEHICLE's RepairVehicleIconImageSequence, else HealUnitIconImageSequence (UnitOverlayIconSettings),
 	its image's size x HealingIconScale x the interface's scale (51A3B0: RA3UIData::interfaceScale), centred, its bottom 2.5 pixels over the
 	anchor (5277A0: the drawable's place, the template's +192 and its geometry's top, 985D00, over it); 1 / the view's zoom (its vt+0xEC); the
 	sequence there and back, 15 of its images a second (51A4D0, CAD5F4).
-	TRUE: the Red Alert 3 way is on (drawn or not); FALSE: as before (not rules 4, GGC_RA3_HEAL_ICON_OLD=1) */
+	TRUE: the Red Alert 3 way is on (drawn or not); FALSE: as before (not rules 4, CSE_RA3_HEAL_ICON_OLD=1) */
 // ------------------------------------------------------------------------------------------------
 static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
 {
-	static const Bool old = getenv("GGC_RA3_HEAL_ICON_OLD") && getenv("GGC_RA3_HEAL_ICON_OLD")[0] == '1';
+	static const Bool old = getenv("CSE_RA3_HEAL_ICON_OLD") && getenv("CSE_RA3_HEAL_ICON_OLD")[0] == '1';
 	if (old || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
 	if (region == nullptr && !RA3VisualSettings6::drawParityOn())
@@ -1878,14 +1878,14 @@ static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
 		return TRUE;
 	const Sage::Asset *texture = nullptr;
 	float rect[4];
-	// OpenCNC (rules 4, E273 12-18, HEAL_ICON_SEQ: R52-31 = R52C-5, 527900 -> 51A4D0, E2 + E3) ping-pong sequence: k = frame % 2n,
-	// k >= n -> 2n - 1 - k (15 images/s; GGC_RA3_HEAL_ICON_SEQ_OLD=1: frame % n)
-	static const Bool seqOld = getenv("GGC_RA3_HEAL_ICON_SEQ_OLD") && getenv("GGC_RA3_HEAL_ICON_SEQ_OLD")[0] == '1';
+	// CustomSageEngine (rules 4, E273 12-18, HEAL_ICON_SEQ: R52-31 = R52C-5, 527900 -> 51A4D0, E2 + E3) ping-pong sequence: k = frame % 2n,
+	// k >= n -> 2n - 1 - k (15 images/s; CSE_RA3_HEAL_ICON_SEQ_OLD=1: frame % n)
+	static const Bool seqOld = getenv("CSE_RA3_HEAL_ICON_SEQ_OLD") && getenv("CSE_RA3_HEAL_ICON_SEQ_OLD")[0] == '1';
 	const size_t n = seq.size();
 	size_t seqIdx = TheGameLogic->getFrame() % n;
 	if (!seqOld && n > 0)
 	{
-		const char *repSpdOld = GGC_LOGIC_ENV("GGC_RA3_REPAIR_SPEED_OLD");
+		const char *repSpdOld = CSE_LOGIC_ENV("CSE_RA3_REPAIR_SPEED_OLD");
 		const Bool halfRate = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(repSpdOld != nullptr && repSpdOld[0] == '1');
 		const size_t animTick = halfRate
@@ -1897,7 +1897,7 @@ static Bool ra3DrawHealIcon(const Drawable *draw, const IRegion2D *region)
 	if (!RA3UIData::packedImage(seq[seqIdx], texture, rect))
 		return TRUE;
 	const Real iconScale = structureRepair ? icons.statusIconScale : icons.healingIconScale;
-	// OpenCNC (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 527900 -> 5277A0 + 1 / display vt+0xEC, E1 + E2):
+	// CustomSageEngine (Phase 6, CSE_RA3_DRAW_PARITY_P6_OLD: 527900 -> 5277A0 + 1 / display vt+0xEC, E1 + E2):
 	// project 3D anchor (getHealthBoxPosition) directly without requiring healthBarRegion, bottom = ic.y - 2.5f,
 	// and multiply icon scale by 1 / zoom.
 	if (RA3VisualSettings6::drawParityOn())
@@ -1947,17 +1947,17 @@ Bool RA3DrawableExtension::drawHealing(const IRegion2D *healthBarRegion)
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md; r47_result_D-cont 1, E2; the user's screenshots
+// CustomSageEngine (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md; r47_result_D-cont 1, E2; the user's screenshots
 // 12-06 01 / 02 / 06, E3) Red Alert 3's overhead bars (5389D0's stack): the health bar by its ratio alone (51A9D0: from 2/3 green,
 // from 1/3 yellow, else red; building, unpacking, disabled, low power change nothing: R47D-9), then under it, a pixel apart and
 // as wide and high, the rows RA3UIData::overheadRows gives: production (5282A0, R47D-8), a miner's load or an ore node's ore
 // (528500, R47D-10), ammo (528680, R47D-11: a bar, or pips of UnitOverlayIconSettings' images). The client only (nothing of the
-// logic changes: 0 CRC). GGC_RA3_HUD_BARS_OLD=1: as before (Zero Hour's health bar and colours, blue to cyan while building or
+// logic changes: 0 CRC). CSE_RA3_HUD_BARS_OLD=1: as before (Zero Hour's health bar and colours, blue to cyan while building or
 // disabled, none of the rows)
 // ------------------------------------------------------------------------------------------------
 static Bool ra3HudBarsOn()
 {
-	static const Bool old = getenv("GGC_RA3_HUD_BARS_OLD") && getenv("GGC_RA3_HUD_BARS_OLD")[0] == '1';
+	static const Bool old = getenv("CSE_RA3_HUD_BARS_OLD") && getenv("CSE_RA3_HUD_BARS_OLD")[0] == '1';
 	return TheGlobalData->m_ra3Only && !old;
 }
 
@@ -2000,7 +2000,7 @@ void ra3Bar(Int x, Int y, Int w, Int h, Real ratio, const Color rows[3])
 
 /// 51EAE0: the clip's AmmoPipFrames, the first `left` of them with an AmmoPip in, AmmoPipScale big, a pixel (scaled) apart, all
 /// narrowed to the bar's width when wider; the row's height (0: not drawn: no images, no drawer), by the interface's size (51A3B0) and
-/// 1 / the view's zoom (GGC_RA3_DRAW_PARITY_P6_OLD=1: at the images' size)
+/// 1 / the view's zoom (CSE_RA3_DRAW_PARITY_P6_OLD=1: at the images' size)
 Int ra3Pips(Int x, Int y, Int barWidth, Int clip, Int left)
 {
 	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
@@ -2046,7 +2046,7 @@ Int ra3Pips(Int x, Int y, Int barWidth, Int clip, Int left)
 	return static_cast<Int>(ceilf(vGap + ch));
 }
 
-/// OpenCNC (Allied Playtest-17 #5, GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x0051EDC0, E1 + E2)
+/// CustomSageEngine (Allied Playtest-17 #5, CSE_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x0051EDC0, E1 + E2)
 /// overhead passenger/garrison pip slots (ContainPipFrame / GarrisonPipFrame, occupied = 0xFFFFFFFF + rider UnitTypeIcon, empty = 0xFF464646)
 Int ra3ContainPips(const Object *obj, Int x, Int y, Int barWidth)
 {
@@ -2057,7 +2057,7 @@ Int ra3ContainPips(const Object *obj, Int x, Int y, Int barWidth)
 	if (!RA3UIData::containPipsOf(obj, isGarrison, slots) || slots.empty())
 		return 0;
 	const RA3UIData::OverlayIcons &icons = RA3UIData::overlayIcons();
-	const char *pipUnifyOld = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIP_UNIFY_OLD");
+	const char *pipUnifyOld = CSE_LOGIC_ENV("CSE_RA3_CONTAIN_PIP_UNIFY_OLD");
 	const Bool pipUnified = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(pipUnifyOld != nullptr && pipUnifyOld[0] == '1');
 	const Sage::Asset *frameImg = (pipUnified || isGarrison)
@@ -2116,7 +2116,7 @@ Int ra3ContainPips(const Object *obj, Int x, Int y, Int barWidth)
 	return static_cast<Int>(ceilf(fh + 2.0f * k));
 }
 
-/// OpenCNC (Allied Playtest-17 #12, GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x0051F1C0, E1 + E2)
+/// CustomSageEngine (Allied Playtest-17 #12, CSE_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x0051F1C0, E1 + E2)
 /// overhead UnitTypeIcon badge (UnitTypeIconBackground + UnitTypeIcon.Image) drawn beneath the bar stack on the left,
 /// shifting x right and narrowing remaining width w for any ammo pips beside it.
 void ra3UnitTypeBadge(const Object *obj, Int &x, Int y, Int &w)
@@ -2161,7 +2161,7 @@ void ra3UnitTypeBadge(const Object *obj, Int &x, Int y, Int &w)
 
 Bool ra3TimeBombProgressOf(const Object *obj, Real &outRatio)
 {
-	const char *tbOld = GGC_LOGIC_ENV("GGC_RA3_TIMEBOMB_BAR_OLD");
+	const char *tbOld = CSE_LOGIC_ENV("CSE_RA3_TIMEBOMB_BAR_OLD");
 	if (!obj || obj->isEffectivelyDead() || !TheGlobalData || !TheGlobalData->m_ra3Only ||
 	    !RA3Pathfinder::ra3Rules4Game() || (tbOld != nullptr && tbOld[0] == '1'))
 		return FALSE;
@@ -2183,10 +2183,10 @@ static Bool barAsOriginal(const char *old)
 }
 
 /** (527B40, 51F070, E1) its rank, from the second on, left of its health bar and level with it: its own side's picture for that rank (51F150), when that
-	rank has to be earned or another comes after it. GGC_RA3_RANK_ICON_OLD=1: none, as before */
+	rank has to be earned or another comes after it. CSE_RA3_RANK_ICON_OLD=1: none, as before */
 static void drawRank(const Object *obj, const IRegion2D *bar)
 {
-	static const Bool s_on = RA3ObjectExtension::isNew(getenv("GGC_RA3_RANK_ICON_OLD"));
+	static const Bool s_on = RA3ObjectExtension::isNew(getenv("CSE_RA3_RANK_ICON_OLD"));
 	const RA3ExperienceTracker *experience = RA3ObjectExtension::experienceTracker(obj);
 	const Int rank = experience != nullptr ? experience->getCurrentRank() : 0;
 	if (!s_on || rank <= 1 || Sage::tiberiumGame() || !RA3UIData::overlayDrawer)
@@ -2216,7 +2216,7 @@ void ra3DrawBars(const Object *obj, const IRegion2D *region)
 	const BodyModuleInterface *body = obj->getBodyModule();
 	const Real health = body ? body->getHealth() : 0.0f, maxHealth = body ? body->getMaxHealth() : 0.0f;
 	// (as before: none at no health or none at all; 52EEA0 draws none for a maximum of 0)
-	if (maxHealth <= 0.0f || (health <= 0.0f && !(obj->isEffectivelyDead() && barAsOriginal(getenv("GGC_RA3_DEAD_BAR_OLD")))))
+	if (maxHealth <= 0.0f || (health <= 0.0f && !(obj->isEffectivelyDead() && barAsOriginal(getenv("CSE_RA3_DEAD_BAR_OLD")))))
 		return;
 	static const Color GREEN[3] = {GameMakeColor(205, 255, 205, 255), GameMakeColor(0, 255, 0, 255), GameMakeColor(77, 180, 3, 255)};
 	static const Color YELLOW[3] = {GameMakeColor(254, 254, 202, 255), GameMakeColor(253, 193, 1, 255), GameMakeColor(184, 97, 2, 255)};
@@ -2290,11 +2290,11 @@ void ra3DrawBars(const Object *obj, const IRegion2D *region)
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_HEALTHBAR_KINDS_OLD=1 (and Command & Conquer 3, Kane's Wrath): a bar over whatever is selected or under the mouse, but
+/// CSE_RA3_HEALTHBAR_KINDS_OLD=1 (and Command & Conquer 3, Kane's Wrath): a bar over whatever is selected or under the mouse, but
 /// Generals' FORCEATTACKABLE things
 static Bool healthBarKindsOn()
 {
-	static const Bool s_old = getenv("GGC_RA3_HEALTHBAR_KINDS_OLD") != nullptr && getenv("GGC_RA3_HEALTHBAR_KINDS_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_HEALTHBAR_KINDS_OLD") != nullptr && getenv("CSE_RA3_HEALTHBAR_KINDS_OLD")[0] == '1';
 	return !s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
@@ -2330,10 +2330,10 @@ static Bool hasHealthBar(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (53A8F0, E1: +200 bit 10) no bar, no number of its group, no rank over one with the model condition HIDDEN. GGC_RA3_HIDDEN_ICONS_OLD=1: as any other
+/// (53A8F0, E1: +200 bit 10) no bar, no number of its group, no rank over one with the model condition HIDDEN. CSE_RA3_HIDDEN_ICONS_OLD=1: as any other
 Bool RA3DrawableExtension::showsNothingOver() const
 {
-	static const Bool s_old = getenv("GGC_RA3_HIDDEN_ICONS_OLD") != nullptr && getenv("GGC_RA3_HIDDEN_ICONS_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_HIDDEN_ICONS_OLD") != nullptr && getenv("CSE_RA3_HIDDEN_ICONS_OLD")[0] == '1';
 	return !s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && m_drawable->getModelConditionFlags().test(MODELCONDITION_HIDDEN);
 }
 
@@ -2342,11 +2342,11 @@ Bool RA3DrawableExtension::drawHealthBar(const IRegion2D *healthBarRegion, Bool 
 {
 	if (!TheGlobalData->m_ra3Only)
 		return FALSE;
-	// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member, while its squad is selected or under the mouse
+	// CustomSageEngine (multi-game 1.3.4): a Command & Conquer 3 squad's member, while its squad is selected or under the mouse
 	const Drawable *self = RA3HordeMemberUpdate::standIn(m_drawable);
-	// OpenCNC (R11.3): Red Alert 3's ShowAllHealthBars key: every unit's and building's (what can be selected, anyone's;
+	// CustomSageEngine (R11.3): Red Alert 3's ShowAllHealthBars key: every unit's and building's (what can be selected, anyone's;
 	// not the trees and the props: GameClient/RA3HotKeys.h)
-	const Bool all = RA3HotKeys::allHealthBars() && ((healthBarKindsOn() && barAsOriginal(getenv("GGC_RA3_ALL_BARS_OLD"))) || self->isSelectable());
+	const Bool all = RA3HotKeys::allHealthBars() && ((healthBarKindsOn() && barAsOriginal(getenv("CSE_RA3_ALL_BARS_OLD"))) || self->isSelectable());
 	show = TheGlobalData->m_showObjectHealth &&
 		(all || self->isSelected() || (TheInGameUI && (TheInGameUI->getMousedOverDrawableID() == self->getID())));
 	if (!ra3HudBarsOn())
@@ -2354,7 +2354,7 @@ Bool RA3DrawableExtension::drawHealthBar(const IRegion2D *healthBarRegion, Bool 
 	const Object *obj = m_drawable->getObject();
 	if (show && healthBarKindsOn())
 		show = obj != nullptr && hasHealthBar(obj);
-	if (healthBarKindsOn() && barAsOriginal(getenv("GGC_RA3_DEAD_BAR_OLD")))
+	if (healthBarKindsOn() && barAsOriginal(getenv("CSE_RA3_DEAD_BAR_OLD")))
 	{
 		if (obj != nullptr && obj->isEffectivelyDead())
 			show = m_barShown;
@@ -2375,7 +2375,7 @@ Bool RA3DrawableExtension::drawHealthBar(const IRegion2D *healthBarRegion, Bool 
 		}
 		return TRUE;
 	}
-	// (E182 12-07, the interface package: R47D-8 .. -11) Red Alert 3's bars; GGC_RA3_HUD_BARS_OLD=1: Zero Hour's, as before
+	// (E182 12-07, the interface package: R47D-8 .. -11) Red Alert 3's bars; CSE_RA3_HUD_BARS_OLD=1: Zero Hour's, as before
 	if (obj && (healthBarKindsOn() || !obj->isKindOf( KINDOF_FORCEATTACKABLE )))
 		ra3DrawBars(obj, healthBarRegion);
 	return TRUE;

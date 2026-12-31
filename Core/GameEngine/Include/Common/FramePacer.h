@@ -63,7 +63,7 @@ public:
 	void setGameHalted(Bool halted); ///< Set game halted. Does not allow scripted camera movement.
 	Bool isTimeFrozen() const;
 	Bool isGameHalted() const;
-	void setClientFrozen(Bool frozen) { m_isClientFrozen = frozen; } ///< OpenCNC: what is seen stands still and the logic goes on (Red Alert 3's FREEZE_TIME)
+	void setClientFrozen(Bool frozen) { m_isClientFrozen = frozen; } ///< CustomSageEngine: what is seen stands still and the logic goes on (Red Alert 3's FREEZE_TIME)
 	Bool isClientFrozen() const { return m_isClientFrozen; }
 
 	void setLogicTimeScaleFps( Int fps ); ///< Set the logic time scale fps and therefore scale the simulation time. Is capped by the max render fps and does not apply to network matches.
@@ -77,7 +77,7 @@ public:
 	Real getLogicTimeStepMilliseconds(LogicTimeQueryFlags flags = 0) const; ///< Get the logic time step in milliseconds
 
 	Real getLogicFramePhase() const; ///< Get how far the current render step reaches into the current logic frame, in [0,1]. Used to interpolate render updates between logic updates.
-	void setLogicStepRemainder(Real seconds); ///< OpenCNC E261: the time the logic step's accumulator kept after this update's step; negative: none (the logic is not stepped by the accumulator).
+	void setLogicStepRemainder(Real seconds); ///< CustomSageEngine E261: the time the logic step's accumulator kept after this update's step; negative: none (the logic is not stepped by the accumulator).
 
 protected:
 
@@ -89,7 +89,7 @@ protected:
 
 	Real m_updateTime; ///< Last update delta time in seconds
 	Real m_logicFramePhase; ///< How far the current render step reaches into the current logic frame, ranging 0 to 1.
-	Real m_logicStepRemainder; ///< OpenCNC E261: see setLogicStepRemainder
+	Real m_logicStepRemainder; ///< CustomSageEngine E261: see setLogicStepRemainder
 
 	Bool m_enableFpsLimit;
 	Bool m_enableLogicTimeScale;

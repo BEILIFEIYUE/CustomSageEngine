@@ -17,7 +17,7 @@
 */
 
 // FILE: SageTeam.h
-// Desc: fallback SAGE 2.0 teams when GGC_*_OLD=1 or a map uses ScriptEngine without RA3Team / CC3Team, on neutral Team / TeamPrototype
+// Desc: fallback SAGE 2.0 teams when CSE_*_OLD=1 or a map uses ScriptEngine without RA3Team / CC3Team, on neutral Team / TeamPrototype
 
 #pragma once
 

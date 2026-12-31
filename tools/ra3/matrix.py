@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-r"""matrix.py -- OpenCNC R11.2 (2): the rule matrix, who can attack and damage whom, the data's answer against the
+r"""matrix.py -- CustomSageEngine R11.2 (2): the rule matrix, who can attack and damage whom, the data's answer against the
 engine's.
 
     python matrix.py gen     --xml <SageXml> --out <folder> [--win-out <the folder as Windows sees it>] [--per N]
@@ -488,7 +488,7 @@ def cmd_gen(args):
         for f in range(files):
             fname = 'mx_%02d' % f
             names.append(fname)
-            lines = ['# OpenCNC rule matrix (tools/ra3/matrix.py gen): generated, not committed',
+            lines = ['# CustomSageEngine rule matrix (tools/ra3/matrix.py gen): generated, not committed',
                      'faction: Allies Soviet', '0: money 50000',
                      '0: spawn pwr1 me AlliedPowerPlant at 1300 1900 facing 0',
                      '0: spawn pwr2 me AlliedPowerPlant at 1450 1900 facing 0',
@@ -524,7 +524,7 @@ def cmd_gen(args):
     win = args.win_out or args.out
     with open(os.path.join(args.out, 'job.sh'), 'w', encoding='utf-8', newline='\n') as j:
         j.write('# matrix.py gen: each scenario headless on map_mp_2_feasel1 (through runwin.sh)\n')
-        j.write('REPO="$(cd "$(dirname "$0")/.." && pwd)"\nEXE="$REPO/build/xmake/GeneralsMD/generalszh.exe"\n')
+        j.write('REPO="$(cd "$(dirname "$0")/.." && pwd)"\nEXE="$REPO/build/xmake/GeneralsMD/customsageengine.exe"\n')
         j.write('OUT="$REPO/%s"\nexport MILES_EMU_MUTE=1\n: > "$OUT/logs/summary.txt"\n' % os.path.relpath(args.out, args.repo).replace('\\', '/'))
         for e in args.env or []:
             j.write('export %s\n' % e)
@@ -715,7 +715,7 @@ def main():
     g.add_argument('--per', type=int, default=45)
     g.add_argument('--timeout', type=int, default=150)
     g.add_argument('--only')
-    g.add_argument('--env', action='append', help='an environment variable for the games (GGC_RA3_GAP=1)')
+    g.add_argument('--env', action='append', help='an environment variable for the games (CSE_RA3_GAP=1)')
     g.add_argument('--list', action='store_true')
     g.set_defaults(func=cmd_gen)
     c = sub.add_parser('compare')

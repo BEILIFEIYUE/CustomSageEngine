@@ -54,7 +54,7 @@
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/ParkingPlaceBehavior.h"
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
 // PUBLIC DATA ////////////////////////////////////////////////////////////////////////////////////
 BuildAssistant *TheBuildAssistant = nullptr;
@@ -1520,7 +1520,7 @@ Bool ZHBuildAssistant::moveObjectsForConstruction( const ThingTemplate *whatToBu
 }
 
 // ------------------------------------------------------------------------------------------------
-/** (OpenCNC) a construction yard's building put down, or a unit becoming a building: its place cleared
+/** (CustomSageEngine) a construction yard's building put down, or a unit becoming a building: its place cleared
 	* as for a dozer's (buildObjectNow) */
 // ------------------------------------------------------------------------------------------------
 Bool ZHBuildAssistant::clearForConstruction( const ThingTemplate *whatToBuild, const Coord3D *pos, Real angle,

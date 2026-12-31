@@ -31,7 +31,7 @@ public:
 	Real m_radius = 0.0f;
 	Real m_pointsPerSecond = 0.0f;
 	Real m_percentPerSecond = 0.0f;
-	Real m_ra3PercentRaw = -1.0f;	///< OpenCNC (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) RA3HealingPercentRaw, below 0 none
+	Real m_ra3PercentRaw = -1.0f;	///< CustomSageEngine (rules 4, E153 12-05, package 9B: ARP-8 / R42B-26) RA3HealingPercentRaw, below 0 none
 	UnsignedInt m_maxBeneficiaries = 0;
 	Bool m_affectAttached = FALSE;
 	Bool m_woundedOnly = FALSE;
@@ -44,7 +44,7 @@ public:
 	std::vector<AsciiString> m_forbiddenStatus;
 	const SageFXList *m_healFX = nullptr;
 	DisabledMaskType m_disabledTypesToProcess;	///< (the engineer's tent: HELD, it is held while the tent is up)
-	UnsignedInt m_surveyDelayFrames = 20;	///< (rules 4, M-36) SurveyDelayFrames: how often a local one heals (GGC_RA3_PASSIVE_PULSE_OLD)
+	UnsignedInt m_surveyDelayFrames = 20;	///< (rules 4, M-36) SurveyDelayFrames: how often a local one heals (CSE_RA3_PASSIVE_PULSE_OLD)
 
 	static void buildFieldParse(MultiIniFieldParse &p);
 };

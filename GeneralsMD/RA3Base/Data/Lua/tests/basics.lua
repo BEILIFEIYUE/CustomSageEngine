@@ -1,4 +1,4 @@
--- tests/basics.lua -- OpenCNC (R7.1): the language and the libraries the user interface's scripts have.
+-- tests/basics.lua -- CustomSageEngine (R7.1): the language and the libraries the user interface's scripts have.
 
 local test = require("test")
 

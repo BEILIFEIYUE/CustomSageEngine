@@ -41,7 +41,7 @@ static UnsignedInt exitDelayOf( const RA3QueueProductionExitUpdateModuleData *d 
 {
 	if ( d->m_exitDelayR4 == ~0u || !RA3Pathfinder::ra3Rules4Game() )
 		return d->m_exitDelayData;
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TIME_TRUNC_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_TIME_TRUNC_OLD" );
 	return ( old != nullptr && old[0] == '1' ) ? d->m_exitDelayData : d->m_exitDelayR4;
 }
 
@@ -50,31 +50,31 @@ static Bool ra3ExitOld( const char *v ) { return v != nullptr && v[0] == '1'; }
 
 static Bool ra3ExpansionGateOn()
 {
-	return RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_EXIT_EXPANSION_GATE_OLD" ) );
+	return RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( CSE_LOGIC_ENV( "CSE_RA3_EXIT_EXPANSION_GATE_OLD" ) );
 }
 
 static Bool ra3ExitHeldClearOn()
 {
-	return RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_EXIT_HELD_CLEAR_OLD" ) );
+	return RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( CSE_LOGIC_ENV( "CSE_RA3_EXIT_HELD_CLEAR_OLD" ) );
 }
 
-/// (7B6A00, E1) it comes out turned by the module's PlacementViewAngle (45 degrees at the three barracks). GGC_RA3_EXIT_ANGLE_OLD=1, or
+/// (7B6A00, E1) it comes out turned by the module's PlacementViewAngle (45 degrees at the three barracks). CSE_RA3_EXIT_ANGLE_OLD=1, or
 /// Command & Conquer 3's games: as the building stands
 static Bool ra3ExitAngleOn()
 {
-	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_EXIT_ANGLE_OLD" ) );
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( CSE_LOGIC_ENV( "CSE_RA3_EXIT_ANGLE_OLD" ) );
 }
 
-/// (7B6A00, E1) no rally point: the exit path is the natural rally point alone. GGC_RA3_EXIT_ONE_POINT_OLD=1, or Command & Conquer 3's
+/// (7B6A00, E1) no rally point: the exit path is the natural rally point alone. CSE_RA3_EXIT_ONE_POINT_OLD=1, or Command & Conquer 3's
 /// games (theirs not read): that point twice, Generals' way
 static Bool ra3ExitOnePointOn()
 {
-	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_EXIT_ONE_POINT_OLD" ) );
+	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( CSE_LOGIC_ENV( "CSE_RA3_EXIT_ONE_POINT_OLD" ) );
 }
 
 static Bool ra3RallyOffset40On()
 {
-	return RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_RALLY_OFFSET40_OLD" ) );
+	return RA3Pathfinder::ra3Rules4Game() && !ra3ExitOld( CSE_LOGIC_ENV( "CSE_RA3_RALLY_OFFSET40_OLD" ) );
 }
 
 static Bool ra3IdleAsExitGate( const Object *obj, AIUpdateInterface *ai )
@@ -93,12 +93,12 @@ static Bool ra3ExitPathHeld( const Object *obj, AIUpdateInterface *ai )
 }
 
 /// (7B6F00 to 7B6F61, E1) can it get from the way out to the rally point: with the set it leaves factories by (17), if it has one (ships: shallow
-/// water too), else with the one in use. GGC_RA3_EXIT_REACH_SET_OLD=1: always with the one in use
+/// water too), else with the one in use. CSE_RA3_EXIT_REACH_SET_OLD=1: always with the one in use
 static Bool ra3RallyReached( Object *obj, const AIUpdateInterface *ai, const Coord3D *from, const Coord3D *rally, ObjectID factory )
 {
 	LocomotorSurfaceTypeMask surfaces;
 	UnsignedInt ra3Surfaces;
-	if ( Sage::isRedAlert3Family() && !ra3ExitOld( GGC_LOGIC_ENV( "GGC_RA3_EXIT_REACH_SET_OLD" ) ) &&
+	if ( Sage::isRedAlert3Family() && !ra3ExitOld( CSE_LOGIC_ENV( "CSE_RA3_EXIT_REACH_SET_OLD" ) ) &&
 			RA3AIUpdateInterface::fromAI( ai )->ra3SurfacesOfSet( LOCOMOTORSET_EXITING_PRODUCTION, surfaces, ra3Surfaces ) && ra3Surfaces != 0 )
 		return RA3Pathfinder::get()->ra3QuickReachInteraction( obj, surfaces, ra3Surfaces, from, rally, factory );
 	return RA3Pathfinder::get()->ra3QuickReach( "exit_rally", obj, ai->getPathfindLocoProps(), from, rally, factory );
@@ -149,7 +149,7 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 
 		Bool creationInAir = FALSE;
 		Real waterZ = 0.0f;
-		const char *akulaDiveOld = GGC_LOGIC_ENV( "GGC_RA3_AKULA_EXIT_DIVE_OLD" );
+		const char *akulaDiveOld = CSE_LOGIC_ENV( "CSE_RA3_AKULA_EXIT_DIVE_OLD" );
 		const Bool ra3WaterSurfaceExit = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!( akulaDiveOld != nullptr && akulaDiveOld[0] == '1' );
 		if ( ra3WaterSurfaceExit && TheTerrainLogic && TheTerrainLogic->isUnderwater( loc.X, loc.Y, &waterZ ) && !md->m_allowAirborneCreationData )
@@ -161,9 +161,9 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 		{
 			if ( TheTerrainLogic )
 			{
-				// (7B6A00) in the air: more than 1 over the ground. GGC_RA3_EXIT_AIR_OLD=1: anywhere but right on it, under it as well
+				// (7B6A00) in the air: more than 1 over the ground. CSE_RA3_EXIT_AIR_OLD=1: anywhere but right on it, under it as well
 				const Real ground = TheTerrainLogic->getGroundHeight( loc.X, loc.Y );
-				creationInAir = RA3PhysicsBehavior::ra3Own( GGC_LOGIC_ENV( "GGC_RA3_EXIT_AIR_OLD" ) ) ? loc.Z > ground + 1.0f : loc.Z != ground;
+				creationInAir = RA3PhysicsBehavior::ra3Own( CSE_LOGIC_ENV( "CSE_RA3_EXIT_AIR_OLD" ) ) ? loc.Z > ground + 1.0f : loc.Z != ground;
 			}
 			if ( creationInAir && !md->m_allowAirborneCreationData )
 				loc.Z = TheTerrainLogic ? TheTerrainLogic->getGroundHeight( loc.X, loc.Y ) : 0.0f;
@@ -210,7 +210,7 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 		if ( ra3ExitHeldClearOn() && newObj->isDisabledByType( DISABLED_HELD ) && !( ai != nullptr && ra3ExitPathHeld( newObj, ai ) ) )
 		{
 			newObj->clearDisabled( DISABLED_HELD );
-			if ( getenv( "GGC_RA3_EXIT_LOG" ) != nullptr )
+			if ( getenv( "CSE_RA3_EXIT_LOG" ) != nullptr )
 				fprintf( stderr, "[exit] f%u %u %s: HELD cleared at its exit (EXIT_HELD_CLEAR)\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
 					(unsigned)newObj->getID(), newObj->getTemplate()->getName().str() );
 		}
@@ -250,7 +250,7 @@ void RA3QueueProductionExitUpdate::exitObjectViaDoor( Object *newObj, ExitDoorTy
 			exitPath.push_back( tmp );
 		}
 		const Bool ra3Held = ai != nullptr && ra3ExitPathHeld( newObj, ai );
-		if ( getenv( "GGC_RA3_EXIT_LOG" ) != nullptr )
+		if ( getenv( "CSE_RA3_EXIT_LOG" ) != nullptr )
 			fprintf( stderr, "[exit] f%u %u %s from %u %s: %d point(s) (%.2f %.2f)%s state %u%s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u,
 				(unsigned)newObj->getID(), newObj->getTemplate()->getName().str(), (unsigned)creationObject->getID(),
 				creationObject->getTemplate()->getName().str(), (int)exitPath.size(), exitPath.front().x, exitPath.front().y,

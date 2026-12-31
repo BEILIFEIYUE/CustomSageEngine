@@ -12,7 +12,7 @@
 #   900: 675); the Allies' miners bring a quarter more ore (250: 312).
 # (E219 12-08, 10'-d PP_RIFT_TELEPORT: R47A-12 / OCP2-11 plan A, E1 + E2) the rift used by its teleport (its own module, the original's
 # button: RA3_SpecialPowerChronoRiftTeleportLvl1), the store only picks (the computer's way, the original's bug B-RIFT1: rift_split).
-# GGC_RA3_PP_RIFT_TELEPORT_OLD=1: the store as before.
+# CSE_RA3_PP_RIFT_TELEPORT_OLD=1: the store as before.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 faction: Allies Soviet
@@ -51,7 +51,7 @@ faction: Allies Soviet
 12: expect protocol PlayerTech_ProductionBonus_Soviet enemy
 # with it
 12: gt fire RA3_AlliedAntiVehicleVehicleTech1TargetPainter e2
-13: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect e2 modified AttributeMod_TargetPainted
+13: ifr4old CSE_RA3_FORBIDDEN_UPG_OLD expect e2 modified AttributeMod_TargetPainted
 13: expect e2 modified AttributeMod_TargetPainted_HighTechnology
 15: expect spellbook canuse RA3_SpecialPowerChronoSwapSelect
 15: expect spellbook canuse RA3_SpecialPowerChronoSwapTeleport
@@ -70,23 +70,23 @@ faction: Allies Soviet
 65: expect s1 distance near start 400 700 < 1
 65: expect s2 distance near start 0 600 < 1
 # the Chronal Rift: out of time after 1 s, a shot does nothing, back 5 s later
-40: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 near start 810 210
-40: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftTeleportLvl1 near start 810 210
+40: ifr4old CSE_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 near start 810 210
+40: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftTeleportLvl1 near start 810 210
 65: expect r1 nostatus MASKED
 75: expect r1 status MASKED
 75: expect r2 status MASKED
 # (rules 4, E146 12-04, the chrono package: r45 2.2 / R45A-1, E1 + E2) out of time PARALYZED (the original's 7CAA70), not HELD
-75: ifr4old GGC_RA3_PP_CHRONOTIME_OLD expect r1 disabled HELD
-75: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect r1 disabled PARALYZED
+75: ifr4old CSE_RA3_PP_CHRONOTIME_OLD expect r1 disabled HELD
+75: ifr4new CSE_RA3_PP_CHRONOTIME_OLD expect r1 disabled PARALYZED
 80: gt fire RA3_AlliedAntiVehicleVehicleTech1Cannon r1
 85: expect r1 health = 550
 215: expect r1 status MASKED
 225: expect r1 nostatus MASKED
 225: expect r2 nostatus MASKED
 # (rules 4, E146 12-04) back PARALYZED trunc(15 x FadeInTime 1 s) = 15 logic frames (7CABF0): enabled from logic frame 125
-225: ifr4old GGC_RA3_PP_CHRONOTIME_OLD expect r1 enabled
-225: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect r1 disabled PARALYZED
-255: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect r1 enabled
+225: ifr4old CSE_RA3_PP_CHRONOTIME_OLD expect r1 enabled
+225: ifr4new CSE_RA3_PP_CHRONOTIME_OLD expect r1 disabled PARALYZED
+255: ifr4new CSE_RA3_PP_CHRONOTIME_OLD expect r1 enabled
 225: expect r1 distance near start 800 200 < 1
 # the Soviets' production protocol: a quarter cheaper
 200: spawn wf enemy SovietWarFactory near start 1200 -400 facing 180
@@ -102,4 +102,4 @@ faction: Allies Soviet
 1110: quit
 # (XSD fixes package 1, M-14) under rules 4 High Technology forbids the plain painter's modifier (Weapon.xml
 # AlliedAntiVehicleVehicleTech1TargetPainter: its AttributeModifierNugget's ForbiddenUpgrade Upgrade_AlliedHighTechnology)
-13: ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect e2 unmodified AttributeMod_TargetPainted
+13: ifr4new CSE_RA3_FORBIDDEN_UPG_OLD expect e2 unmodified AttributeMod_TargetPainted

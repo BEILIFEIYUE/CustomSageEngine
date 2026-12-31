@@ -73,8 +73,8 @@ void RA3UnitVisionBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3UnitVisionBehavior::RA3UnitVisionBehavior(Thing *thing, const ModuleData *moduleData)
 	: UpdateModule(thing, moduleData)
 {
-	// (6E65C0, E1) no time set: in the frame it is made in. GGC_RA3_FIRST_UPDATE_OLD=1: the next
-	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_FIRST_UPDATE_OLD")))
+	// (6E65C0, E1) no time set: in the frame it is made in. CSE_RA3_FIRST_UPDATE_OLD=1: the next
+	if (!RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_FIRST_UPDATE_OLD")))
 		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
@@ -83,10 +83,10 @@ RA3UnitVisionBehavior::~RA3UnitVisionBehavior()
 	clearSpied();
 }
 
-/// (72F0C0, 72F000, 71DA30 E1) GGC_RA3_UNITVISION_WATCH_OLD=1: every enemy's objects from the start, as before
+/// (72F0C0, 72F000, 71DA30 E1) CSE_RA3_UNITVISION_WATCH_OLD=1: every enemy's objects from the start, as before
 Bool RA3UnitVisionBehavior::watchOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNITVISION_WATCH_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UNITVISION_WATCH_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
@@ -156,7 +156,7 @@ UpdateSleepTime RA3UnitVisionBehavior::update()
 		return UPDATE_SLEEP(std::max<UnsignedInt>(1, d->m_updateRate));
 	}
 	Player *owner = obs ? obs->getControllingPlayer() : nullptr;
-	const char *infOld = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_HELPER_OLD");
+	const char *infOld = CSE_LOGIC_ENV("CSE_RA3_INFILTRATE_HELPER_OLD");
 	const Bool ra3Inf = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(infOld != nullptr && infOld[0] == '1');
 	if (ra3Inf)
 	{

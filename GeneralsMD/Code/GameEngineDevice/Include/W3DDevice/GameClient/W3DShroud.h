@@ -97,7 +97,7 @@ public:
 	void setBorderShroudLevel(W3DShroudLevel level);	///<color that will appear in unused border terrain.
 	Real	getDrawOriginX()	{return m_drawOriginX;}	///<returns ws origin of first pixel in shroud texture.
 	Real	getDrawOriginY()	{return m_drawOriginY;}	///<returns ws origin of first pixel in shroud texture.
-	/// (OpenCNC, R11.4) the world-space size of a texel of the shroud texture, for its projection: in Red Alert 3 mode a
+	/// (CustomSageEngine, R11.4) the world-space size of a texel of the shroud texture, for its projection: in Red Alert 3 mode a
 	/// cell is drawn with several texels, smoothed (the fog's edge follows the circles of sight, not the cells' steps);
 	/// otherwise a cell's own. The texture's border is one texel
 	Real	getTextureCellWidth() const	{return m_cellWidth / (Real)m_texelsPerCell;}
@@ -119,18 +119,18 @@ protected:
 	Real m_drawOriginY;
 	Bool m_drawFogOfWar;					///<switch to draw alternate fog style instead of solid black
 	Bool m_clearDstTexture;				///<flag indicating we must clear video memory destination texture
-	Bool m_dataChanged;						///<OpenCNC (R7.8 (4)): m_shroudData changed since it was copied into the texture
+	Bool m_dataChanged;						///<CustomSageEngine (R7.8 (4)): m_shroudData changed since it was copied into the texture
 	W3DShroudLevel m_boderShroudLevel;			///<color used to clear the shroud border
 	W3DShroudLevel *m_finalFogData;			///<copy of logical shroud in an easier to access array.
 	W3DShroudLevel *m_currentFogData;		///<copy of intermediate logical shroud while it's interpolated.
 	void interpolateFogLevels(RECT *rect);		///<fade current fog levels to actual logic side levels.
 	void fillBorderShroudData(W3DShroudLevel level, SurfaceClass* pDestSurface);	///<fill the destination texture with a known value
-	// OpenCNC (R11.4): the smoothed texture of Red Alert 3 mode
+	// CustomSageEngine (R11.4): the smoothed texture of Red Alert 3 mode
 	Int m_texelsPerCell;					///< texels a cell is drawn with, each way (1: Zero Hour's texture, a texel a cell)
 	Int m_tilesX, m_tilesY;					///< the cells in tiles of SMOOTH_TILE x SMOOTH_TILE
 	UnsignedByte *m_dirtyTiles;				///< tiles with a cell changed since the texture was written
 	Bool m_allDirty;						///< every cell
 	void markDirty(Int x, Int y);
 	void copySmoothed(SurfaceClass *pDestSurface);	///< the changed tiles' texels into the texture
-	void dumpTexture(SurfaceClass *pDestSurface);	///< GGC_RA3_SHROUD_DUMP
+	void dumpTexture(SurfaceClass *pDestSurface);	///< CSE_RA3_SHROUD_DUMP
 };

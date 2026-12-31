@@ -9,7 +9,7 @@
 # at 43, n4 at 44 (logic 43 ... 46, the busy frames), so it is kept and given back once the busy time is over (47).
 # Test means: the snipe's recharge would refuse the second order ("is not ready", the first run): "charge" makes the
 # power ready just before it (R6.8's, the recharge only; the busy time and the kept order are untouched).
-# Read from [ra3stored] (GGC_RA3_STORED_LOG=1): G (the give-back) and the second trigger ("busy till f + 3" put on at f).
+# Read from [ra3stored] (CSE_RA3_STORED_LOG=1): G (the give-back) and the second trigger ("busy till f + 3" put on at f).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -62,10 +62,10 @@ every 10: report n1 n2 n3 n4 t1 u1
 # STAND-IN scope: the kept power's give-back only, not a first order): n1's kept snipe is given back at logic 47 (G) and
 # unpacks from 48, so it triggers at 78 = G + 1 + UnpackTime (30), busy (IGNORE_AI_COMMAND) from then. The scenario's
 # frame s is logic s + 2, its expectations after that frame's update (p8b 11-21: busy at s 75-78 with the trigger at 77,
-# 76-79 with it at 78): not busy at 75 (logic 77), busy at 76 (logic 78). Before S-A1b (GGC_RA3_REEXEC_DELAY_OLD=1) the
+# 76-79 with it at 78): not busy at 75 (logic 77), busy at 76 (logic 78). Before S-A1b (CSE_RA3_REEXEC_DELAY_OLD=1) the
 # trigger is at 77: line 75 red.
 75: expect n1 nostatus IGNORE_AI_COMMAND
-76: ifr4new GGC_RA3_ABILITY_MACHINE_OLD expect n1 status IGNORE_AI_COMMAND
+76: ifr4new CSE_RA3_ABILITY_MACHINE_OLD expect n1 status IGNORE_AI_COMMAND
 # (162, 12-26) the ability of before has a frame of its own for the turn: with every switch at 1 the trigger is at 79, with this one alone at 78
-77: ifr4old GGC_RA3_ABILITY_MACHINE_OLD expect n1 status IGNORE_AI_COMMAND
+77: ifr4old CSE_RA3_ABILITY_MACHINE_OLD expect n1 status IGNORE_AI_COMMAND
 120: quit

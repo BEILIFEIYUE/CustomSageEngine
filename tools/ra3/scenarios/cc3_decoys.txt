@@ -2,7 +2,7 @@
 # place, CloneStoredObjectsSpecialPowerUpdate, 1.9: 640C22, makes one more of each round another): CLONED, ours, 10 to 100
 # from the place, with next to no health (AttributeModifier_Cloned: 1%), a squad with its members; they take orders. After
 # ClonedObjectLifetime (59 s) they die; the ones they were made after live on. An enemy's there is not copied.
-# GGC_CC3_CLONES_OLD=1: none is made, as before.
+# CSE_CC3_CLONES_OLD=1: none is made, as before.
 timebase: 15
 0: anchor at 1200 1000
 0: reveal
@@ -20,27 +20,27 @@ timebase: 15
 10: o charge CC3_SpecialPowerCloneObjectSpawn
 20: o ability CC3_SpecialPowerCloneObjectSelect at 1200 1010
 40: o ability CC3_SpecialPowerCloneObjectSpawn at 1700 1000
-60: ifr4new GGC_CC3_CLONES_OLD find c CC3_NODScorpionBuggy at 1700 1000
-60: ifr4new GGC_CC3_CLONES_OLD find cs CC3_NODMilitantSquad at 1700 1000
-62: ifr4new GGC_CC3_CLONES_OLD expect c status CLONED
-62: ifr4new GGC_CC3_CLONES_OLD expect cs status CLONED
-62: ifr4new GGC_CC3_CLONES_OLD expect c owner me
-62: ifr4new GGC_CC3_CLONES_OLD expect c distance at 1700 1000 > 9
-62: ifr4new GGC_CC3_CLONES_OLD expect c distance at 1700 1000 < 101
-62: ifr4new GGC_CC3_CLONES_OLD expect c maxhealth < 20
-62: ifr4new GGC_CC3_CLONES_OLD expect cs members = 9
-62: ifr4new GGC_CC3_CLONES_OLD member cm cs 1
-63: ifr4new GGC_CC3_CLONES_OLD expect cm maxhealth < 5
+60: ifr4new CSE_CC3_CLONES_OLD find c CC3_NODScorpionBuggy at 1700 1000
+60: ifr4new CSE_CC3_CLONES_OLD find cs CC3_NODMilitantSquad at 1700 1000
+62: ifr4new CSE_CC3_CLONES_OLD expect c status CLONED
+62: ifr4new CSE_CC3_CLONES_OLD expect cs status CLONED
+62: ifr4new CSE_CC3_CLONES_OLD expect c owner me
+62: ifr4new CSE_CC3_CLONES_OLD expect c distance at 1700 1000 > 9
+62: ifr4new CSE_CC3_CLONES_OLD expect c distance at 1700 1000 < 101
+62: ifr4new CSE_CC3_CLONES_OLD expect c maxhealth < 20
+62: ifr4new CSE_CC3_CLONES_OLD expect cs members = 9
+62: ifr4new CSE_CC3_CLONES_OLD member cm cs 1
+63: ifr4new CSE_CC3_CLONES_OLD expect cm maxhealth < 5
 62: expect b nostatus CLONED
 62: expect b distance at 1200 1000 < 2
 62: expect objects CC3_GDIPredator = 1
 every 60: report b s c cs cm
-70: ifr4new GGC_CC3_CLONES_OLD c move at 1900 1000
-200: ifr4new GGC_CC3_CLONES_OLD expect c distance at 1900 1000 < 40
-915: ifr4new GGC_CC3_CLONES_OLD expect c alive
-940: ifr4new GGC_CC3_CLONES_OLD expect c dead
-940: ifr4new GGC_CC3_CLONES_OLD expect cs gone
-940: ifr4old GGC_CC3_CLONES_OLD expect objects CC3_NODScorpionBuggy = 1
+70: ifr4new CSE_CC3_CLONES_OLD c move at 1900 1000
+200: ifr4new CSE_CC3_CLONES_OLD expect c distance at 1900 1000 < 40
+915: ifr4new CSE_CC3_CLONES_OLD expect c alive
+940: ifr4new CSE_CC3_CLONES_OLD expect c dead
+940: ifr4new CSE_CC3_CLONES_OLD expect cs gone
+940: ifr4old CSE_CC3_CLONES_OLD expect objects CC3_NODScorpionBuggy = 1
 940: expect b alive
 940: expect s alive
 950: quit

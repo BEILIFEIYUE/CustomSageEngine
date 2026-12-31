@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3Movie.h -- OpenCNC (Red Alert 3, R11.3): a movie the interface shows in a box of its own (the unit profile's,
+// RA3Movie.h -- CustomSageEngine (Red Alert 3, R11.3): a movie the interface shows in a box of its own (the unit profile's,
 // igm_UnitIntroDialog's "movieSurfaceMC": a rendering surface the game draws in), not over the whole screen as the
 // in-game movies (InGameUI::playMovie). The video player's Red Alert 3 movies: Data\Movies\<name>.vp6 and their sound.
 // One at a time; its last frame stays shown when it has ended. With it a sound may be played (the unit profile's

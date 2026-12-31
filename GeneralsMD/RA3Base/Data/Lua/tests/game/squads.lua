@@ -1,4 +1,4 @@
--- tests/game/squads.lua -- OpenCNC (multi-game 1.3.4): Command & Conquer 3's infantry squads selected and ordered with
+-- tests/game/squads.lua -- CustomSageEngine (multi-game 1.3.4): Command & Conquer 3's infantry squads selected and ordered with
 -- the mouse as Windows sends it (ui.input.win32, as tests/game/mouse.lua). The scenario
 -- tools/ra3/scenarios/cc3_squadselect.txt (windowed, the frame rate limited) puts two GDI rifle squads (a, b) and a
 -- Predator tank (t) of the local player's side by side; the first member of a walks out of its squad's formation

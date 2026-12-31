@@ -96,7 +96,7 @@ public:
 	NameKeyType nameToKey(const char* name);
 	NameKeyType nameToLowercaseKey(const char *name);
 
-	// given a key, return the name (OpenCNC: from an index, not by a
+	// given a key, return the name (CustomSageEngine: from an index, not by a
 	// linear search through all the sockets).
 	AsciiString keyToName(NameKeyType key);
 
@@ -129,7 +129,7 @@ private:
 	};
 
 	Bucket*				m_sockets[SOCKET_COUNT];			///< Catalog of all Buckets already generated
-	const Bucket	**m_pages[PAGE_COUNT];				///< OpenCNC: the Buckets by their keys; a page stays where it is once it is made
+	const Bucket	**m_pages[PAGE_COUNT];				///< CustomSageEngine: the Buckets by their keys; a page stays where it is once it is made
 	UnsignedInt		m_nextID;											///< Next available ID
 
 };

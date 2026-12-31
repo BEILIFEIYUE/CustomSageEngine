@@ -2,7 +2,7 @@
 # (STRUCTURE_UNPACKING) starts AlliedPowerPlantBuildupFlashes and AlliedPowerPlantBuildupSparksSeed; the seed has no Draw
 # module (<Draw/>), its particles only carry the sparks (PerParticleAttachedSystem AlliedPowerPlantBuildupSparks). We drew
 # the seed's particles as sprites of its texture FXWaterFall: a white mist round the building, like the one on the sea.
-# GGC_RA3_SEEDS_DRAWN=1: as before. Map: -ra3skirmish map_mp_2_feasel1, windowed; pictures lr_* in VK8_DUMP_DIR.
+# CSE_RA3_SEEDS_DRAWN=1: as before. Map: -ra3skirmish map_mp_2_feasel1, windowed; pictures lr_* in VK8_DUMP_DIR.
 0: anchor at 1520 1980
 0: spawn ay me AlliedConstructionYard near start 700 300 facing 270
 0: spawn pp me AlliedPowerPlant near start 500 0 facing 270

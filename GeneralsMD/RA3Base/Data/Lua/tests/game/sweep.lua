@@ -1,4 +1,4 @@
--- tests/game/sweep.lua -- OpenCNC (R11.3 (2)): the player's operations on one unit or building, with the real mouse
+-- tests/game/sweep.lua -- CustomSageEngine (R11.3 (2)): the player's operations on one unit or building, with the real mouse
 -- (ui.input.win32 over the world, the interface's mouse over its buttons, ui.input.key for the keys), as the scenarios
 -- tools/ra3/sweep.py writes set it up (windowed): the unit "u" of the local player and, around it, its own transport
 -- (tr), power plant (pw), the enemy's tank (eu) and barracks (eb), a neutral oil derrick (od), the map's house (hs) and
@@ -7,7 +7,7 @@
 --   actions, by number, that crashed the game before: tools/ra3/sweep.py's job runs it again without them).
 -- Each action is logged before it starts ("[sweep] begin <action>") and when it is done ("[sweep] end <action> ..."):
 -- whether the unit changed (where it is, its stance, health, passengers, weapon, powers), and the pictures taken
--- (game.snapshot: VK8_DUMP_DIR). The commands the game got are its GGC_MSG_LOG lines, the gaps its [ra3gap] lines:
+-- (game.snapshot: VK8_DUMP_DIR). The commands the game got are its CSE_MSG_LOG lines, the gaps its [ra3gap] lines:
 -- tools/ra3/sweep.py report pairs them with the actions.
 --   a unit: selected (a left click), a right click on the ground, the water, its transport, its power plant, the house,
 --   the oil derrick, the ore, the enemy's tank and barracks (each then stopped: S), each order button of its panel that

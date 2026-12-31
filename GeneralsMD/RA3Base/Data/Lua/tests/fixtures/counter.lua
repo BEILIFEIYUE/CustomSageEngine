@@ -1,4 +1,4 @@
--- tests/fixtures/counter.lua -- OpenCNC (R7.1, the self-tests): a module that counts how often it was loaded.
+-- tests/fixtures/counter.lua -- CustomSageEngine (R7.1, the self-tests): a module that counts how often it was loaded.
 
 counter_loads = (counter_loads or 0) + 1
 

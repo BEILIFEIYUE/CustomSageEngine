@@ -1,7 +1,7 @@
 # The radar through a power outage (XSD fixes package 1, M-02; rules 4). Red Alert 3's three factions' PlayerTemplate has
 # PowerOutageTurnsOffRadar="false" (the SDK's System/PlayerTemplates.xml 102 / 161 / 220; the XSD's default is true): a
 # player who uses more power than he makes keeps his radar. Under rules 4 (the importer's RA3PowerOutageKeepsRadar,
-# Player::onPowerBrownOutChange) so; before (rules 2 / 3, and GGC_RA3_OUTAGE_RADAR_OLD=1) the outage turned it off until
+# Player::onPowerBrownOutChange) so; before (rules 2 / 3, and CSE_RA3_OUTAGE_RADAR_OLD=1) the outage turned it off until
 # there was enough again. The power as power.txt: a sentry gun (25) and two Tesla coils (75 each) take more than the start
 # makes; a power plant (100) gives enough; the plant destroyed: too little again.
 # "ifr4new <switch> <command>": only under rules 4 with the switch not 1; "ifr4old <switch> <command>": the other runs
@@ -19,19 +19,19 @@
 100: spawn c2 me SovietBaseDefenseAdvanced near start -500 750 facing 0
 101: expect power low
 101: expect sg disabled UNDERPOWERED
-101: ifr4new GGC_RA3_OUTAGE_RADAR_OLD expect radar
-101: ifr4old GGC_RA3_OUTAGE_RADAR_OLD expect noradar
+101: ifr4new CSE_RA3_OUTAGE_RADAR_OLD expect radar
+101: ifr4old CSE_RA3_OUTAGE_RADAR_OLD expect noradar
 # a power plant: enough, the radar on either way
 # (E169 12-06, pwr47) under rules 4 the start's yard makes 50 (the original's): with the plant 150 < 175, still too little; the radar on
 200: spawn pp me SovietPowerPlant near start -250 600 facing 270
-201: ifr4old GGC_RA3_START_YARD_POWER_OLD expect power enough
-201: ifr4new GGC_RA3_START_YARD_POWER_OLD expect power low
+201: ifr4old CSE_RA3_START_YARD_POWER_OLD expect power enough
+201: ifr4new CSE_RA3_START_YARD_POWER_OLD expect power low
 201: expect radar
 # the plant destroyed: too little again
 300: pp kill
 330: expect power low
-330: ifr4new GGC_RA3_OUTAGE_RADAR_OLD expect radar
-330: ifr4old GGC_RA3_OUTAGE_RADAR_OLD expect noradar
+330: ifr4new CSE_RA3_OUTAGE_RADAR_OLD expect radar
+330: ifr4old CSE_RA3_OUTAGE_RADAR_OLD expect noradar
 # (the enemy's power was never touched: his radar on)
 330: expect radar enemy
 340: quit

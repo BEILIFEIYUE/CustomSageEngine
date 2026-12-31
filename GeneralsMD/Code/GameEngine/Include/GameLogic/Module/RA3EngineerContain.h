@@ -67,7 +67,7 @@ private:
 	void tellOfCapture( const Player *now, const Player *was );
 	static Bool atOnceOn();
 
-	// as before GGC_RA3_ENGINEER_OLD
+	// as before CSE_RA3_ENGINEER_OLD
 	Bool isValidContainerForOld( const Object *obj, Bool checkCapacity ) const;
 	void updateOld();
 };

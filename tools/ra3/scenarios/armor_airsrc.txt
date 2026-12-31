@@ -1,4 +1,4 @@
-# armor_airsrc (rules 4, the armor package, E95 11-30; GGC_RA3_ARMOR_AIRSRC_OLD; claude_docs/armorpkg_1130.md): AR-1. As the
+# armor_airsrc (rules 4, the armor package, E95 11-30; CSE_RA3_ARMOR_AIRSRC_OLD; claude_docs/armorpkg_1130.md): AR-1. As the
 # original (75BF70 / 6DCC10, E1 + E2): a hit whose source is in the air (its status AIRBORNE_TARGET) gets no side / rear
 # scalar, as from the front.
 #   t1..t4: enemy Hammers (550; their armor 110 % from behind, 105 % from a side) facing east; each takes a hit of 60 CANNON
@@ -35,9 +35,9 @@ timebase: 15
 60: t4 damage 60 CANNON by f
 61: report t1 t2 t3 t4 g a h f
 61: expect t1 health = 484
-61: ifr4new GGC_RA3_ARMOR_AIRSRC_OLD expect t2 health = 490
-61: ifr4old GGC_RA3_ARMOR_AIRSRC_OLD expect t2 health = 484
-61: ifr4new GGC_RA3_ARMOR_AIRSRC_OLD expect t3 health = 490
-61: ifr4old GGC_RA3_ARMOR_AIRSRC_OLD expect t3 health = 484
+61: ifr4new CSE_RA3_ARMOR_AIRSRC_OLD expect t2 health = 490
+61: ifr4old CSE_RA3_ARMOR_AIRSRC_OLD expect t2 health = 484
+61: ifr4new CSE_RA3_ARMOR_AIRSRC_OLD expect t3 health = 490
+61: ifr4old CSE_RA3_ARMOR_AIRSRC_OLD expect t3 health = 484
 61: expect t4 health = 490
 62: quit

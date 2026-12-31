@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Tutorial.cpp -- OpenCNC (Red Alert 3, Tutorial Module): see RA3Tutorial.h.
+// RA3Tutorial.cpp -- CustomSageEngine (Red Alert 3, Tutorial Module): see RA3Tutorial.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/SageTextCase.h"
@@ -189,7 +189,7 @@ bool scriptOpParityOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return false;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_OP_PARITY_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SCRIPT_OP_PARITY_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
@@ -558,10 +558,10 @@ static void updateCaption()
 static const unsigned SUBTITLE_FADE_MS = 233;
 static const unsigned SUBTITLE_FADE_FRAMES = 4;
 
-/// GGC_RA3_SUBTITLE_BOX_OLD=1: the subtitles' box as before
+/// CSE_RA3_SUBTITLE_BOX_OLD=1: the subtitles' box as before
 static bool subtitlesAsOriginal()
 {
-	static const char *old = getenv("GGC_RA3_SUBTITLE_BOX_OLD");
+	static const char *old = getenv("CSE_RA3_SUBTITLE_BOX_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -1749,7 +1749,7 @@ void setLetterbox(bool on, bool withRadar)
 		g_state.uiHidden = false;		// (0xAB54B0, E1) the panel comes back, whatever hid it
 	if (on && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 	{
-		const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+		const char *uiOld = CSE_LOGIC_ENV("CSE_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 		if (!(uiOld != nullptr && uiOld[0] == '1'))
 			TheLookAtTranslator->stopScrolling();
 	}
@@ -1785,7 +1785,7 @@ void setInputDisabled(bool disabled)
 	g_state.inputDisabled = disabled;
 	if (disabled && TheLookAtTranslator && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 	{
-		const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+		const char *uiOld = CSE_LOGIC_ENV("CSE_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 		if (!(uiOld != nullptr && uiOld[0] == '1'))
 			TheLookAtTranslator->stopScrolling();
 	}

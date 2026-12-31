@@ -1,4 +1,4 @@
--- tests/game/dogwater.lua -- OpenCNC (R10.14): the attack dog into the water and back (the user's issue 17), as the
+-- tests/game/dogwater.lua -- CustomSageEngine (R10.14): the attack dog into the water and back (the user's issue 17), as the
 -- scenario tools/ra3/scenarios/dogwater.txt sets it up: at frame 20 it is sent to the water nearest it (a place with
 -- water all around it), at frame 700 back to where it stood. The scenario checks OVER_WATER on the way.
 

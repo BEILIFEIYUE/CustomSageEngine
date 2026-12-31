@@ -42,21 +42,21 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include <cmath>
-#include <cstdio>	// OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW) its [drawenter] log
+#include <cstdio>	// CustomSageEngine (rules 4, E203 12-07, 8c BOMBARD_DRAW) its [drawenter] log
 #include <set>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
-#include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the curve's switch
+#include "Common/GlobalData.h"	// CustomSageEngine (rules 4, E146 12-04) the curve's switch
 #include "GameLogic/RA3Pathfinder.h"
-#include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
-#include "Common/StateMachine.h"	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
+#include "GameLogic/RA3ShapeTest.h"	// CustomSageEngine (rules 4, E212 12-08, 9-5) the chooser's SPHERE
+#include "Common/StateMachine.h"	// CustomSageEngine (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
 #include "Common/ThingFactory.h"	// (E224) the arm objects
 #include "GameLogic/RA3Locomotor.h"	// (E224) the pull's speed factor
 #include "GameLogic/RA3Mover.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include <algorithm>	// (E224) the waiting list's sort
-#include "Common/Player.h"	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
-#include "Common/GameState.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
+#include "Common/Player.h"	// CustomSageEngine (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
+#include "Common/GameState.h"	// CustomSageEngine (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
 #include "GameLogic/Module/RA3AttachUpdate.h"	// (E257, SUCK_DESTROY) what is attached to a lifted object goes with it
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
@@ -114,11 +114,11 @@ void RA3StrafeAreaUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "ChooserFilter", parseFilter, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_chooserFilter) },
 		{ "RandomPositionOnOverflow", INI::parseBool, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_randomPositionOnOverflow) },
 		{ "RA3FleeStraightAhead", INI::parseBool, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3FleeStraightAhead) },	// (rules 4, E133 12-01)
-		// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE) MinRadius, DivingFloor, TargetJitterOffset (the importer's)
+		// CustomSageEngine (rules 4, E212 12-08, 9-5 STRAFE_DIVE) MinRadius, DivingFloor, TargetJitterOffset (the importer's)
 		{ "RA3MinRadius", INI::parseReal, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3MinRadius) },
 		{ "RA3DivingFloor", INI::parseReal, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3DivingFloor) },
 		{ "RA3JitterOffset", INI::parseReal, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3JitterOffset) },
-		// OpenCNC (rules 4, E236 12-12, L5 9-5 STRAFE_NOIDLE) Options' CANNOT_IDLE (the importer's)
+		// CustomSageEngine (rules 4, E236 12-12, L5 9-5 STRAFE_NOIDLE) Options' CANNOT_IDLE (the importer's)
 		{ "RA3CannotIdle", INI::parseBool, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3CannotIdle) },
 		{ "RA3ShotsPerFrame", INI::parseInt, nullptr, offsetof(RA3StrafeAreaUpdateModuleData, m_ra3ShotsPerFrame) },
 		{ nullptr, nullptr, nullptr, 0 }
@@ -144,7 +144,7 @@ RA3StrafeAreaUpdate::RA3StrafeAreaUpdate( Thing *thing, const ModuleData *module
 }
 
 /// (724BB4: from the next frame on; 6F6757: with nothing to do it looks again in the next, E2) so its place among the updates is its module's, which says
-/// which of two planes asks first in the same frame. GGC_RA3_FIRST_WAKE_OLD=1: it sleeps till it is sent, then comes last
+/// which of two planes asks first in the same frame. CSE_RA3_FIRST_WAKE_OLD=1: it sleeps till it is sent, then comes last
 Bool RA3StrafeAreaUpdate::waitsAwake()
 {
 	return ownFlight() && RA3ObjectExtension::looksWhenMade();
@@ -164,7 +164,7 @@ RA3StrafeAreaUpdate *RA3StrafeAreaUpdate::of(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E133 12-01, BTN-2's logic half: r44_result_A-cont 8.4) see RA3PlayerPowers.h: 85BC70 as read (E2): b
+/** CustomSageEngine (rules 4, E133 12-01, BTN-2's logic half: r44_result_A-cont 8.4) see RA3PlayerPowers.h: 85BC70 as read (E2): b
 	strictly inside; d = b - a; |dx| >= 1e-4 and |dy| > 1e-4: r = dx / dy, q = dy / dx, dy > 0 the top (x = (hi.y - b.y) r + b.x
 	within [lo.x, hi.x]), dx > 0 the right, dy < 0 the bottom, dx < 0 the left, none: FALSE; |dy| <= 1e-4: |dx| > 1e-4 -> (dx <= 0 ?
 	lo.x : hi.x, a.y), else FALSE; |dx| < 1e-4: |dy| >= 1e-4 -> (a.x, dy <= 0 ? lo.y : hi.y), else FALSE */
@@ -229,60 +229,60 @@ Bool RA3StrafeAreaUpdate::s_ra3PathLineMade = FALSE;	// (rules 4, E133 12-01)
 //-------------------------------------------------------------------------------------------------
 Bool RA3StrafeAreaUpdate::ra3DiveOn()
 {
-	// OpenCNC (rules 4, E212 12-08, the 12-07 order's 9-5: R48B-4 fsq48 4-6, E1)
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_DIVE_OLD");
+	// CustomSageEngine (rules 4, E212 12-08, the 12-07 order's 9-5: R48B-4 fsq48 4-6, E1)
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_STRAFE_DIVE_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3StrafeAreaUpdate::ra3ChooserOn()
 {
-	// OpenCNC (rules 4, E212 12-08, the 12-07 order's 9-5: R48B-4 fsq48 3, E1)
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_CHOOSER_OLD");
+	// CustomSageEngine (rules 4, E212 12-08, the 12-07 order's 9-5: R48B-4 fsq48 3, E1)
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_STRAFE_CHOOSER_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3StrafeAreaUpdate::ra3SquadOn()
 {
-	// OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 STRAFE_SQUAD: R51-74 = R51TE-1..-3, E3)
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_SQUAD_OLD");
+	// CustomSageEngine (rules 4, E259 12-14, the fourth cycle's no. 9 STRAFE_SQUAD: R51-74 = R51TE-1..-3, E3)
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_STRAFE_SQUAD_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (rules 4, E270 12-16, the fifth cycle's no. 6: R52-26 = R52B-2 / -3 / -4) see the header; each under STRAFE_SQUAD's new way
+// CustomSageEngine (rules 4, E270 12-16, the fifth cycle's no. 6: R52-26 = R52B-2 / -3 / -4) see the header; each under STRAFE_SQUAD's new way
 Bool RA3StrafeAreaUpdate::s_ra3SecondaryMade = FALSE;
 
 Bool RA3StrafeAreaUpdate::ra3SquadWorldOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_INTER_WORLD_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_STRAFE_INTER_WORLD_OLD");
 	return ra3SquadOn() && !(v != nullptr && v[0] == '1');
 }
 
 Bool RA3StrafeAreaUpdate::ra3SquadClaimOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_STRAFE_CLAIM_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_STRAFE_CLAIM_OLD");
 	return ra3SquadOn() && !(v != nullptr && v[0] == '1');
 }
 
 namespace
 {
-/// OpenCNC (rules 4, E212 12-08, 9-5) GGC_RA3_STRAFE_LOG=1: [ra3strafe] (prints only; diag/e212/tools/chkstrafe.py)
+/// CustomSageEngine (rules 4, E212 12-08, 9-5) CSE_RA3_STRAFE_LOG=1: [ra3strafe] (prints only; diag/e212/tools/chkstrafe.py)
 Bool ra3StrafeLog()
 {
-	static const Bool on = getenv("GGC_RA3_STRAFE_LOG") && getenv("GGC_RA3_STRAFE_LOG")[0] == '1';
+	static const Bool on = getenv("CSE_RA3_STRAFE_LOG") && getenv("CSE_RA3_STRAFE_LOG")[0] == '1';
 	return on;
 }
 
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E236 12-12, the third cycle's L5 9-5 STRAFE_NOIDLE: R50-18 = R50D-36; 721AD0 = the AI's command 5 "stop" (its vt+140):
+/** CustomSageEngine (rules 4, E236 12-12, the third cycle's L5 9-5 STRAFE_NOIDLE: R50-18 = R50D-36; 721AD0 = the AI's command 5 "stop" (its vt+140):
 	* 721B15 finds the module by the name "StrafeAreaUpdate" (6DD950), 721B3A `mov ecx,[eax+34h]; shr ecx,3; not cl; test cl,1`: with
 	* Options bit 3 CANNOT_IDLE it returns at once, no idle, no command bits cleared; the bit's only reader (a scan of the .text), E2) the
 	* Final Squadron's planes (JapanFinalSquadronAircraft: CANNOT_IDLE, selectable) fly on when told to stop. A Red Alert 3 game of rules 4,
-	* GGC_RA3_STRAFE_NOIDLE_OLD not 1. (E260 12-14, the 51st round's: R51-59 = R51E-95, every stop (command 5: 54B0A0's 57 callers, the
+	* CSE_RA3_STRAFE_NOIDLE_OLD not 1. (E260 12-14, the 51st round's: R51-59 = R51E-95, every stop (command 5: 54B0A0's 57 callers, the
 	* scripts' 590E11 and the dash's 7C8B60 among them, and 7AF220) goes through 787500 -> the AI's vt+140 = 721AD0, E2 + E1: our one gate at
 	* AICMD_IDLE (AIUpdate.cpp) takes every source, made final) */
 //-------------------------------------------------------------------------------------------------
@@ -290,7 +290,7 @@ Bool RA3StrafeAreaUpdate::ra3IgnoresIdle(const Object *obj)
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRAFE_NOIDLE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_STRAFE_NOIDLE_OLD");
 	if (old != nullptr && old[0] == '1')
 		return FALSE;
 	const RA3StrafeAreaUpdate *u = of(obj);
@@ -304,10 +304,10 @@ Bool RA3StrafeAreaUpdate::ra3IgnoresIdle(const Object *obj)
 #include "RA3StrafeAreaUpdateOld.inl"
 
 //-------------------------------------------------------------------------------------------------
-/// 1.12's way: GGC_RA3_STRAFE_FLIGHT_OLD=1: the bodies of RA3StrafeAreaUpdateOld.inl
+/// 1.12's way: CSE_RA3_STRAFE_FLIGHT_OLD=1: the bodies of RA3StrafeAreaUpdateOld.inl
 Bool RA3StrafeAreaUpdate::ownFlight()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_STRAFE_FLIGHT_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_STRAFE_FLIGHT_OLD" );
 	return TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -473,10 +473,10 @@ void RA3StrafeAreaUpdate::strafes()
 				m_shotAt.y += GameLogicRandomValueReal( 0.0f, jitter ) - jitter * 0.5f;
 			}
 			Real water = 0.0f;
-			// (799CC0, E1) the water's top, else the ground or the deck of the bridge it is on. GGC_RA3_CURVE_DECK_OLD=1: a bridge does not count
+			// (799CC0, E1) the water's top, else the ground or the deck of the bridge it is on. CSE_RA3_CURVE_DECK_OLD=1: a bridge does not count
 			if( TheTerrainLogic->isUnderwater( m_shotAt.x, m_shotAt.y, &water ) )
 				m_shotAt.z = water;
-			else if( RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_CURVE_DECK_OLD") ) )
+			else if( RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_CURVE_DECK_OLD") ) )
 				m_shotAt.z = TheTerrainLogic->getLayerHeight( m_shotAt.x, m_shotAt.y, TheTerrainLogic->getHighestLayerForDestination( &m_shotAt, TRUE ) );
 			else
 				m_shotAt.z = groundUnder( m_shotAt );
@@ -551,8 +551,8 @@ void RA3StrafeAreaUpdate::fliesInto()
 	{
 		m_into = INVALID_ID;
 		m_flight = COMING;
-		// (758F55 -> 4D44E0(it, 197), E2) it keeps clear of tall buildings again. GGC_RA3_STRAFE_TALL_OLD=1: it does not
-		if( RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_STRAFE_TALL_OLD") ) )
+		// (758F55 -> 4D44E0(it, 197), E2) it keeps clear of tall buildings again. CSE_RA3_STRAFE_TALL_OLD=1: it does not
+		if( RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_STRAFE_TALL_OLD") ) )
 			RA3WeaponStatuses::set( getObject(), "DO_NOT_AVOID_TALLBUILDING", FALSE );
 	}
 	else if( flatDistance( *building->getPosition(), *getObject()->getPosition() ) <= ( building->getGeometryInfo().getBoundingCircleRadius() + 40.0f ) * 0.98f )
@@ -586,7 +586,7 @@ void RA3StrafeAreaUpdate::leaves()
 
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER: R48B-4 3; 799BD0 / 78A630, E1) its target at its Preattack frame: with
+/** CustomSageEngine (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER: R48B-4 3; 799BD0 / 78A630, E1) its target at its Preattack frame: with
 	* UseTargetChooser (Options bit 1) the first object within 1.0 of the place (+120: m_center; CIRCLE: its bounding circle in XY), not
 	* itself, that has a chooser (RA3StrafeChooser) that gives one: that one's place now (`victim` it) or a point; none gives: `at`
 	* unchanged. Without the option: `at` unchanged. (The query's order would tell between two choosers within 1.0 of the place: a strike has one) */
@@ -605,8 +605,8 @@ void RA3StrafeAreaUpdate::ra3SeedChoice(Coord3D &at, Object *&victim)
 	MemoryPoolObjectHolder hold(iter);
 	for (Object *o = iter->first(); o; o = iter->next())
 	{
-		// (BE8FCC, E1) nor a dead one. GGC_RA3_STRAFE_SEED_OLD=1: a dead one too
-		if (o == obj || (o->isEffectivelyDead() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STRAFE_SEED_OLD"))))
+		// (BE8FCC, E1) nor a dead one. CSE_RA3_STRAFE_SEED_OLD=1: a dead one too
+		if (o == obj || (o->isEffectivelyDead() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_STRAFE_SEED_OLD"))))
 			continue;
 		const Real dx = o->getPosition()->x - m_center.x, dy = o->getPosition()->y - m_center.y;
 		const Real reach = 1.0f + o->getGeometryInfo().getBoundingCircleRadius();

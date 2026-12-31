@@ -33,7 +33,7 @@
 
 Bool CC3MultiplayerColor::isActive(const SageAssetManager *mgr)
 {
-	static const bool old = getenv("GGC_CC3_RENDER_PARITY_OLD") && getenv("GGC_CC3_RENDER_PARITY_OLD")[0] == '1';
+	static const bool old = getenv("CSE_CC3_RENDER_PARITY_OLD") && getenv("CSE_CC3_RENDER_PARITY_OLD")[0] == '1';
 	return mgr != nullptr && Sage::structuredGame(mgr->game()) && !old;
 }
 

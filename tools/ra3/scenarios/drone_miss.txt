@@ -9,16 +9,16 @@
 #  d (both new): some of cv's missiles miss t1 (the [contactend] lines: how far the old way would have moved each); t2 as before.
 #  (e247ak1) d: the first drone's five at t1 went off 49 / 49 / 25 / 2.7 / 44 from where the old way put them: two hit (550 -> 250 by t
 #  120), t1 lives the run; b alike (56 / 56 / 31 / 5.4 / 51 off, two hit); o / c: all five hit, gone by t 120 (e246dg2's).
-#  GGC_RA3_CONTACT_END_OLD=1 (o and c): every missile at t1 hits, as before. GGC_RA3_BEZIER_ADJUST_OLD=1 alone (b): the end followed
+#  CSE_RA3_CONTACT_END_OLD=1 (o and c): every missile at t1 hits, as before. CSE_RA3_BEZIER_ADJUST_OLD=1 alone (b): the end followed
 #  0.33 a frame and gone off there: more misses than d.
-# GGC_RA3_BEZIER_ADJUST_LOG=1: [bezieradjust] (a frame the new cap lets the end go further than the old one), [contactend].
-# GGC_RA3_EFFECTS=2: [ra3projectile] why and where each went off.
+# CSE_RA3_BEZIER_ADJUST_LOG=1: [bezieradjust] (a frame the new cap lets the end go further than the old one), [contactend].
+# CSE_RA3_EFFECTS=2: [ra3projectile] why and where each went off.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start: x 270..420, y 1830..2580; the shore
 # east); without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
 faction: Allies Soviet
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips
 0: spawn cv me AlliedAntiStructureShip at 360 1950 facing 0
 0: spawn cw me AlliedAntiStructureShip at 360 2500 facing 0
 0: spawn t1 enemy SovietAntiVehicleVehicleTech1 at 1080 1950 facing 90
@@ -39,15 +39,15 @@ faction: Allies Soviet
 445: t1 move at 1080 1700
 every 30: report t1 t2
 # the first drone's five missiles at each (they go off at logic 85..119); t2's run into the ground 7 off it: hit both ways
-100: ifr4new GGC_RA3_BEZIER_ADJUST_OLD ifr4new GGC_RA3_CONTACT_END_OLD expect t1 health = 550
-100: ifr4old GGC_RA3_BEZIER_ADJUST_OLD ifr4new GGC_RA3_CONTACT_END_OLD expect t1 health = 550
-100: ifr4old GGC_RA3_CONTACT_END_OLD expect t1 health = 250
+100: ifr4new CSE_RA3_BEZIER_ADJUST_OLD ifr4new CSE_RA3_CONTACT_END_OLD expect t1 health = 550
+100: ifr4old CSE_RA3_BEZIER_ADJUST_OLD ifr4new CSE_RA3_CONTACT_END_OLD expect t1 health = 550
+100: ifr4old CSE_RA3_CONTACT_END_OLD expect t1 health = 250
 100: expect t2 health = 100
 # (6F9FC0, E1) DamageTaperOff 0: past the tank's edge the 150 give way over the 15; nobody is hit directly at a curve's end: 250, or
 # more with one of the two a little off (268.5: 1.85 off)
-130: ifr4new GGC_RA3_BEZIER_ADJUST_OLD ifr4new GGC_RA3_CONTACT_END_OLD expect t1 health > 249.9
-130: ifr4new GGC_RA3_BEZIER_ADJUST_OLD ifr4new GGC_RA3_CONTACT_END_OLD expect t1 health < 300
-130: ifr4old GGC_RA3_BEZIER_ADJUST_OLD ifr4new GGC_RA3_CONTACT_END_OLD expect t1 health = 250
-130: ifr4old GGC_RA3_CONTACT_END_OLD expect t1 dead   # (e246dg2: 5 of 5 hit, gone by t 120)
+130: ifr4new CSE_RA3_BEZIER_ADJUST_OLD ifr4new CSE_RA3_CONTACT_END_OLD expect t1 health > 249.9
+130: ifr4new CSE_RA3_BEZIER_ADJUST_OLD ifr4new CSE_RA3_CONTACT_END_OLD expect t1 health < 300
+130: ifr4old CSE_RA3_BEZIER_ADJUST_OLD ifr4new CSE_RA3_CONTACT_END_OLD expect t1 health = 250
+130: ifr4old CSE_RA3_CONTACT_END_OLD expect t1 dead   # (e246dg2: 5 of 5 hit, gone by t 120)
 130: expect t2 dead
 500: quit

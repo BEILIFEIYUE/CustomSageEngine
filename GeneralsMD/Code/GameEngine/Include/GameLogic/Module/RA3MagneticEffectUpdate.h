@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3MagneticEffectUpdate.h -- OpenCNC (Red Alert 3, R5.10): Red Alert 3's MagneticEffectUpdate (the Assault destroyer's
+// RA3MagneticEffectUpdate.h -- CustomSageEngine (Red Alert 3, R5.10): Red Alert 3's MagneticEffectUpdate (the Assault destroyer's
 // black hole armor). While the object has all of RequiredStatus (its toggle's GENERIC_TOGGLE_STATE), every few frames
 // the ones within Radius that Filter takes are drawn to it: a projectile turns to it (DumbProjectileBehavior), a unit
 // that can attack it is made to (its AI); they get VictimStatus (Red Alert 3's MAGNETIZED) while within Radius.
@@ -37,7 +37,7 @@
 #include "GameLogic/WeaponEffect.h"
 
 #include <vector>
-#include <map>	// OpenCNC (rules 4, E178 12-06) the protected ones
+#include <map>	// CustomSageEngine (rules 4, E178 12-06) the protected ones
 
 class DamageInfo;
 class RA3ProjectileUpdate;
@@ -51,7 +51,7 @@ public:
 	std::vector<AsciiString> m_requiredStatus;
 	WeaponObjectFilter m_filter;
 	AsciiString m_victimStatus;
-	// OpenCNC (rules 4, E178 12-06, NBM-11: the data's +28 MinimumPullVelocity / +24 MaximumPullVelocity, 723A10; the importer's
+	// CustomSageEngine (rules 4, E178 12-06, NBM-11: the data's +28 MinimumPullVelocity / +24 MaximumPullVelocity, 723A10; the importer's
 	// ra3MagneticEffectLines: a Red Alert 3 logic frame's distances)
 	Real m_ra3MinPull = 4.0f;	///< RA3MinPull
 	Real m_ra3MaxPull = 20.0f;	///< RA3MaxPull
@@ -74,13 +74,13 @@ public:
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
 
-	/// OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) rules 4 and GGC_RA3_MAGNET_PULL_OLD not 1 (NBM-11 / MCB1-5 / WPN-19)
+	/// CustomSageEngine (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md) rules 4 and CSE_RA3_MAGNET_PULL_OLD not 1 (NBM-11 / MCB1-5 / WPN-19)
 	static Bool isOnAt(const Object *obj);	///< (747D80) it has a black hole armor and that is on
 	static void ra3NoteDisabled(Object *obj, DisabledType type);	///< (7570F0) obj is disabled by that from now on
 	static Bool ra3PullOn();
 	/// (NBM-11 / SHD-18, E178 12-07: round 48 mag48, 73D490's mask 0x26 = USER_PARALYZED / EMP / UNMANNED, E2) the update runs while the
 	/// owner is disabled by these alone (the frame skipped by any other: HELD, UNDERPOWERED ... a pulled shot then hangs where it is, the
-	/// original's way, r48_result_A-cont 7-3). USER_PARALYZED is RA3ObjectExtension::userParalyzed()'s slot; GGC_RA3_PARALYZED_SPLIT_OLD=1: one slot
+	/// original's way, r48_result_A-cont 7-3). USER_PARALYZED is RA3ObjectExtension::userParalyzed()'s slot; CSE_RA3_PARALYZED_SPLIT_OLD=1: one slot
 	/// for it and PARALYZED (4). When ra3PullOn; else none, as before
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 	/// 770CC0 (E1): a damage to one it protects, by an attacker not MELEE, whose weapon's target it turns on itself (757060): not done
@@ -97,10 +97,10 @@ public:
 	/// with ra3StickyOn: the owner of the armor its mark names while that object is there (dead or alive), the armor on or off (the mark held
 	/// till its weapon's next Ready entry: ra3StickyReadyCheck)
 	static Object *ra3TurnedTo(const Object *unit);
-	/// OpenCNC (rules 4, E242 12-13, L8 MAGNET_STICKY) ra3PullOn and GGC_RA3_MAGNET_STICKY_OLD not 1
+	/// CustomSageEngine (rules 4, E242 12-13, L8 MAGNET_STICKY) ra3PullOn and CSE_RA3_MAGNET_STICKY_OLD not 1
 	static Bool ra3StickyOn();
 	/// (E242, MAGNET_STICKY: 75A460, R50-33 (d), E2) at a shot of unit's current weapon at target (Object::fireCurrentWeapon, before
-	/// ra3TurnedTo): its mark let go when the weapon has entered its Ready since the mark (GGC_RA3_MAGNET_READY_OLD=1: found at the shot) and the unit is not
+	/// ra3TurnedTo): its mark let go when the weapon has entered its Ready since the mark (CSE_RA3_MAGNET_READY_OLD=1: found at the shot) and the unit is not
 	/// MAGNETIZED and target not IN_SHIELD_SPHERE. Nothing without ra3StickyOn
 	static void ra3StickyReadyCheck(Object *unit, const Object *target);
 	/// (75A460) a weapon of unit's is Ready at this update of its set: RA3WeaponSet::ra3RunWeapons, when ra3AskedWhenReady
@@ -109,7 +109,7 @@ public:
 
 private:
 	void release(Bool all);
-	// OpenCNC (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md)
+	// CustomSageEngine (rules 4, E178 12-06: claude_docs/pkg_shield_1206.md)
 	UpdateSleepTime ra3Update();	///< 7B9C60
 	Bool ra3Retarget(Object *unit);	///< 757060
 	void ra3Release(Object *o);		///< 7AB430

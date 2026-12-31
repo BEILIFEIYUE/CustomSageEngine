@@ -68690,7 +68690,7 @@ static const Technique Decal_techniques[] = {
 };
 static const Effect Decal_effect = {"Decal", 265, 264, Decal_defaults, 15, Decal_params, 2, Decal_samplers, 3, Decal_techniques, 2, Decal_shaders};
 
-static const uint32_t OpenCNCUnderwater_spv0[385] = {
+static const uint32_t CustomSageEngineUnderwater_spv0[385] = {
 	0x07230203, 0x00010000, 0x000e0000, 0x0000003b, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
 	0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
 	0x000a000f, 0x00000000, 0x00000002, 0x69616d5f, 0x0000006e, 0x00000003, 0x00000004, 0x00000005,
@@ -68741,8 +68741,8 @@ static const uint32_t OpenCNCUnderwater_spv0[385] = {
 	0x0000003a, 0x0003003e, 0x00000006, 0x00000035, 0x0003003e, 0x00000007, 0x00000037, 0x000100fd,
 	0x00010038,
 };
-static const VertexInput OpenCNCUnderwater_in0[] = {{"POSITION0", 0}, {"NORMAL0", 2}};
-static const uint32_t OpenCNCUnderwater_spv1[724] = {
+static const VertexInput CustomSageEngineUnderwater_in0[] = {{"POSITION0", 0}, {"NORMAL0", 2}};
+static const uint32_t CustomSageEngineUnderwater_spv1[724] = {
 	0x07230203, 0x00010000, 0x000e0000, 0x00000075, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
 	0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
 	0x0007000f, 0x00000004, 0x00000002, 0x69616d5f, 0x0000006e, 0x00000003, 0x00000004, 0x00030010,
@@ -68835,7 +68835,7 @@ static const uint32_t OpenCNCUnderwater_spv1[724] = {
 	0x000700f5, 0x00000014, 0x00000074, 0x0000003f, 0x00000069, 0x00000073, 0x0000006f, 0x0003003e,
 	0x00000004, 0x00000074, 0x000100fd, 0x00010038,
 };
-static const uint32_t OpenCNCUnderwater_spv2[1175] = {
+static const uint32_t CustomSageEngineUnderwater_spv2[1175] = {
 	0x07230203, 0x00010000, 0x000e0000, 0x000000c7, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
 	0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
 	0x0008000f, 0x00000004, 0x00000002, 0x69616d5f, 0x0000006e, 0x00000003, 0x00000004, 0x00000005,
@@ -68984,12 +68984,12 @@ static const uint32_t OpenCNCUnderwater_spv2[1175] = {
 	0x000000c0, 0x000200f8, 0x000000c0, 0x000700f5, 0x00000016, 0x000000c6, 0x00000092, 0x000000bb,
 	0x000000c5, 0x000000c1, 0x0003003e, 0x00000005, 0x000000c6, 0x000100fd, 0x00010038,
 };
-static const Shader OpenCNCUnderwater_shaders[] = {
-	{0, OpenCNCUnderwater_spv0, 385, 2, OpenCNCUnderwater_in0, "vs_TerrainVS_0"},
-	{1, OpenCNCUnderwater_spv1, 724, 0, nullptr, "ps_TintPS_1"},
-	{1, OpenCNCUnderwater_spv2, 1175, 0, nullptr, "ps_CausticsPS_2"},
+static const Shader CustomSageEngineUnderwater_shaders[] = {
+	{0, CustomSageEngineUnderwater_spv0, 385, 2, CustomSageEngineUnderwater_in0, "vs_TerrainVS_0"},
+	{1, CustomSageEngineUnderwater_spv1, 724, 0, nullptr, "ps_TintPS_1"},
+	{1, CustomSageEngineUnderwater_spv2, 1175, 0, nullptr, "ps_CausticsPS_2"},
 };
-static const float OpenCNCUnderwater_defaults[1032] = {
+static const float CustomSageEngineUnderwater_defaults[1032] = {
 	0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f,
 	1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f,
 	0.3f, 0.3f, 0.3f, 0.0f, 1.6251976948243652f, 1.5127111018486774f, 1.0970476173582822f, 0.0f,
@@ -69120,7 +69120,7 @@ static const float OpenCNCUnderwater_defaults[1032] = {
 	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
 	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
 };
-static const Param OpenCNCUnderwater_params[] = {
+static const Param CustomSageEngineUnderwater_params[] = {
 	{"AmbientLightColor", "Sas.AmbientLight[0].Color", nullptr, "float3", 4, 1, 0},
 	{"DirectionalLight", "Sas.DirectionalLight[*]", nullptr, "SasDirectionalLight", 5, 6, 3},
 	{"PointLight", "Sas.PointLight[*]", nullptr, "SasPointLight", 89, 24, 8},
@@ -69135,27 +69135,27 @@ static const Param OpenCNCUnderwater_params[] = {
 	{"WorldBones", "Sas.Skeleton.MeshToJointToWorld[*]", nullptr, "float4", 128, 128, 128},
 	{"Time", nullptr, "Time", "float", 256, 1, 0},
 };
-static const Sampler OpenCNCUnderwater_samplers[] = {
+static const Sampler CustomSageEngineUnderwater_samplers[] = {
 	{"DepthLutSamplerSampler", "DepthLutSampler", "Water.DepthLutTexture", 0, 1, 2, 2, 2, 1, 3, 3, 1},
 	{"CausticSamplerSampler", "CausticSampler", "Water.CausticsTexture", 0, 2, 2, 2, 2, 1, 1, 1, 1},
 };
-static const unsigned OpenCNCUnderwater_t0_p0_vs_shaders[] = {0};
-static const unsigned OpenCNCUnderwater_t0_p0_ps_shaders[] = {1};
-static const State OpenCNCUnderwater_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "false"}, {"CullMode", "CW"}, {"AlphaTestEnable", "false"}, {"AlphaBlendEnable", "true"}, {"SrcBlend", "DestColor"}, {"DestBlend", "Zero"}};
-static const Pass OpenCNCUnderwater_t0_passes[] = {
-	{"p0", {1, OpenCNCUnderwater_t0_p0_vs_shaders, {0, nullptr, nullptr, 0, nullptr}}, {1, OpenCNCUnderwater_t0_p0_ps_shaders, {0, nullptr, nullptr, 0, nullptr}}, 8, OpenCNCUnderwater_t0_p0_states},
+static const unsigned CustomSageEngineUnderwater_t0_p0_vs_shaders[] = {0};
+static const unsigned CustomSageEngineUnderwater_t0_p0_ps_shaders[] = {1};
+static const State CustomSageEngineUnderwater_t0_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "false"}, {"CullMode", "CW"}, {"AlphaTestEnable", "false"}, {"AlphaBlendEnable", "true"}, {"SrcBlend", "DestColor"}, {"DestBlend", "Zero"}};
+static const Pass CustomSageEngineUnderwater_t0_passes[] = {
+	{"p0", {1, CustomSageEngineUnderwater_t0_p0_vs_shaders, {0, nullptr, nullptr, 0, nullptr}}, {1, CustomSageEngineUnderwater_t0_p0_ps_shaders, {0, nullptr, nullptr, 0, nullptr}}, 8, CustomSageEngineUnderwater_t0_p0_states},
 };
-static const unsigned OpenCNCUnderwater_t1_p0_vs_shaders[] = {0};
-static const unsigned OpenCNCUnderwater_t1_p0_ps_shaders[] = {2};
-static const State OpenCNCUnderwater_t1_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "false"}, {"CullMode", "CW"}, {"AlphaTestEnable", "false"}, {"AlphaBlendEnable", "true"}, {"SrcBlend", "One"}, {"DestBlend", "One"}};
-static const Pass OpenCNCUnderwater_t1_passes[] = {
-	{"p0", {1, OpenCNCUnderwater_t1_p0_vs_shaders, {0, nullptr, nullptr, 0, nullptr}}, {1, OpenCNCUnderwater_t1_p0_ps_shaders, {0, nullptr, nullptr, 0, nullptr}}, 8, OpenCNCUnderwater_t1_p0_states},
+static const unsigned CustomSageEngineUnderwater_t1_p0_vs_shaders[] = {0};
+static const unsigned CustomSageEngineUnderwater_t1_p0_ps_shaders[] = {2};
+static const State CustomSageEngineUnderwater_t1_p0_states[] = {{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "false"}, {"CullMode", "CW"}, {"AlphaTestEnable", "false"}, {"AlphaBlendEnable", "true"}, {"SrcBlend", "One"}, {"DestBlend", "One"}};
+static const Pass CustomSageEngineUnderwater_t1_passes[] = {
+	{"p0", {1, CustomSageEngineUnderwater_t1_p0_vs_shaders, {0, nullptr, nullptr, 0, nullptr}}, {1, CustomSageEngineUnderwater_t1_p0_ps_shaders, {0, nullptr, nullptr, 0, nullptr}}, 8, CustomSageEngineUnderwater_t1_p0_states},
 };
-static const Technique OpenCNCUnderwater_techniques[] = {
-	{"Tint", 1, OpenCNCUnderwater_t0_passes},
-	{"Caustics", 1, OpenCNCUnderwater_t1_passes},
+static const Technique CustomSageEngineUnderwater_techniques[] = {
+	{"Tint", 1, CustomSageEngineUnderwater_t0_passes},
+	{"Caustics", 1, CustomSageEngineUnderwater_t1_passes},
 };
-static const Effect OpenCNCUnderwater_effect = {"OpenCNCUnderwater", 258, 257, OpenCNCUnderwater_defaults, 13, OpenCNCUnderwater_params, 2, OpenCNCUnderwater_samplers, 2, OpenCNCUnderwater_techniques, 3, OpenCNCUnderwater_shaders};
+static const Effect CustomSageEngineUnderwater_effect = {"CustomSageEngineUnderwater", 258, 257, CustomSageEngineUnderwater_defaults, 13, CustomSageEngineUnderwater_params, 2, CustomSageEngineUnderwater_samplers, 2, CustomSageEngineUnderwater_techniques, 3, CustomSageEngineUnderwater_shaders};
 
 static const uint32_t NormalMapped_spv0[1452] = {
 	0x07230203, 0x00010000, 0x000e0000, 0x000000ec, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
@@ -125202,7 +125202,7 @@ static const Technique ObjectsTesla_techniques[] = {
 };
 static const Effect ObjectsTesla_effect = {"ObjectsTesla", 273, 272, ObjectsTesla_defaults, 29, ObjectsTesla_params, 10, ObjectsTesla_samplers, 2, ObjectsTesla_techniques, 16, ObjectsTesla_shaders};
 
-const Effect *const effects[] = {&ObjectsAllied_effect, &ObjectsAlliedTread_effect, &ObjectsSoviet_effect, &ObjectsJapan_effect, &ObjectsGeneric_effect, &Infantry_effect, &BuildingsAllied_effect, &BuildingsSoviet_effect, &BuildingsJapan_effect, &BuildingsGeneric_effect, &DefaultW3D_effect, &BasicW3D_effect, &Terrain_effect, &ObjectsTerrain_effect, &ObjectsRoads_effect, &Tree_effect, &TreeSway_effect, &Ocean_effect, &RiverWater_effect, &BuildingsGenericDamageFill_effect, &Decal_effect, &OpenCNCUnderwater_effect, &NormalMapped_effect, &ObjectsGenericLightmap_effect, &GpuParticle_effect, &GpuParticleDistort_effect, &GPUParticleLit_effect, &GpuParticleXY_effect, &GpuParticlePerpendicularBottom_effect, &GpuParticlePerpendicularCenter_effect, &Laser_effect, &Tracer_effect, &OceanDisplacement_effect, &FXLightning_effect, &Lightning_effect, &MuzzleFlash_effect, &InfantryRadiation_effect, &ObjectsFrozen_effect, &ObjectsFactionFrozen_effect, &InfantryFrozen_effect, &BuildingsGenericFrozen_effect, &BuildingsFactionFrozen_effect, &ObjectsIronCurtain_effect, &ObjectsChronoRift_effect, &InfantryChronoRift_effect, &ObjectsTesla_effect};
+const Effect *const effects[] = {&ObjectsAllied_effect, &ObjectsAlliedTread_effect, &ObjectsSoviet_effect, &ObjectsJapan_effect, &ObjectsGeneric_effect, &Infantry_effect, &BuildingsAllied_effect, &BuildingsSoviet_effect, &BuildingsJapan_effect, &BuildingsGeneric_effect, &DefaultW3D_effect, &BasicW3D_effect, &Terrain_effect, &ObjectsTerrain_effect, &ObjectsRoads_effect, &Tree_effect, &TreeSway_effect, &Ocean_effect, &RiverWater_effect, &BuildingsGenericDamageFill_effect, &Decal_effect, &CustomSageEngineUnderwater_effect, &NormalMapped_effect, &ObjectsGenericLightmap_effect, &GpuParticle_effect, &GpuParticleDistort_effect, &GPUParticleLit_effect, &GpuParticleXY_effect, &GpuParticlePerpendicularBottom_effect, &GpuParticlePerpendicularCenter_effect, &Laser_effect, &Tracer_effect, &OceanDisplacement_effect, &FXLightning_effect, &Lightning_effect, &MuzzleFlash_effect, &InfantryRadiation_effect, &ObjectsFrozen_effect, &ObjectsFactionFrozen_effect, &InfantryFrozen_effect, &BuildingsGenericFrozen_effect, &BuildingsFactionFrozen_effect, &ObjectsIronCurtain_effect, &ObjectsChronoRift_effect, &InfantryChronoRift_effect, &ObjectsTesla_effect};
 const unsigned effectCount = 46;
 
 } // namespace RA3FX

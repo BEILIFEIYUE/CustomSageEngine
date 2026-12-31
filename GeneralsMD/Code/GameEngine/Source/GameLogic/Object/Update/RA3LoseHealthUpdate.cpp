@@ -60,7 +60,7 @@ void RA3LoseHealthUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 RA3LoseHealthUpdate::RA3LoseHealthUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
-	// (rules 4, E153 12-05, BHR-5: 6F35F0 E1) asleep from birth till its toggle state's list wakes it; GGC_RA3_LOSEHEALTH_TICK_OLD=1:
+	// (rules 4, E153 12-05, BHR-5: 6F35F0 E1) asleep from birth till its toggle state's list wakes it; CSE_RA3_LOSEHEALTH_TICK_OLD=1:
 	// every 5 frames from birth, as before
 	setWakeFrame(getObject(), ra3TickOn() ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP(STEP_FRAMES));
 }
@@ -97,17 +97,17 @@ UpdateSleepTime RA3LoseHealthUpdate::update()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (C2AD28's slot 8: 7114B0, E1) under HELD too. GGC_RA3_LOSEHEALTH_HELD_OLD=1: under no disabling
+/// (C2AD28's slot 8: 7114B0, E1) under HELD too. CSE_RA3_LOSEHEALTH_HELD_OLD=1: under no disabling
 DisabledMaskType RA3LoseHealthUpdate::getDisabledTypesToProcess() const
 {
-	return ra3TickOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LOSEHEALTH_HELD_OLD")) ? MAKE_DISABLED_MASK(DISABLED_HELD) : DISABLEDMASK_NONE;
+	return ra3TickOn() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_LOSEHEALTH_HELD_OLD")) ? MAKE_DISABLED_MASK(DISABLED_HELD) : DISABLEDMASK_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E153 12-05, package 9 Kirov: BHR-5; claude_docs/pkg9_1205.md) GGC_RA3_LOSEHEALTH_TICK_OLD (=1: as before)
+/// CustomSageEngine (rules 4, E153 12-05, package 9 Kirov: BHR-5; claude_docs/pkg9_1205.md) CSE_RA3_LOSEHEALTH_TICK_OLD (=1: as before)
 Bool RA3LoseHealthUpdate::ra3TickOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_LOSEHEALTH_TICK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_LOSEHEALTH_TICK_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 

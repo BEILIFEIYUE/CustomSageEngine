@@ -60,13 +60,13 @@ static void parseGrappleFilter(INI *ini, void *, void *store, const void *)
 
 static Bool ra3HarpoonKeepAliveOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HARPOON_KEEPALIVE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HARPOON_KEEPALIVE_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
 static Bool ra3ApocHarpoonRewriteOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_APOC_HARPOON_REWRITE_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
@@ -169,26 +169,26 @@ RA3GrapplingHookUpdate *RA3GrapplingHookUpdate::of(const Object *obj)
 //-------------------------------------------------------------------------------------------------
 /// (7D5BD0 E2; the bits by the executable's own names) it lets go of what comes under the iron curtain, and when the one with the hook
 /// moves or turns itself. (7788C0, 7D8120 E1: the turn is that of its mover's last step, gone when it stands. Ours come from the mover, not
-/// from the drawable's TURN_* conditions: those are only made to draw.) GGC_RA3_GRAPPLE_LETGO_OLD=1: neither is looked at, but whether
+/// from the drawable's TURN_* conditions: those are only made to draw.) CSE_RA3_GRAPPLE_LETGO_OLD=1: neither is looked at, but whether
 /// the victim is in something or off the map and whether the one with the hook is disabled, as before
 static Bool ra3HookLetGoOld()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_GRAPPLE_LETGO_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_GRAPPLE_LETGO_OLD");
 	return old != nullptr && old[0] == '1';
 }
 
 /// (7CCEA0, 7CD100 E1) what is hooked cannot drive, by its IMMOBILE status alone: it still shoots and keeps its orders. Only a dead one is
-/// not taken. GGC_RA3_GRAPPLE_HELD_OLD=1: disabled (HELD) and made idle, and only when the hook is free and allowed, as before
+/// not taken. CSE_RA3_GRAPPLE_HELD_OLD=1: disabled (HELD) and made idle, and only when the hook is free and allowed, as before
 static Bool ra3HookOnlyStops()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_GRAPPLE_HELD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_GRAPPLE_HELD_OLD");
 	return ra3ApocHarpoonRewriteOn() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
-/// GGC_RA3_GRAPPLE_STEPS_OLD=1: whether it is there worked out here (flat boxes with 1 to spare), never past its target, at most half each
+/// CSE_RA3_GRAPPLE_STEPS_OLD=1: whether it is there worked out here (flat boxes with 1 to spare), never past its target, at most half each
 static Bool stepsAsOriginal()
 {
-	return ra3ApocHarpoonRewriteOn() && !ra3HookLetGoOld() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_GRAPPLE_STEPS_OLD"));
+	return ra3ApocHarpoonRewriteOn() && !ra3HookLetGoOld() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_GRAPPLE_STEPS_OLD"));
 }
 
 static Bool ra3HookLetsGo( const Object *hooker, const Object *victim )
@@ -231,7 +231,7 @@ Bool RA3GrapplingHookUpdate::allowed() const
 //-------------------------------------------------------------------------------------------------
 /** (test4) the harpoon's line (the Apocalypse tank's LaserDraw of LaserStateID 1: the original's red line and green
 	* magnetic beam f5608-5740): lit from the hook to the victim while it holds it (its weapon has no ActivateLaserNugget:
-	* GrapplingHookUpdate keeps it), out when it lets go. Draw only. GGC_RA3_HARPOON_BEAM=0: none */
+	* GrapplingHookUpdate keeps it), out when it lets go. Draw only. CSE_RA3_HARPOON_BEAM=0: none */
 static WeaponSlotType harpoonWeaponSlot( const Object *obj )
 {
 	if (obj != nullptr)
@@ -243,11 +243,11 @@ static WeaponSlotType harpoonWeaponSlot( const Object *obj )
 
 static void harpoonBeam( Object *obj, Object *victim, Bool on )
 {
-	static const Bool beam = !getenv("GGC_RA3_HARPOON_BEAM") || getenv("GGC_RA3_HARPOON_BEAM")[0] != '0';
+	static const Bool beam = !getenv("CSE_RA3_HARPOON_BEAM") || getenv("CSE_RA3_HARPOON_BEAM")[0] != '0';
 	Drawable *draw = obj ? obj->getDrawable() : nullptr;
 	if (!beam || !draw)
 		return;
-	const char *harpoonOld = GGC_LOGIC_ENV("GGC_RA3_HARPOON_FX_OLD");
+	const char *harpoonOld = CSE_LOGIC_ENV("CSE_RA3_HARPOON_FX_OLD");
 	const Bool harpoonFix = !(harpoonOld != nullptr && harpoonOld[0] == '1') &&
 		TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 	WeaponSlotType slot = PRIMARY_WEAPON;
@@ -266,7 +266,7 @@ static void fireHarpoonGrindWeapon( const WeaponTemplate *wt, Object *obj, Objec
 {
 	if (!wt || !obj || !victim)
 		return;
-	const char *harpoonOld = GGC_LOGIC_ENV("GGC_RA3_HARPOON_FX_OLD");
+	const char *harpoonOld = CSE_LOGIC_ENV("CSE_RA3_HARPOON_FX_OLD");
 	const Bool harpoonFix = !(harpoonOld != nullptr && harpoonOld[0] == '1') &&
 		TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 	Int *firing = RA3DrawableExtension::firingSlot();
@@ -307,7 +307,7 @@ void RA3GrapplingHookUpdate::hook( Object *victim )
 	// GRAPPLE_UPDATE_ACTIVE
 	RA3WeaponStatuses::setByEngine(victim, "IS_BEING_DRAGGED", TRUE);
 	RA3WeaponStatuses::setByEngine(getObject(), "GRAPPLE_UPDATE_ACTIVE", TRUE);
-	const char *harpoonOld = GGC_LOGIC_ENV("GGC_RA3_HARPOON_FX_OLD");
+	const char *harpoonOld = CSE_LOGIC_ENV("CSE_RA3_HARPOON_FX_OLD");
 	if (!(harpoonOld != nullptr && harpoonOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 		getObject()->setModelConditionState(MODELCONDITION_WEAPONSTATE_ONE);
 	if (!onlyStops && (!rewriteOn || !isStructure))
@@ -322,9 +322,9 @@ void RA3GrapplingHookUpdate::release( Object *victim )
 {
 	if (victim)
 	{
-		// (7CD100, E1) its two statuses and its way, nothing else: whoever else holds it goes on. GGC_RA3_GRAPPLE_FREE_OLD=1: it is not HELD any more
+		// (7CD100, E1) its two statuses and its way, nothing else: whoever else holds it goes on. CSE_RA3_GRAPPLE_FREE_OLD=1: it is not HELD any more
 		if ((!ra3ApocHarpoonRewriteOn() || !victim->isKindOf(KINDOF_STRUCTURE)) &&
-				!(ra3HookOnlyStops() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_GRAPPLE_FREE_OLD"))))
+				!(ra3HookOnlyStops() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_GRAPPLE_FREE_OLD"))))
 			victim->clearDisabled(DISABLED_HELD);
 		if (ra3HookOnlyStops())
 			RA3WeaponStatuses::setByEngine(victim, "IMMOBILE", FALSE);
@@ -339,7 +339,7 @@ void RA3GrapplingHookUpdate::release( Object *victim )
 		RA3WeaponStatuses::setByEngine(getObject(), "GRAPPLE_UPDATE_ACTIVE", FALSE);
 		if (stepsAsOriginal())
 			RA3WeaponStatuses::setByEngine(getObject(), "GRAPPLE_UPDATE_BEING_MOVED", FALSE);
-		const char *harpoonOld = GGC_LOGIC_ENV("GGC_RA3_HARPOON_FX_OLD");
+		const char *harpoonOld = CSE_LOGIC_ENV("CSE_RA3_HARPOON_FX_OLD");
 		if (!(harpoonOld != nullptr && harpoonOld[0] == '1') && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 		{
 			// Keep WEAPONSTATE_ONE (FX_Harpoon grinder spark/glow) while Apocalypse stays in Harpoon toggle mode
@@ -354,11 +354,11 @@ void RA3GrapplingHookUpdate::release( Object *victim )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 7CD790 (E2; by 6DD630 from 7AE860, as a kind of disabling comes on): it lets go, unless that is HELD (3). GGC_RA3_DISABLED_TELLS_OLD=1: it holds on
+/// 7CD790 (E2; by 6DD630 from 7AE860, as a kind of disabling comes on): it lets go, unless that is HELD (3). CSE_RA3_DISABLED_TELLS_OLD=1: it holds on
 void RA3GrapplingHookUpdate::ra3NoteDisabled( Object *obj, DisabledType type )
 {
 	RA3GrapplingHookUpdate *hook = type != DISABLED_HELD ? of(obj) : nullptr;
-	if (hook != nullptr && hook->m_victim != INVALID_ID && ra3HookOnlyStops() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DISABLED_TELLS_OLD")))
+	if (hook != nullptr && hook->m_victim != INVALID_ID && ra3HookOnlyStops() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DISABLED_TELLS_OLD")))
 		hook->release(TheGameLogic->findObjectByID(hook->m_victim));
 }
 
@@ -678,7 +678,7 @@ UpdateSleepTime RA3GrapplingHookUpdate::update()
 			pos.y += dy / dist * step;
 			pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 			victim->setPosition(&pos);
-			// OpenCNC (rules 4, Phase 1B-2: GrapplingHookUpdate visual bounce timer 0x73CA90, client-only 0-CRC)
+			// CustomSageEngine (rules 4, Phase 1B-2: GrapplingHookUpdate visual bounce timer 0x73CA90, client-only 0-CRC)
 			if (ra3HarpoonKeepAliveOn() && d->m_bouncePercentage > 0.0f && d->m_maxBounceDelay > 0.0f &&
 				victim->getDrawable() != nullptr && now >= m_nextVisualBounce)
 			{
@@ -688,7 +688,7 @@ UpdateSleepTime RA3GrapplingHookUpdate::update()
 			}
 			return UPDATE_SLEEP_NONE;
 		}
-		// OpenCNC (rules 4, Phase 1B-2: GrapplingHookUpdate arrival 0x7CD250, E1/E2)
+		// CustomSageEngine (rules 4, Phase 1B-2: GrapplingHookUpdate arrival 0x7CD250, E1/E2)
 		if (ra3HarpoonKeepAliveOn())
 		{
 			if (d->m_keepAliveFilter.isSet() && !d->m_keepAliveFilter.matches(victim, obj))

@@ -32,7 +32,7 @@ public:
 	PathfindCellList() : m_head(nullptr), m_tail(nullptr) {}
 
 #if RETAIL_COMPATIBLE_PATHFINDING
-	// OpenCNC (R9.5): out of line: the open list's index (PathfindCell.cpp) starts again with the list
+	// CustomSageEngine (R9.5): out of line: the open list's index (PathfindCell.cpp) starts again with the list
 	void reset(PathfindCell* newHead = nullptr);
 #else
 	void reset() { m_head = nullptr; m_tail = nullptr; }

@@ -101,7 +101,7 @@ RA3SwitchLocomotorUpdate::~RA3SwitchLocomotorUpdate()
 //-------------------------------------------------------------------------------------------------
 Bool RA3SwitchLocomotorUpdate::ra3SwitchLocoOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWITCHLOCO_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SWITCHLOCO_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -121,10 +121,10 @@ void RA3SwitchLocomotorUpdate::ra3ListWake( Object *obj, const AsciiString &modu
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_SWITCHLOCO_ORDER_OLD=1, and Command & Conquer 3's games: its statuses on with the switch itself
+/// CSE_RA3_SWITCHLOCO_ORDER_OLD=1, and Command & Conquer 3's games: its statuses on with the switch itself
 static Bool ra3SwitchOrderOld()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWITCHLOCO_ORDER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SWITCHLOCO_ORDER_OLD");
 	return Sage::tiberiumGame() || (old != nullptr && old[0] == '1');
 }
 
@@ -177,8 +177,8 @@ UpdateSleepTime RA3SwitchLocomotorUpdate::update()
 	Object *me = getObject();
 	const RA3SwitchLocomotorUpdateModuleData *d = getRA3SwitchLocomotorUpdateModuleData();
 	// (7BC7D0, E1: it does not ask whether it is dead) one shot down has no health left: set 0 and nothing shown, as with too little of it.
-	// GGC_RA3_SWITCHLOCO_DEAD_OLD=1, and Command & Conquer 3's games: it keeps both
-	const char *deadOld = GGC_LOGIC_ENV("GGC_RA3_SWITCHLOCO_DEAD_OLD");
+	// CSE_RA3_SWITCHLOCO_DEAD_OLD=1, and Command & Conquer 3's games: it keeps both
+	const char *deadOld = CSE_LOGIC_ENV("CSE_RA3_SWITCHLOCO_DEAD_OLD");
 	const Bool keepsDead = Sage::tiberiumGame() || (deadOld != nullptr && deadOld[0] == '1');
 	if (!m_active || d->m_locomotorSet < 0 || (keepsDead && me->isEffectivelyDead()))
 	{
@@ -197,7 +197,7 @@ UpdateSleepTime RA3SwitchLocomotorUpdate::update()
 	take( LOCOMOTORSET_NORMAL );
 	show( FALSE );
 	m_active = FALSE;
-	static const Bool log = getenv("GGC_RA3_ABILITY_LOG") && getenv("GGC_RA3_ABILITY_LOG")[0] == '1';
+	static const Bool log = getenv("CSE_RA3_ABILITY_LOG") && getenv("CSE_RA3_ABILITY_LOG")[0] == '1';
 	if (log)
 		fprintf(stderr, "[ra3ability] frame %u %s %u: switch locomotor: health %.4f <= %.4f, NORMAL\n", TheGameLogic->getFrame(),
 			me->getTemplate()->getName().str(), (unsigned)me->getID(), (double)left, (double)d->m_minimumHealth);

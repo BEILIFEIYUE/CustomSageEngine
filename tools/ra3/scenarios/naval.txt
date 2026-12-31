@@ -2,7 +2,7 @@
 # their PreferredHeight (the submarines under it: the Akula at -40) and keep to the water: a Naginata sent inland stops on
 # the water nearest the goal. An amphibious Stingray (a water and a land locomotor in its NORMAL set) goes on over the
 # shore, at the speed of each (water 100, land 50).
-# (E210 12-08, 9-8 SEA_Z744: 744630 / 6FAF10 E1, the Akula's data E2; no recording) with GGC_RA3_SEA_Z744_OLD and GGC_RA3_SEA_Z744_AKULA_OLD unset (rules 4) the
+# (E210 12-08, 9-8 SEA_Z744: 744630 / 6FAF10 E1, the Akula's data E2; no recording) with CSE_RA3_SEA_Z744_OLD and CSE_RA3_SEA_Z744_AKULA_OLD unset (rules 4) the
 # Akula's NORMAL step is what is left / 30 a frame: not yet at -40 at 100; the line of "at once": behind either =1 (and rules 3).
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, its bay and the flat grass north of
 #   the bay; R3.12: places on the map, the start position being in the bay since the heights are read right);
@@ -31,9 +31,9 @@
 100: expect la speed > 47
 100: expect la speed < 52
 100: expect na height = 0
-100: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -40
-100: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
-100: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -69.3736
+100: ifr4old CSE_RA3_SEA_Z744_OLD expect ak height = -40
+100: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
+100: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -69.3736
 110: na move near mk 0 50
 110: st move near mk 0 50
 690: report na st
@@ -41,8 +41,8 @@
 690: expect st land
 690: expect na water
 690: expect na still
-690: ifr4new GGC_RA3_INVALIDGOAL_SURF_OLD ifr4old GGC_RA3_NAVAL_GRID20_PATH_OLD expect na distance mk < 450   # (E14 11-22, the user approved 11-22: rules 4 with the pt1 package (b), STAND-IN: the Naginata stops before the shallow band (CB122C: a ship only on type 7), still on the water (line 38); 424 in e14dg. The old 400 was ours (d765f8fb4, R5.6 (1)), no original basis)
-690: ifr4new GGC_RA3_INVALIDGOAL_SURF_OLD ifr4new GGC_RA3_NAVAL_GRID20_PATH_OLD expect na distance mk < 500   # (Playtest-19 #37: retail 20-unit grid search 6B3150 + 6B26E0 + 69FCF0 / 696FC0 2x2 ship footprint on type-7 deep water stops at 478.5 without beaching bow into shallow band)
-690: ifr4old GGC_RA3_INVALIDGOAL_SURF_OLD expect na distance mk < 400   # (the old expectation: rules 2 / 3, or GGC_RA3_INVALIDGOAL_SURF_OLD=1)
+690: ifr4new CSE_RA3_INVALIDGOAL_SURF_OLD ifr4old CSE_RA3_NAVAL_GRID20_PATH_OLD expect na distance mk < 450   # (E14 11-22, the user approved 11-22: rules 4 with the pt1 package (b), STAND-IN: the Naginata stops before the shallow band (CB122C: a ship only on type 7), still on the water (line 38); 424 in e14dg. The old 400 was ours (d765f8fb4, R5.6 (1)), no original basis)
+690: ifr4new CSE_RA3_INVALIDGOAL_SURF_OLD ifr4new CSE_RA3_NAVAL_GRID20_PATH_OLD expect na distance mk < 500   # (Playtest-19 #37: retail 20-unit grid search 6B3150 + 6B26E0 + 69FCF0 / 696FC0 2x2 ship footprint on type-7 deep water stops at 478.5 without beaching bow into shallow band)
+690: ifr4old CSE_RA3_INVALIDGOAL_SURF_OLD expect na distance mk < 400   # (the old expectation: rules 2 / 3, or CSE_RA3_INVALIDGOAL_SURF_OLD=1)
 690: expect na height = 0
 695: quit

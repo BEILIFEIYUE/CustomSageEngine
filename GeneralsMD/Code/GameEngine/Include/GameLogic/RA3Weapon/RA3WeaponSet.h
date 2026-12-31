@@ -27,7 +27,7 @@
 #include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (R11.2 (5)): Red Alert 3's WeaponChoiceCriteria, in its order
+/// CustomSageEngine (R11.2 (5)): Red Alert 3's WeaponChoiceCriteria, in its order
 enum RA3WeaponChoiceCriteria CPP_11(: Int)
 {
 	RA3_PREFER_MOST_DAMAGE,
@@ -49,14 +49,14 @@ private:
 	const WeaponTemplate*		m_template[RA3_WEAPONSLOT_COUNT];
 	UnsignedInt							m_autoChooseMask[RA3_WEAPONSLOT_COUNT];
 	KindOfMaskType					m_preferredAgainst[RA3_WEAPONSLOT_COUNT];
-	UnsignedInt							m_independentSlots;	///< OpenCNC: slots (bits) that fire besides the current weapon (Red Alert 3's weapon slots)
-	Bool										m_noInterleavedFiring;	///< OpenCNC: a weapon that is reloading is not swapped for another one that is ready (Red Alert 3)
-	/// OpenCNC (R11.2 (5)): Red Alert 3's weapon slots: the slot (group, 0 the first) each engine slot's weapon is in, and that
+	UnsignedInt							m_independentSlots;	///< CustomSageEngine: slots (bits) that fire besides the current weapon (Red Alert 3's weapon slots)
+	Bool										m_noInterleavedFiring;	///< CustomSageEngine: a weapon that is reloading is not swapped for another one that is ready (Red Alert 3)
+	/// CustomSageEngine (R11.2 (5)): Red Alert 3's weapon slots: the slot (group, 0 the first) each engine slot's weapon is in, and that
 	/// slot's WeaponChoiceCriteria (RA3SlotGroups, RA3SlotCriteria; WeaponSet::ra3ChooseInGroup)
 	Int											m_ra3Group[RA3_WEAPONSLOT_COUNT];
 	Int											m_ra3Criteria[RA3_WEAPONSLOT_COUNT];
 	Bool										m_ra3Grouped;
-	/// OpenCNC (rules 4 in use, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM) "RA3SlotOf = <engine slot> <ID> TURRET|HARDPOINT" (the
+	/// CustomSageEngine (rules 4 in use, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM) "RA3SlotOf = <engine slot> <ID> TURRET|HARDPOINT" (the
 	/// importer's, a line for each weapon laid): the Red Alert 3 slot ID of each engine slot (0: none) and the hardpoint slots (no turret)
 	Int											m_ra3SlotId[RA3_WEAPONSLOT_COUNT];
 	UnsignedInt							m_ra3HardpointSlots;
@@ -117,7 +117,7 @@ private:
 	DamageTypeFlags						m_totalDamageTypeMask;			///< damagetype mask of all current weapons
 	Bool											m_hasPitchLimit;
 	Bool											m_hasDamageWeapon;
-	// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK) 78B5F0's remembered weapon (the slot's +24: -1 = its 5, none), the AI's current weapon
+	// CustomSageEngine (rules 4, E240 12-12, L8 INTERLEAVE_PICK) 78B5F0's remembered weapon (the slot's +24: -1 = its 5, none), the AI's current weapon
 	// to put back after the fire round and the one picked for it (-1: none). Not in the CRC. (E253 12-14, E240-D5) the remembered one saved by
 	// version 4 and up: every saved game
 	Int m_ra3IlMem = -1;
@@ -226,7 +226,7 @@ public:
 	virtual Bool hasWeaponToDealDamageType(DamageType typeToDeal) const override { return m_totalDamageTypeMask.test(typeToDeal); }
 	virtual Bool hasSingleDamageType(DamageType typeToDeal) const override { return (m_totalDamageTypeMask.test(typeToDeal) && (m_totalDamageTypeMask.count() == 1) ); }
 	virtual Bool isCurWeaponLocked() const override { return ra3HasLocks() && m_curWeaponLockedStatus != NOT_LOCKED; }
-	/// WEAPON_LOCK: Red Alert 3 has none; GGC_RA3_WEAPON_LOCK_OLD=1 and Command & Conquer 3's games do. Who would lock a weapon or free it asks this first
+	/// WEAPON_LOCK: Red Alert 3 has none; CSE_RA3_WEAPON_LOCK_OLD=1 and Command & Conquer 3's games do. Who would lock a weapon or free it asks this first
 	static Bool ra3HasLocks();
 	virtual RA3Weapon* getCurWeapon() override { return m_weapons[m_curWeapon]; }
 	virtual const RA3Weapon* getCurWeapon() const override { return m_weapons[m_curWeapon]; }
@@ -234,37 +234,37 @@ public:
 	virtual RA3Weapon* findWaypointFollowingCapableWeapon() override;
 	virtual const RA3Weapon* findAmmoPipShowingWeapon() const override;
 	virtual void weaponSetOnWeaponBonusChange(const Object *source) override;
-	/// OpenCNC: the slots that fire besides the current weapon (the weapon set's IndependentSlots: Red Alert 3's
+	/// CustomSageEngine: the slots that fire besides the current weapon (the weapon set's IndependentSlots: Red Alert 3's
 	/// weapon slots fire at the same time); each one that is ready and can reach the victim fires at it
 	UnsignedInt getIndependentSlots() const;
-	/// OpenCNC (rules 4 in use, E254 12-14, SLOT_TURRET_AIM) the current weapon set's Red Alert 3 slot ID of an engine slot (0: none)
+	/// CustomSageEngine (rules 4 in use, E254 12-14, SLOT_TURRET_AIM) the current weapon set's Red Alert 3 slot ID of an engine slot (0: none)
 	Int getRA3SlotIdOf(WeaponSlotType wslot) const { return m_curWeaponTemplateSet ? m_curWeaponTemplateSet->getRA3SlotId(wslot) : 0; }
 	Bool isRA3HardpointSlotOf(WeaponSlotType wslot) const { return m_curWeaponTemplateSet && m_curWeaponTemplateSet->isRA3HardpointSlot(wslot); }
-	/// OpenCNC (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME) its template set has AllowInterleavedFiring (NoInterleavedFiring not set)
+	/// CustomSageEngine (rules 4, E201 12-07, 8b-2 INTERLEAVE_NEXTFRAME) its template set has AllowInterleavedFiring (NoInterleavedFiring not set)
 	Bool isRA3InterleavedFiring() const { return m_curWeaponTemplateSet != nullptr && !m_curWeaponTemplateSet->isNoInterleavedFiring(); }
-	/// OpenCNC (rules 4, E240 12-12, L8 INTERLEAVE_PICK: R49-15 (1) = R49B-7, 78B5F0 bz32.c, E1; 78B651-78B65C, E2) the weapon its interleaved
+	/// CustomSageEngine (rules 4, E240 12-12, L8 INTERLEAVE_PICK: R49-15 (1) = R49B-7, 78B5F0 bz32.c, E1; 78B651-78B65C, E2) the weapon its interleaved
 	/// slot asks this fire round, made the current weapon till ra3InterleaveRestore: the remembered one while not in its Reload and the
 	/// current one or not Ready; else the current one when Ready; else the slot's first Ready one; none: the current one (no request: its
 	/// hold, Weapon::ra3InterleaveHolds). Weapon::ra3InterleavePickOn; not with a locked weapon
 	void ra3InterleavePick(const Object *obj);
 	/// (E240) the AI's current weapon back after the fire round (unless something chose another meanwhile)
 	void ra3InterleaveRestore();
-	/// OpenCNC (rules 4, E253 12-14, INTERLEAVE_PICK_AFTER: R51-82 = R51E-13, 7AD200 calls 78B5F0 after every weapon's machine has stepped, E2)
+	/// CustomSageEngine (rules 4, E253 12-14, INTERLEAVE_PICK_AFTER: R51-82 = R51E-13, 7AD200 calls 78B5F0 after every weapon's machine has stepped, E2)
 	/// the pick made again after the PreFire step (Weapon::ra3PreFireStep) from the remembered weapon the round's first pick started from
 	/// (the first only puts the weapon whose PreFire is due current for that step: ours fires through the current weapon, the original's
 	/// machine fires its own). Weapon::ra3InterleavePickAfterOn
 	void ra3InterleaveRepick(const Object *obj);
-	/// OpenCNC (rules 4, E253 12-14, MAGNET_MARK_WEAPON: 7AB430 -> 78B9B0 (79A980), R51C-72-3, E2 + E1) every weapon of its slots, the parked
+	/// CustomSageEngine (rules 4, E253 12-14, MAGNET_MARK_WEAPON: 7AB430 -> 78B9B0 (79A980), R51C-72-3, E2 + E1) every weapon of its slots, the parked
 	/// ones too, whose mark names armor (its owner's id): the mark cleared
 	void ra3ClearMarks(ObjectID armor);
-	/// OpenCNC (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28, E2 + E3; Weapon::ra3ParkedStepOn) the parked weapons'
+	/// CustomSageEngine (rules 4, E268 12-16, the fifth cycle's no. 4 PARKED_STEP: R52TB-28, E2 + E3; Weapon::ra3ParkedStepOn) the parked weapons'
 	/// step: those whose shot's Fire is over enter their next state, each lets its mark go at its Ready entry (ra3ParkedStep); the
 	/// first frame one's Fire ends (ra3ParkedEnterPending; 0: none); the parked weapon named, not one of taken (then added to it), for
 	/// a toggle's reload of every entry (ra3ParkedTake; nullptr: none)
 	void ra3ParkedStep(const Object *obj);
 	UnsignedInt ra3ParkedEnterPending() const;
 	RA3Weapon *ra3ParkedTake(const AsciiString &name, std::vector<RA3Weapon *> &taken);
-	/// OpenCNC (rules 4, Route 1 R1-2 PREFIRE_PERTARGET_SET: 0x7AD3E0 -> 0x711A80 -> 0x6F8A80 & 0x7EE5B0, E1 + E2)
+	/// CustomSageEngine (rules 4, Route 1 R1-2 PREFIRE_PERTARGET_SET: 0x7AD3E0 -> 0x711A80 -> 0x6F8A80 & 0x7EE5B0, E1 + E2)
 	Int ra3ShotsFiredAtTarget(const Object *victim, const Coord3D *pos) const;
 	void ra3LeftAimAll();
 	void fireIndependentWeapons(Object *source, Object *victim);
@@ -308,12 +308,12 @@ public:
 	Bool ra3SlotsAsk() const;		///< every slot of it has its weapon note its request (759DF0), each update it has one
 	/// that slot's weapon the current one; the slot that was
 	Int ra3TakeInHand(Int slot);
-	/// OpenCNC (Red Alert 3, R5.10): whether a weapon of these anti-masks may hit the victim (a sweep's weapon)
+	/// CustomSageEngine (Red Alert 3, R5.10): whether a weapon of these anti-masks may hit the victim (a sweep's weapon)
 	static Bool antiMaskTakes(Int antiMask, const Object *victim, Int forbiddenMask = 0);
 	/// (R11.2 (3)) one of the wanted classes and none of the forbidden ones (Red Alert 3's RequiredAntiMask and
-	/// ForbiddenAntiMask); GGC_RA3_ANTI_OLD=1: the forbidden ones are not looked at
+	/// ForbiddenAntiMask); CSE_RA3_ANTI_OLD=1: the forbidden ones are not looked at
 	static Bool antiAllows(Int antiMask, Int forbiddenMask, Int victimMask);
-	/// GGC_RA3_ANTI_OLD=1 (the target classes and ForbiddenAntiMask as before R11.2 (3)), GGC_RA3_REACH_OLD=1 (the effects'
+	/// CSE_RA3_ANTI_OLD=1 (the target classes and ForbiddenAntiMask as before R11.2 (3)), CSE_RA3_REACH_OLD=1 (the effects'
 	/// filters not looked at when choosing a target)
 	static Bool ra3AntiOld();
 	static Bool ra3ReachOld();
@@ -321,18 +321,18 @@ public:
 	/// forcedToo: 713950 is told when the source attacks that one by force (then whose it is does not matter)
 	static Bool ra3CanHit( const RA3Weapon *weapon, const Object *source, const Object *victim, Bool forcedToo = TRUE );
 	/// CARRIED_REACH (759420, E1): one inside something can attack what is out of its reach "after moving", as any that is not IMMOBILE itself.
-	/// Whoever would move it asks whether it may go (7454F0). GGC_RA3_CARRIED_REACH_OLD=1: it cannot
+	/// Whoever would move it asks whether it may go (7454F0). CSE_RA3_CARRIED_REACH_OLD=1: it cannot
 	static Bool ra3CarriedReachOn();
 	/// ABLE_SET_GATE (79A620, 83AEE0; E1): those inside are asked before the thing itself, and by its weapons only when these take that class of
-	/// target. GGC_RA3_ABLE_SET_GATE_OLD=1: by its weapons, always
+	/// target. CSE_RA3_ABLE_SET_GATE_OLD=1: by its weapons, always
 	static Bool ra3AbleSetGateOn();
-	/// (R11.2 (5)) GGC_RA3_CHOICE_OLD=1: Red Alert 3's weapon sets choose as Zero Hour's (chooseBestWeaponForTarget)
+	/// (R11.2 (5)) CSE_RA3_CHOICE_OLD=1: Red Alert 3's weapon sets choose as Zero Hour's (chooseBestWeaponForTarget)
 	static Bool ra3ChoiceOld();
-	/// OpenCNC (rules 4, E272 12-18, FRIEND_WEAPON_TARGET: R52-79 = R52C-16 / -17 / -18, rcu52 E2 + test29-1-p40 E3) a Red Alert 3 game of
-	/// rules 4 with GGC_RA3_FRIEND_WEAPON_TARGET_OLD not 1: player non-force attack asks each weapon's RadiusDamageAffects (ALLIES / ENEMIES)
+	/// CustomSageEngine (rules 4, E272 12-18, FRIEND_WEAPON_TARGET: R52-79 = R52C-16 / -17 / -18, rcu52 E2 + test29-1-p40 E3) a Red Alert 3 game of
+	/// rules 4 with CSE_RA3_FRIEND_WEAPON_TARGET_OLD not 1: player non-force attack asks each weapon's RadiusDamageAffects (ALLIES / ENEMIES)
 	/// and nuggets rather than rejecting non-enemies upfront, and returns NOT_POSSIBLE on non-force failure (plain arrow, not cant-attack)
 	static Bool ra3FriendWeaponTargetOn();
-	/// OpenCNC (rules 4, Allies Playtest #4, GGC_RA3_FORCE_ATTACK_FRIEND_OLD: 0x713950 -> 0x6F9410, 0x790D80 -> 0x6FB7D0, 0x78CDE0, E2)
+	/// CustomSageEngine (rules 4, Allies Playtest #4, CSE_RA3_FORCE_ATTACK_FRIEND_OLD: 0x713950 -> 0x6F9410, 0x790D80 -> 0x6FB7D0, 0x78CDE0, E2)
 	static Bool ra3ForceAttackFriendOn();
 	static Bool ra3ForceAttackHoverClickOn();
 	static Bool ra3IsSourceForceAttacking(const Object *source, Bool explicitForced = FALSE);

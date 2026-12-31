@@ -24,7 +24,7 @@
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "GameLogic/Module/RA3AttachUpdate.h"
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3LeechHealthDamageNugget.h"
 
 #include "Common/GlobalData.h"
@@ -55,10 +55,10 @@ void RA3LeechHealthDamageNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 }
 
 /// 72F700 (E1): the last damage of the first drone on it that takes all of its damage (ABSORB_ALL_DAMAGE: the point defense drone), else its own.
-/// GGC_RA3_LEECH_ABSORBED_OLD=1: always its own
+/// CSE_RA3_LEECH_ABSORBED_OLD=1: always its own
 static const DamageInfo *lastHitOf(const Object *victim)
 {
-	const std::vector<ObjectID> *drones = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LEECH_ABSORBED_OLD")) ? RA3WeaponStatuses::ra3Leechers(victim) : nullptr;
+	const std::vector<ObjectID> *drones = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_LEECH_ABSORBED_OLD")) ? RA3WeaponStatuses::ra3Leechers(victim) : nullptr;
 	if (drones != nullptr)
 		for (const ObjectID id : *drones)
 		{

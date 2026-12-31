@@ -4,7 +4,7 @@
 # Rules 4. Both players Allies, the rift (rank 1) bought by both.
 #  A (the computer's way: the store, RA3_SpecialPowerChronoRiftSelectLvl1, the power its LogicCommand names) the enemy's spell book uses
 #    it at t 40 (T = 40: the enemy's use runs on its line's frame, e219ck1) at a1 (a Guardian tank of mine). New: the pick only (the original's bug B-RIFT1, kept by rule 10):
-#    its recharge starts, a1 never leaves, no beacon. GGC_RA3_PP_RIFT_TELEPORT_OLD=1 (the HEAD's): the store does the whole rift: its
+#    its recharge starts, a1 never leaves, no beacon. CSE_RA3_PP_RIFT_TELEPORT_OLD=1 (the HEAD's): the store does the whole rift: its
 #    beacon at T, a1 gone at T + 15 (t 55), back at T + 90 (t 130); its recharge till T + 1800 (t 1840).
 #  B (the human's way: the teleport, RA3_SpecialPowerChronoRiftTeleportLvl1, the power its button names; new only) my spell book uses it
 #    at t 300 (T = 301) at b1: its beacon at T; b1 gone at T + 15 (the first wake: the store takes what is within its Radius of A = here),
@@ -13,7 +13,7 @@
 # The process: the [ra3chrono] lines (A new: "the rift's store picks at ... nothing sent" at T; =1: "first wake" at T + 15; B: "first
 # wake" at T + 15, "second wake" at T + 90). Frames ours by the rule (E1 + E2, the rift's times as pp_chronotime's, E146); the message
 # frames checked on the first run (e219ck1: the log's frames are the scenario's + 2). Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1; without graphics:
-# -headless -noFPSLimit. GGC_RA3_ABILITY=1: the chrono's steps.
+# -headless -noFPSLimit. CSE_RA3_ABILITY=1: the chrono's steps.
 timebase: 15
 messages: on
 faction: Allies Allies
@@ -38,42 +38,42 @@ every 15: report a1 b1
 15: expect enemyspellbook canuse RA3_SpecialPowerChronoRiftSelectLvl1
 15: expect enemyspellbook ready RA3_SpecialPowerChronoRiftSelectLvl1
 15: expect spellbook ready RA3_SpecialPowerChronoRiftSelectLvl1
-15: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect spellbook canuse RA3_SpecialPowerChronoRiftTeleportLvl1
-15: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect spellbook ready RA3_SpecialPowerChronoRiftTeleportLvl1
+15: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect spellbook canuse RA3_SpecialPowerChronoRiftTeleportLvl1
+15: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect spellbook ready RA3_SpecialPowerChronoRiftTeleportLvl1
 # A. the computer's way: the store
 40: enemyspellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 near start 800 300
 42: expect enemyspellbook notready RA3_SpecialPowerChronoRiftSelectLvl1
-42: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect enemyspellbook ready RA3_SpecialPowerChronoRiftTeleportLvl1
-42: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect objects SovietGenericAirStrikeBeacon = 0
-42: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect objects SovietGenericAirStrikeBeacon = 1
+42: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect enemyspellbook ready RA3_SpecialPowerChronoRiftTeleportLvl1
+42: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect objects SovietGenericAirStrikeBeacon = 0
+42: ifr4old CSE_RA3_PP_RIFT_TELEPORT_OLD expect objects SovietGenericAirStrikeBeacon = 1
 54: expect a1 nostatus MASKED
-55: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect a1 status MASKED
-56: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect a1 nostatus MASKED
-56: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect a1 enabled
-56: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect a1 status MASKED
-130: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect a1 nostatus MASKED
-129: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect a1 status MASKED
+55: ifr4old CSE_RA3_PP_RIFT_TELEPORT_OLD expect a1 status MASKED
+56: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect a1 nostatus MASKED
+56: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect a1 enabled
+56: ifr4old CSE_RA3_PP_RIFT_TELEPORT_OLD expect a1 status MASKED
+130: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect a1 nostatus MASKED
+129: ifr4old CSE_RA3_PP_RIFT_TELEPORT_OLD expect a1 status MASKED
 130: expect a1 nostatus MASKED
 131: expect a1 nostatus MASKED
 131: expect a1 distance near start 800 300 < 2
 # B. the human's way: the teleport (new only)
-300: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftTeleportLvl1 near start 800 -300
-302: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect objects SovietGenericAirStrikeBeacon = 1
-302: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect spellbook notready RA3_SpecialPowerChronoRiftTeleportLvl1
+300: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftTeleportLvl1 near start 800 -300
+302: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect objects SovietGenericAirStrikeBeacon = 1
+302: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect spellbook notready RA3_SpecialPowerChronoRiftTeleportLvl1
 315: expect b1 nostatus MASKED
-315: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect spellbook ready RA3_SpecialPowerChronoRiftSelectLvl1
-316: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect b1 status MASKED
-316: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect b1 disabled PARALYZED
-316: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD ifr4new GGC_RA3_PP_RESTORE_OLD expect spellbook notready RA3_SpecialPowerChronoRiftSelectLvl1
-316: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD expect b1 nostatus MASKED
-390: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect b1 status MASKED
+315: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect spellbook ready RA3_SpecialPowerChronoRiftSelectLvl1
+316: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect b1 status MASKED
+316: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect b1 disabled PARALYZED
+316: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD ifr4new CSE_RA3_PP_RESTORE_OLD expect spellbook notready RA3_SpecialPowerChronoRiftSelectLvl1
+316: ifr4old CSE_RA3_PP_RIFT_TELEPORT_OLD expect b1 nostatus MASKED
+390: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect b1 status MASKED
 391: expect b1 nostatus MASKED
 391: expect b1 distance near start 800 -300 < 2
-405: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect b1 disabled PARALYZED
+405: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect b1 disabled PARALYZED
 406: expect b1 enabled
-2100: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect spellbook notready RA3_SpecialPowerChronoRiftTeleportLvl1
-2101: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD expect spellbook ready RA3_SpecialPowerChronoRiftTeleportLvl1
-2115: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD ifr4new GGC_RA3_PP_RESTORE_OLD expect spellbook notready RA3_SpecialPowerChronoRiftSelectLvl1
+2100: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect spellbook notready RA3_SpecialPowerChronoRiftTeleportLvl1
+2101: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD expect spellbook ready RA3_SpecialPowerChronoRiftTeleportLvl1
+2115: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD ifr4new CSE_RA3_PP_RESTORE_OLD expect spellbook notready RA3_SpecialPowerChronoRiftSelectLvl1
 2116: expect spellbook ready RA3_SpecialPowerChronoRiftSelectLvl1
 # A's store: ready again at T + 1800 (its own recharge from its use; T = 40)
 1839: expect enemyspellbook notready RA3_SpecialPowerChronoRiftSelectLvl1

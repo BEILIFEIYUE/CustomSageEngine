@@ -18,7 +18,7 @@
 #include "PreRTS.h"
 #include "GameClient/ClientInstance.h"
 
-#define GENERALS_GUID "685EAFF2-3216-4265-B047-251C5F4B82F3"
+#define SINGLE_INSTANCE_GUID "C399C193-2510-4DD5-8626-A54B5AABBA34"
 
 namespace rts
 {
@@ -127,7 +127,7 @@ UnsignedInt ClientInstance::getInstanceId()
 
 const char* ClientInstance::getFirstInstanceName()
 {
-	return GENERALS_GUID;
+	return SINGLE_INSTANCE_GUID;
 }
 
 } // namespace rts

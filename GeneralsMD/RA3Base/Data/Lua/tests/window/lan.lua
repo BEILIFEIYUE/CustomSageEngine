@@ -1,4 +1,4 @@
--- tests/window/lan.lua -- OpenCNC (R9.2): the network games' screens, to look at (-ra3ui tests/window/lan; pictures
+-- tests/window/lan.lua -- CustomSageEngine (R9.2): the network games' screens, to look at (-ra3ui tests/window/lan; pictures
 -- with game.snapshot into VK8_DUMP_DIR): the lobby (fe_lan_lobby); a game of our own, its setup (fe_lan_setup); its rules
 -- tab (fe_lan_rules); the twelve-player map with its two columns of rows (fe_lan_setup12; only when the map is there:
 -- tools/maps/add_start_positions.py); slot 2's menu open (fe_lan_slotmenu). Then the game ends.

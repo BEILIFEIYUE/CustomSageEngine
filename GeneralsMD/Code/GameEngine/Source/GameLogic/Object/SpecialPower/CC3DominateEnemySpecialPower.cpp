@@ -57,7 +57,7 @@ CC3DominateEnemySpecialPower::~CC3DominateEnemySpecialPower()
 //-------------------------------------------------------------------------------------------------
 Bool CC3DominateEnemySpecialPower::cc3DominateOn()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_CC3_DOMINATE_ENEMY_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_CC3_DOMINATE_ENEMY_OLD" );
 	return TheGlobalData && TheGlobalData->m_ra3Only && Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -165,7 +165,7 @@ void CC3DominateEnemySpecialPower::dominateCC3( Object *target, Bool isDirectTar
 	}
 	else if( Player *owner = caster->getControllingPlayer() )
 	{
-		// Fallback when GGC_CC3_TEMP_DEFECT_OLD=1 while GGC_CC3_DOMINATE_ENEMY_OLD is unset.
+		// Fallback when CSE_CC3_TEMP_DEFECT_OLD=1 while CSE_CC3_DOMINATE_ENEMY_OLD is unset.
 		target->setTemporaryTeam( owner->getDefaultTeam() );
 		if( RA3HordeContain *squad = RA3HordeContain::of( target ) )
 		{
@@ -177,7 +177,7 @@ void CC3DominateEnemySpecialPower::dominateCC3( Object *target, Bool isDirectTar
 		}
 	}
 
-	// (KW 0x0069C5ED..0x0069C610) Post-defection AI idle order on target (and OpenCNC squad members).
+	// (KW 0x0069C5ED..0x0069C610) Post-defection AI idle order on target (and CustomSageEngine squad members).
 	if( AIUpdateInterface *ai = target->getAI() )
 		RA3Orders::aiIdle( ai, RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI );
 	if( RA3HordeContain *squad = RA3HordeContain::of( target ) )

@@ -1,4 +1,4 @@
--- hud/tactical.lua -- OpenCNC (R7.6): the in-game interface (TacticalHUD), the controller of the screen "tacticalhud".
+-- hud/tactical.lua -- CustomSageEngine (R7.6): the in-game interface (TacticalHUD), the controller of the screen "tacticalhud".
 --
 -- TacticalHUD is a frame of stages; its parts are movies of their own loaded into them (as TacticalHUD.swf does):
 --   main.lowerSidebar.selectionDetails              TacticalHUDSelectionDetails
@@ -94,10 +94,10 @@ end
 function hud.onShow(screen)
   hud.screen = screen
   hud.parts = {}
-  -- OpenCNC (E264 12-15: the user's report, the build bar's tabs in the Allies' pictures; the movies' data, E2) the clips made while
+  -- CustomSageEngine (E264 12-15: the user's report, the build bar's tabs in the Allies' pictures; the movies' data, E2) the clips made while
   -- the interface is there go to the player's faction's frame as they are made, as their own scripts do: the tabs, the sub-tabs and
   -- the buttons make theirs anew at each of their states, after toFaction below went over what was there.
-  -- GGC_RA3_HUD_CLIP_SKIN_OLD=1: only toFaction, as before
+  -- CSE_RA3_HUD_CLIP_SKIN_OLD=1: only toFaction, as before
   ui.skin(hud.faction())
   -- (2026-10-28) the money shown afresh: the field of a new screen has the movie's own text ("1000000"), and the
   -- money of the game before was kept here (the second game of a run showed 1000000 when it started with as much)
@@ -148,10 +148,10 @@ function hud.onShow(screen)
   for _, stage in pairs(hud.parts) do
     toFaction(stage, faction, 0)
   end
-  -- OpenCNC (E262 12-14: the tester's report 4, the user's 12-13 "the radar's frame"; the movie's data, E2: TacticalHUD's own
+  -- CustomSageEngine (E262 12-14: the tester's report 4, the user's 12-13 "the radar's frame"; the movie's data, E2: TacticalHUD's own
   -- upperSidebarLayer.upperSidebar.sidebarFrame, the frame round the radar and the build bar, has the factions' frames, the only clip
   -- of the screen itself that has; its own script goes to the faction's, E1) the screen's own frame too, not only the parts loaded
-  -- into it. game.hudFrameSkin() false (GGC_RA3_HUD_FRAME_SKIN_OLD=1): left at its first frame (the Allies'), as before
+  -- into it. game.hudFrameSkin() false (CSE_RA3_HUD_FRAME_SKIN_OLD=1): left at its first frame (the Allies'), as before
   if game.hudFrameSkin and game.hudFrameSkin() then
     local frame = screen:find("upperSidebarLayer.upperSidebar.sidebarFrame")
     if frame then
@@ -182,7 +182,7 @@ function hud.onShow(screen)
     end
     local p = game.player()
     if techstore.isOpen() then
-      if viaHotkey and techstore.confirm and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD")) then
+      if viaHotkey and techstore.confirm and (not game.ruleSwitch or game.ruleSwitch("CSE_RA3_TECHSTORE_MULTI_CONFIRM_OLD")) then
         techstore.confirm()
       else
         techstore.close()

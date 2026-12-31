@@ -6,10 +6,10 @@
 # unpacks (UnpackTime 1 s): the toggle called off (no switch, no UNPACKING); one not frozen switches and packs up. (3) A Conscript frozen
 # while its Molotovs pack up (PackTime 1 s; the power has no reload): goes on (6F6040: packing up, no reload). (4) Natasha's pilot snipe
 # frozen in its unpacking .. packing up: aborted (the tank keeps its pilot); three Natashas frozen at 3 frames (n1 / n2 / n3), the cal
-# reads which of them were in 99 .. 102 ([ra3ability] lines, GGC_RA3_ABILITY=1) and fills their lines.
-# GGC_RA3_SDT_ENTER_OLD=1 (the HEAD): the drone frozen alive (its level has no DISABLE: nothing at all), the tent goes on after the thaw,
+# reads which of them were in 99 .. 102 ([ra3ability] lines, CSE_RA3_ABILITY=1) and fills their lines.
+# CSE_RA3_SDT_ENTER_OLD=1 (the HEAD): the drone frozen alive (its level has no DISABLE: nothing at all), the tent goes on after the thaw,
 # the snipe goes on after the thaw.
-# Calibrated e195ca1 / ca2 (GGC_RA3_COLD=1 gives [ra3cold] lines, GGC_RA3_ABILITY=1 [ra3ability]).
+# Calibrated e195ca1 / ca2 (CSE_RA3_COLD=1 gives [ra3cold] lines, CSE_RA3_ABILITY=1 [ra3ability]).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
@@ -31,9 +31,9 @@ every 5: report bd cz ae a2 cs n1 n2 n3 g1 g2 g3
 10: expect bd alive
 10: bd cold 1000
 10: cz cold 1000
-10: ifr4new GGC_RA3_SDT_ENTER_OLD expect bd dead
-11: ifr4new GGC_RA3_SDT_ENTER_OLD expect bd dead
-11: ifr4old GGC_RA3_SDT_ENTER_OLD expect bd alive
+10: ifr4new CSE_RA3_SDT_ENTER_OLD expect bd dead
+11: ifr4new CSE_RA3_SDT_ENTER_OLD expect bd dead
+11: ifr4old CSE_RA3_SDT_ENTER_OLD expect bd alive
 11: expect cz alive
 11: expect cz disabled SUBDUED
 11: expect cz status UNDER_FROZEN
@@ -42,14 +42,14 @@ every 5: report bd cz ae a2 cs n1 n2 n3 g1 g2 g3
 20: a2 ability RA3_SpecialPower_ToggleAlliedEngineerHeal
 24: expect ae condition UNPACKING
 25: ae cold 1000
-26: ifr4new GGC_RA3_SDT_ENTER_OLD expect ae nocondition UNPACKING
-26: ifr4old GGC_RA3_SDT_ENTER_OLD expect ae condition UNPACKING
+26: ifr4new CSE_RA3_SDT_ENTER_OLD expect ae nocondition UNPACKING
+26: ifr4old CSE_RA3_SDT_ENTER_OLD expect ae condition UNPACKING
 # a2 not frozen: switched by 35 (its tent's modifier); ae never switches (new), switches after the thaw (old, by 70: e195ca1)
 35: expect a2 modified AttributeModifier_EngineerHealTent
 35: expect ae unmodified AttributeModifier_EngineerHealTent
-75: ifr4new GGC_RA3_SDT_ENTER_OLD expect ae unmodified AttributeModifier_EngineerHealTent
-75: ifr4old GGC_RA3_SDT_ENTER_OLD expect ae modified AttributeModifier_EngineerHealTent
-200: ifr4new GGC_RA3_SDT_ENTER_OLD expect ae nostatus GENERIC_TOGGLE_STATE
+75: ifr4new CSE_RA3_SDT_ENTER_OLD expect ae unmodified AttributeModifier_EngineerHealTent
+75: ifr4old CSE_RA3_SDT_ENTER_OLD expect ae modified AttributeModifier_EngineerHealTent
+200: ifr4new CSE_RA3_SDT_ENTER_OLD expect ae nostatus GENERIC_TOGGLE_STATE
 # (3) packing up, no reload: goes on
 30: cs ability RA3_SpecialPower_MolotovCocktail
 31: expect cs status GENERIC_TOGGLE_STATE
@@ -66,11 +66,11 @@ every 5: report bd cz ae a2 cs n1 n2 n3 g1 g2 g3
 20: n2 cold 5000
 30: n3 cold 5000
 300: expect g1 alive
-300: ifr4new GGC_RA3_SDT_ENTER_OLD expect g1 owner enemy
-300: ifr4new GGC_RA3_SDT_ENTER_OLD expect g2 owner enemy
-300: ifr4new GGC_RA3_SDT_ENTER_OLD expect g3 owner enemy
-300: ifr4old GGC_RA3_SDT_ENTER_OLD expect g1 disabled UNMANNED
-300: ifr4old GGC_RA3_SDT_ENTER_OLD expect g2 disabled UNMANNED
-300: ifr4old GGC_RA3_SDT_ENTER_OLD expect g3 disabled UNMANNED
-395: ifr4new GGC_RA3_SDT_ENTER_OLD expect g1 owner enemy
+300: ifr4new CSE_RA3_SDT_ENTER_OLD expect g1 owner enemy
+300: ifr4new CSE_RA3_SDT_ENTER_OLD expect g2 owner enemy
+300: ifr4new CSE_RA3_SDT_ENTER_OLD expect g3 owner enemy
+300: ifr4old CSE_RA3_SDT_ENTER_OLD expect g1 disabled UNMANNED
+300: ifr4old CSE_RA3_SDT_ENTER_OLD expect g2 disabled UNMANNED
+300: ifr4old CSE_RA3_SDT_ENTER_OLD expect g3 disabled UNMANNED
+395: ifr4new CSE_RA3_SDT_ENTER_OLD expect g1 owner enemy
 400: quit

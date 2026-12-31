@@ -206,7 +206,7 @@ static void TriggerMiniDump()
 }
 
 
-// OpenCNC (the recorder's writes, the coordinator 11-14): set by the recorder while it records (Recorder.cpp): the replay's
+// CustomSageEngine (the recorder's writes, the coordinator 11-14): set by the recorder while it records (Recorder.cpp): the replay's
 // buffered rest written before the process ends (_exit skips stdio's own flush)
 void (*g_ggcReleaseCrashFlush)() = nullptr;
 

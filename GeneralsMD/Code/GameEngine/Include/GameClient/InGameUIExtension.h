@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// InGameUIExtension.h -- OpenCNC: what a game changes in the engine's in-game interface (InGameUI). The class itself is Zero Hour's
+// InGameUIExtension.h -- CustomSageEngine: what a game changes in the engine's in-game interface (InGameUI). The class itself is Zero Hour's
 // way: each hook here does and changes nothing. Client only.
 
 #pragma once

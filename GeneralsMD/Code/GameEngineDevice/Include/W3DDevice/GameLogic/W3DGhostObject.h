@@ -64,7 +64,7 @@ protected:
 	void freeAllSnapShots();				///< used to free all snapshots from all players.
 
 	W3DRenderObjectSnapshot *m_parentSnapshots[MAX_PLAYER_COUNT];
-	/// (OpenCNC, R11.4) of what is no render object: what each player last saw
+	/// (CustomSageEngine, R11.4) of what is no render object: what each player last saw
 	ClientGhostSnapshot *m_clientSnapshots[MAX_PLAYER_COUNT];
 	/// a snapshot of either kind for the player
 	Bool hasSnapshot(int playerIndex) const { return m_parentSnapshots[playerIndex] != nullptr || m_clientSnapshots[playerIndex] != nullptr; }

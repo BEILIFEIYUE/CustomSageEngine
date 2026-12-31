@@ -396,7 +396,7 @@ void W3DInGameUI::draw()
 	if( m_isDragSelecting )
 		drawSelectionRegion();
 
-	// OpenCNC (R10.13) the debug mode's overlay: the units' pathfinding cells, geometry and paths (GameClient/DebugMode.h)
+	// CustomSageEngine (R10.13) the debug mode's overlay: the units' pathfinding cells, geometry and paths (GameClient/DebugMode.h)
 	DebugMode::drawOverlay();
 
 	// for each view draw hints
@@ -456,7 +456,7 @@ void W3DInGameUI::drawSelectionRegion()
 {
 	Real width = 2.0f;
 	UnsignedInt color = 0x9933FF33;  //0xAARRGGBB
-	W3DWorldExtension::get().styleDragBox( width, color );	// OpenCNC
+	W3DWorldExtension::get().styleDragBox( width, color );	// CustomSageEngine
 
 	TheDisplay->drawOpenRect( m_dragSelectRegion.lo.x,
 														m_dragSelectRegion.lo.y,
@@ -497,7 +497,7 @@ void W3DInGameUI::drawMoveHints( View *view )
 				HAnimClass *anim;
 
 				// create hint object
-				AsciiString hintModelName = W3DWorldExtension::get().getMoveHintModel();	// OpenCNC
+				AsciiString hintModelName = W3DWorldExtension::get().getMoveHintModel();	// CustomSageEngine
 				hint = hintModelName.isEmpty() ? nullptr : W3DDisplay::m_assetManager->Create_Render_Obj(hintModelName.str());
 				if (hint == nullptr)
 				{

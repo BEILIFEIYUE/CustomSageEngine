@@ -2,7 +2,7 @@
 """pfsurvey.py <dir> [names...]: one line per run of the new pathfinding survey (2026-11-01; DEVLOG).
 
 A run: an AI game on a Red Alert 3 map (tools/ra3/scenarios/pf_survey<n>.txt, -ra3skirmish <map>), with -perfReport 900,
-GGC_NAVMESH_STATS=1, GGC_PATH_SLOWLOG=6000 and GGC_PATH_STUCKLOG=10; <dir>/<name>.err is its stderr. Columns: logic frames
+CSE_NAVMESH_STATS=1, CSE_PATH_SLOWLOG=6000 and CSE_PATH_STUCKLOG=10; <dir>/<name>.err is its stderr. Columns: logic frames
 (average, p99, worst, worst pathfinding, ms); the navmesh's answers for land / water / amphibious units (served, start and
 goal in one polygon, to the nearest point, failed, partial, already at the end); [stuck] episodes (a unit with a path end
 more than 20 away that did not move 15 in 10 s), those more than 100 from the path's end, their seconds, those still open at the end; grid searches of 6000 cells

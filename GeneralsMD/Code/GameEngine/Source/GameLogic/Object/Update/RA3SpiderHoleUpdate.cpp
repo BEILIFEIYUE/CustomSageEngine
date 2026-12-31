@@ -20,7 +20,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 
 #include "Common/Xfer.h"
 #include "GameLogic/ArmorSet.h"
@@ -38,7 +38,7 @@
 //-------------------------------------------------------------------------------------------------
 /** (11-02, claude/RA3 paralysis sources check) its own paralysis let go: a knock-down meanwhile (WeaponEffect's shock: the same
 	DISABLED_PARALYZED, to the end of its flight, lying and getting up) goes on to its end instead of ending with it (the
-	vehicle on top driving off had the tank buster act while it still lay). GGC_RA3_HOLE_KNOCKDOWN_OLD=1: all of it gone,
+	vehicle on top driving off had the tank buster act while it still lay). CSE_RA3_HOLE_KNOCKDOWN_OLD=1: all of it gone,
 	as before */
 static void releaseHoleParalysis(Object *obj)
 {
@@ -50,7 +50,7 @@ static void releaseHoleParalysis(Object *obj)
 			obj->clearDisabled(DISABLED_PARALYZED);
 		return;
 	}
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_HOLE_KNOCKDOWN_OLD") && GGC_LOGIC_ENV("GGC_RA3_HOLE_KNOCKDOWN_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_HOLE_KNOCKDOWN_OLD") && CSE_LOGIC_ENV("CSE_RA3_HOLE_KNOCKDOWN_OLD")[0] == '1';
 	const UnsignedInt knock = RA3ObjectExtension::knockdownUntil(obj);
 	// (rules 4, E226 12-11, the third cycle's L2: KNOCKDOWN_NODISABLE) the knock-down holds no paralysis now (R49-10): nothing to renew
 	if (!old && !RA3ObjectExtension::knockNoDisableOn() && knock > TheGameLogic->getFrame())
@@ -117,25 +117,25 @@ static Bool ra3ShapeWithin( const Object *o, const Coord3D *at, Real r )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_HOLE_WAKE_OLD=1: it finds out by its status, in its own next update: the first scan and the way out a frame late
+/// CSE_RA3_HOLE_WAKE_OLD=1: it finds out by its status, in its own next update: the first scan and the way out a frame late
 static Bool wokenByList()
 {
-	const char *scanOld = GGC_LOGIC_ENV("GGC_RA3_SPIDERSCAN_OLD");
-	return !(scanOld != nullptr && scanOld[0] == '1') && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HOLE_WAKE_OLD"));
+	const char *scanOld = CSE_LOGIC_ENV("CSE_RA3_SPIDERSCAN_OLD");
+	return !(scanOld != nullptr && scanOld[0] == '1') && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HOLE_WAKE_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_HOLE_SCAN_HOLDS_OLD=1: it is frozen once, as the vehicle comes: a freeze that thaws meanwhile sets it free under the vehicle
+/// CSE_RA3_HOLE_SCAN_HOLDS_OLD=1: it is frozen once, as the vehicle comes: a freeze that thaws meanwhile sets it free under the vehicle
 static Bool holdsEachScan()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HOLE_SCAN_HOLDS_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HOLE_SCAN_HOLDS_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_HOLE_SCAN_FREES_OLD=1: it takes back only what it did itself
+/// CSE_RA3_HOLE_SCAN_FREES_OLD=1: it takes back only what it did itself
 static Bool freesWhoeverDidIt()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HOLE_SCAN_FREES_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HOLE_SCAN_FREES_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -177,21 +177,21 @@ void RA3SpiderHoleUpdate::out()
 	* more, so one that dug in on AGGRESSIVE has neither the hole's armor nor NO_COLLISIONS, one that turned AGGRESSIVE in it keeps both. Any other
 	* stance: NO_AUTO_ACQUIRE, the armor, NO_COLLISIONS. (Its weapon asked to fire, +96, takes the last two off for the frame: never, the hole's state
 	* is NO_ATTACK, 759DF0.) Then the scan, every ScanFrequency. Out of it all three off.
-	* GGC_RA3_HOLE_STANCE_OLD=1: the three on as it digs in, whatever its stance.
+	* CSE_RA3_HOLE_STANCE_OLD=1: the three on as it digs in, whatever its stance.
 	* The scan (7CEFF0: 9977E0's measure 4, 9969C0) goes by the vehicle's shapes and heights: what flies over it is not on it.
-	* GGC_RA3_HOLE_SCAN_SHAPE_OLD=1: on the ground plane, so an aircraft overhead paralysed it */
+	* CSE_RA3_HOLE_SCAN_SHAPE_OLD=1: on the ground plane, so an aircraft overhead paralysed it */
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_HOLE_STUN_OLD=1: it goes on whatever its owner is disabled by
+/// CSE_RA3_HOLE_STUN_OLD=1: it goes on whatever its owner is disabled by
 static Bool stopsWhenStunned()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HOLE_STUN_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HOLE_STUN_OLD"));
 }
 
 /// (Uprising 7235A0, 7EFF20, E2) the cold's freeze is a type of its own there, 12, not 1: it does nothing under that, and does not end it.
-/// GGC_RAU_HOLE_FROZEN_OLD=1: as in Red Alert 3, where it is type 1 as well
+/// CSE_RAU_HOLE_FROZEN_OLD=1: as in Red Alert 3, where it is type 1 as well
 static Bool frozenByCold(const Object *obj)
 {
-	return Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_HOLE_FROZEN_OLD")) && RA3SecondaryDamageTracker::isFrozen(obj);
+	return Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RAU_HOLE_FROZEN_OLD")) && RA3SecondaryDamageTracker::isFrozen(obj);
 }
 
 /// (703C50, E2: type 1 alone) it goes on while it is frozen by its own scan; under an EMP (a Rocket Angel's whip) or any other kind it does nothing
@@ -205,7 +205,7 @@ DisabledMaskType RA3SpiderHoleUpdate::getDisabledTypesToProcess() const
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SpiderHoleUpdate::update()
 {
-	const Bool scanOld = GGC_LOGIC_ENV("GGC_RA3_SPIDERSCAN_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPIDERSCAN_OLD")[0] == '1';
+	const Bool scanOld = CSE_LOGIC_ENV("CSE_RA3_SPIDERSCAN_OLD") && CSE_LOGIC_ENV("CSE_RA3_SPIDERSCAN_OLD")[0] == '1';
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	// (7D73D2, E2) it counts its own updates up to the next scan: the time it was stunned does not count
@@ -213,7 +213,7 @@ UpdateSleepTime RA3SpiderHoleUpdate::update()
 		m_nextScan += now - m_lastRun - 1;
 	m_lastRun = now;
 	const Bool inHole = !obj->isEffectivelyDead() && RA3WeaponStatuses::isOn(obj, "IN_SPIDER_HOLE");
-	const Bool byStance = !scanOld && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HOLE_STANCE_OLD"));
+	const Bool byStance = !scanOld && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HOLE_STANCE_OLD"));
 	if (inHole != m_inHole)
 	{
 		m_inHole = inHole;
@@ -267,10 +267,10 @@ void RA3SpiderHoleUpdate::scan()
 		// (the data's Radius is 5: a vehicle on top of it, its own size counted: the bounding circles find the candidates;
 		// test16-1 (E3): the vehicle's own box within Radius of this centre (ra3ShapeWithin, 7CEFF0 mode 4): stopped 27-38
 		// away a Guardian does not paralyse it, on top it does. Rules 4 (its physics or state machine on; rules 2 / 3 as they
-		// were). GGC_RA3_SPIDERSCAN_BOX_OLD=1: the bounding circles, as before)
-		const Bool boxOld = (GGC_LOGIC_ENV("GGC_RA3_SPIDERSCAN_BOX_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPIDERSCAN_BOX_OLD")[0] == '1')
-			|| !(OpenCNCRules::has( OpenCNCRules::FEATURE_NEW_PHYSICS ) || OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ));
-		const Bool byShapes = !boxOld && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HOLE_SCAN_SHAPE_OLD"));
+		// were). CSE_RA3_SPIDERSCAN_BOX_OLD=1: the bounding circles, as before)
+		const Bool boxOld = (CSE_LOGIC_ENV("CSE_RA3_SPIDERSCAN_BOX_OLD") && CSE_LOGIC_ENV("CSE_RA3_SPIDERSCAN_BOX_OLD")[0] == '1')
+			|| !(CustomSageRules::has( CustomSageRules::FEATURE_NEW_PHYSICS ) || CustomSageRules::has( CustomSageRules::FEATURE_RA3_STATE_MACHINE ));
+		const Bool byShapes = !boxOld && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HOLE_SCAN_SHAPE_OLD"));
 		SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(obj, d->m_radius, FROM_BOUNDINGSPHERE_2D, nullptr);
 		MemoryPoolObjectHolder hold(iter);
 		for (Object *o = iter->first(); o && !found; o = iter->next())

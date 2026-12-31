@@ -328,7 +328,7 @@ void Network::init()
 
 	m_lastFrame = 0;
 	m_runAhead = min(max((Int)LOGICFRAMES_PER_SECOND, MIN_RUNAHEAD), MAX_FRAMES_AHEAD/2); ///< @todo: don't hard-code the run-ahead.
-	m_frameRate = LOGICFRAMES_PER_SECOND;	// OpenCNC (R11.5 (6)): was 30 (Red Alert 3's logic: 15)
+	m_frameRate = LOGICFRAMES_PER_SECOND;	// CustomSageEngine (R11.5 (6)): was 30 (Red Alert 3's logic: 15)
 	m_lastExecutionFrame = m_runAhead - 1; // subtract 1 since we're starting on frame 0
 	m_lastFrameCompleted = m_runAhead - 1; // subtract 1 since we're starting on frame 0
 	m_frameDataReady = FALSE;

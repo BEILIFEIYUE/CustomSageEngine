@@ -1,14 +1,14 @@
 # fire_round_tank_move (E192 12-07; the fire round package: claude_docs/pkg_fireround_1207.md 7-1; r48_result_A 1, E1 + E2; R48T-1,
 # E3: 7 / 7 shots on the move from that frame's position after the move, to 4 decimals). Rules 4, as the original: a Guardian tank
 # (CanFireWhileMoving, a turret) told to move past an enemy Hammer that holds its fire, firing on the move: each shot from where it is
-# at that frame's end (shotlag 0); the projectile's first point is that frame's barrel bone (the diag run's GGC_RA3_FIRE_ROUND_LOG).
-# GGC_RA3_FIRE_ROUND_OLD=1 (as before): fired in its AI update, before its move: about a step behind.
+# at that frame's end (shotlag 0); the projectile's first point is that frame's barrel bone (the diag run's CSE_RA3_FIRE_ROUND_LOG).
+# CSE_RA3_FIRE_ROUND_OLD=1 (as before): fired in its AI update, before its move: about a step behind.
 # The frames and values: E192's calibrations e192ca1 / e192ca2 (d = the round, o = both switches =1, c = CLIPBACK_OLD=1 alone).
 # Logic frames (timebase 15).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
 faction: Allies Soviet
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making (WPN-3's own test: newunit_firstshot.txt)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making (WPN-3's own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 0: spawn gd me AlliedAntiVehicleVehicleTech1 near start -420 -300 facing 0
 0: spawn tg enemy SovietAntiVehicleVehicleTech1 near start -210 -150 facing 270
@@ -20,13 +20,13 @@ timebase: 15
 12: gd move near start 0 -300
 every 1: within 12 100 report gd tg
 34: expect gd moving
-34: ifr4new GGC_RA3_FIRE_ROUND_OLD expect gd shots = 1   # (e192ca2: d's first shot at t 33, on the move)
-35: ifr4old GGC_RA3_FIRE_ROUND_OLD expect gd shots = 1   # (e192ca2: o's at t 34; o's turret a frame behind d's, 24 against 48 at t 31)
+34: ifr4new CSE_RA3_FIRE_ROUND_OLD expect gd shots = 1   # (e192ca2: d's first shot at t 33, on the move)
+35: ifr4old CSE_RA3_FIRE_ROUND_OLD expect gd shots = 1   # (e192ca2: o's at t 34; o's turret a frame behind d's, 24 against 48 at t 31)
 90: expect gd shots >= 2
-90: ifr4new GGC_RA3_FIRE_ROUND_OLD expect gd shotlag < 0.01
-90: ifr4old GGC_RA3_FIRE_ROUND_OLD expect gd shotlag > 5.0   # (e192ca2: 5.33, a full step)
+90: ifr4new CSE_RA3_FIRE_ROUND_OLD expect gd shotlag < 0.01
+90: ifr4old CSE_RA3_FIRE_ROUND_OLD expect gd shotlag > 5.0   # (e192ca2: 5.33, a full step)
 # (172, 12-26: 836A80 with 719040, E1) it takes the tank as soon as that is in its vision (22), three frames sooner: its shots three sooner too
-90: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4new GGC_RA3_CHOOSER_OLD expect gd shotframe = 60
-90: ifr4new GGC_RA3_FIRE_ROUND_OLD ifr4old GGC_RA3_CHOOSER_OLD expect gd shotframe = 63
+90: ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4new CSE_RA3_CHOOSER_OLD expect gd shotframe = 60
+90: ifr4new CSE_RA3_FIRE_ROUND_OLD ifr4old CSE_RA3_CHOOSER_OLD expect gd shotframe = 63
 120: expect tg health < 431   # (e192ca2: 430 in d, o and c)
 121: quit

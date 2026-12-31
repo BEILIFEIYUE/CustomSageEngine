@@ -1,4 +1,4 @@
--- tests/game/rally.lua -- OpenCNC (R10.11): a production building's rally point with the real mouse (ui.input.win32, as
+-- tests/game/rally.lua -- CustomSageEngine (R10.11): a production building's rally point with the real mouse (ui.input.win32, as
 -- tests/game/mouse.lua clicks), as the scenario tools/ra3/scenarios/rally.txt sets it up (windowed, the frame rate
 -- limited): the local player's barracks and power plant.
 --   1. a left click on the barracks selects it;

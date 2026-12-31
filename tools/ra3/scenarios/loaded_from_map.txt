@@ -1,7 +1,7 @@
 # loaded_from_map (E207 12-08, the 12-07 order's 9-6, status 134 LOADED_FROM_MAP: R48C-19 / R48C-20, claude_docs r48 result C part 2, 6-3;
 # diag/e207/dl/s_loadedmap96.py). The original makes the map's objects (616390) and the start buildings (605240) with 134 in their
 # initial status mask (7C1C90 copies it in, 7C21B6, E2); what a script, a builder or an OCL makes has none. Ours before: never set.
-# New (rules 4, GGC_RA3_LOADED_FROM_MAP_OLD unset): set on the map's objects and the start yards (GameLogic ra3LoadedFromMap); the
+# New (rules 4, CSE_RA3_LOADED_FROM_MAP_OLD unset): set on the map's objects and the start yards (GameLogic ra3LoadedFromMap); the
 # same templates spawned by the scenario: not. Its readers change nothing for us (the unpack's hold: these never unpack; 6E53B0's wake
 # of a SpawnOnUnpack spawner: before its first update), so the CRC is the same both ways.
 #  yd: my start yard (Allies), ey: the other's (Soviet): 134 new, not old.
@@ -19,14 +19,14 @@ timebase: 15
 0: spawn n2 neutral OreNode near start 600 600
 2: everyone stance HOLD_FIRE
 every 5: report yd y2 nw n2
-3: ifr4new GGC_RA3_LOADED_FROM_MAP_OLD expect yd status LOADED_FROM_MAP
-3: ifr4new GGC_RA3_LOADED_FROM_MAP_OLD expect ey status LOADED_FROM_MAP
-3: ifr4new GGC_RA3_LOADED_FROM_MAP_OLD expect nw status LOADED_FROM_MAP
-3: ifr4new GGC_RA3_LOADED_FROM_MAP_OLD expect ne status LOADED_FROM_MAP
-3: ifr4old GGC_RA3_LOADED_FROM_MAP_OLD expect yd nostatus LOADED_FROM_MAP
-3: ifr4old GGC_RA3_LOADED_FROM_MAP_OLD expect ey nostatus LOADED_FROM_MAP
-3: ifr4old GGC_RA3_LOADED_FROM_MAP_OLD expect nw nostatus LOADED_FROM_MAP
-3: ifr4old GGC_RA3_LOADED_FROM_MAP_OLD expect ne nostatus LOADED_FROM_MAP
+3: ifr4new CSE_RA3_LOADED_FROM_MAP_OLD expect yd status LOADED_FROM_MAP
+3: ifr4new CSE_RA3_LOADED_FROM_MAP_OLD expect ey status LOADED_FROM_MAP
+3: ifr4new CSE_RA3_LOADED_FROM_MAP_OLD expect nw status LOADED_FROM_MAP
+3: ifr4new CSE_RA3_LOADED_FROM_MAP_OLD expect ne status LOADED_FROM_MAP
+3: ifr4old CSE_RA3_LOADED_FROM_MAP_OLD expect yd nostatus LOADED_FROM_MAP
+3: ifr4old CSE_RA3_LOADED_FROM_MAP_OLD expect ey nostatus LOADED_FROM_MAP
+3: ifr4old CSE_RA3_LOADED_FROM_MAP_OLD expect nw nostatus LOADED_FROM_MAP
+3: ifr4old CSE_RA3_LOADED_FROM_MAP_OLD expect ne nostatus LOADED_FROM_MAP
 3: expect y2 nostatus LOADED_FROM_MAP
 3: expect n2 nostatus LOADED_FROM_MAP
 3: expect yd nostatus UNPACKING
@@ -34,5 +34,5 @@ every 5: report yd y2 nw n2
 3: expect yd owner me
 3: expect ey owner enemy
 3: expect nw owner neutral
-30: ifr4new GGC_RA3_LOADED_FROM_MAP_OLD expect yd status LOADED_FROM_MAP
+30: ifr4new CSE_RA3_LOADED_FROM_MAP_OLD expect yd status LOADED_FROM_MAP
 30: quit

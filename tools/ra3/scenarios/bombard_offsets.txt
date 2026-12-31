@@ -1,4 +1,4 @@
-# bombard_offsets (E228 12-11, the third cycle's L3 BOMBARD_OFFSETS; diag/e228/dl/s_e228.py, GGC_RA3_BOMBARD_OFFSETS_OLD; R49-25 (5):
+# bombard_offsets (E228 12-11, the third cycle's L3 BOMBARD_OFFSETS; diag/e228/dl/s_e228.py, CSE_RA3_BOMBARD_OFFSETS_OLD; R49-25 (5):
 # claude_docs/r49_result_C.md 2 (5): BombardAreaUpdate's constructor 76FAF0 draws MaxShots offsets first, x then y each
 # Rand(-trunc(RadiusSpreadRange High), trunc(High)) (76FB73 / 76FBA4; 600A80 no draw when lo >= hi), then its first wait (76FBF7); the
 # shot 7AA030 = its position + the offset, its own z, no draw; E1 + E2). Rules 4.
@@ -9,7 +9,7 @@
 #  e2 OrbitalRefuseEffectLvl1 (MaxShots 3, 0..0, 0.2-1 s) at t 300: both ways 1 draw at its making (0..0: no offset drawn); a shot new
 #     1 (the wait), =1 2 (the angle, the wait), all at its own place.
 # Process (rule 11-3): the draws' time (all the offsets at the making), the shots' places (the [drawenter] "bombard shot" lines with
-# GGC_RA3_DRAW_ENTER_LOG=1: integers, z the object's own), the waits as before (BOMBARD_DRAW). The logic draws before ef: draws_bombard's
+# CSE_RA3_DRAW_ENTER_LOG=1: integers, z the object's own), the waits as before (BOMBARD_DRAW). The logic draws before ef: draws_bombard's
 # 980 (the same opening); the others e228bk1's: new - old at ef's making 12, at e2's 0 (the logged offsets whole numbers in
 # [-50, 50], the shots at ef's position + them, z 210 its own; e2's offsets 0 0, its shots at its own place, z 122.5 its own).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -17,15 +17,15 @@ timebase: 15
 0: anchor at 1520 1980
 10: expect logicdraws = 980
 10: spawn ef me BalloonBombEffectLvl1 near start -700 900 facing 0
-10: ifr4new GGC_RA3_BOMBARD_OFFSETS_OLD expect logicdraws = 994   # (980 + 12 offsets + 1 wait + 1 its making's; e228bk1)
-10: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD expect logicdraws = 982   # (980 + 1 wait + 1 its making's: new - 12)
+10: ifr4new CSE_RA3_BOMBARD_OFFSETS_OLD expect logicdraws = 994   # (980 + 12 offsets + 1 wait + 1 its making's; e228bk1)
+10: ifr4old CSE_RA3_BOMBARD_OFFSETS_OLD expect logicdraws = 982   # (980 + 1 wait + 1 its making's: new - 12)
 10: expect objects BalloonBombEffectLvl1 = 1
 every 10: within 10 290 report ef
 250: expect ef alive
-300: ifr4new GGC_RA3_BOMBARD_OFFSETS_OLD expect logicdraws = 1018   # (ef's shots one draw each, the old way three; the bombs' own the rest)
-300: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD expect logicdraws = 1017
+300: ifr4new CSE_RA3_BOMBARD_OFFSETS_OLD expect logicdraws = 1018   # (ef's shots one draw each, the old way three; the bombs' own the rest)
+300: ifr4old CSE_RA3_BOMBARD_OFFSETS_OLD expect logicdraws = 1017
 300: spawn e2 me OrbitalRefuseEffectLvl1 near start -700 600 facing 0
-300: ifr4new GGC_RA3_BOMBARD_OFFSETS_OLD expect logicdraws = 1020   # (before + 2 both ways: its making, its wait; 0..0 draws no offset)
-300: ifr4old GGC_RA3_BOMBARD_OFFSETS_OLD expect logicdraws = 1019
+300: ifr4new CSE_RA3_BOMBARD_OFFSETS_OLD expect logicdraws = 1020   # (before + 2 both ways: its making, its wait; 0..0 draws no offset)
+300: ifr4old CSE_RA3_BOMBARD_OFFSETS_OLD expect logicdraws = 1019
 every 10: within 300 400 report e2
 400: quit

@@ -7,7 +7,7 @@
 #include "Common/AudioSettings.h"
 #include "Common/GlobalData.h"
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/SageAssetManager.h"
 #include "Common/SageGame.h"
 #include "Common/SageSettings/SageSettingsSource.h"
@@ -182,30 +182,30 @@ Bool shouldUseDecoupledEngine()
 {
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || Sage::tiberiumGame())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AUDIO_ENGINE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AUDIO_ENGINE_OLD");
 	if (old != nullptr && old[0] == '1')
 		return FALSE;
 	if (TheGameLogic != nullptr && TheGameLogic->isInGame())
 		return RA3Pathfinder::ra3Rules4Game();
 
-	const char *pathCapOld = GGC_LOGIC_ENV("GGC_RA3_PATHCAP_OLD");
+	const char *pathCapOld = CSE_LOGIC_ENV("CSE_RA3_PATHCAP_OLD");
 	if (pathCapOld != nullptr && pathCapOld[0] == '1')
 		return FALSE;
-	const char *rulesOff = getenv("GGC_RULES_OFF");
+	const char *rulesOff = getenv("CSE_RULES_OFF");
 	if (rulesOff != nullptr && (strstr(rulesOff, "physics") != nullptr || strstr(rulesOff, "all") != nullptr))
 		return FALSE;
-	const char *forcedVer = getenv("GGC_NEW_GAME_RULES");
+	const char *forcedVer = getenv("CSE_NEW_GAME_RULES");
 	const Int upcomingVer = (forcedVer != nullptr && *forcedVer != '\0')
 		? atoi(forcedVer)
-		: OpenCNCRules::newGameRulesVersion();
-	return upcomingVer >= RULES_OPENCNC_4;
+		: CustomSageRules::newGameRulesVersion();
+	return upcomingVer >= RULES_CSE_4;
 }
 
 Bool duckingOn()
 {
 	if (!shouldUseDecoupledEngine())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AUDIO_DUCKING_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AUDIO_DUCKING_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 

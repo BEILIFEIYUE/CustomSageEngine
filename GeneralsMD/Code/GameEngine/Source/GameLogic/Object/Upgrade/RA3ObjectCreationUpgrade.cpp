@@ -56,7 +56,7 @@ void RA3ObjectCreationUpgradeModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 RA3ObjectCreationUpgrade::RA3ObjectCreationUpgrade(Thing *thing, const ModuleData *moduleData)
 	: UpdateModule(thing, moduleData),
-	  m_ownUpdate(RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CREATION_UPDATE_OLD")))
+	  m_ownUpdate(RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_CREATION_UPDATE_OLD")))
 {
 }
 

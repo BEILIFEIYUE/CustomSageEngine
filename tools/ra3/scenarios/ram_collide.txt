@@ -8,7 +8,7 @@
 #  new: t0 hurt (the 500 of radius 5), i2 thrown, i1 hurt and standing; the charge over a few frames after the hit (its 4th contact:
 #  the calibration's T_END); =1 (the HEAD's): no shot (the ram weapon cannot fire while it moves), none hurt nor thrown; the charge over
 #  where it gets to.
-# The process (rule 11-3): GGC_RA3_ABILITY=1's [ra3ability] "its first contact, ... fired straight at it (7C8940)", "contact 1..4 with its
+# The process (rule 11-3): CSE_RA3_ABILITY=1's [ra3ability] "its first contact, ... fired straight at it (7C8940)", "contact 1..4 with its
 # target", "the ram ends at its 4th contact" in d; none of them in o.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (shock_arc's K ground: flat, z 210); without graphics: -headless
 # -noFPSLimit.
@@ -33,17 +33,17 @@ every 1: within 10 75 report ko t0 i2
 every 10: report ko t0 i1 i2
 10: ko ability RA3_SpecialPower_TriggerRushAttack t0
 12: expect ko status SPECIALABILITY_ACTIVE
-38: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect ko nostatus SPECIALABILITY_ACTIVE
-80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD expect t0 healthpct < 100
-80: ifr4old GGC_RA3_RAM_COLLIDE_FIRE_OLD expect t0 healthpct = 100
-80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4old GGC_RA3_NUGGET_LAND_OLD ifr4old GGC_RA3_SHOCK_TARGET_GATE_OLD expect i2 moved > 1
-80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_SHOCK_TARGET_GATE_OLD expect i2 moved = 0
-80: ifr4old GGC_RA3_RAM_COLLIDE_FIRE_OLD expect i2 moved = 0
-80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4old GGC_RA3_NUGGET_LAND_OLD ifr4old GGC_RA3_SHOCK_TARGET_GATE_OLD expect i1 healthpct < 100
-80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_RAM_MOVE_OBJECT_OLD ifr4new GGC_RA3_SHOCK_TARGET_GATE_OLD expect i1 healthpct = 100
-80: ifr4old GGC_RA3_RAM_COLLIDE_FIRE_OLD expect i1 healthpct = 100
-80: ifr4new GGC_RA3_RAM_COLLIDE_FIRE_OLD ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect i1 moved = 0
-80: ifr4old GGC_RA3_RAM_COLLIDE_FIRE_OLD expect i1 moved = 0
+38: ifr4new CSE_RA3_RAM_COLLIDE_FIRE_OLD ifr4new CSE_RA3_RAM_MOVE_OBJECT_OLD expect ko nostatus SPECIALABILITY_ACTIVE
+80: ifr4new CSE_RA3_RAM_COLLIDE_FIRE_OLD ifr4new CSE_RA3_RAM_MOVE_OBJECT_OLD expect t0 healthpct < 100
+80: ifr4old CSE_RA3_RAM_COLLIDE_FIRE_OLD expect t0 healthpct = 100
+80: ifr4new CSE_RA3_RAM_COLLIDE_FIRE_OLD ifr4new CSE_RA3_RAM_MOVE_OBJECT_OLD ifr4old CSE_RA3_NUGGET_LAND_OLD ifr4old CSE_RA3_SHOCK_TARGET_GATE_OLD expect i2 moved > 1
+80: ifr4new CSE_RA3_RAM_COLLIDE_FIRE_OLD ifr4new CSE_RA3_RAM_MOVE_OBJECT_OLD ifr4new CSE_RA3_SHOCK_TARGET_GATE_OLD expect i2 moved = 0
+80: ifr4old CSE_RA3_RAM_COLLIDE_FIRE_OLD expect i2 moved = 0
+80: ifr4new CSE_RA3_RAM_COLLIDE_FIRE_OLD ifr4new CSE_RA3_RAM_MOVE_OBJECT_OLD ifr4old CSE_RA3_NUGGET_LAND_OLD ifr4old CSE_RA3_SHOCK_TARGET_GATE_OLD expect i1 healthpct < 100
+80: ifr4new CSE_RA3_RAM_COLLIDE_FIRE_OLD ifr4new CSE_RA3_RAM_MOVE_OBJECT_OLD ifr4new CSE_RA3_SHOCK_TARGET_GATE_OLD expect i1 healthpct = 100
+80: ifr4old CSE_RA3_RAM_COLLIDE_FIRE_OLD expect i1 healthpct = 100
+80: ifr4new CSE_RA3_RAM_COLLIDE_FIRE_OLD ifr4new CSE_RA3_SHOCK_CENTRE_OLD expect i1 moved = 0
+80: ifr4old CSE_RA3_RAM_COLLIDE_FIRE_OLD expect i1 moved = 0
 80: expect ko nostatus SPECIALABILITY_ACTIVE
 80: expect t0 alive
 80: expect i2 alive

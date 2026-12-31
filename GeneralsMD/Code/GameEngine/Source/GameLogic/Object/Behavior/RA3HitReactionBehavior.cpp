@@ -46,21 +46,21 @@ static RA3HitReactionBehavior *findHitReactionModule(const Object *obj)
 
 static Bool ra3HitWakeOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HITREACT_WAKE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HITREACT_WAKE_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /// when it is over: in its last frame, with the updates of phase 2 (703F20; C21DC8's +4: 880710, E2), after every AI's, phase 0, has shot: those find
-/// it reacting still. GGC_RA3_HITREACT_PHASE_OLD=1: a frame later
+/// it reacting still. CSE_RA3_HITREACT_PHASE_OLD=1: a frame later
 static UnsignedInt ra3HitDue(UnsignedInt until)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HITREACT_PHASE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HITREACT_PHASE_OLD");
 	return until != 0 && ra3HitWakeOn() && old != nullptr && old[0] == '1' ? until + 1 : until;
 }
 
 static Bool ra3HitLog()
 {
-	static const Bool on = getenv("GGC_RA3_HIT_LOG") && getenv("GGC_RA3_HIT_LOG")[0] == '1';
+	static const Bool on = getenv("CSE_RA3_HIT_LOG") && getenv("CSE_RA3_HIT_LOG")[0] == '1';
 	return on;
 }
 
@@ -96,7 +96,7 @@ RA3HitReactionBehavior::~RA3HitReactionBehavior() {}
 
 Bool RA3HitReactionBehavior::ra3HitReactionOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HIT_REACTION_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HIT_REACTION_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 

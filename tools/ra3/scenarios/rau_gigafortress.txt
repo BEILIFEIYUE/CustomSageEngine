@@ -11,7 +11,7 @@
 
 faction: Japan Soviet
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips
 0: anchor at 2300 1500
 0: spawn egg me JapanFortressShipEgg at 2318.4 1500 facing 135 onwater
 0: spawn st1 enemy SovietAntiNavyShipTech1 at 2300 1740 facing 270 onwater
@@ -37,22 +37,22 @@ timebase: 15
 63: expect gf water
 63: expect gf status UNDER_CONSTRUCTION
 63: expect gf condition STRUCTURE_UNPACKING
-63: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect gf status NO_ATTACK
-63: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect gf status IMMOBILE
+63: ifr4new CSE_RAU_UNIT_UNPACK_OLD expect gf status NO_ATTACK
+63: ifr4new CSE_RAU_UNIT_UNPACK_OLD expect gf status IMMOBILE
 # Egg replaces at frame ~10; UnpackTime=20s (300 frames) -> 310 without EMP; 25-frame EMP shifts completion to ~335
 70: gf disable EMP 25
 71: expect gf disabled EMP
 92: report gf
-92: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect gf constructed <= 21
-92: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect gf water
+92: ifr4new CSE_RAU_UNIT_UNPACK_OLD expect gf constructed <= 21
+92: ifr4new CSE_RAU_UNIT_UNPACK_OLD expect gf water
 325: report gf
-325: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect gf status UNDER_CONSTRUCTION
+325: ifr4new CSE_RAU_UNIT_UNPACK_OLD expect gf status UNDER_CONSTRUCTION
 345: report gf
 345: expect gf nostatus UNDER_CONSTRUCTION
-345: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect gf nostatus NO_ATTACK
-345: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect gf nostatus IMMOBILE
+345: ifr4new CSE_RAU_UNIT_UNPACK_OLD expect gf nostatus NO_ATTACK
+345: ifr4new CSE_RAU_UNIT_UNPACK_OLD expect gf nostatus IMMOBILE
 345: expect gf weapon RA3_JapanFortressShipCannonWeapon
-345: ifr4new GGC_RAU_COMPAT_OLD expect gf weapon RA3_JapanFortressShipMissilePods
+345: ifr4new CSE_RAU_COMPAT_OLD expect gf weapon RA3_JapanFortressShipMissilePods
 
 # Sea-Fortress multi-turret simultaneous all-quadrant surface + aft + anti-air attack without hull rotation
 391: gf stance AGGRESSIVE
@@ -61,11 +61,11 @@ timebase: 15
 455: measure gf report
 455: report gf st1 st_aft ac1
 455: expect st1 dead
-455: ifr4new GGC_RAU_MULTITURRET_OLD expect gf facing = 135
-455: ifr4new GGC_RAU_MULTITURRET_OLD expect st_aft dead
+455: ifr4new CSE_RAU_MULTITURRET_OLD expect gf facing = 135
+455: ifr4new CSE_RAU_MULTITURRET_OLD expect st_aft dead
 458: gf attack ac1
 520: report gf ac1
-520: ifr4new GGC_RAU_UNIT_UNPACK_OLD expect ac1 health < 650
+520: ifr4new CSE_RAU_UNIT_UNPACK_OLD expect ac1 health < 650
 
 # Transform to flying Sky-Fortress and fire God's Breath cannon at pp1
 525: gf ability RA3_SpecialPower_JapanFortressShipTransformMode

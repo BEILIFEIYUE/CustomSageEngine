@@ -40,7 +40,7 @@ class ThingTemplate;
 enum GeometryType CPP_11(: Int);
 enum ObjectID CPP_11(: Int);
 
-/// (OpenCNC, R11.4) what the client's picture of an object recorded when the player last saw it (Red Alert 3's models)
+/// (CustomSageEngine, R11.4) what the client's picture of an object recorded when the player last saw it (Red Alert 3's models)
 struct GhostClientInfo
 {
 	Bool neutral = FALSE;        ///< neutral to the player then
@@ -66,10 +66,10 @@ public:
 	virtual void snapShot(int playerIndex)=0;
 	virtual void updateParentObject(Object *object, PartitionData *mod)=0;
 	virtual void freeSnapShot(int playerIndex)=0;
-	/// (OpenCNC, R11.4) whether the client keeps a picture of the object for the player (Red Alert 3's models: drawn in
+	/// (CustomSageEngine, R11.4) whether the client keeps a picture of the object for the player (Red Alert 3's models: drawn in
 	/// the fog instead of the object); and whether it was neutral to him then, and its colour then
 	virtual Bool hasClientSnapshot(int playerIndex, Bool *wasNeutral = nullptr, UnsignedInt *color = nullptr) const { return FALSE; }
-	/// (OpenCNC, R11.4) the same, and all it recorded
+	/// (CustomSageEngine, R11.4) the same, and all it recorded
 	virtual Bool getClientSnapshot(int playerIndex, GhostClientInfo &info) const { return FALSE; }
 	PartitionData *friend_getPartitionData() const {return m_partitionData;}
 	GeometryType getGeometryType() const {return m_parentGeometryType;}

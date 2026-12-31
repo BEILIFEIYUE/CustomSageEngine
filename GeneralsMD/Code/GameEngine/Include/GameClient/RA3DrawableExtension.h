@@ -45,17 +45,17 @@ public:
 	static RA3DrawableExtension &make(Drawable *draw) { return *static_cast<RA3DrawableExtension *>(attach(draw)); }
 
 	// model conditions, animation ------------------------------------------------------------------
-	/// OpenCNC (1.1): the conditions and those only the drawing (the SAGE games' model states and sound loops) uses,
+	/// CustomSageEngine (1.1): the conditions and those only the drawing (the SAGE games' model states and sound loops) uses,
 	/// worked out from the object now: turning, speeding up or slowing down, backing up, selected, attacking, aiming at
 	/// something in the air, firing or pre-attacking / firing or reloading. Never for the logic (selection is this
 	/// player's own).
 	static ModelConditionFlags getDrawConditions(const Drawable *draw);
 	/// SpecialPower SetModelCondition: until that logic frame
 	static void setTimedModelCondition(Drawable *draw, ModelConditionFlagType mc, UnsignedInt untilFrame);
-	/// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 ANIM_PAUSE: R51-78 = 51E010, called by W3DScriptedModelDraw each frame at
+	/// CustomSageEngine (rules 4, E260 12-14, the fourth cycle's no. 10 ANIM_PAUSE: R51-78 = 51E010, called by W3DScriptedModelDraw each frame at
 	/// 90EDAE with its AnimationsRequirePower, E2) whether its Red Alert 3 draw modules' animations go on: not while its object is disabled
 	/// by EMP, USER_PARALYZED (its status 145) or UNMANNED, or switched off (107 USER_POWERED_DOWN), nor (requirePower) UNDERPOWERED or unpowered
-	/// by a script; HELD, FREEFALL and PARALYZED do not stop it. TRUE: a game not of rules 4, GGC_RA3_ANIM_PAUSE_OLD=1, or
+	/// by a script; HELD, FREEFALL and PARALYZED do not stop it. TRUE: a game not of rules 4, CSE_RA3_ANIM_PAUSE_OLD=1, or
 	/// no object
 	static Bool mayAnimate(const Drawable *draw, Bool requirePower);
 
@@ -77,7 +77,7 @@ public:
 	/// (rules 4, E148 12-04, DRW-2) WeaponBoneDrawInterface::getLaunchTurretPivot of the first module that answers (not -1)
 	/// for the conditions now; -1: none
 	static Int launchTurretPivot(const Drawable *draw, WeaponSlotType wslot, Coord3D *turretPos);
-	/// (Phase 1B-3, GGC_RA3_ATTACH_PARITY_1B3_OLD: 51AEB0, E1 + E2) kick suspension pitch/roll angular rate
+	/// (Phase 1B-3, CSE_RA3_ATTACH_PARITY_1B3_OLD: 51AEB0, E1 + E2) kick suspension pitch/roll angular rate
 	static void applyBounce(Drawable *draw, Real bounceAmount, Real bounceAngle);
 	static Real centerSmoothAngleForTest(Real dot);
 
@@ -86,7 +86,7 @@ public:
 	static void setTimedOpacity(Drawable *draw, Real opacity, UnsignedInt untilFrame);
 	static Real timedOpacity(const Drawable *draw);
 	/// (E243 12-13, V1 CREATE_FX) its object's onCreate effects: 0 not looked at yet (its first update plays them), 1 none
-	/// played (none, or not rules 4, or GGC_RA3_CREATE_FX_OLD=1, or a loaded drawable), 2 played
+	/// played (none, or not rules 4, or CSE_RA3_CREATE_FX_OLD=1, or a loaded drawable), 2 played
 	static Int createFXState(const Drawable *draw);
 	/// (rules 4, E260 12-14, RIFT_SHADER: R51-87) the ShaderOverride it is drawn with while out of time in the Chronal Rift (7CAA70's
 	/// 539060; RA3TeleportStoredObjectsUpdate sets it, its return clears it); nullptr: none
@@ -106,7 +106,7 @@ public:
 	static void playCustomTint(Drawable *draw, const RGBColor *multColor, Real preSec, Real postSec, Real sustainSec, Real frequency = 0.0f, Real amplitude = 0.0f);
 	static void keepTint(Drawable *draw, const RGBColor &multColor, UnsignedInt attackFrames);
 	static void clearCustomTint(Drawable *draw);
-	/// what its colour is multiplied by (5261A0, 51FBC0: 1 1 1 with no tint). FALSE: GGC_RA3_TINT_LADDER_OLD=1 or not Red Alert 3
+	/// what its colour is multiplied by (5261A0, 51FBC0: 1 1 1 with no tint). FALSE: CSE_RA3_TINT_LADDER_OLD=1 or not Red Alert 3
 	static Bool tintOf(const Drawable *draw, Real out[3]);
 	static Bool tintLadderOn();
 	/// (521540, a TintDrawable effect's) toward that colour and back, in client frames
@@ -114,21 +114,21 @@ public:
 	/// (A94BA0, 52E0F0) what is being placed: refused in red, else as it is
 	static void tintPlaced(Drawable *draw, Bool refused);
 
-	/// (52E8E0) how its stealth looks to who sits here: the fade there and the wave are its own. FALSE: GGC_RA3_STEALTH_FADE_OLD=1
+	/// (52E8E0) how its stealth looks to who sits here: the fade there and the wave are its own. FALSE: CSE_RA3_STEALTH_FADE_OLD=1
 	static Bool stealthFadeOn();
 	static void showStealth(Drawable *draw, StealthLookType look);
 
-	/// (80D950) the sound of moving is the move's: from its start to its end. FALSE: GGC_RA3_MOVE_LOOP_OLD=1
+	/// (80D950) the sound of moving is the move's: from its start to its end. FALSE: CSE_RA3_MOVE_LOOP_OLD=1
 	static Bool moveLoopOn();
 	static void startMoveLoop(const Object *obj);
 	static void stopMoveLoop(const Object *obj);
 	/// VoiceSelectUnderFireTimeout: not before that frame
 	static UnsignedInt nextVoiceSelectUnderFireFrame(const Drawable *draw);
 	static void setNextVoiceSelectUnderFireFrame(Drawable *draw, UnsignedInt frame);
-	/// OpenCNC (rules 4, E260 12-14, HEAL_ICON: R51-35 = 527900, E2) whether the heal / repair icon is drawn over it for the local player:
+	/// CustomSageEngine (rules 4, E260 12-14, HEAL_ICON: R51-35 = 527900, E2) whether the heal / repair icon is drawn over it for the local player:
 	/// not a STRUCTURE, not NO_HEAL_ICON, not dead; the local player's own or an ally's (8498C0 == 2; with no local player: any); less than
 	/// its full health; its last healing (the body's +0x20, 764E20) at most
-	/// round(HealingIconDisplayTime x 15) frames ago. FALSE: a game not of rules 4 or GGC_RA3_HEAL_ICON_OLD=1
+	/// round(HealingIconDisplayTime x 15) frames ago. FALSE: a game not of rules 4 or CSE_RA3_HEAL_ICON_OLD=1
 	static Bool healIconWanted(const Drawable *draw);
 
 	// the draw modules' own (set by RA3ModelDraw; null: none) --------------------------------------
@@ -139,7 +139,7 @@ public:
 	/// ObjectHideSubObjectPermanently, SubObjectsUpgrade), -1 never set
 	typedef Int (*SubObjectQuery)(const Drawable *draw, const AsciiString &name);
 	static SubObjectQuery s_subObjectQuery;
-	/// (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 703200 / 71BFD0 / 7A0810 / 6E1E80, E1) shows or hides a sub-object
+	/// (Phase 6, CSE_RA3_DRAW_PARITY_P6_OLD: 703200 / 71BFD0 / 7A0810 / 6E1E80, E1) shows or hides a sub-object
 	/// (FillerMesh, isBone=FALSE) or bone pivot (<BonePrefix><NN>, isBone=TRUE) on draw module drawIndex (0: first)
 	typedef void (*DestructionVisual)(Drawable *draw, Int drawIndex, const char *name, Bool isBone, Bool show);
 	static DestructionVisual s_destructionVisual;
@@ -157,7 +157,7 @@ public:
 
 	// DrawableExtension ----------------------------------------------------------------------------
 	virtual Real getScaleFactor(const ThingTemplate *tt) override;
-	/// (78EC20, 616390) how much larger the map wants it; 1: nothing said, or GGC_RA3_MAP_SCALE_OLD=1
+	/// (78EC20, 616390) how much larger the map wants it; 1: nothing said, or CSE_RA3_MAP_SCALE_OLD=1
 	static Real mapScale(const Dict *properties);
 	static Bool drawsAtItsScale();
 	virtual void loading() override;
@@ -206,7 +206,7 @@ private:
 	void updateMoveLoop();
 
 	const RA3Locomotor *getLocomotor() const;
-	static Bool bodyPoseOn();		///< Red Alert 3's poses; GGC_RA3_BODY_POSE_OLD=1: as before
+	static Bool bodyPoseOn();		///< Red Alert 3's poses; CSE_RA3_BODY_POSE_OLD=1: as before
 	void trackPosition();				///< (5296B0) its object's places of the last three logic frames
 	DrawableLocoInfo *bodyInfo();
 	void calcBodyPose(const RA3Locomotor *locomotor, PhysicsXformInfo &info);																		///< 532CA0
@@ -217,7 +217,7 @@ private:
 	void sway(const RA3Locomotor *locomotor, DrawableLocoInfo *body, PhysicsXformInfo &info);							///< 51A220
 	void moveWheels(const RA3Locomotor *locomotor, DrawableLocoInfo *body, Real pitchHeight, Real rollHeight) const;
 
-	// as before them (RA3DrawableExtensionOld.inl): Command & Conquer 3's, Kane's Wrath's and GGC_RA3_BODY_POSE_OLD=1's
+	// as before them (RA3DrawableExtensionOld.inl): Command & Conquer 3's, Kane's Wrath's and CSE_RA3_BODY_POSE_OLD=1's
 	void calcPhysicsXformHoverOrWingsOld(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
 	void calcPhysicsXformTreadsOld(const RA3Locomotor *locomotor, PhysicsXformInfo &info);
 	void calcPhysicsXformWheelsOld(const RA3Locomotor *locomotor, PhysicsXformInfo &info);

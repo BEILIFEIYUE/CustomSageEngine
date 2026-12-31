@@ -175,7 +175,7 @@ void RA3FXParticleSystemTemplate::initFromAsset(const Sage::Asset &a)
 		}
 	}
 
-	static const bool particleParityOld = getenv("GGC_RA3_PARTICLE_PARITY_OLD") && getenv("GGC_RA3_PARTICLE_PARITY_OLD")[0] == '1';
+	static const bool particleParityOld = getenv("CSE_RA3_PARTICLE_PARITY_OLD") && getenv("CSE_RA3_PARTICLE_PARITY_OLD")[0] == '1';
 	if (particleParityOld && (startSizeRate.low != 0.0f || startSizeRate.high != 0.0f))
 	{
 		if (sizeRate.low == 0.0f && sizeRate.high == 0.0f)
@@ -415,24 +415,24 @@ void RA3FXParticleSystemTemplate::initFromAsset(const Sage::Asset &a)
 		effect = "GpuParticle";
 	drawn = (type == RA3_FXPARTICLE_GPU_PARTICLE && gpuDraw && !effect.empty()) || type == RA3_FXPARTICLE_PARTICLE;
 
-	static const bool groundAlignedOld = getenv("GGC_RA3_GROUND_ALIGNED_OLD") && getenv("GGC_RA3_GROUND_ALIGNED_OLD")[0] == '1';
+	static const bool groundAlignedOld = getenv("CSE_RA3_GROUND_ALIGNED_OLD") && getenv("CSE_RA3_GROUND_ALIGNED_OLD")[0] == '1';
 	if (type == RA3_FXPARTICLE_PARTICLE && groundAligned && !groundAlignedOld && _stricmp(effect.c_str(), "GpuParticle") == 0)
 		effect = "GpuParticleXY";
 
-	static const bool seedsDrawn = getenv("GGC_RA3_SEEDS_DRAWN") && getenv("GGC_RA3_SEEDS_DRAWN")[0] == '1';
+	static const bool seedsDrawn = getenv("CSE_RA3_SEEDS_DRAWN") && getenv("CSE_RA3_SEEDS_DRAWN")[0] == '1';
 	invisible = (type == RA3_FXPARTICLE_PARTICLE && !drawOff && !seedsDrawn);
 	if (type == RA3_FXPARTICLE_PARTICLE && !drawModule)
 		drawModule.reset(new RA3FXParticleDrawDefault());
 
-	static const bool trails = !getenv("GGC_RA3_TRAILS") || getenv("GGC_RA3_TRAILS")[0] != '0';
+	static const bool trails = !getenv("CSE_RA3_TRAILS") || getenv("CSE_RA3_TRAILS")[0] != '0';
 	if ((type == RA3_FXPARTICLE_TRAIL || type == RA3_FXPARTICLE_STREAK) && trail && trails)
 		drawn = true;
 
-	static const bool lightningOn = !getenv("GGC_RA3_LIGHTNING") || getenv("GGC_RA3_LIGHTNING")[0] != '0';
+	static const bool lightningOn = !getenv("CSE_RA3_LIGHTNING") || getenv("CSE_RA3_LIGHTNING")[0] != '0';
 	if (lightning && lightningOn)
 		drawn = true;
 
-	static const bool swarms = !getenv("GGC_RA3_SWARM") || getenv("GGC_RA3_SWARM")[0] != '0';
+	static const bool swarms = !getenv("CSE_RA3_SWARM") || getenv("CSE_RA3_SWARM")[0] != '0';
 	if (type == RA3_FXPARTICLE_SWARM && swarm && swarms)
 		drawn = true;
 
@@ -441,14 +441,14 @@ void RA3FXParticleSystemTemplate::initFromAsset(const Sage::Asset &a)
 	else if (_stricmp(effect.c_str(), "GPUParticleDistortion") == 0)
 		bin = RA3_FXBIN_DISTORTION;
 
-	static const bool waves = !getenv("GGC_RA3_WAVES") || getenv("GGC_RA3_WAVES")[0] != '0';
+	static const bool waves = !getenv("CSE_RA3_WAVES") || getenv("CSE_RA3_WAVES")[0] != '0';
 	if (type == RA3_FXPARTICLE_WAVE_PARTICLE)
 	{
 		drawn = wave && waves;
 		bin = RA3_FXBIN_DISPLACEMENT;
 	}
 
-	static const bool drawables = !getenv("GGC_RA3_DRAWABLE_PARTICLES") || getenv("GGC_RA3_DRAWABLE_PARTICLES")[0] != '0';
+	static const bool drawables = !getenv("CSE_RA3_DRAWABLE_PARTICLES") || getenv("CSE_RA3_DRAWABLE_PARTICLES")[0] != '0';
 	if (type == RA3_FXPARTICLE_DRAWABLE && drawables)
 	{
 		const uint32_t v = RA3FXBinary::u32(a, T_DRAWABLE);
@@ -460,7 +460,7 @@ void RA3FXParticleSystemTemplate::initFromAsset(const Sage::Asset &a)
 			drawModule.reset(new RA3FXParticleDrawRenderObject());
 		const RA3Render::Model *dmdl = drawable != 0 ? RA3Render::model(drawable) : nullptr;
 		drawn = (dmdl != nullptr);
-		static const bool magSatDistortOld = getenv("GGC_RA3_MAGSAT_DISTORT_OLD") && getenv("GGC_RA3_MAGSAT_DISTORT_OLD")[0] == '1';
+		static const bool magSatDistortOld = getenv("CSE_RA3_MAGSAT_DISTORT_OLD") && getenv("CSE_RA3_MAGSAT_DISTORT_OLD")[0] == '1';
 		if (!magSatDistortOld && dmdl && RA3Render::modelIsDistorter(*dmdl))
 			bin = RA3_FXBIN_DISTORTION;
 	}

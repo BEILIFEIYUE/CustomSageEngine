@@ -47,7 +47,7 @@ local steps = {
       memo.log = string.format("cy=%s(%d) bk=%s(%d) acv=%s(%d,garr=%s)",
         tostring(cyShown), cyCnt, tostring(bkShown), bkCnt, tostring(acvShown), acvCnt, tostring(acvGarr))
       scenario.log("playtest11 #2/#9: " .. memo.log)
-      if swNew("GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD") then
+      if swNew("CSE_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD") then
         return cyShown == false and bkShown == false and acvShown == true and acvCnt == 5 and acvGarr == false
       else
         return cyShown == true and bkShown == true and acvShown == true and acvCnt == 5
@@ -87,7 +87,7 @@ local steps = {
         tostring(hasRallyB), distB, rotDiff, tostring(hasRallyCy))
       scenario.log("playtest11 #3/#7: " .. memo.log)
 
-      if swNew("GGC_RA3_GHOST_RALLY_REFINEMENT_GRID_OLD") then
+      if swNew("CSE_RA3_GHOST_RALLY_REFINEMENT_GRID_OLD") then
         return okB == true and okCy == true and hasRallyB == true and hasRallyRot == true and hasRallyCy == false and
                distB > 35.0 and rotDiff > 35.0 and
                #btns == 5 and
@@ -171,7 +171,7 @@ local steps = {
       scenario.log("playtest11 mid: " .. memo.log)
 
       local okLaser = true
-      if swNew("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD") then
+      if swNew("CSE_RA3_LASER_TARGET_BONE_ORDERING_OLD") then
         okLaser = (memo.sawUser7 == true) and (memo.sawPreAttackB == true) and (memo.prematureLaser ~= true) and
                   (memo.prismRelZ ~= nil and memo.prismRelZ > 45.0)
       else
@@ -179,16 +179,16 @@ local steps = {
       end
 
       local okHover = true
-      if swNew("GGC_RA3_FORCE_ATTACK_HOVER_CLICK_OLD") then
+      if swNew("CSE_RA3_FORCE_ATTACK_HOVER_CLICK_OLD") then
         okHover = (memo.hoverCanAttackBystander == false) and (memo.forcedCanAttackBystander == true)
-      elseif swNew("GGC_RA3_FORCE_ATTACK_FRIEND_OLD") then
+      elseif swNew("CSE_RA3_FORCE_ATTACK_FRIEND_OLD") then
         okHover = (memo.hoverCanAttackBystander == true)
       else
         okHover = (memo.hoverCanAttackBystander == false)
       end
 
       local okRift = true
-      if swNew("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD") then
+      if swNew("CSE_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD") then
         okRift = (memo.canPlaceOverRift == true) and ((memo.minWalkerDist or 999) < 22.0)
       else
         okRift = (memo.canPlaceOverRift == false) and ((memo.minWalkerDist or 999) > 25.0)
@@ -236,14 +236,14 @@ local steps = {
       scenario.log("playtest11 late: " .. memo.log)
 
       local okFiring = true
-      if swNew("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD") then
+      if swNew("CSE_RA3_LASER_TARGET_BONE_ORDERING_OLD") then
         okFiring = (memo.sawFiringB == true) and (memo.sawFiringLaser == true)
       end
 
       local okDrone = true
-      if swNew("GGC_RA3_DRONE_DETACH_IDLE_OLD") then
+      if swNew("CSE_RA3_DRONE_DETACH_IDLE_OLD") then
         okDrone = (memo.sawDroneIdleAfterHeal == true)
-      elseif swNew("GGC_RA3_ATTACH_PARITY_1B3_OLD") then
+      elseif swNew("CSE_RA3_ATTACH_PARITY_1B3_OLD") then
         okDrone = (memo.sawDroneIdleAfterHeal ~= true)
       else
         okDrone = (memo.sawDroneIdleAfterHeal == true)

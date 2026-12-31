@@ -1,4 +1,4 @@
--- tests/window/options.lua -- OpenCNC (R7.7): the settings, to look at (-ra3ui tests/window/options): the screen shown
+-- tests/window/options.lua -- CustomSageEngine (R7.7): the settings, to look at (-ra3ui tests/window/options): the screen shown
 -- at once with the graphics tab, after 3 s the audio tab, after 6 s the general one; nothing is changed or saved. Then
 -- the game ends. The log has "[ra3lua] options view: ..." lines.
 

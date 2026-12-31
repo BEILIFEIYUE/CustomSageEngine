@@ -176,7 +176,7 @@ void FiringTracker::shotFired(const Weapon* weaponFired, ObjectID victimID)
 		m_frameToStopLoopingSound = 0;
 	}
 
-	GameLogicExtension::current().onShotFired( me, weaponFired );	// OpenCNC
+	GameLogicExtension::current().onShotFired( me, weaponFired );	// CustomSageEngine
 
 
 	setWakeFrame(me, calcTimeToSleep());

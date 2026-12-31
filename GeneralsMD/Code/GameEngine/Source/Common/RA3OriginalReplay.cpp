@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3OriginalReplay.cpp -- OpenCNC (Red Alert 3, V1): an original replay's orders played in our engine
+// RA3OriginalReplay.cpp -- CustomSageEngine (Red Alert 3, V1): an original replay's orders played in our engine
 // (Common/RA3OriginalReplay.h; the orders file: tools/ra3/ra3orig.py)
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
@@ -49,7 +49,7 @@
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Weapon.h"
 
-/// OpenCNC (T23-14) the factory's first entry making that unit: 1 on hold, 0 not, -1 none
+/// CustomSageEngine (T23-14) the factory's first entry making that unit: 1 on hold, 0 not, -1 none
 static Int ra3FirstHeld(const Object *factory, const ThingTemplate *tt)
 {
 	ProductionUpdateInterface *pu = factory != nullptr ? const_cast<Object *>(factory)->getProductionUpdateInterface() : nullptr;
@@ -74,7 +74,7 @@ static Int ra3FirstHeld(const Object *factory, const ThingTemplate *tt)
 #include <map>
 #include <string>
 #include <vector>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 namespace RA3OriginalReplay
@@ -122,16 +122,16 @@ struct State
 		Real pitch;       // below the horizon (radians)
 	};
 	std::vector<Camera> cameras;               // (V2) the player's camera, by the original's frame
-	UnsignedInt shotsEvery = 0;                // (V2) GGC_RA3_ORIG_SHOTS: a picture every that many logic frames
-	UnsignedInt shotsFrom = 0, shotsTo = ~0u;  // (2026-10-28) GGC_RA3_ORIG_SHOTS=<n>,<from>,<to>: only those frames
+	UnsignedInt shotsEvery = 0;                // (V2) CSE_RA3_ORIG_SHOTS: a picture every that many logic frames
+	UnsignedInt shotsFrom = 0, shotsTo = ~0u;  // (2026-10-28) CSE_RA3_ORIG_SHOTS=<n>,<from>,<to>: only those frames
 	struct ShotRange { UnsignedInt every, from, to; };
 	std::vector<ShotRange> shotRanges;         // (test8) several: <n>,<from>,<to>;<n>,<from>,<to>;...
-	Bool followCamera = TRUE;                  // (V2) GGC_RA3_ORIG_CAMERA=0: the camera is left alone
-	Bool camLog = FALSE;                       // (V2) GGC_RA3_ORIG_CAMLOG=1: both cameras every 10 s
+	Bool followCamera = TRUE;                  // (V2) CSE_RA3_ORIG_CAMERA=0: the camera is left alone
+	Bool camLog = FALSE;                       // (V2) CSE_RA3_ORIG_CAMLOG=1: both cameras every 10 s
 	Coord3D pivotOffset = {0, 0, 0};           // our view's pivot from the middle of the screen on the ground
 	Coord3D lookedAtStore = {0, 0, 0};
 	const Coord3D *lookedAt = nullptr;         // where the pivot was put last frame
-	std::vector<UnsignedInt> watch;            // (2026-10-29) GGC_RA3_ORIG_WATCH=<id>,<id>...[:<n>]: where these are
+	std::vector<UnsignedInt> watch;            // (2026-10-29) CSE_RA3_ORIG_WATCH=<id>,<id>...[:<n>]: where these are
 	UnsignedInt watchEvery = 15;               //   every n logic frames (the original's ids)
 	// (2026-10-31, test8) the orders given in planning mode (command 2F [2,0], IDA round 11 11.4): kept with the
 	// selection of then, carried out together when the mode is left ("release"). A planning-mode stand-in in the replay
@@ -487,7 +487,7 @@ Bool carryOut(const Order &order, std::string &note)
 				return FALSE;
 			}
 		}
-		// OpenCNC (E121 11-30, R43C-18; open43 837D00 / msg37 4F23E0, E1; the message = 0x200 + the replay's byte, t38s E3) commands
+		// CustomSageEngine (E121 11-30, R43C-18; open43 837D00 / msg37 4F23E0, E1; the message = 0x200 + the replay's byte, t38s E3) commands
 		// 38 / 3A, a forced attack move at a place / an object (568 / 570), 39 an attack move at an object (569), 36 a reverse move
 		// (566); none in the original replays we have (E121's scan). "attackmove|forceattackmove <id>": at the object's place
 		const Bool atObject = (v == "attackmove" || v == "forceattackmove") && w.size() == 2;
@@ -518,9 +518,9 @@ Bool carryOut(const Order &order, std::string &note)
 				objs[0]->getTemplate()->getName().str(), (unsigned)objs[0]->getID());
 			note = buf;
 		}
-		// (S3) a move dragged to face (command 2C): the units turn to it once there. GGC_RA3_ORIG_FACING_OLD=1: a plain
+		// (S3) a move dragged to face (command 2C): the units turn to it once there. CSE_RA3_ORIG_FACING_OLD=1: a plain
 		// move, as before
-		const Bool facingOld = GGC_LOGIC_ENV("GGC_RA3_ORIG_FACING_OLD") && GGC_LOGIC_ENV("GGC_RA3_ORIG_FACING_OLD")[0] == '1';
+		const Bool facingOld = CSE_LOGIC_ENV("CSE_RA3_ORIG_FACING_OLD") && CSE_LOGIC_ENV("CSE_RA3_ORIG_FACING_OLD")[0] == '1';
 		// (IDA round 13) "move x y z facing a [template k] [reverse]": the formation template's index; the original's
 		// flagB set (it drives backwards there)
 		if (v == "move" && w.size() >= 6 && w[4] == "facing" && !facingOld)
@@ -541,7 +541,7 @@ Bool carryOut(const Order &order, std::string &note)
 		else if (v == "attackmove")
 			RA3Commands::postAttackMoveTo(p);	// (test10) command 0x15: A, then the ground
 		else if (v == "forceattackmove")
-			RA3Commands::postAttackMoveTo(p);   // (E121, R43C-18) STAND-IN: a plain attack move (the forced one's statuses 152 / 143 are the engine's half, GGC_RA3_FORCE_ATTACKMOVE_OLD: not done)
+			RA3Commands::postAttackMoveTo(p);   // (E121, R43C-18) STAND-IN: a plain attack move (the forced one's statuses 152 / 143 are the engine's half, CSE_RA3_FORCE_ATTACKMOVE_OLD: not done)
 		else if (v == "reversemove")
 			RA3Commands::postReverseMoveTo(p);  // (E121, R43C-18) command 36
 		else if (v == "attack")
@@ -615,7 +615,7 @@ Bool carryOut(const Order &order, std::string &note)
 		// (rules 4, E90 11-29, R42C-9b) the logic decides by the unit's type when the click is carried out (RA3Commands: a
 		// produce sets those on hold going first, none queued then; a right click (MSG_RA3_HOLD on) holds every one of them not
 		// done, or takes the last of them off): the clicks as they are. A right click on what the factory is not making as
-		// before. GGC_RA3_PROD_HOLD_SKIP_OLD=1: as below
+		// before. CSE_RA3_PROD_HOLD_SKIP_OLD=1: as below
 		if (RA3ProductionUpdate::holdByType() && (v == "produce" || (v == "rightclick" && ra3FirstHeld(o, tt) >= 0)))
 		{
 			if (v == "produce")
@@ -641,7 +641,7 @@ Bool carryOut(const Order &order, std::string &note)
 		else if (v == "construct")
 			RA3Commands::postConstruct(o, tt);
 		// (rules 4, E134 12-01; r44 9S.4, t24-y E3: 0x08 is the right click, 4F23E0 case 520) the logic decides: one going on
-		// hold, one held or built cancelled (RA3ConstructionQueue::hold on); GGC_RA3_YARD_PAY_OLD=1: cancelled, as before
+		// hold, one held or built cancelled (RA3ConstructionQueue::hold on); CSE_RA3_YARD_PAY_OLD=1: cancelled, as before
 		else if (v == "cancelconstruct" && RA3ConstructionQueue::ra3YardPayOn())
 			RA3Commands::postHold(o, tt, nullptr, TRUE);
 		else if (v == "cancelconstruct")
@@ -707,7 +707,7 @@ Bool carryOut(const Order &order, std::string &note)
 			else if (w[i] == "angle" && i + 1 < w.size())
 				angle = (Real)atof(w[++i].c_str());
 		}
-		// OpenCNC (E121 11-30, BTN-5 / R43A-16; A99E50, E1: a power command ends with its options (0), the count and every unit
+		// CustomSageEngine (E121 11-30, BTN-5 / R43A-16; A99E50, E1: a power command ends with its options (0), the count and every unit
 		// that uses it) "power <id>,<id>,... <power> ...": the units listed (ra3orig.py writes them all: test6 f1051's four dogs);
 		// one id: as before (STAND-IN: everything selected of its kind)
 		std::vector<const Object *> listed;
@@ -743,7 +743,7 @@ Bool carryOut(const Order &order, std::string &note)
 }
 
 /// (V2) the view where the original's player had it at the logic frame t (between two of its places, on the way from one
-/// to the next; a jump of more than 250: at the next one); then a picture of it, if asked for (GGC_RA3_ORIG_SHOTS)
+/// to the next; a jump of more than 250: at the next one); then a picture of it, if asked for (CSE_RA3_ORIG_SHOTS)
 void followTheCamera(UnsignedInt t)
 {
 	if (!TheTacticalView || !TheTerrainLogic || S().slot != 0)
@@ -875,7 +875,7 @@ Bool loadFor(Int slot, const char *path, void (*log)(const char *text))
 			continue;
 		// (E113 11-30, SD-1 of claude_docs/seed_1130.md) "seed <SD>": the replay header's SD= as it is (signed: the original
 		// writes it with "SD=%d", reads it with atoi and plays the replay seeded with it, 61C4C0 -> InitRandom, E2); kept for
-		// the scenario's start (RA3Game::startSkirmish, rules 4, GGC_RA3_ORIG_SEED_OLD); the local player's file only
+		// the scenario's start (RA3Game::startSkirmish, rules 4, CSE_RA3_ORIG_SEED_OLD); the local player's file only
 		if (w[0] == "seed")
 		{
 			char *end = nullptr;
@@ -894,7 +894,7 @@ Bool loadFor(Int slot, const char *path, void (*log)(const char *text))
 		}
 		// (E131 12-01, SD-2 of claude_docs/seed_1130.md 4.2) "slot <i> human|computer|commentator color <c> template <t> start <s>
 		// team <k>": the replay header's slots (the local player's file only); RA3Game::startSkirmish sets the scenario's slots
-		// up by them under rules 4 (GGC_RA3_START_DRAWS_OLD), so that the start draws are the original's
+		// up by them under rules 4 (CSE_RA3_START_DRAWS_OLD), so that the start draws are the original's
 		if (w[0] == "slot")
 		{
 			OriginalSlot s;
@@ -968,7 +968,7 @@ Bool loadFor(Int slot, const char *path, void (*log)(const char *text))
 	fclose(f);
 	std::stable_sort(S().orders.begin(), S().orders.end(), [](const Order &a, const Order &b) { return a.frame < b.frame; });
 	std::stable_sort(S().cameras.begin(), S().cameras.end(), [](const State::Camera &a, const State::Camera &b) { return a.frame < b.frame; });
-	if (const char *e = getenv("GGC_RA3_ORIG_SHOTS"))
+	if (const char *e = getenv("CSE_RA3_ORIG_SHOTS"))
 	{
 		unsigned every = 0, from = 0, to = ~0u;
 		sscanf(e, "%u,%u,%u", &every, &from, &to);
@@ -982,10 +982,10 @@ Bool loadFor(Int slot, const char *path, void (*log)(const char *text))
 				S().shotRanges.push_back({n, a, b});
 		}
 	}
-	if (const char *e = getenv("GGC_RA3_ORIG_CAMERA"))
+	if (const char *e = getenv("CSE_RA3_ORIG_CAMERA"))
 		S().followCamera = e[0] != '0';
-	S().camLog = getenv("GGC_RA3_ORIG_CAMLOG") != nullptr;
-	if (const char *e = getenv("GGC_RA3_ORIG_WATCH"))
+	S().camLog = getenv("CSE_RA3_ORIG_CAMLOG") != nullptr;
+	if (const char *e = getenv("CSE_RA3_ORIG_WATCH"))
 	{
 		for (const char *c = e; *c && *c != ':';)
 		{
@@ -1074,8 +1074,8 @@ void stepOne(UnsignedInt t)
 	const UnsignedInt fps = (UnsignedInt)LOGICFRAMES_PER_SECOND;
 	// (2026-10-29, test4) a frame early: an order goes as a message, which the logic carries out the frame after; the
 	// original's frame is the one it is carried out in (the Sickle turned at once at f4378 for its leap, ours from f4379).
-	// GGC_RA3_ORIG_LATE_OLD=1: in its frame, as before (carried out a frame late)
-	const Bool lateOld = GGC_LOGIC_ENV("GGC_RA3_ORIG_LATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ORIG_LATE_OLD")[0] == '1';
+	// CSE_RA3_ORIG_LATE_OLD=1: in its frame, as before (carried out a frame late)
+	const Bool lateOld = CSE_LOGIC_ENV("CSE_RA3_ORIG_LATE_OLD") && CSE_LOGIC_ENV("CSE_RA3_ORIG_LATE_OLD")[0] == '1';
 	const UnsignedInt lead = lateOld ? 0 : 1;
 	while (S().next < S().orders.size() && (unsigned long long)S().orders[S().next].frame * fps <= (unsigned long long)(t + lead) * 15)
 	{

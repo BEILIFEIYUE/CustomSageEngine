@@ -252,7 +252,7 @@ Int OptionPreferences::getJpegQuality() const
 	return clamp(50, quality, 95);
 }
 
-// OpenCNC E261: Options.ini CameraHeightScale = 1.0 .. 2.0: the tactical camera's greatest height, times this (the client's
+// CustomSageEngine E261: Options.ini CameraHeightScale = 1.0 .. 2.0: the tactical camera's greatest height, times this (the client's
 // view only: the logic and the CRC never see it). Without the key, or with anything not above 1: 1, the game's own height.
 Real OptionPreferences::getCameraHeightScale() const
 {

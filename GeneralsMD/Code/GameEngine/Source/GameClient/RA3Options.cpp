@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Options.cpp -- OpenCNC (Red Alert 3, R7.7): see RA3Options.h.
+// RA3Options.cpp -- CustomSageEngine (Red Alert 3, R7.7): see RA3Options.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3Options.h"
@@ -53,7 +53,7 @@ struct Mode
 };
 std::vector<Mode> g_modes;		// GFX_RESOLUTION's entries
 
-// the anti-aliasing modes (Options.ini's "AntiAliasing", as Zero Hour's options menu writes it: OpenCNC's), those the
+// the anti-aliasing modes (Options.ini's "AntiAliasing", as Zero Hour's options menu writes it: CustomSageEngine's), those the
 // device can use
 struct AntiAliasing
 {

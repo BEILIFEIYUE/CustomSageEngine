@@ -1,7 +1,7 @@
 # A nugget's ForbiddenUpgrade (XSD fixes package 1, M-14; rules 4). Red Alert 3's weapons pair a nugget an upgrade forbids
 # with one that needs it (the SDK's GlobalData/Weapon.xml: 11 ForbiddenUpgrade): with the upgrade only the second runs.
 # Under rules 4 (the importer's RA3ForbiddenUpgrade on the effects, WeaponTemplate::applyEffects) so; before (rules 2 / 3,
-# and GGC_RA3_FORBIDDEN_UPG_OLD=1) the first was never forbidden: both ran. Here:
+# and CSE_RA3_FORBIDDEN_UPG_OLD=1) the first was never forbidden: both ran. Here:
 # - the Yari's kamikaze (JapanNavalScoutShipKamikazeAttackWarhead, Weapon.xml 3752-3800): 500 within 25, with Enhanced
 #   Kamikaze (Upgrade_JapanEnhancedKamikaze) 650 within 50 instead; before: 500 + 650. At a Naginata (JapanAntiVehicleShip,
 #   1200; navalabilities.txt's places and its 500): 700 left, then with the upgrade 550 (before: 50). (The Burst Drone's
@@ -68,14 +68,14 @@ every 30: report c1 f1 c2 f2 y1 k1
 116: k2 stance HOLD_FIRE
 120: y2 ability RA3_SpecialPower_KamikazeAttack k2
 210: expect y2 dead
-210: ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect k2 health >= 545
-210: ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect k2 health <= 555
-210: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect k2 health >= 45
-210: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect k2 health <= 55
+210: ifr4new CSE_RA3_FORBIDDEN_UPG_OLD expect k2 health >= 545
+210: ifr4new CSE_RA3_FORBIDDEN_UPG_OLD expect k2 health <= 555
+210: ifr4old CSE_RA3_FORBIDDEN_UPG_OLD expect k2 health >= 45
+210: ifr4old CSE_RA3_FORBIDDEN_UPG_OLD expect k2 health <= 55
 # the beam without High Technology (freeze.txt): not frozen after 8 s, frozen after 13.7 s
 # (7D69F0, 6DB500, E1: each shot puts the cold's going down off by a second: 75 a second stay, frozen by the eighth)
-200: ifr4new GGC_RA3_COLD_TRACKER_OLD expect f1 nostatus UNDER_FROZEN
-250: ifr4old GGC_RA3_COLD_TRACKER_OLD expect f1 nostatus UNDER_FROZEN
+200: ifr4new CSE_RA3_COLD_TRACKER_OLD expect f1 nostatus UNDER_FROZEN
+250: ifr4old CSE_RA3_COLD_TRACKER_OLD expect f1 nostatus UNDER_FROZEN
 420: expect f1 status UNDER_FROZEN
 430: c1 stop
 # --- High Technology (the player's)
@@ -84,14 +84,14 @@ every 30: report c1 f1 c2 f2 y1 k1
 460: c3 fire RA3_AlliedSupportAircraftShrinkRay s2
 461: expect e2 modified AttributeMod_TargetPainted_HighTechnology
 461: expect s2 modified AttributeMod_AlliedSupportAircraftShrinkRay_HighTechnology
-461: ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect e2 unmodified AttributeMod_TargetPainted
-461: ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect s2 unmodified AttributeMod_AlliedSupportAircraftShrinkRay
-461: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect e2 modified AttributeMod_TargetPainted
-461: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect s2 modified AttributeMod_AlliedSupportAircraftShrinkRay
+461: ifr4new CSE_RA3_FORBIDDEN_UPG_OLD expect e2 unmodified AttributeMod_TargetPainted
+461: ifr4new CSE_RA3_FORBIDDEN_UPG_OLD expect s2 unmodified AttributeMod_AlliedSupportAircraftShrinkRay
+461: ifr4old CSE_RA3_FORBIDDEN_UPG_OLD expect e2 modified AttributeMod_TargetPainted
+461: ifr4old CSE_RA3_FORBIDDEN_UPG_OLD expect s2 modified AttributeMod_AlliedSupportAircraftShrinkRay
 # the beam with High Technology: 100 a shot (before 175): not frozen after 6 s (before: frozen), frozen after 11 s
 470: c2 attack f2
-590: ifr4new GGC_RA3_COLD_TRACKER_OLD ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect f2 nostatus UNDER_FROZEN
-650: ifr4old GGC_RA3_COLD_TRACKER_OLD ifr4new GGC_RA3_FORBIDDEN_UPG_OLD expect f2 nostatus UNDER_FROZEN
-650: ifr4old GGC_RA3_FORBIDDEN_UPG_OLD expect f2 status UNDER_FROZEN
+590: ifr4new CSE_RA3_COLD_TRACKER_OLD ifr4new CSE_RA3_FORBIDDEN_UPG_OLD expect f2 nostatus UNDER_FROZEN
+650: ifr4old CSE_RA3_COLD_TRACKER_OLD ifr4new CSE_RA3_FORBIDDEN_UPG_OLD expect f2 nostatus UNDER_FROZEN
+650: ifr4old CSE_RA3_FORBIDDEN_UPG_OLD expect f2 status UNDER_FROZEN
 800: expect f2 status UNDER_FROZEN
 810: quit

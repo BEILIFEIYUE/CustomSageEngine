@@ -155,7 +155,7 @@ Bool CC3SalvagerInfo::kwSalvagerInfoOn()
 {
 	if (!Sage::tiberiumGame())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV( "GGC_KW_SALVAGER_INFO_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_KW_SALVAGER_INFO_OLD" );
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -282,7 +282,7 @@ void CC3SalvagerInfo::onObjectScoredKill( const Object *killer, const Object *vi
 	if (RA3WeaponStatuses::isOn( victim, "CLONED" ))
 		return;
 
-	// KW 1.02 0x00661E19: raw XML IGNORED_IN_GUI victims do not score (note OpenCNC synthetically sets
+	// KW 1.02 0x00661E19: raw XML IGNORED_IN_GUI victims do not score (note CustomSageEngine synthetically sets
 	// engine KINDOF_IGNORED_IN_GUI on squad members, which do NOT have IGNORED_IN_GUI in retail KW XML)
 	const RA3ObjectExtension *victimExt = RA3ObjectExtension::get( victim );
 	const Bool isSquadMember = victimExt != nullptr && victimExt->isSquadMember();

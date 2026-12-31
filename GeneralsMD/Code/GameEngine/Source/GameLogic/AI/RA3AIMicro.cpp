@@ -20,9 +20,9 @@
 // RA3AIMicro.cpp -- the skirmish computer's teams while they are out: what they ask of the fight in common.
 //   How a team thinks and what it tells its members: RA3AITeamMicro.cpp; out of the way, back, the hurt, garrisons: RA3AITeamMoves.cpp; abilities:
 //   RA3AIToggles.cpp, RA3AIAbilityUses.cpp.
-// RA3AIMicroOld.inl: how it was before, for the switches (GGC_RA3_AI_TEAM_MICRO_OLD, ..._TEAM_MOVES_OLD, ..._TOGGLES_OLD, ..._ABILITY_USES_OLD,
+// RA3AIMicroOld.inl: how it was before, for the switches (CSE_RA3_AI_TEAM_MICRO_OLD, ..._TEAM_MOVES_OLD, ..._TOGGLES_OLD, ..._ABILITY_USES_OLD,
 // ..._MINERS_OLD, ..._MICRO_*_OLD).
-// GGC_DIAG_HARVEST=n prints each of its miners that stood idle for n frames (1: 300).
+// CSE_DIAG_HARVEST=n prints each of its miners that stood idle for n frames (1: 300).
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
@@ -47,7 +47,7 @@ const Real NOT_IN_TIME = 10000.0f;
 /// (prints only) its miners that have nothing to do
 void reportIdleMiners( const std::vector<Object *> &units, const char *player )
 {
-	static const char *const asked = getenv("GGC_DIAG_HARVEST");
+	static const char *const asked = getenv("CSE_DIAG_HARVEST");
 	if (asked == nullptr)
 		return;
 	static const UnsignedInt spell = atoi(asked) > 1 ? static_cast<UnsignedInt>(atoi(asked)) : 300;
@@ -225,10 +225,10 @@ void RA3AIPlayer::forgetRates()
 	g_hit.clear();
 }
 
-/// (86E880, E1) kept for each two until one of them is another (shootsOtherwise, hitOtherwise). GGC_RA3_AI_RATE_KEPT_OLD=1: reckoned each time
+/// (86E880, E1) kept for each two until one of them is another (shootsOtherwise, hitOtherwise). CSE_RA3_AI_RATE_KEPT_OLD=1: reckoned each time
 Real RA3AIPlayer::damageRate( Object *unit, Object *target )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_RATE_KEPT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_RATE_KEPT_OLD");
 	if (unit == nullptr || target == nullptr || target->isEffectivelyDead() || !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1') ||
 		!microDpsNew() || !microTargetNew())
 		return damageRateNow(unit, target);
@@ -269,7 +269,7 @@ Real RA3AIPlayer::damageRateNow( Object *unit, Object *target )
 		return rate;
 	}
 	// (7AE610 with 20h) one that is IMMOBILE wherever that one is, seen or not
-	const char *reachOld = GGC_LOGIC_ENV("GGC_RA3_AI_IMMOBILE_RATE_OLD");
+	const char *reachOld = CSE_LOGIC_ENV("CSE_RA3_AI_IMMOBILE_RATE_OLD");
 	const Bool anywhere = Sage::isRedAlert3Family() && unit->isKindOf(KINDOF_IMMOBILE) && !(reachOld != nullptr && reachOld[0] == '1');
 	const CanAttackResult can = unit->getAbleToAttackSpecificObject(anywhere ? ATTACK_TUNNEL_NETWORK_GUARD : ATTACK_NEW_TARGET, target, CMD_FROM_PLAYER);
 	if (can != ATTACKRESULT_POSSIBLE && can != ATTACKRESULT_POSSIBLE_AFTER_MOVING)

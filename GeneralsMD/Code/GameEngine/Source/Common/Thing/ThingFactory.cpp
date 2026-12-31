@@ -264,7 +264,7 @@ void ThingFactory::reset()
 
 	// TheSuperHackers @bugfix Caball009 25/12/2025 Avoid mismatches by making m_nextTemplateID unique for a single match instead of unique since game launch.
 	DEBUG_ASSERTCRASH(m_firstTemplate && m_firstTemplate->getTemplateID() == m_templateHashMap.size(), ("Template ID is unexpected after deleting overrides"));
-	// OpenCNC: no templates at all is possible in Red Alert 3 mode before its objects are imported
+	// CustomSageEngine: no templates at all is possible in Red Alert 3 mode before its objects are imported
 	m_nextTemplateID = m_firstTemplate ? static_cast<UnsignedShort>(m_firstTemplate->getTemplateID() + 1) : 1;
 }
 
@@ -301,7 +301,7 @@ ThingTemplate *ThingFactory::findTemplateInternal( const AsciiString& name, Bool
 		return tIt->second;
 	}
 
-	// OpenCNC: Red Alert 3 brings types in while a game goes on: a saved game of it names some the map has none of
+	// CustomSageEngine: Red Alert 3 brings types in while a game goes on: a saved game of it names some the map has none of
 	if( TheGameState != nullptr && TheGameState->isInLoadGame() && GameLogicExtension::current().needTemplate( name ) )
 	{
 		tIt = m_templateHashMap.find(name);
@@ -342,7 +342,7 @@ Object *ThingFactory::newObject( const ThingTemplate *tmplate, Team *team, Objec
 	if (tmplate == nullptr)
 		throw ERROR_BAD_ARG;
 
-	GameLogicExtension &extension = GameLogicExtension::current();	// OpenCNC
+	GameLogicExtension &extension = GameLogicExtension::current();	// CustomSageEngine
 	const Bool rollSkipped = extension.beforeObjectMade();	// (before any object made inside this one)
 
 	const std::vector<AsciiString>& asv = tmplate->getBuildVariations();

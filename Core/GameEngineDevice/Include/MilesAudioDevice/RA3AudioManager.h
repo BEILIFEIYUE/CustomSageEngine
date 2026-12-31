@@ -49,7 +49,7 @@ public:
 	explicit RA3AudioManager(Bool headless = FALSE);
 	virtual ~RA3AudioManager() override;
 
-	/// Returns TRUE when the decoupled RA3/Uprising SAGE 2.0 audio engine is active (GGC_RA3_AUDIO_ENGINE_OLD != 1).
+	/// Returns TRUE when the decoupled RA3/Uprising SAGE 2.0 audio engine is active (CSE_RA3_AUDIO_ENGINE_OLD != 1).
 	static Bool ra3AudioEngineOn();
 
 	/// Returns the active RA3AudioManager instance when TheAudio is a RA3AudioManager, else nullptr.

@@ -59,10 +59,10 @@ RA3EvaAnnounceClientCreate::~RA3EvaAnnounceClientCreate()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_EVA_ANNOUNCE_CREATE_OLD=1 (and Command & Conquer 3, Kane's Wrath): nothing of a dead object or a neutral one, seen by its shroud alone
+/// CSE_RA3_EVA_ANNOUNCE_CREATE_OLD=1 (and Command & Conquer 3, Kane's Wrath): nothing of a dead object or a neutral one, seen by its shroud alone
 static Bool announceAsOriginal()
 {
-	static const Bool s_old = getenv("GGC_RA3_EVA_ANNOUNCE_CREATE_OLD") != nullptr && getenv("GGC_RA3_EVA_ANNOUNCE_CREATE_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_EVA_ANNOUNCE_CREATE_OLD") != nullptr && getenv("CSE_RA3_EVA_ANNOUNCE_CREATE_OLD")[0] == '1';
 	return !s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 

@@ -218,7 +218,7 @@ struct NetPacketRelayField
 {
 	NetPacketRelayField() : fieldType(NetPacketFieldTypes::Relay) {}
 	const NetPacketFieldType fieldType;
-	SlotMask relay;		///< OpenCNC: 16 bits (a byte in the original game: 8 slots)
+	SlotMask relay;		///< CustomSageEngine: 16 bits (a byte in the original game: 8 slots)
 };
 
 struct NetPacketFrameField

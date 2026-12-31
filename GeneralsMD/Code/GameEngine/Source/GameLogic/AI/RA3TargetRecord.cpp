@@ -97,10 +97,10 @@ Bool isOld( const char *value )
 	return value != nullptr && value[0] == '1';
 }
 
-/// (its +896, a StancesBehavior; its +56) -1: it has none. GGC_RA3_NO_STANCE_OLD=1: one without that module is on GUARD
+/// (its +896, a StancesBehavior; its +56) -1: it has none. CSE_RA3_NO_STANCE_OLD=1: one without that module is on GUARD
 Int stanceOf( const Object *obj )
 {
-	if (RA3StancesBehavior::of( obj ) == nullptr && !isOld( GGC_LOGIC_ENV("GGC_RA3_NO_STANCE_OLD") ))
+	if (RA3StancesBehavior::of( obj ) == nullptr && !isOld( CSE_LOGIC_ENV("CSE_RA3_NO_STANCE_OLD") ))
 		return -1;
 	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj );
 	return ai != nullptr && ai->ra3StancesApply() ? ai->getRA3Stance() : -1;
@@ -153,10 +153,10 @@ Bool mayGo( const Object *obj )
 		obj->getAI()->getLastCommandSource() != CMD_FROM_AI;
 }
 
-/// 6DEBF0 -> 813A40 with the record's +28: a unit's asks all its slots (-1), a turret's its own alone (8261F0). GGC_RA3_TURRET_OWN_SLOT_OLD=1: all
+/// 6DEBF0 -> 813A40 with the record's +28: a unit's asks all its slots (-1), a turret's its own alone (8261F0). CSE_RA3_TURRET_OWN_SLOT_OLD=1: all
 Bool reachesNow( const Object *obj, const RA3TurretAI *turret, const Object *target )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TURRET_OWN_SLOT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TURRET_OWN_SLOT_OLD");
 	if (turret == nullptr || ( old != nullptr && old[0] == '1' ))
 		return RA3AI::weaponsReachNow( obj, target );
 	return RA3AI::weaponReachesNow( obj, turret->ra3OwnWeapon( target ), target );
@@ -187,17 +187,17 @@ Object *fights( const Object *obj )
 }
 
 /// (7FE750 -> 6DE920) its player is an enemy of the player (839170 with 4: by the teams he was given), not only its team made one by a script. (Of the
-/// player's own and his allies' too who have a dissident, +4700: nothing makes one.) GGC_RA3_PICK_PLAYER_OLD=1: not asked.
+/// player's own and his allies' too who have a dissident, +4700: nothing makes one.) CSE_RA3_PICK_PLAYER_OLD=1: not asked.
 /// (CE89C8, which 84A940 fills, E1: once a script has set how the player stands to any team, any of the other's teams that is an enemy makes him one: the
-/// tutorial's Migs.) GGC_RA3_PICK_TEAMS_OLD=1: always the one team
+/// tutorial's Migs.) CSE_RA3_PICK_TEAMS_OLD=1: always the one team
 Bool isAnEnemyPlayers( const Player *player, const Object *other )
 {
-	if (isOld( GGC_LOGIC_ENV("GGC_RA3_PICK_PLAYER_OLD") ))
+	if (isOld( CSE_LOGIC_ENV("CSE_RA3_PICK_PLAYER_OLD") ))
 		return TRUE;
 	Player *theirs = other->getControllingPlayer();
 	if (theirs == nullptr)
 		return FALSE;
-	const RA3Player *own = Sage::isRedAlert3Family() && !isOld( GGC_LOGIC_ENV("GGC_RA3_PICK_TEAMS_OLD") ) ? RA3Player::of( player ) : nullptr;
+	const RA3Player *own = Sage::isRedAlert3Family() && !isOld( CSE_LOGIC_ENV("CSE_RA3_PICK_TEAMS_OLD") ) ? RA3Player::of( player ) : nullptr;
 	return own != nullptr ? own->standsTo( theirs, ENEMIES ) : player->getRelationship( RA3Player::givenTeam( theirs ) ) == ENEMIES;
 }
 
@@ -208,13 +208,13 @@ Int ofTwo( Int a, Int b )
 }
 
 /// (TargetingDistanceCompare, 7FE270, E1) by the way in steps of its Tolerance, squared; with a chasing weapon in hand (armed: the comparers are told
-/// of the weapon) a height counts five times. GGC_RA3_CHASE_HEIGHT_OLD=1: once
+/// of the weapon) a height counts five times. CSE_RA3_CHASE_HEIGHT_OLD=1: once
 Int byDistance( const Object *me, const Object *a, const Object *b, Real tolerance, Bool armed )
 {
 	if (tolerance <= 0.001f)
 		tolerance = 30.0f;
 	const Real step = 1.0f / ( tolerance * tolerance );
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHASE_HEIGHT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CHASE_HEIGHT_OLD");
 	const Real high = armed && !Sage::tiberiumGame() && chases( me ) && !( old != nullptr && old[0] == '1' ) ? 5.0f : 1.0f;
 	const auto way = [me, step, high]( const Object *to )
 	{
@@ -320,7 +320,7 @@ private:
 //-------------------------------------------------------------------------------------------------
 Bool RA3TargetRecord::on()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHOOSER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CHOOSER_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -336,13 +336,13 @@ Bool RA3TargetRecord::isEnemyPlayers( const Player *player, const Object *other 
 
 Bool RA3TargetRecord::pickStays()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PICK_STAYS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PICK_STAYS_OLD");
 	return on() && !( old != nullptr && old[0] == '1' );
 }
 
 Bool RA3TargetRecord::passengersKeepPlace()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PASSENGER_POINT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PASSENGER_POINT_OLD");
 	return on() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -618,7 +618,7 @@ Bool RA3TargetRecord::acceptable( const Object *target ) const
 
 Object *RA3TargetRecord::firstOf( std::vector<Object *> &among ) const
 {
-	if (isOld( GGC_LOGIC_ENV("GGC_RA3_SQUAD_PICK_OLD") ))
+	if (isOld( CSE_LOGIC_ENV("CSE_RA3_SQUAD_PICK_OLD") ))
 		sort( among, m_data.compareList, TRUE );
 	else
 		sort( among, "DISTANCE", FALSE );
@@ -679,10 +679,10 @@ Bool RA3TargetRecord::stillGood( const Object *target, Use use, Bool notByView, 
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 8265B0: its own, else its unit's. GGC_RA3_AREA_LOOK_OLD=1: none, it looks where it stands
+/// 8265B0: its own, else its unit's. CSE_RA3_AREA_LOOK_OLD=1: none, it looks where it stands
 const PolygonTrigger *RA3TargetRecord::area() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AREA_LOOK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AREA_LOOK_OLD");
 	if (old != nullptr && old[0] == '1')
 		return nullptr;
 	return m_area != nullptr || m_above == nullptr ? m_area : m_above->area();
@@ -854,7 +854,7 @@ void RA3TargetRecord::sort( std::vector<Object *> &found, const char *list, Bool
 }
 
 /// 7FE3F0: the list's comparers in turn, the first that tells them apart. IN_TURRET_ARC puts what is out of the turret's arc first (7FE1E4, 7FE1F8, E2:
-/// the original's fault; only with CanPickTargetsOutOfTurretAngle, which no data has, is there any). GGC_RA3_ARC_ORDER_OLD=1: last
+/// the original's fault; only with CanPickTargetsOutOfTurretAngle, which no data has, is there any). CSE_RA3_ARC_ORDER_OLD=1: last
 Bool RA3TargetRecord::before( const Object *a, const Object *b, const char *list, Bool armed ) const
 {
 	const Object *me = find( m_owner );
@@ -865,7 +865,7 @@ Bool RA3TargetRecord::before( const Object *a, const Object *b, const char *list
 		if (strncmp( at, "COMBAT_CHAIN", 12 ) == 0)
 			first = byCombatChain( me, a, b );
 		else if (strncmp( at, "IN_TURRET_ARC", 13 ) == 0)
-			first = isOld( GGC_LOGIC_ENV("GGC_RA3_ARC_ORDER_OLD") ) ? ofTwo( inArc( a ) ? 0 : 1, inArc( b ) ? 0 : 1 ) : ofTwo( inArc( a ), inArc( b ) );
+			first = isOld( CSE_LOGIC_ENV("CSE_RA3_ARC_ORDER_OLD") ) ? ofTwo( inArc( a ) ? 0 : 1, inArc( b ) ? 0 : 1 ) : ofTwo( inArc( a ), inArc( b ) );
 		else if (strncmp( at, "DISTANCE", 8 ) == 0)
 			first = byDistance( me, a, b, at[8] == ':' ? (Real)atof( at + 9 ) : 30.0f, armed );
 		if (first != 0)
@@ -1156,7 +1156,7 @@ Bool RA3AIUpdateInterface::ra3TargetRecordsEdge()
 
 //-------------------------------------------------------------------------------------------------
 /** 838150: its chooser's frame; then the target or the place it has is the turret's, or none. (A place that no record holds is given to it by its
-	AI: setTurretTargetPosition; and every one with GGC_RA3_WEAPON_RECORD_OLD=1.) For the shared code: whether it was its own pick, and the weapon for that */
+	AI: setTurretTargetPosition; and every one with CSE_RA3_WEAPON_RECORD_OLD=1.) For the shared code: whether it was its own pick, and the weapon for that */
 UnsignedInt RA3TurretAI::ra3TargetRecordStep( RA3TargetRecord &chooser, UnsignedInt now )
 {
 	chooser.run();
@@ -1188,8 +1188,8 @@ UnsignedInt RA3TurretAI::ra3TargetRecordStep( RA3TargetRecord &chooser, Unsigned
 		m_ra3OwnSet = FALSE;
 		if (own && !isRA3SlotTurret())
 		{
-			// (838150, E1: no weapon is chosen here) GGC_RA3_TURRET_WEAPON_OLD=1: the unit's best one for it, as Zero Hour's turret does
-			const char *weaponOld = GGC_LOGIC_ENV("GGC_RA3_TURRET_WEAPON_OLD");
+			// (838150, E1: no weapon is chosen here) CSE_RA3_TURRET_WEAPON_OLD=1: the unit's best one for it, as Zero Hour's turret does
+			const char *weaponOld = CSE_LOGIC_ENV("CSE_RA3_TURRET_WEAPON_OLD");
 			if (Sage::tiberiumGame() || (weaponOld != nullptr && weaponOld[0] == '1'))
 				m_owner->chooseBestWeaponForTarget( target, PREFER_MOST_DAMAGE, CMD_FROM_AI );
 			m_targetWasSetByIdleMood = true;

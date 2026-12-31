@@ -31,7 +31,7 @@
 #include <limits.h>
 
 #include "Lib/trig.h"
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
 #define TWOPI			6.28318530718f
 #define DEG2RAD 	0.0174532925199f

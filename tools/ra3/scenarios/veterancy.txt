@@ -5,7 +5,7 @@
 # last hurt). A unit given Upgrade_CreationVeterancy_VETERAN (made at a building with the veterancy upgrade) starts
 # veteran (LevelUpUpgrade). Killing a regular Hammer tank is worth 1000 (its level's ExperienceAward).
 # (E220 12-08, 10'-e FACTION_UPGRADE: R48C-25 / UG-5, E2 + E1) under rules 4 a player has its faction's upgrade from the start
-# (faction_upgrade.txt): a Soviet me's p1 shows USER_9 before 80. GGC_RA3_FACTION_UPGRADE_OLD=1: as before.
+# (faction_upgrade.txt): a Soviet me's p1 shows USER_9 before 80. CSE_RA3_FACTION_UPGRADE_OLD=1: as before.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 
@@ -45,10 +45,10 @@ faction: Soviet Soviet
 51: g2 health 50
 # 300 at frame 51: healing from frame 81, 3 every 15 frames
 # (E179 12-07, S2F-1 / BHR-3: rules 4 heals every trunc(15 x 0.5) = 7 logic frames, as the original: 315 at 140;
-# GGC_RA3_AUTOHEAL_TRUNC_OLD=1: every 8 (ceil of 0.5 s in ms), as before: 312)
+# CSE_RA3_AUTOHEAL_TRUNC_OLD=1: every 8 (ceil of 0.5 s in ms), as before: 312)
 140: report g2
-140: ifr4new GGC_RA3_AUTOHEAL_TRUNC_OLD expect g2 health = 315
-140: ifr4old GGC_RA3_AUTOHEAL_TRUNC_OLD expect g2 health = 312
+140: ifr4new CSE_RA3_AUTOHEAL_TRUNC_OLD expect g2 health = 315
+140: ifr4old CSE_RA3_AUTOHEAL_TRUNC_OLD expect g2 health = 312
 60: g3 upgrade RA3_Upgrade_CreationVeterancy_VETERAN
 61: report g3
 61: expect g3 level = 1
@@ -57,12 +57,12 @@ faction: Soviet Soviet
 90: report g1 t1
 90: expect t1 dead
 90: expect g1 level = 0
-90: ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect g1 experience = 1001
-90: ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect g1 experience = 1000
+90: ifr4new CSE_RA3_VET_FLOAT_XP_OLD expect g1 experience = 1001
+90: ifr4old CSE_RA3_VET_FLOAT_XP_OLD expect g1 experience = 1000
 # (R5.7) a model condition from an upgrade (ModelConditionUpgrade): an Allied infantryman made by a Soviet player
 # (Upgrade_SovietFaction, a player's upgrade) shows USER_9 (by a Japanese one, Upgrade_JapanFaction: USER_8)
-80: ifr4old GGC_RA3_FACTION_UPGRADE_OLD expect p1 nocondition USER_9
-80: ifr4new GGC_RA3_FACTION_UPGRADE_OLD expect p1 condition USER_9
+80: ifr4old CSE_RA3_FACTION_UPGRADE_OLD expect p1 nocondition USER_9
+80: ifr4new CSE_RA3_FACTION_UPGRADE_OLD expect p1 condition USER_9
 80: p1 upgrade RA3_Upgrade_SovietFaction
 81: expect p1 condition USER_9
 81: expect p1 nocondition USER_8

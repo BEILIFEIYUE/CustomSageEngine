@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3ProductionUpdateOld.inl -- RA3ProductionUpdate before its own steps were Red Alert 3's (GGC_RA3_PRODUCTION_STEPS_OLD=1), and Command &
+// RA3ProductionUpdateOld.inl -- RA3ProductionUpdate before its own steps were Red Alert 3's (CSE_RA3_PRODUCTION_STEPS_OLD=1), and Command &
 // Conquer 3's and Kane's Wrath's. Part of RA3ProductionUpdate.cpp; to go with the switch
 
 //-------------------------------------------------------------------------------------------------
@@ -283,7 +283,7 @@ UpdateSleepTime RA3ProductionUpdate::updateOld()
 		const RA3UpgradeTemplate *cur = production->m_type == PRODUCTION_UPGRADE ? production->m_ra3UpgradeToResearch : nullptr;
 		if ( cur && cur->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && ( !RA3ObjectExtension::affectedByUpgrade(us, cur ) || !cur->allows( us ) ) )
 		{
-			if ( getenv( "GGC_RA3_DEP_LOG" ) )
+			if ( getenv( "CSE_RA3_DEP_LOG" ) )
 				fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled\n", now, us->getTemplate()->getName().str(), (unsigned)us->getID(),
 					cur->getUpgradeName().str() );
 			cancelUpgrade( production );
@@ -297,7 +297,7 @@ UpdateSleepTime RA3ProductionUpdate::updateOld()
 				const Int code = e->m_type == PRODUCTION_UNIT ? ra3UnitDepCode( player, us, e->m_objectToProduce ) : 0;
 				if ( code != 0 && code != 6 )
 				{
-					if ( getenv( "GGC_RA3_DEP_LOG" ) )
+					if ( getenv( "CSE_RA3_DEP_LOG" ) )
 						fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled (code %d, from the tail)\n", now, us->getTemplate()->getName().str(),
 							(unsigned)us->getID(), e->m_objectToProduce->getName().str(), (int)code );
 					cancelUnitCreate( e );
@@ -310,7 +310,7 @@ UpdateSleepTime RA3ProductionUpdate::updateOld()
 		const RA3UpgradeTemplate *head = production->m_type == PRODUCTION_UPGRADE ? production->m_ra3UpgradeToResearch : nullptr;
 		if ( head && head->getUpgradeType() == RA3_UPGRADE_TYPE_OBJECT && ( !RA3ObjectExtension::affectedByUpgrade(us, head ) || !head->allows( us ) ) )
 		{
-			if ( getenv( "GGC_RA3_DEP_LOG" ) )
+			if ( getenv( "CSE_RA3_DEP_LOG" ) )
 				fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled\n", now, us->getTemplate()->getName().str(), (unsigned)us->getID(),
 					head->getUpgradeName().str() );
 			cancelUpgrade( production );
@@ -320,7 +320,7 @@ UpdateSleepTime RA3ProductionUpdate::updateOld()
 			for ( RA3ProductionEntry *e = m_productionQueue; e; e = static_cast<RA3ProductionEntry *>( e->m_next ) )
 				if ( e->m_type == PRODUCTION_UNIT && ra3UnitDepFails( player, us, e->m_objectToProduce ) )
 				{
-					if ( getenv( "GGC_RA3_DEP_LOG" ) )
+					if ( getenv( "CSE_RA3_DEP_LOG" ) )
 						fprintf( stderr, "[ra3dep] f%u %s %u: %s cancelled\n", now, us->getTemplate()->getName().str(), (unsigned)us->getID(),
 							e->m_objectToProduce->getName().str() );
 					cancelUnitCreate( e );
@@ -583,7 +583,7 @@ UpdateSleepTime RA3ProductionUpdate::updateOld()
 				upgrade->getUpgradeName(),
 				us->getID() );
 
-			const char *evaOld = GGC_LOGIC_ENV( "GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD" );
+			const char *evaOld = CSE_LOGIC_ENV( "CSE_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD" );
 			const Bool ra3EvaCompleteAlways = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!( evaOld != nullptr && evaOld[0] == '1' );
 			if ( us->isLocallyViewed() && ( !upgrade->getDisplayName().isEmpty() || ra3EvaCompleteAlways ) )

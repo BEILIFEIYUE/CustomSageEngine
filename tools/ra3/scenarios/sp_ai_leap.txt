@@ -1,5 +1,5 @@
 # The computer uses a power whose TargetType is a place though its command's Options have no NEED_TARGET_POS: the Sickle's leap (Command_ActivateLeapSpecialPower,
-# AOE_ATTACK; 7D9DB0, E1). GGC_RA3_AI_AOE_SPOT_OLD=1 with GGC_RA3_SP_OBJFILTER_OLD=1: no leap.
+# AOE_ATTACK; 7D9DB0, E1). CSE_RA3_AI_AOE_SPOT_OLD=1 with CSE_RA3_SP_OBJFILTER_OLD=1: no leap.
 # (182, 12-27) Rewritten: the old lines asked at what moment one course of the match got there, and each correction moved them. The same for the seeds 1234 and 1 to 7.
 # (t: the logic frame; a line's time is twice that.) Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 # One Sickle, healed, as the Peacekeepers are. On its way it goes at 100 at most; when they are in its reach it leaps, at more than 200. When is drawn (t 1660 to 2160 in
@@ -23,6 +23,6 @@ every 2: s1 heal
 every 2: h2 heal
 every 2: h3 heal
 2000: measure s1
-2600: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect s1 topspeed < 110
-6000: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect s1 topspeed > 200
+2600: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect s1 topspeed < 110
+6000: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect s1 topspeed > 200
 6010: quit

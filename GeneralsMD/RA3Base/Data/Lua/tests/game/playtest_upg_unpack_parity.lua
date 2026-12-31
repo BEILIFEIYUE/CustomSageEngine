@@ -1,7 +1,7 @@
 -- tests/game/playtest_upg_unpack_parity.lua -- Positive & negative parity verification for:
--- 1. GGC_RA3_UPGRADE_UI_EVA_BAR_OLD: Allied T2/T3 upgrade HelpPrerequisites tooltip, EVA (verified in .txt), and ConYard blue bar
--- 2. GGC_RA3_UNPACK_PROGRESS_BAR_OLD: StructureUnpackUpdate blue overhead progress bar ("unpack") while unpacking
--- 3. GGC_RA3_UNPACK_PROD_GATE_OLD: Factory/Refinery production buttons & commands gated until unpack completes
+-- 1. CSE_RA3_UPGRADE_UI_EVA_BAR_OLD: Allied T2/T3 upgrade HelpPrerequisites tooltip, EVA (verified in .txt), and ConYard blue bar
+-- 2. CSE_RA3_UNPACK_PROGRESS_BAR_OLD: StructureUnpackUpdate blue overhead progress bar ("unpack") while unpacking
+-- 3. CSE_RA3_UNPACK_PROD_GATE_OLD: Factory/Refinery production buttons & commands gated until unpack completes
 
 local ui = require("ui")
 local bar = require("hud.commandbar")
@@ -61,7 +61,7 @@ local steps = {
         tostring(cmd and cmd.why), tostring(cmd and cmd.prereqMet),
         tostring(spec and spec.prereqs and #spec.prereqs), tostring(spec and spec.cost))
       scenario.log("upg_unpack 1a-unmet: " .. memo.log)
-      if swNew("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD") then
+      if swNew("CSE_RA3_UPGRADE_UI_EVA_BAR_OLD") then
         return cmd ~= nil and cmd.available == false and cmd.prereqMet == false
           and spec ~= nil and spec.prereqs ~= nil and #spec.prereqs == 1
           and spec.prereqs[1].met == false and spec.cost == nil
@@ -79,7 +79,7 @@ local steps = {
       memo.log = string.format("sbar.unpack=%d(%.2f) sref.unpack=%d(%.2f)",
         #ub1, ub1[1] and ub1[1].ratio or -1, #ub2, ub2[1] and ub2[1].ratio or -1)
       scenario.log("upg_unpack 2-active: " .. memo.log)
-      if swNew("GGC_RA3_UNPACK_PROGRESS_BAR_OLD") then
+      if swNew("CSE_RA3_UNPACK_PROGRESS_BAR_OLD") then
         return #ub1 == 1 and ub1[1].ratio > 0 and ub1[1].ratio < 1
           and #ub2 == 1 and ub2[1].ratio > 0 and ub2[1].ratio < 1
       else
@@ -103,7 +103,7 @@ local steps = {
         tostring(ab and ab.type), tostring(minerCmd and minerCmd.available), tostring(minerCmd and minerCmd.why),
         tostring(infCmd and infCmd.available), tostring(infCmd and infCmd.why), #qBar, tostring(sref.unpacking))
       scenario.log("upg_unpack 3-gated: " .. memo.log)
-      if swNew("GGC_RA3_UNPACK_PROD_GATE_OLD") then
+      if swNew("CSE_RA3_UNPACK_PROD_GATE_OLD") then
         return sref.unpacking == true and sbar.unpacking == true
           and ab == nil
           and minerCmd ~= nil and minerCmd.available == false and minerCmd.why == "factory disabled"
@@ -150,7 +150,7 @@ local steps = {
       memo.log = string.format("qProg=%.2f mainRatio=%.2f otherRatio=%.2f",
         q[1].progress, pRows[1] and pRows[1].ratio or -1, pRows[2] and pRows[2].ratio or -1)
       scenario.log("upg_unpack 1c-active: " .. memo.log)
-      if swNew("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD") then
+      if swNew("CSE_RA3_UPGRADE_UI_EVA_BAR_OLD") then
         return #pRows == 2 and pRows[1].queue == "MAIN_STRUCTURE" and pRows[1].ratio >= 0.04 and pRows[1].ratio < 1
           and pRows[2].queue == "OTHER_STRUCTURE" and pRows[2].ratio == 0
       else
@@ -174,7 +174,7 @@ local steps = {
         #pRows, tostring(pRows[1] and pRows[1].queue), pRows[1] and pRows[1].ratio or -1,
         tostring(pRows[2] and pRows[2].queue), pRows[2] and pRows[2].ratio or -1)
       scenario.log("upg_unpack 1c-held: " .. memo.log)
-      if swNew("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD") then
+      if swNew("CSE_RA3_UPGRADE_UI_EVA_BAR_OLD") then
         return #pRows == 2 and pRows[1].queue == "MAIN_STRUCTURE" and pRows[1].ratio > 0 and pRows[1].ratio < 1
           and pRows[2].queue == "OTHER_STRUCTURE" and pRows[2].ratio == 0
       else
@@ -246,7 +246,7 @@ local steps = {
               and spec3 ~= nil and spec3.prereqs == nil and spec3.cost == 3000) then
         return false
       end
-      if swNew("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD") then
+      if swNew("CSE_RA3_UPGRADE_UI_EVA_BAR_OLD") then
         return jspec3 ~= nil and jspec3.prereqs ~= nil and #jspec3.prereqs == 2
           and jspec3.prereqs[1].met == true and jspec3.prereqs[2].met == false
           and jspec3.cost == nil

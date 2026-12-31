@@ -1,4 +1,4 @@
-# threat_built (rules 4; GGC_RA3_THREAT_BUILT_OLD): what a new thing gets of its player's threat level (RedAlerts.xml: orange from 12500 on,
+# threat_built (rules 4; CSE_RA3_THREAT_BUILT_OLD): what a new thing gets of its player's threat level (RedAlerts.xml: orange from 12500 on,
 # AttributeModifier_RedAlert_Orange, EXPERIENCE 150%). 1.12 (E1): 83C6A0 gives it to a unit that comes out (84D460); a building that is put down goes
 # through 84A0B0, which has the spy's paralysis (84A020) and the red alert's (842660) and not this. Before: the building had it too.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -15,6 +15,6 @@ faction: Allies Soviet
 160: ay place ap AlliedPowerPlant near start 700 50 facing 270
 162: find dog AlliedScoutInfantry near bar 0 0
 163: expect dog modifier EXPERIENCE = 1.5
-163: ifr4new GGC_RA3_THREAT_BUILT_OLD expect ap modifier EXPERIENCE = 1
-163: ifr4old GGC_RA3_THREAT_BUILT_OLD expect ap modifier EXPERIENCE = 1.5
+163: ifr4new CSE_RA3_THREAT_BUILT_OLD expect ap modifier EXPERIENCE = 1
+163: ifr4old CSE_RA3_THREAT_BUILT_OLD expect ap modifier EXPERIENCE = 1.5
 166: quit

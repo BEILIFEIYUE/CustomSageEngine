@@ -360,7 +360,7 @@ Bool addDrawableToList( Drawable *draw, void *userData )
 	if (!pds->drawableListToFill)
 		return FALSE;
 
-	// OpenCNC: what a game picks for it
+	// CustomSageEngine: what a game picks for it
 	const InGameUIExtension::PickStep step = InGameUIExtension::get().beforePicked( draw, *pds->drawableListToFill );
 	if (step != InGameUIExtension::PICKSTEP_GO_ON)
 		return step == InGameUIExtension::PICKSTEP_LISTED;

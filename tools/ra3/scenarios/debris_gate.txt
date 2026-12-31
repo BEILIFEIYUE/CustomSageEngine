@@ -1,4 +1,4 @@
-# debris_gate (E48 11-27; base package 2b = M-31, the buildings' debris, rules 4, GGC_RA3_BUILDING_DEBRIS_OLD; claude_docs/
+# debris_gate (E48 11-27; base package 2b = M-31, the buildings' debris, rules 4, CSE_RA3_BUILDING_DEBRIS_OLD; claude_docs/
 # base2b_1127.md). The original (R39-01 / R39-02, r39_result_A.md: 72BAC0 / 71BFD0 / 7B10B0 / 7A0810, E1; t39b of t22g-2,
 # E3): a building is cut into pieces at its bones BONE_CONTACT_POINT_01.. as it is made, each with its initial health /
 # (pieces + 1) (the Allied barracks and power plant: 8 pieces of 1000 / 9 = 111.11); damage goes to the piece nearest the
@@ -24,41 +24,41 @@ faction: Allies Soviet
 0: spawn m0 me AlliedScoutInfantry near start 200 0
 1: expect m0 id = 982
 10: bk health 88
-11: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 1
-11: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD name d1 id 983
-11: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect d1 owner neutral
+11: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 1
+11: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD name d1 id 983
+11: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect d1 owner neutral
 16: bk health 76
-16: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 1
+16: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 1
 17: bk health 64
-18: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 2
-18: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD name d2 id 984
-18: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect d2 owner neutral
-18: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect d1 alive
-18: ifr4old GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 0
+18: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 2
+18: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD name d2 id 984
+18: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect d2 owner neutral
+18: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect d1 alive
+18: ifr4old CSE_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 0
 20: spawn m1 me AlliedScoutInfantry near start 220 0
-21: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect m1 id = 985
-21: ifr4old GGC_RA3_BUILDING_DEBRIS_OLD expect m1 id = 983
-29: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect d1 alive
-29: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect d2 alive
+21: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect m1 id = 985
+21: ifr4old CSE_RA3_BUILDING_DEBRIS_OLD expect m1 id = 983
+29: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect d1 alive
+29: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect d2 alive
 30: bk heal
-31: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect d1 dead
-31: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect d2 dead
+31: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect d1 dead
+31: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect d2 dead
 40: spawn m2 me AlliedScoutInfantry near start 240 0
 50: pp kill
-51: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 3
-51: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD name d3 id 987
-51: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect d3 owner neutral
-51: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect d3 distance at 1223.56 2256.45 < 1
+51: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 3
+51: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD name d3 id 987
+51: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect d3 owner neutral
+51: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect d3 distance at 1223.56 2256.45 < 1
 60: spawn m3 me AlliedScoutInfantry near start 260 0
-61: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect m3 id = 990
-61: ifr4old GGC_RA3_BUILDING_DEBRIS_OLD expect m3 id = 987
+61: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect m3 id = 990
+61: ifr4old CSE_RA3_BUILDING_DEBRIS_OLD expect m3 id = 987
 62: ps health 50
-63: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 4
+63: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 4
 64: ps sell
 110: expect ps gone
-110: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 4
-110: ifr4old GGC_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 0
+110: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 4
+110: ifr4old CSE_RA3_BUILDING_DEBRIS_OLD expect objects AlliedBarracks_Debris = 0
 111: spawn m4 me AlliedScoutInfantry near start 280 0
-112: ifr4new GGC_RA3_BUILDING_DEBRIS_OLD expect m4 id = 992
-112: ifr4old GGC_RA3_BUILDING_DEBRIS_OLD expect m4 id = 988
+112: ifr4new CSE_RA3_BUILDING_DEBRIS_OLD expect m4 id = 992
+112: ifr4old CSE_RA3_BUILDING_DEBRIS_OLD expect m4 id = 988
 120: quit

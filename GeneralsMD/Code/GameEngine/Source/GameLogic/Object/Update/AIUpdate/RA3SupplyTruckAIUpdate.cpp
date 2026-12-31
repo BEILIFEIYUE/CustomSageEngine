@@ -60,7 +60,7 @@ Bool switchedOff( const char *value )
 
 Bool harvestAnimOn()
 {
-	return !switchedOff( GGC_LOGIC_ENV("GGC_CC3_HARVEST_ANIM_OLD") );
+	return !switchedOff( CSE_LOGIC_ENV("CSE_CC3_HARVEST_ANIM_OLD") );
 }
 
 Real distance2D( const Coord3D &a, const Coord3D &b )
@@ -496,7 +496,7 @@ void RA3SupplyTruckAIUpdate::updateHarvest()
 			}
 			FindPositionOptions options;
 			options.maxRadius = d->m_harvestActivationRange * 1.5f;
-			if (switchedOff( GGC_LOGIC_ENV("GGC_CC3_HARVEST_REAR_OLD") ))
+			if (switchedOff( CSE_LOGIC_ENV("CSE_CC3_HARVEST_REAR_OLD") ))
 				options.ignoreObject = me;
 			else
 			{

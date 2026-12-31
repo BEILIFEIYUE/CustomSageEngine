@@ -17,17 +17,17 @@
 */
 
 // RA3ProjectileUpdateOld.inl: the flight as it was before the 1.12 states. A projectile without a state machine still flies this way
-// (Command & Conquer 3's and Kane's Wrath's); Red Alert 3's and Uprising's only with GGC_RA3_PROJECTILE_STATES_OLD=1.
+// (Command & Conquer 3's and Kane's Wrath's); Red Alert 3's and Uprising's only with CSE_RA3_PROJECTILE_STATES_OLD=1.
 
 static Bool ra3DetonateKillFlag()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PROJ_BODY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PROJ_BODY_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 static Bool ra3LineBoneAxisOld()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_LINE_BONE_AXIS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_LINE_BONE_AXIS_OLD");
 	return old != nullptr && old[0] == '1';
 }
 
@@ -35,13 +35,13 @@ static Bool ra3StraightProjOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRAIGHT_PROJ_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_STRAIGHT_PROJ_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
 static Bool ra3ContactEndOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CONTACT_END_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CONTACT_END_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -62,9 +62,9 @@ void RA3ProjectileUpdate::ra3LaunchFlungOld(const Coord3D &to, Real speed, Unsig
 	m_flightPathEnd = to;
 	m_flungSpeed = speed > 0.1f ? speed : 0.1f;
 	m_flungActive = TRUE;
-	const Bool flungTurnOld = GGC_LOGIC_ENV("GGC_RA3_FLUNG_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_FLUNG_TURN_OLD")[0] == '1';
+	const Bool flungTurnOld = CSE_LOGIC_ENV("CSE_RA3_FLUNG_TURN_OLD") && CSE_LOGIC_ENV("CSE_RA3_FLUNG_TURN_OLD")[0] == '1';
 	m_flungOrient = !flungTurnOld;
-	const Bool delayOld = GGC_LOGIC_ENV("GGC_RA3_FLINGDELAY_OLD") && GGC_LOGIC_ENV("GGC_RA3_FLINGDELAY_OLD")[0] == '1';
+	const Bool delayOld = CSE_LOGIC_ENV("CSE_RA3_FLINGDELAY_OLD") && CSE_LOGIC_ENV("CSE_RA3_FLINGDELAY_OLD")[0] == '1';
 	m_flungWaitUntil = (delayFrames > 0 && !delayOld) ? (TheGameLogic->getFrame() + delayFrames) : 0;
 	m_flungLaunchFrame = TheGameLogic->getFrame();
 	if (m_flungWaitUntil != 0)
@@ -257,7 +257,7 @@ void RA3ProjectileUpdate::ra3PickAimOld(const Object *victim, const WeaponTempla
 	m_aimFixed = fixed;
 	m_localAim = local;
 	ra3ContactLocalToWorld(victim, local, aim);
-	if (getenv("GGC_RA3_CONTACT_LOG") != nullptr)
+	if (getenv("CSE_RA3_CONTACT_LOG") != nullptr)
 		fprintf(stderr, "[contact] f%u %s %u -> %s %u (%zu points%s): from %.1f %.1f %.1f, local %.1f %.1f %.1f, at %.1f %.1f %.1f (victim at %.1f %.1f %.1f)\n",
 			TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(),
 			victim->getTemplate()->getName().str(), (unsigned)victim->getID(), RA3GeometryInfo::of(victim->getTemplate()).getContactPoints().size(),
@@ -339,7 +339,7 @@ Bool RA3ProjectileUpdate::calcFlightPathOld(Bool recalcNumSegments)
 	{
 		Real flightDistance = flightCurve.getApproximateLength();
 		m_flightPathSegments = m_flightPathSpeed > 0.0f ? (Int)ceil(flightDistance / m_flightPathSpeed) : 1;
-		const Bool straightOld = GGC_LOGIC_ENV("GGC_RA3_STRAIGHT_OLD") && GGC_LOGIC_ENV("GGC_RA3_STRAIGHT_OLD")[0] == '1';
+		const Bool straightOld = CSE_LOGIC_ENV("CSE_RA3_STRAIGHT_OLD") && CSE_LOGIC_ENV("CSE_RA3_STRAIGHT_OLD")[0] == '1';
 		if (d->m_straightLine && !straightOld && TheGlobalData->m_ra3Only && m_flightPathSpeed > 0.0f)
 		{
 			const Int per = LOGICFRAMES_PER_SECOND / 15 > 1 ? LOGICFRAMES_PER_SECOND / 15 : 1;
@@ -391,7 +391,7 @@ void RA3ProjectileUpdate::detonateOld()
 		return;
 
 	Object *obj = getObject();
-	const char *hitLifeOldEnv = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+	const char *hitLifeOldEnv = CSE_LOGIC_ENV("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 	const Bool ra3HitLifeNew = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1');
 
@@ -469,7 +469,7 @@ void RA3ProjectileUpdate::lineLaunchOld(const Coord3D &aim)
 	m_lineStep.z = dist > 0.0f ? gz / dist * speed : 0.0f;
 	if (!d->m_launchAtTargetPos && lineFlightOnOld() && !ra3LineBoneAxisOld())
 	{
-		const char *akulaOld = GGC_LOGIC_ENV("GGC_RA3_AKULA_SUPERTORPEDO_OLD");
+		const char *akulaOld = CSE_LOGIC_ENV("CSE_RA3_AKULA_SUPERTORPEDO_OLD");
 		Real waterZ = 0.0f;
 		if (!(akulaOld != nullptr && akulaOld[0] == '1') && TheTerrainLogic != nullptr &&
 		    TheTerrainLogic->isUnderwater(p->x, p->y, &waterZ) &&
@@ -665,7 +665,7 @@ void RA3ProjectileUpdate::goOff7ABC50Old(const Coord3D &at, const char *why, con
 	{
 		where = m_lineOn ? m_lineGoal : m_flightPathEnd;
 		const Object *victim = TheGameLogic->findObjectByID(m_victimID);
-		const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+		const char *riftColOld = CSE_LOGIC_ENV("CSE_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
 		if (victim != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(victim, "NOT_IN_WORLD"))
 			victim = nullptr;
@@ -701,7 +701,7 @@ Bool RA3ProjectileUpdate::bombFallOnOld() const
 {
 	if (!getRA3ProjectileUpdateModuleData()->m_bombFall || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_BOMB_FALL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_BOMB_FALL_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 

@@ -5,7 +5,7 @@
 # (1010.2, 3910.4), gatehouse 0 (the original's ObjectID 3) on the axis at the same point, its kiosk (the gatehouse's
 # Geometry, Offset y -105.4) at (905.2, 3919.8); end cap 2 (ID 7) at (1006.9, 3873.0); centre pieces 4-8 (IDs 10-14) at
 # 125 ... 525 along the axis to gatehouse 1 at (952.3, 3263.0).
-# Run with GGC_RA3_BRIDGE_SPLASH_LOG=1 GGC_RA3_EFFECTS=1 the first time: each sub-rocket's destination and each blast on a
+# Run with CSE_RA3_BRIDGE_SPLASH_LOG=1 CSE_RA3_EFFECTS=1 the first time: each sub-rocket's destination and each blast on a
 # bridge part, with its target / fired-at / stored target, are in the log; check that the sub-rockets' stored target is
 # INVALID (our FireWeaponWhenDead fires the MIRVLauncher at a position: RA3AtDestination).
 #   A (test16-8 step 1, E3): MIRV V4 force-attacks the SHELL (the original: three volleys, 10 sub-rockets each, landed on

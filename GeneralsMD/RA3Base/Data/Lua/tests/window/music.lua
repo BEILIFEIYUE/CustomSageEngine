@@ -1,4 +1,4 @@
--- tests/window/music.lua -- OpenCNC (R7.7): the front end's music, to listen to (-ra3ui tests/window/music): the main
+-- tests/window/music.lua -- CustomSageEngine (R7.7): the front end's music, to listen to (-ra3ui tests/window/music): the main
 -- menu with its music (MenuTrack) for SECONDS; then the Soviets' StatsWinTrack (game.musicEvent("SetPlayerSoviet"),
 -- game.music("StatsWinTrack")) for 8 s, MenuTrack again (its next track) for 8 s, the music stopped; 2 s later the game
 -- ends. The log has "[ra3lua] music: ..." lines each second: the event, the node and sample playing, the seconds of it.

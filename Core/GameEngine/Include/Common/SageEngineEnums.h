@@ -153,7 +153,7 @@
 	RETAIL_COMPATIBLE_CRC), whose bits keep their places */
 //-------------------------------------------------------------------------------------------------
 #define SAGE_KINDOFS(X) \
-	X(COVER) /* Command & Conquer 3: infantry next to it are in cover (CC3FindCoverBehavior) OpenCNC (multi-game 1.3.17c2): Command & Conquer 3's, Kane's Wrath's kind */ \
+	X(COVER) /* Command & Conquer 3: infantry next to it are in cover (CC3FindCoverBehavior) CustomSageEngine (multi-game 1.3.17c2): Command & Conquer 3's, Kane's Wrath's kind */ \
 	X(GARRISON) /* a building infantry may garrison (a civilian building, a bunker) */ \
 	X(HUSK) /* what is left of a vehicle (engineers recover it) */ \
 	X(BRIDGE_SEGMENT) /* a piece of a bridge */ \

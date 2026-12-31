@@ -2753,7 +2753,7 @@ static const Technique PostFX_Distortion_techniques[] = {
 };
 static const Effect PostFX_Distortion_effect = {"PostFX_Distortion", 258, 257, PostFX_Distortion_defaults, 13, PostFX_Distortion_params, 2, PostFX_Distortion_samplers, 2, PostFX_Distortion_techniques, 3, PostFX_Distortion_shaders};
 
-static const uint32_t OpenCNCWaveParticles_spv0[166] = {
+static const uint32_t CustomSageEngineWaveParticles_spv0[166] = {
 	0x07230203, 0x00010000, 0x000e0000, 0x00000018, 0x00000000, 0x00020011, 0x00000001, 0x0003000e,
 	0x00000000, 0x00000001, 0x0009000f, 0x00000000, 0x00000001, 0x69616d5f, 0x0000006e, 0x00000002,
 	0x00000003, 0x00000004, 0x00000005, 0x00030003, 0x00000005, 0x00000258, 0x00070005, 0x00000002,
@@ -2776,8 +2776,8 @@ static const uint32_t OpenCNCWaveParticles_spv0[166] = {
 	0x00060052, 0x00000007, 0x00000017, 0x00000016, 0x00000014, 0x00000001, 0x0003003e, 0x00000004,
 	0x00000017, 0x0003003e, 0x00000005, 0x00000015, 0x000100fd, 0x00010038,
 };
-static const VertexInput OpenCNCWaveParticles_in0[] = {{"POSITION0", 0}, {"TEXCOORD0", 10}};
-static const uint32_t OpenCNCWaveParticles_spv1[561] = {
+static const VertexInput CustomSageEngineWaveParticles_in0[] = {{"POSITION0", 0}, {"TEXCOORD0", 10}};
+static const uint32_t CustomSageEngineWaveParticles_spv1[561] = {
 	0x07230203, 0x00010000, 0x000e0000, 0x0000005c, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
 	0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
 	0x0007000f, 0x00000004, 0x00000002, 0x69616d5f, 0x0000006e, 0x00000003, 0x00000004, 0x00030010,
@@ -2850,11 +2850,11 @@ static const uint32_t OpenCNCWaveParticles_spv1[561] = {
 	0x00000027, 0x00000050, 0x0000005a, 0x00000056, 0x0003003e, 0x00000004, 0x0000005b, 0x000100fd,
 	0x00010038,
 };
-static const Shader OpenCNCWaveParticles_shaders[] = {
-	{0, OpenCNCWaveParticles_spv0, 166, 2, OpenCNCWaveParticles_in0, "vs_WaveVS_0"},
-	{1, OpenCNCWaveParticles_spv1, 561, 0, nullptr, "ps_WavePS_1"},
+static const Shader CustomSageEngineWaveParticles_shaders[] = {
+	{0, CustomSageEngineWaveParticles_spv0, 166, 2, CustomSageEngineWaveParticles_in0, "vs_WaveVS_0"},
+	{1, CustomSageEngineWaveParticles_spv1, 561, 0, nullptr, "ps_WavePS_1"},
 };
-static const float OpenCNCWaveParticles_defaults[1028] = {
+static const float CustomSageEngineWaveParticles_defaults[1028] = {
 	0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f,
 	1.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f,
 	0.3f, 0.3f, 0.3f, 0.0f, 1.6251976948243652f, 1.5127111018486774f, 1.0970476173582822f, 0.0f,
@@ -2985,7 +2985,7 @@ static const float OpenCNCWaveParticles_defaults[1028] = {
 	0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
 	0.0f, 0.0f, 0.0f, 0.0f,
 };
-static const Param OpenCNCWaveParticles_params[] = {
+static const Param CustomSageEngineWaveParticles_params[] = {
 	{"AmbientLightColor", "Sas.AmbientLight[0].Color", nullptr, "float3", 4, 1, 0},
 	{"DirectionalLight", "Sas.DirectionalLight[*]", nullptr, "SasDirectionalLight", 5, 6, 3},
 	{"PointLight", "Sas.PointLight[*]", nullptr, "SasPointLight", 89, 24, 8},
@@ -2999,16 +2999,16 @@ static const Param OpenCNCWaveParticles_params[] = {
 	{"ViewProjection", "Sas.Camera.WorldToProjection", nullptr, "float4x4", 119, 4, 0},
 	{"WorldBones", "Sas.Skeleton.MeshToJointToWorld[*]", nullptr, "float4", 128, 128, 128},
 };
-static const unsigned OpenCNCWaveParticles_t0_p0_vs_shaders[] = {0};
-static const unsigned OpenCNCWaveParticles_t0_p0_ps_shaders[] = {1};
-static const State OpenCNCWaveParticles_t0_p0_states[] = {{"ZEnable", "false"}, {"ZWriteEnable", "false"}, {"CullMode", "None"}, {"AlphaTestEnable", "false"}, {"AlphaBlendEnable", "true"}, {"SrcBlend", "One"}, {"DestBlend", "One"}};
-static const Pass OpenCNCWaveParticles_t0_passes[] = {
-	{"P0", {1, OpenCNCWaveParticles_t0_p0_vs_shaders, {0, nullptr, nullptr, 0, nullptr}}, {1, OpenCNCWaveParticles_t0_p0_ps_shaders, {0, nullptr, nullptr, 0, nullptr}}, 7, OpenCNCWaveParticles_t0_p0_states},
+static const unsigned CustomSageEngineWaveParticles_t0_p0_vs_shaders[] = {0};
+static const unsigned CustomSageEngineWaveParticles_t0_p0_ps_shaders[] = {1};
+static const State CustomSageEngineWaveParticles_t0_p0_states[] = {{"ZEnable", "false"}, {"ZWriteEnable", "false"}, {"CullMode", "None"}, {"AlphaTestEnable", "false"}, {"AlphaBlendEnable", "true"}, {"SrcBlend", "One"}, {"DestBlend", "One"}};
+static const Pass CustomSageEngineWaveParticles_t0_passes[] = {
+	{"P0", {1, CustomSageEngineWaveParticles_t0_p0_vs_shaders, {0, nullptr, nullptr, 0, nullptr}}, {1, CustomSageEngineWaveParticles_t0_p0_ps_shaders, {0, nullptr, nullptr, 0, nullptr}}, 7, CustomSageEngineWaveParticles_t0_p0_states},
 };
-static const Technique OpenCNCWaveParticles_techniques[] = {
-	{"Default", 1, OpenCNCWaveParticles_t0_passes},
+static const Technique CustomSageEngineWaveParticles_techniques[] = {
+	{"Default", 1, CustomSageEngineWaveParticles_t0_passes},
 };
-static const Effect OpenCNCWaveParticles_effect = {"OpenCNCWaveParticles", 257, 256, OpenCNCWaveParticles_defaults, 12, OpenCNCWaveParticles_params, 0, nullptr, 1, OpenCNCWaveParticles_techniques, 2, OpenCNCWaveParticles_shaders};
+static const Effect CustomSageEngineWaveParticles_effect = {"CustomSageEngineWaveParticles", 257, 256, CustomSageEngineWaveParticles_defaults, 12, CustomSageEngineWaveParticles_params, 0, nullptr, 1, CustomSageEngineWaveParticles_techniques, 2, CustomSageEngineWaveParticles_shaders};
 
 static const uint32_t UnderwaterDeferred_spv0[508] = {
 	0x07230203, 0x00010000, 0x000e0000, 0x00000055, 0x00000000, 0x00020011, 0x00000001, 0x0003000e,
@@ -8834,7 +8834,7 @@ static const Technique BasicW3DHolographic_techniques[] = {
 };
 static const Effect BasicW3DHolographic_effect = {"BasicW3DHolographic", 273, 272, BasicW3DHolographic_defaults, 29, BasicW3DHolographic_params, 4, BasicW3DHolographic_samplers, 1, BasicW3DHolographic_techniques, 9, BasicW3DHolographic_shaders};
 
-const Effect *const effectsMore[] = {&FXProtonCollider_effect, &Trail_effect, &GPUParticleOceanDisplacement_effect, &GPUParticleDistortion_effect, &PostFX_Distortion_effect, &OpenCNCWaveParticles_effect, &UnderwaterDeferred_effect, &PostFX_LinearDepth_effect, &LineRenderers_effect, &SwarmParticle_effect, &BuildingsJapanBuildup_effect, &BasicW3DHolographic_effect};
+const Effect *const effectsMore[] = {&FXProtonCollider_effect, &Trail_effect, &GPUParticleOceanDisplacement_effect, &GPUParticleDistortion_effect, &PostFX_Distortion_effect, &CustomSageEngineWaveParticles_effect, &UnderwaterDeferred_effect, &PostFX_LinearDepth_effect, &LineRenderers_effect, &SwarmParticle_effect, &BuildingsJapanBuildup_effect, &BasicW3DHolographic_effect};
 const unsigned effectCountMore = 12;
 
 } // namespace RA3FX

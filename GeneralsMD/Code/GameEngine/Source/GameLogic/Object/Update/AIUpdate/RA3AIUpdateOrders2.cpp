@@ -66,13 +66,13 @@ static Bool asRA3( const char *old )
 
 //-------------------------------------------------------------------------------------------------
 /// (76D9D0, 76DBA0, 76DC60, 76DD10: AI+400 and AI+1082 are 0 again) it is not blocked any more
-/// GGC_RA3_ORD_BLOCKED_OLD=1: the push's count goes on till the next path
+/// CSE_RA3_ORD_BLOCKED_OLD=1: the push's count goes on till the next path
 void RA3AIUpdateInterface::clearBlocked()
 {
 	m_blockedFrames = 0;
 	m_isBlocked = FALSE;
 	m_isBlockedAndStuck = FALSE;
-	if (asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_BLOCKED_OLD")))
+	if (asOriginal(CSE_LOGIC_ENV("CSE_RA3_ORD_BLOCKED_OLD")))
 	{
 		m_ra3Push.blockCount = 0;
 		m_ra3Push.blockedMark = FALSE;
@@ -80,10 +80,10 @@ void RA3AIUpdateInterface::clearBlocked()
 }
 
 /// (76DC60, 76DD10, 755E20, 755F10, 6D9630: AI+784 and AI+976, the last one run AI+880 too, are -1) no command is kept to be given back
-/// GGC_RA3_ORD_SLOTS_OLD=1: they stay
+/// CSE_RA3_ORD_SLOTS_OLD=1: they stay
 void RA3AIUpdateInterface::dropKeptCommands( Bool lastToo )
 {
-	if (!asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_SLOTS_OLD")) || !ra3StoredCommandsOn() || !RA3StateMachine::usedFor(getObject()))
+	if (!asOriginal(CSE_LOGIC_ENV("CSE_RA3_ORD_SLOTS_OLD")) || !ra3StoredCommandsOn() || !RA3StateMachine::usedFor(getObject()))
 		return;
 	m_ra3HasStored = FALSE;
 	m_ra3RestorePending = FALSE;
@@ -98,11 +98,11 @@ void RA3AIUpdateInterface::dropKeptCommands( Bool lastToo )
 }
 
 /// (6F7C60, else 6F7C10, E1) the weapon an attack order means: the one in use, or the first slot's.
-/// GGC_RA3_ORD_WEAPON_OLD=1: the one in use alone
+/// CSE_RA3_ORD_WEAPON_OLD=1: the one in use alone
 static Weapon *weaponOfOrder( Object *obj )
 {
 	Weapon *weapon = obj->getCurrentWeapon();
-	return weapon != nullptr || !asRA3(GGC_LOGIC_ENV("GGC_RA3_ORD_WEAPON_OLD")) ? weapon : obj->getWeaponInWeaponSlot(PRIMARY_WEAPON);
+	return weapon != nullptr || !asRA3(CSE_LOGIC_ENV("CSE_RA3_ORD_WEAPON_OLD")) ? weapon : obj->getWeaponInWeaponSlot(PRIMARY_WEAPON);
 }
 
 /// (weapon+36) after the state is set: entering it sets them back
@@ -121,7 +121,7 @@ Bool RA3AIUpdateInterface::mayBeSent() const
 }
 
 /// command 62 (76DF00, E1): may it be sent; the root cleared; the crate its goal; it is not blocked any more; whose order; state 55. FALSE
-/// too where the machine has no such state. GGC_RA3_COLLECT_BLOCKED_OLD=1: as blocked as it was
+/// too where the machine has no such state. CSE_RA3_COLLECT_BLOCKED_OLD=1: as blocked as it was
 Bool RA3AIUpdateInterface::collect( Object *crate, CommandSourceType cmdSource )
 {
 	SageMachine *root = dynamic_cast<SageMachine *>( getStateMachine() );
@@ -129,7 +129,7 @@ Bool RA3AIUpdateInterface::collect( Object *crate, CommandSourceType cmdSource )
 		return FALSE;
 	root->clear();
 	root->setGoalObject( crate );
-	if (Sage::isRedAlert3Family() && asOriginal(GGC_LOGIC_ENV("GGC_RA3_COLLECT_BLOCKED_OLD")))
+	if (Sage::isRedAlert3Family() && asOriginal(CSE_LOGIC_ENV("CSE_RA3_COLLECT_BLOCKED_OLD")))
 		clearBlocked();
 	setLastCommandSource( cmdSource );
 	root->enterGameState( RA3States::MOVE_TO_AND_COLLECT );
@@ -180,10 +180,10 @@ Bool RA3AIUpdateInterface::mayBePosted() const
 }
 
 /// (76E690, 76EA80: +1137 bit 3, which 79E800 and 6FC1A0 set by the map's extent, E2) one off the map takes no order to attack
-/// GGC_RA3_ORD_OFFMAP_OLD=1: it does
+/// CSE_RA3_ORD_OFFMAP_OLD=1: it does
 Bool RA3AIUpdateInterface::offMapForAttack() const
 {
-	return getObject()->isOffMap() && asRA3(GGC_LOGIC_ENV("GGC_RA3_ORD_OFFMAP_OLD"));
+	return getObject()->isOffMap() && asRA3(CSE_LOGIC_ENV("CSE_RA3_ORD_OFFMAP_OLD"));
 }
 
 /// the end of every order: AI+80 its source, then the root's state (its vt+32)
@@ -215,11 +215,11 @@ void RA3AIUpdateInterface::privateMoveToPosition( const Coord3D *pos, CommandSou
 	if (!mayBeSent())
 		return;
 	// a move of a module's or of its own states' is an order as any other (787500: one that comes while the root runs waits: ra3KeepsForNow).
-	// GGC_RA3_ORD_RUNNING_KEEP_OLD=1: one inside its own update is a temporary move for 20 seconds, as an ability's
-	// way to its target still is (the original's has a machine of its own for it); GGC_RA3_ORD_AIMOVE_OLD=1: every one of a busy
+	// CSE_RA3_ORD_RUNNING_KEEP_OLD=1: one inside its own update is a temporary move for 20 seconds, as an ability's
+	// way to its target still is (the original's has a machine of its own for it); CSE_RA3_ORD_AIMOVE_OLD=1: every one of a busy
 	// unit's modules is
 	const Bool fromItself = cmdSource == CMD_FROM_AI && !isIdle() && !isNewOrderFromAI();
-	const Bool temporary = fromItself && ((m_isInUpdate && (!ra3OwnMovesKept() || RA3Orders::givingAbilityApproach())) || !asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_AIMOVE_OLD")));
+	const Bool temporary = fromItself && ((m_isInUpdate && (!ra3OwnMovesKept() || RA3Orders::givingAbilityApproach())) || !asOriginal(CSE_LOGIC_ENV("CSE_RA3_ORD_AIMOVE_OLD")));
 	if (!temporary)
 		getStateMachine()->clear();
 	setGoalPositionClipped(pos, cmdSource);
@@ -282,12 +282,12 @@ void RA3AIUpdateInterface::privateMoveToAndEvacuateAndExit( const Coord3D *pos, 
 //-------------------------------------------------------------------------------------------------
 /** along a waypoint path (E1): may it be sent; the root cleared; its waypoint (root+128, 7F0330); AI+80; the state. Those of one alone
 	(76E020, 76E0D0) first take it out of its formation (Object+1112 = 0), those of a team (76E140, 76E1A0) do not.
-	GGC_RA3_ORD_WAYFORM_OLD=1: it stays in it */
+	CSE_RA3_ORD_WAYFORM_OLD=1: it stays in it */
 void RA3AIUpdateInterface::startAlong( const Waypoint *way, AIStateType state, CommandSourceType cmdSource, Bool leavesFormation )
 {
 	if (!mayBeSent())
 		return;
-	if (leavesFormation && asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_WAYFORM_OLD")))
+	if (leavesFormation && asOriginal(CSE_LOGIC_ENV("CSE_RA3_ORD_WAYFORM_OLD")))
 		getObject()->setFormationID(NO_FORMATION_ID);
 	getStateMachine()->clear();
 	getStateMachine()->setGoalWaypoint(way);
@@ -363,11 +363,11 @@ Bool RA3AIUpdateInterface::canAttackFollowPath() const
 	The path by +164, source and all. 82A0F0 makes the command, for 833E80 with its +4 set, and only message 535 sets that (4F3A30, E2). Nothing in the program was
 	found to post 535 (recordings have the waypoint key as the order chain's mode 1). Ours posts it in waypoint mode, which the screen has only with the chain off
 	(RA3Plan::chainMode), and by game.addWaypoint
-	GGC_RA3_ORD_APPEND_OLD=1: one on guard is under way as any other */
+	CSE_RA3_ORD_APPEND_OLD=1: one on guard is under way as any other */
 void RA3AIUpdateInterface::privateFollowPathAppend( const Coord3D *pos, CommandSourceType cmdSource )
 {
 	AIStateMachine *root = getStateMachine();
-	const Bool guards = getCurrentStateID() == AI_GUARD && asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_APPEND_OLD"));
+	const Bool guards = getCurrentStateID() == AI_GUARD && asOriginal(CSE_LOGIC_ENV("CSE_RA3_ORD_APPEND_OLD"));
 	const Bool underWay = !guards && (isMoving() || isWaitingForPath());
 	if (underWay && getAIStateType() == AI_FOLLOW_PATH && root->getGoalPathSize() > 0)
 	{
@@ -385,8 +385,8 @@ void RA3AIUpdateInterface::privateFollowPathAppend( const Coord3D *pos, CommandS
 /** command 11: +180, 76E690 (E1): a target, and on the map; the weapon in use, noted before the state changes it; the root cleared; the
 	target to the AI and its turrets at once unless the AI itself says so (717480; with that too for one combined with another, AI+1296);
 	the goal; AI+80; state 10; the shots to that weapon; its friends told (NotifyWhenAttackingBehavior, 72CD70).
-	GGC_RA3_ORD_TARGET_OLD=1: they aim when the state begins. GGC_RA3_ORD_SHOTS_OLD=1: the shots to the weapon the state chose.
-	GGC_RA3_ORD_NOTIFY_OLD=1: the friends hear of it at that module's next update.
+	CSE_RA3_ORD_TARGET_OLD=1: they aim when the state begins. CSE_RA3_ORD_SHOTS_OLD=1: the shots to the weapon the state chose.
+	CSE_RA3_ORD_NOTIFY_OLD=1: the friends hear of it at that module's next update.
 	Not here: its return while a machine waits to replace the root (AI+64), which nothing sets; nor the object's +1168 put to 0, the one an attack
 	on a team keeps to (8361E0): the whole program writes nothing but 0 there (its making, 76E690, 7F10C0, 8361E0, E2) */
 void RA3AIUpdateInterface::privateAttackObject( Object *victim, Int maxShotsToFire, CommandSourceType cmdSource )
@@ -397,15 +397,15 @@ void RA3AIUpdateInterface::privateAttackObject( Object *victim, Int maxShotsToFi
 	Weapon *weapon = weaponOfOrder(obj);
 	AIStateMachine *root = getStateMachine();
 	root->clear();
-	if ((cmdSource != CMD_FROM_AI || m_combineParent != INVALID_ID) && asRA3(GGC_LOGIC_ENV("GGC_RA3_ORD_TARGET_OLD")))
+	if ((cmdSource != CMD_FROM_AI || m_combineParent != INVALID_ID) && asRA3(CSE_LOGIC_ENV("CSE_RA3_ORD_TARGET_OLD")))
 		giveTarget(victim);
 	root->setGoalObject(victim);
 	startRoot(AI_ATTACK_OBJECT, cmdSource);
-	if (!asRA3(GGC_LOGIC_ENV("GGC_RA3_ORD_SHOTS_OLD")))
+	if (!asRA3(CSE_LOGIC_ENV("CSE_RA3_ORD_SHOTS_OLD")))
 		setMaxShots(maxShotsToFire);
 	else if (weapon != nullptr)
 		weapon->setMaxShotCount(maxShotsToFire);
-	if (asRA3(GGC_LOGIC_ENV("GGC_RA3_ORD_NOTIFY_OLD")))
+	if (asRA3(CSE_LOGIC_ENV("CSE_RA3_ORD_NOTIFY_OLD")))
 		RA3NotifyWhenAttackingBehavior::onAttackOrder(obj);
 }
 
@@ -448,7 +448,7 @@ void RA3AIUpdateInterface::privateAttackTeam( const Team *team, Int maxShotsToFi
 	One that must touch (+324) with no way there (6AF940): a place within 100 it can go to (866350).
 	Then, unless it attacks that very place already (state 9, each coordinate within 0.0001): the root cleared, its path dropped
 	(6EFA70), the goal (70CBA0), AI+80, state 9, no goal object, the shots.
-	GGC_RA3_ORD_ATKPOS_OLD=1: it begins again */
+	CSE_RA3_ORD_ATKPOS_OLD=1: it begins again */
 void RA3AIUpdateInterface::privateAttackPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource )
 {
 	if (offMapForAttack())
@@ -485,7 +485,7 @@ void RA3AIUpdateInterface::privateAttackPosition( const Coord3D *pos, Int maxSho
 		}
 	}
 	AIStateMachine *root = getStateMachine();
-	if (getCurrentStateID() == AI_ATTACK_POSITION && asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_ATKPOS_OLD")))
+	if (getCurrentStateID() == AI_ATTACK_POSITION && asOriginal(CSE_LOGIC_ENV("CSE_RA3_ORD_ATKPOS_OLD")))
 	{
 		const Real same = 0.0001f;
 		const Coord3D *now = root->getGoalPosition();
@@ -504,11 +504,11 @@ void RA3AIUpdateInterface::privateAttackPosition( const Coord3D *pos, Int maxSho
 }
 
 /// command 15: 6D3B30, +96, 76EDD0 (E1): not a dead AI; the root cleared; the goal (70CBA0); AI+80; state 33; the shots; the script engine
-/// notes it for its player (598E40, event 0). GGC_RA3_ORD_AMOVE_NOTE_OLD=1: noted when it does not take the order too
+/// notes it for its player (598E40, event 0). CSE_RA3_ORD_AMOVE_NOTE_OLD=1: noted when it does not take the order too
 void RA3AIUpdateInterface::privateAttackMoveToPosition( const Coord3D *pos, Int maxShotsToFire, CommandSourceType cmdSource )
 {
 	const Bool takes = !isAiInDeadState() && mayBeSent();
-	if (takes || !asRA3(GGC_LOGIC_ENV("GGC_RA3_ORD_AMOVE_NOTE_OLD")))
+	if (takes || !asRA3(CSE_LOGIC_ENV("CSE_RA3_ORD_AMOVE_NOTE_OLD")))
 		RA3Scripts::noteAttackMoveOrder(getObject()->getControllingPlayer());
 	if (!takes)
 		return;
@@ -553,14 +553,14 @@ void RA3AIUpdateInterface::privateGetRepaired( Object *repairDepot, CommandSourc
 }
 
 /** commands 0x19 and 0x39 (E1): out of that one, or of the one it is in (744E70); in none: nothing. The root cleared, that one the goal,
-	AI+80, the state; no command is kept to be given back (GGC_RA3_ORD_EXIT_KEPT_OLD=1: they stay). 755E20's way for a squad (its contain's
+	AI+80, the state; no command is kept to be given back (CSE_RA3_ORD_EXIT_KEPT_OLD=1: they stay). 755E20's way for a squad (its contain's
 	+132) is not here: what the data gives a HordeContain, the cranes and the Assault Destroyer, is in nothing else */
 void RA3AIUpdateInterface::startExit( Object *from, AIStateType state, CommandSourceType cmdSource )
 {
 	getStateMachine()->clear();
 	getStateMachine()->setGoalObject(from);
 	startRoot(state, cmdSource);
-	if (asRA3(GGC_LOGIC_ENV("GGC_RA3_ORD_EXIT_KEPT_OLD")))
+	if (asRA3(CSE_LOGIC_ENV("CSE_RA3_ORD_EXIT_KEPT_OLD")))
 		dropKeptCommands(FALSE);
 }
 
@@ -585,13 +585,13 @@ void RA3AIUpdateInterface::ra3Garrison( CommandSourceType cmdSource )
 }
 
 /// command 0x19: +284, 755E20, state 38: what it gets out of is seen as it is (753BB0: its SpecialDisguiseUpdate)
-/// GGC_RA3_ORD_EXITDISG_OLD=1: it keeps its disguise
+/// CSE_RA3_ORD_EXITDISG_OLD=1: it keeps its disguise
 void RA3AIUpdateInterface::privateExit( Object *objectToExit, CommandSourceType cmdSource )
 {
 	Object *from = objectToExit != nullptr ? objectToExit : getObject()->getContainedBy();
 	if (from == nullptr || (subduedHoldsPassengers() && from->isDisabledByType(DISABLED_SUBDUED)))
 		return;
-	if (asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_EXITDISG_OLD")))
+	if (asOriginal(CSE_LOGIC_ENV("CSE_RA3_ORD_EXITDISG_OLD")))
 	{
 		RA3SpecialDisguiseUpdate *disguise = RA3SpecialDisguiseUpdate::of(from);
 		if (disguise != nullptr && disguise->isDisguised())
@@ -615,10 +615,10 @@ void RA3AIUpdateInterface::privateEvacuate( Int exposeStealthUnits, CommandSourc
 		return;
 	// (54B0A0: command 5 with the same source) it stops first, whoever says so and whatever it does. Not inside its own update: the
 	// original's state 28 gives 0x1A while the root runs, so it is kept till 28 is over, and 108 (7EEB10) does not come here at
-	// all. GGC_RA3_AIR_EVACUATE_STOPS_OLD=1: not an aircraft (one that flies is told command 3 and does not come here: RA3JetAIUpdate::aiDoCommand).
-	// GGC_RA3_ORD_EVACIDLE_OLD=1: the player's order stops an attack, nothing else
-	const Bool flier = getRA3JetAIUpdate() != nullptr && !( asRA3( GGC_LOGIC_ENV("GGC_RA3_AIR_EVACUATE_STOPS_OLD") ) && RA3JetAIUpdate::ra3TakesCommandsAs112() );
-	const Bool stops = !m_isInUpdate && !flier && asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_EVACIDLE_OLD"));
+	// all. CSE_RA3_AIR_EVACUATE_STOPS_OLD=1: not an aircraft (one that flies is told command 3 and does not come here: RA3JetAIUpdate::aiDoCommand).
+	// CSE_RA3_ORD_EVACIDLE_OLD=1: the player's order stops an attack, nothing else
+	const Bool flier = getRA3JetAIUpdate() != nullptr && !( asRA3( CSE_LOGIC_ENV("CSE_RA3_AIR_EVACUATE_STOPS_OLD") ) && RA3JetAIUpdate::ra3TakesCommandsAs112() );
+	const Bool stops = !m_isInUpdate && !flier && asOriginal(CSE_LOGIC_ENV("CSE_RA3_ORD_EVACIDLE_OLD"));
 	if (!stops && cmdSource == CMD_FROM_PLAYER && isAttacking() && evacuationStopsAttack())
 		privateIdle(cmdSource);
 	ContainModuleInterface *contain = getObject()->getContain();
@@ -684,13 +684,13 @@ void RA3AIUpdateInterface::privateGuardTunnelNetwork( GuardMode guardMode, Comma
 //-------------------------------------------------------------------------------------------------
 /** commands 0x25 (+348, 7219D0) and 0x26 (+352, 721A50), E1: the root cleared; AI+80; the angle to the point as the order is given (root,
 	601890; ours the state's own, of a point that does not move: the same); state 37. An object is not followed, a point not moved into
-	the map. GGC_RA3_ORD_FACE_OLD=1: an object followed (36), a point moved into the map */
+	the map. CSE_RA3_ORD_FACE_OLD=1: an object followed (36), a point moved into the map */
 void RA3AIUpdateInterface::privateFacePosition( const Coord3D *pos, CommandSourceType cmdSource )
 {
 	if (!mayBeSent())
 		return;
 	getStateMachine()->clear();
-	if (asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_FACE_OLD")))
+	if (asOriginal(CSE_LOGIC_ENV("CSE_RA3_ORD_FACE_OLD")))
 		getStateMachine()->setGoalPosition(pos);
 	else
 	{
@@ -702,7 +702,7 @@ void RA3AIUpdateInterface::privateFacePosition( const Coord3D *pos, CommandSourc
 
 void RA3AIUpdateInterface::privateFaceObject( Object *target, CommandSourceType cmdSource )
 {
-	if (asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_FACE_OLD")))
+	if (asOriginal(CSE_LOGIC_ENV("CSE_RA3_ORD_FACE_OLD")))
 	{
 		if (target != nullptr)
 			privateFacePosition(target->getPosition(), cmdSource);
@@ -748,7 +748,7 @@ void RA3AIUpdateInterface::privateBusy( CommandSourceType cmdSource )
 /** +492, 7A9A90 (E1): put in a team, it does what the first of the others does that has an AI and is not HELD; none: it goes on with what it
 	does. Its set 0, the root cleared, no waypoint. That one idle (its AI's +520): to where it is (command 0, source 2). Else that one's goal
 	object, or its goal, source 2, and the root's state set to its own number, which the clearing has made none (999999): the original's
-	bug, kept: the machine's first state. GGC_RA3_ORD_JOIN_OLD=1: alone, it stops */
+	bug, kept: the machine's first state. CSE_RA3_ORD_JOIN_OLD=1: alone, it stops */
 void RA3AIUpdateInterface::joinTeam()
 {
 	if (isAiInDeadState() || !mayBeSent())
@@ -757,7 +757,7 @@ void RA3AIUpdateInterface::joinTeam()
 	for (Object *member : RA3Team::membersInOrder( getObject()->getTeam() ))
 		if (example == nullptr && member != getObject() && member->getAI() != nullptr && !member->isDisabledByType(DISABLED_HELD))
 			example = member;
-	if (example == nullptr && asOriginal(GGC_LOGIC_ENV("GGC_RA3_ORD_JOIN_OLD")))
+	if (example == nullptr && asOriginal(CSE_LOGIC_ENV("CSE_RA3_ORD_JOIN_OLD")))
 		return;
 	AIStateMachine *root = getStateMachine();
 	chooseLocomotorSet(LOCOMOTORSET_NORMAL);

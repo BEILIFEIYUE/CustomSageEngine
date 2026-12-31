@@ -1,4 +1,4 @@
--- hud/replay.lua -- OpenCNC (R7.8 (3)): the replay control panel (igm_replayControlPanel) while a replay is played back,
+-- hud/replay.lua -- CustomSageEngine (R7.8 (3)): the replay control panel (igm_replayControlPanel) while a replay is played back,
 -- which hud/tactical.lua loads into "main.replayControl" (TacticalHUD hides that stage otherwise).
 --
 -- The movie: one button, "ffButtonMC" ("up", "over", "down"; "hitAreaButton" where it takes the mouse; its picture

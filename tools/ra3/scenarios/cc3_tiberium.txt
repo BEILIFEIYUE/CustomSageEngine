@@ -25,10 +25,10 @@ every 60: report rf si tf hv rb tb hb
 960: expect tf tiberium = 23198
 1260: expect money = 4200
 1260: expect rf stored = 1400
-1260: ifr4new GGC_CC3_DISTRIBUTED_MONEY_OLD expect si stored = 1400
-1260: ifr4new GGC_CC3_DISTRIBUTED_MONEY_OLD expect rb stored = 1400
-1260: ifr4old GGC_CC3_DISTRIBUTED_MONEY_OLD expect si stored = 800
-1260: ifr4old GGC_CC3_DISTRIBUTED_MONEY_OLD expect rb stored = 2000
+1260: ifr4new CSE_CC3_DISTRIBUTED_MONEY_OLD expect si stored = 1400
+1260: ifr4new CSE_CC3_DISTRIBUTED_MONEY_OLD expect rb stored = 1400
+1260: ifr4old CSE_CC3_DISTRIBUTED_MONEY_OLD expect si stored = 800
+1260: ifr4old CSE_CC3_DISTRIBUTED_MONEY_OLD expect rb stored = 2000
 1260: expect hv cargo = 0
 2450: expect money = 6000
 2450: expect rb stored = 2000

@@ -25,7 +25,7 @@
 | 各目录的 `CMakeLists.txt` | 84 个：Core、GeneralsMD、Dependencies（Bink、DbgHelp、MaxSDK、Miles、Precompiled、Usp10、Utility）、resources、Tests、Benchmarks，以及 `min-dx8-sdk` 里的 1 个 |
 | `cmake/` 整个目录 | 27 个 `.cmake` 文件（编译选项、FetchContent、Vulkan、Rust、FFmpeg、MinGW 工具链等） |
 | 根目录 | `CMakePresets.json`、`vcpkg.json` |
-| `resources/gitinfo/git_watcher.cmake` | gitinfo 改由 xmake 规则 `ggc.gitinfo` 生成 |
+| `resources/gitinfo/git_watcher.cmake` | gitinfo 改由 xmake 规则 `cse.gitinfo` 生成 |
 | `scripts/win64/` | `configure.sh`、`build.sh`、`env.sh`（xmake 自己找编译器，不再需要拼环境变量） |
 | `scripts/` | `docker-build.sh`、`docker-install.sh`、`dockerbuild.sh`（上游用 Docker + Wine 编译 32 位版的脚本） |
 | `.github/workflows/` | 6 个上游工作流，见第三部分 |
@@ -38,7 +38,7 @@
 |---|---|
 | `scripts/win64/build-all.sh` | 重写：`xmake f` + `xmake`，然后用 `verify-pe.py` 检查 `build/xmake/GeneralsMD` 和 `build/xmake/Core` 下所有 exe/dll 都是 x64。`-r` 全部重编 |
 | `scripts/win64/smoketest.sh` | 新增：在 `build/xmake/GeneralsMD` 里运行 `z_vk8_smoketest.exe` |
-| `scripts/win64/vscode/` | 改为 xmake 扩展（`tboox.xmake-vscode`）：IntelliSense 读 `build/xmake/compile_commands.json`；新增 `tasks.json`（`Ctrl+Shift+B` 编译）；`launch.json` 直接启动 `build/xmake/GeneralsMD/generalszh.exe`，启动前先编译 |
+| `scripts/win64/vscode/` | 改为 xmake 扩展（`tboox.xmake-vscode`）：IntelliSense 读 `build/xmake/compile_commands.json`；新增 `tasks.json`（`Ctrl+Shift+B` 编译）；`launch.json` 直接启动 `build/xmake/GeneralsMD/customsageengine.exe`，启动前先编译 |
 | `scripts/win64/install-vscode-config.bat` | 多复制一个 `tasks.json` |
 | `scripts/win64/README.md` | 重写，改为中文，按 xmake 流程说明 |
 | `scripts/win64/fetch-ffmpeg.py` | 说明文字改为 xmake |

@@ -86,7 +86,7 @@ const RA3SquishCollide *RA3SquishCollide::of( const Object *obj )
 //-------------------------------------------------------------------------------------------------
 Bool RA3SquishCollide::ownsCrush()
 {
-	return !Sage::isUprisingData() && RA3PhysicsBehavior::ra3AsksModules() && RA3PhysicsBehavior::ra3Own( GGC_LOGIC_ENV("GGC_RA3_SQUISH_UPDATE_OLD") );
+	return !Sage::isUprisingData() && RA3PhysicsBehavior::ra3AsksModules() && RA3PhysicsBehavior::ra3Own( CSE_LOGIC_ENV("CSE_RA3_SQUISH_UPDATE_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -144,7 +144,7 @@ UpdateSleepTime RA3SquishCollide::update()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// the games without these rules, and GGC_RA3_SQUISH_UPDATE_OLD=1
+/// the games without these rules, and CSE_RA3_SQUISH_UPDATE_OLD=1
 void RA3SquishCollide::oldCollide( Object *other )
 {
 	if (other == nullptr)
@@ -155,10 +155,10 @@ void RA3SquishCollide::oldCollide( Object *other )
 
 	Object *self = getObject();
 	const Int ra3Rel = RA3Crush::relation(other, self);
-	static const Bool s_crushLog = getenv("GGC_RA3_CRUSH_LOG") != nullptr && getenv("GGC_RA3_CRUSH_LOG")[0] == '1';
+	static const Bool s_crushLog = getenv("CSE_RA3_CRUSH_LOG") != nullptr && getenv("CSE_RA3_CRUSH_LOG")[0] == '1';
 	// (7A34E0) with its rules the crush is one, RA3PhysicsBehavior's (the level, the statuses, the direction, the crush weapon): this one
-	// is for the games without them. GGC_RA3_SQUISH_TWICE_OLD=1: a level 0 victim killed here too, whatever they say, as before
-	const char *twiceOld = GGC_LOGIC_ENV("GGC_RA3_SQUISH_TWICE_OLD");
+	// is for the games without them. CSE_RA3_SQUISH_TWICE_OLD=1: a level 0 victim killed here too, whatever they say, as before
+	const char *twiceOld = CSE_LOGIC_ENV("CSE_RA3_SQUISH_TWICE_OLD");
 	if (ra3Rel >= 0 && !(twiceOld != nullptr && twiceOld[0] == '1'))
 		return;
 	if (s_crushLog && ra3Rel >= 0 && other->getCrusherLevel() > 0 && (ra3Rel == 1) != (other->getRelationship(self) != ALLIES))
@@ -234,7 +234,7 @@ void RA3SquishCollide::xfer( Xfer *xfer )
 	}
 	if (version < 2)
 		return;
-	// (GGC_RA3_SQUISH_UPDATE_OLD=1, and a save of version 2: kept with RA3CrushRules)
+	// (CSE_RA3_SQUISH_UPDATE_OLD=1, and a save of version 2: kept with RA3CrushRules)
 	const ObjectID me = getObject()->getID();
 	UnsignedInt frame = 0;
 	ObjectID crusher = INVALID_ID;

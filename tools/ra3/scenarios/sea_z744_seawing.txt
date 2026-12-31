@@ -1,4 +1,4 @@
-# sea_z744_seawing (E210 12-08, the 12-07 order's 9-8 SEA_Z744; diag/e210/dl/s_seaz.py; GGC_RA3_SEA_Z744_OLD): the Sea-Wing's sea-level
+# sea_z744_seawing (E210 12-08, the 12-07 order's 9-8 SEA_Z744; diag/e210/dl/s_seaz.py; CSE_RA3_SEA_Z744_OLD): the Sea-Wing's sea-level
 # step as the original's 744630 / 6FAF10 (claude_docs/r47_result_C.md 2 (c) / (d), R47C-10, E1 + E2; r48_trace_result.md 2-1 / 2-2,
 # R48T-5 / -6, and r47_trace578_result-continued S-5 / S-6, R47T5-18 / -19: t33c E, E3; diag/e210/tools/sim744.py reproduces t33c E's 51 values).
 #  - Put on the water's surface (spawn onwater, 200) with its NORMAL set (PreferredHeight -35, TakeOffAndLandingSpeed 10, EasingPercentage
@@ -15,8 +15,8 @@
 # Frames as the HEAD's (seawing_aa e205ns1: from the floor z 20 at t=2 = two steps, the first at 1; the order at 30, z 168 at t=32 = two
 # 1.5 steps, the first at 31); the values tools/sim_scen.py's (float, as ours). The physics keeps it where the step puts it
 # (LogicPhysics::floorHeight: no fall to the sea's level below, the original's z changed directly).
-# GGC_RA3_SEA_Z744_OLD=1 (the HEAD's): SeaLevelZSpeed's even pace (10 a frame down, 165 by 10; 1.5 a frame up: SURFACED at 84, 24 steps).
-# With GGC_RA3_SEA_LOG=1 the .err has "[ra3sea] frame f id i JapanAntiAirShip z a -> b step s T t S s lock l SUBMERGED|SURFACED" each step
+# CSE_RA3_SEA_Z744_OLD=1 (the HEAD's): SeaLevelZSpeed's even pace (10 a frame down, 165 by 10; 1.5 a frame up: SURFACED at 84, 24 steps).
+# With CSE_RA3_SEA_LOG=1 the .err has "[ra3sea] frame f id i JapanAntiAirShip z a -> b step s T t S s lock l SUBMERGED|SURFACED" each step
 # (tools/chk744.py checks each against 6FAF10 with the Sea-Wing's two sets).
 # Map: -ra3skirmish map_mp_2_feasel1 (the bay of togglegive, as seawing_aa); without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -28,45 +28,45 @@ timebase: 15
 every 1: report sw
 # down from the surface (NORMAL)
 1: expect sw status SUBMERGED
-1: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 193
-2: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 187.4
-3: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 182.92
-4: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 179.336
-5: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 176.4688
-6: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 174.175
-10: ifr4old GGC_RA3_SEA_Z744_OLD expect sw z = 165
-30: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 165.0433
+1: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 193
+2: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 187.4
+3: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 182.92
+4: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 179.336
+5: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 176.4688
+6: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 174.175
+10: ifr4old CSE_RA3_SEA_Z744_OLD expect sw z = 165
+30: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 165.0433
 59: expect sw status SUBMERGED
 59: expect sw weapon RA3_JapanAntiAirShipDummyWeapon
 # up to attack (ATTACKING, 91)
 60: measure sw vs ea
 60: sw attack ea
-61: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 166.5
-79: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 193.5
-80: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 194.8
-88: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 199.1276
-89: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 199.5638
-83: ifr4old GGC_RA3_SEA_Z744_OLD expect sw status SUBMERGED
-84: ifr4old GGC_RA3_SEA_Z744_OLD expect sw status SURFACED
-91: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 199.891
-91: ifr4new GGC_RA3_SEA_Z744_OLD expect sw status SUBMERGED
-92: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 199.9455
-92: ifr4new GGC_RA3_SEA_Z744_OLD expect sw status SURFACED
-92: ifr4new GGC_RA3_SEA_Z744_OLD expect sw nocondition FIRING_A
-93: ifr4new GGC_RA3_SEA_Z744_OLD expect sw condition FIRING_A
+61: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 166.5
+79: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 193.5
+80: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 194.8
+88: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 199.1276
+89: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 199.5638
+83: ifr4old CSE_RA3_SEA_Z744_OLD expect sw status SUBMERGED
+84: ifr4old CSE_RA3_SEA_Z744_OLD expect sw status SURFACED
+91: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 199.891
+91: ifr4new CSE_RA3_SEA_Z744_OLD expect sw status SUBMERGED
+92: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 199.9455
+92: ifr4new CSE_RA3_SEA_Z744_OLD expect sw status SURFACED
+92: ifr4new CSE_RA3_SEA_Z744_OLD expect sw nocondition FIRING_A
+93: ifr4new CSE_RA3_SEA_Z744_OLD expect sw condition FIRING_A
 95: expect sw status SURFACED
 95: expect sw weapon RA3_JapanAntiAirShipWeapon
 119: expect sw shots > 0
 # stopped: the lock, then down
 120: sw stop
-130: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw locomotorset SET_NORMAL
+130: ifr4new CSE_RA3_AI_FIRSTMODULE_OLD expect sw locomotorset SET_NORMAL
 164: expect sw status SURFACED
-164: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 200
+164: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 200
 165: expect sw status SUBMERGED
-165: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 193
-166: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 187.4
-167: ifr4new GGC_RA3_SEA_Z744_OLD expect sw z = 182.92
-170: ifr4old GGC_RA3_SEA_Z744_OLD expect sw z = 165
+165: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 193
+166: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 187.4
+167: ifr4new CSE_RA3_SEA_Z744_OLD expect sw z = 182.92
+170: ifr4old CSE_RA3_SEA_Z744_OLD expect sw z = 165
 200: expect sw status SUBMERGED
 200: expect sw weapon RA3_JapanAntiAirShipDummyWeapon
 200: measure sw report

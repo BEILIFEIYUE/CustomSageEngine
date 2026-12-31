@@ -1,4 +1,4 @@
-// RA3TerrainRenderOld.inl: the scorch marks before 5DE5D0 and 5C1C50 were read (GGC_RA3_SCORCH_MARKS_OLD=1). Included by RA3TerrainRender.cpp
+// RA3TerrainRenderOld.inl: the scorch marks before 5DE5D0 and 5C1C50 were read (CSE_RA3_SCORCH_MARKS_OLD=1). Included by RA3TerrainRender.cpp
 
 void scorchGridsOld(const RA3Render::View &view, std::vector<ScorchVertex> &vertices, std::vector<uint32_t> &indices)
 {

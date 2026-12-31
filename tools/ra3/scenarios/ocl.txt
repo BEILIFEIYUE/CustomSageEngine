@@ -3,7 +3,7 @@
 # not at the target itself; the Athena cannon's targeter makes the beam from orbit at its target, which fires
 # for 2 s (LifetimeUpdate, FireWeaponUpdate, FireWeaponWhenDead).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
-#   -headless -noFPSLimit; GGC_RA3_DAMAGE=1 logs every hit, GGC_RA3_SCATTER=1 what each node fires at.
+#   -headless -noFPSLimit; CSE_RA3_DAMAGE=1 logs every hit, CSE_RA3_SCATTER=1 what each node fires at.
 
 # the Prism tank at t1: t2, t3 near it get the node's shots, t4 200 beyond it does not
 # (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on

@@ -1,4 +1,4 @@
-// RA3EjectPassengersUpdateOld.inl: the passengers thrown out as it went before it was on the ability machine (GGC_RA3_ABILITY_KINDS_OLD=1).
+// RA3EjectPassengersUpdateOld.inl: the passengers thrown out as it went before it was on the ability machine (CSE_RA3_ABILITY_KINDS_OLD=1).
 // Part of RA3EjectPassengersUpdate.cpp
 
 //-------------------------------------------------------------------------------------------------
@@ -109,7 +109,7 @@ Bool RA3EjectPassengersUpdate::ejectOne()
 	}
 	else
 		flight = (UnsignedInt)(d->m_height / 2.5f) + 1;
-	const char *manCannonOld = GGC_LOGIC_ENV("GGC_RA3_MANCANNON_FX_BONE_OLD");
+	const char *manCannonOld = CSE_LOGIC_ENV("CSE_RA3_MANCANNON_FX_BONE_OLD");
 	const Bool exactBoneFX = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(manCannonOld != nullptr && manCannonOld[0] == '1');
 	Matrix3D ejectMtx = *obj->getTransformMatrix();
@@ -233,10 +233,10 @@ UpdateSleepTime RA3EjectPassengersUpdate::stepOld()
 				m_moving = TRUE;
 				m_walkFrom = now;	// (rules 4, SM-17) when its walk was given
 			}
-			// OpenCNC (rules 4, SM-17; IDA R34-14, E1 + E2: the ability machine 8107C0's 1 / 110, as RA3SpecialAbilityUpdate's)
+			// CustomSageEngine (rules 4, SM-17; IDA R34-14, E1 + E2: the ability machine 8107C0's 1 / 110, as RA3SpecialAbilityUpdate's)
 			// its walk over and still out of range: with Options bit 30 (FAIL_WITH_INVALID_APPROACH: the Bullfrog's) it fails, they
 			// stay in; without, it throws them from where it stands (from the next frame). STAND-IN: the walk is over when its AI
-			// no longer moves (nor waits for a path) a second at least after it was given. GGC_RA3_ABILITY_RANGEBITS_OLD=1: it
+			// no longer moves (nor waits for a path) a second at least after it was given. CSE_RA3_ABILITY_RANGEBITS_OLD=1: it
 			// waits there, as before
 			if (m_moving && RA3SpecialAbilityUpdate::rangeBitsOn() && now >= m_walkFrom + LOGICFRAMES_PER_SECOND &&
 			    !ai->isMoving() && !ai->isWaitingForPath())
@@ -251,7 +251,7 @@ UpdateSleepTime RA3EjectPassengersUpdate::stepOld()
 		if (m_moving && obj->getAI())
 			RA3Orders::aiIdle(obj->getAI(), RA3Orders::ORIGIN_ABILITY, CMD_FROM_AI);
 		m_moving = FALSE;
-		const char *bfOld = GGC_LOGIC_ENV("GGC_RA3_BULLFROG_FACE_WATER_OLD");
+		const char *bfOld = CSE_LOGIC_ENV("CSE_RA3_BULLFROG_FACE_WATER_OLD");
 		const Bool faceTargetFirst = !(bfOld != nullptr && bfOld[0] == '1') &&
 			TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			m_targeted && !d->m_ignoreTargetLocation &&
@@ -294,7 +294,7 @@ UpdateSleepTime RA3EjectPassengersUpdate::stepOld()
 			if (contain->getContainCount() == 0)
 			{
 				m_state = STATE_IDLE;
-				// OpenCNC (rules 4, E179 12-06, M-13's rest) the last one out: the kept command given back (773E10 -> 76D5D0)
+				// CustomSageEngine (rules 4, E179 12-06, M-13's rest) the last one out: the kept command given back (773E10 -> 76D5D0)
 				if (ra3EjectRestore(d))
 					RA3SpecialAbilityUpdate::ra3GiveBackStored(obj);
 			}

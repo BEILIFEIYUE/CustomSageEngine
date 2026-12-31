@@ -1,6 +1,6 @@
 # A tank's wreck flying apart (R10.18, the user's issue 26): a Guardian tank killed; its CreateObjectDie makes
 # AlliedAntiVehicleVehicleTech1_Collapse, whose DynamicsDraw's BoneVolumes (the hull, the turret, the tracks...) are
-# thrown out, spin, fall and bounce on the ground. Pictures look_wreck0..5 (frames 41-80) in VK8_DUMP_DIR; GGC_RA3_DYNAMICS=0
+# thrown out, spin, fall and bounce on the ground. Pictures look_wreck0..5 (frames 41-80) in VK8_DUMP_DIR; CSE_RA3_DYNAMICS=0
 # the wreck as modelled. Windowed, on the logic's clock:
 # -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1 (RA3_CAMERA=50,200: closer).
 

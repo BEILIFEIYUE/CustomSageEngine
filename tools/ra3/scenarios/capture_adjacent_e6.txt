@@ -16,9 +16,9 @@ timebase: 15
 6: expect e4 canenter eb2
 10: e4 enter eb2
 every 15: report e4 eb2
-# (the wait once before entering, 803EC0, as capture54's lines 40-42: GGC_RA3_ENTER54_OLD=1 or GGC_RA3_CAPTURE_WAIT_OFF=1: no
+# (the wait once before entering, 803EC0, as capture54's lines 40-42: CSE_RA3_ENTER54_OLD=1 or CSE_RA3_CAPTURE_WAIT_OFF=1: no
 # wait, the engineer next to it is in at once)
-14: ifr4new GGC_RA3_ENTER54_OLD ifr4new GGC_RA3_CAPTURE_WAIT_OFF expect e4 alive
+14: ifr4new CSE_RA3_ENTER54_OLD ifr4new CSE_RA3_CAPTURE_WAIT_OFF expect e4 alive
 120: expect eb2 owner me
 120: expect e4 dead
 200: quit

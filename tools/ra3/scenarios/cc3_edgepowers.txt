@@ -1,7 +1,7 @@
 # Command & Conquer 3 (12-24): the support powers that come from the edge of the map (OCLSpecialPower, 1.9: 64A948): the bombing
 # run's three Orcas (SPAWN_AROUND: 50 from the place, 72 degrees apart) and the Vertigos fly in, dive and bomb (StrafeAreaUpdate),
 # and leave over the edge; the V-35s of the GDI teams put down what they carry and go; the shadow team glides in; the
-# Scrin's repair drones are made at the place. GGC_CC3_OCLEDGE_OLD=1: nothing comes, as before.
+# Scrin's repair drones are made at the place. CSE_CC3_OCLEDGE_OLD=1: nothing comes, as before.
 timebase: 15
 0: anchor at 1200 1000
 0: reveal
@@ -40,52 +40,52 @@ timebase: 15
 560: tl ability CC3_SpecialPowerAirDispersion at 1300 1700
 620: gw ability CC3_SpecialPowerAlienRepairDrones at 1000 1100
 # the bombing run: three, from the edge near the tower; past the target, they climb and go over the edge nearest it
-22: ifr4new GGC_CC3_OCLEDGE_OLD find o1 CC3_GDIOrca_BombingRun at 0 1000
-22: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_GDIOrca_BombingRun = 3
-22: ifr4new GGC_CC3_OCLEDGE_OLD expect o1 airborne
-22: ifr4new GGC_CC3_OCLEDGE_OLD expect t1 health = 4000
-160: ifr4new GGC_CC3_OCLEDGE_OLD expect t1 health < 4000
-160: ifr4new GGC_CC3_OCLEDGE_OLD expect o1 distance at 1700 1000 < 100
-270: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_GDIOrca_BombingRun = 0
+22: ifr4new CSE_CC3_OCLEDGE_OLD find o1 CC3_GDIOrca_BombingRun at 0 1000
+22: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_GDIOrca_BombingRun = 3
+22: ifr4new CSE_CC3_OCLEDGE_OLD expect o1 airborne
+22: ifr4new CSE_CC3_OCLEDGE_OLD expect t1 health = 4000
+160: ifr4new CSE_CC3_OCLEDGE_OLD expect t1 health < 4000
+160: ifr4new CSE_CC3_OCLEDGE_OLD expect o1 distance at 1700 1000 < 100
+270: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_GDIOrca_BombingRun = 0
 # two V-35s with a Pitbull, two with an APC: down with them, and off the map
-62: ifr4new GGC_CC3_OCLEDGE_OLD find v1 CC3_GDIV35Ox_CallSupportBloodhound at 0 1000
-62: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_GDIV35Ox_CallSupportBloodhound = 2
-62: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_GDIV35Ox_CallSupportBloodhound_APC = 2
-63: ifr4new GGC_CC3_OCLEDGE_OLD expect v1 passengers = 1
-470: ifr4new GGC_CC3_OCLEDGE_OLD find pb CC3_GDIPitbull_Veteran at 1500 1500
-470: ifr4new GGC_CC3_OCLEDGE_OLD expect pb distance at 1500 1500 < 150
-470: ifr4new GGC_CC3_OCLEDGE_OLD expect pb outside
-470: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_GDIPitbull_Veteran = 2
-470: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_GDIAPC_Veteran = 2
-680: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_GDIV35Ox_CallSupportBloodhound+CC3_GDIV35Ox_CallSupportBloodhound_APC = 0
-162: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_GDIV35Ox_CallSupportHunterKillerTeam = 3
-262: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_GDIV35Ox_CallSupportGDIAirborne = 2
-262: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_GDIV35Ox_CallSupportGDIAirborneRockets = 2
-890: ifr4new GGC_CC3_OCLEDGE_OLD find sn CC3_GDISniperSquad_Veteran at 1900 1500
-890: ifr4new GGC_CC3_OCLEDGE_OLD expect sn outside
-890: ifr4new GGC_CC3_OCLEDGE_OLD expect sn distance at 1900 1500 < 200
-890: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_GDISniperSquad_Veteran = 3
-890: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_GDIRifleSoldierSquad_Veteran = 2
-890: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_GDIMissileSoldierSquad_Veteran = 2
-1090: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_GDIV35Ox_CallSupportHunterKillerTeam+CC3_GDIV35Ox_CallSupportGDIAirborne+CC3_GDIV35Ox_CallSupportGDIAirborneRockets = 0
+62: ifr4new CSE_CC3_OCLEDGE_OLD find v1 CC3_GDIV35Ox_CallSupportBloodhound at 0 1000
+62: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_GDIV35Ox_CallSupportBloodhound = 2
+62: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_GDIV35Ox_CallSupportBloodhound_APC = 2
+63: ifr4new CSE_CC3_OCLEDGE_OLD expect v1 passengers = 1
+470: ifr4new CSE_CC3_OCLEDGE_OLD find pb CC3_GDIPitbull_Veteran at 1500 1500
+470: ifr4new CSE_CC3_OCLEDGE_OLD expect pb distance at 1500 1500 < 150
+470: ifr4new CSE_CC3_OCLEDGE_OLD expect pb outside
+470: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_GDIPitbull_Veteran = 2
+470: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_GDIAPC_Veteran = 2
+680: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_GDIV35Ox_CallSupportBloodhound+CC3_GDIV35Ox_CallSupportBloodhound_APC = 0
+162: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_GDIV35Ox_CallSupportHunterKillerTeam = 3
+262: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_GDIV35Ox_CallSupportGDIAirborne = 2
+262: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_GDIV35Ox_CallSupportGDIAirborneRockets = 2
+890: ifr4new CSE_CC3_OCLEDGE_OLD find sn CC3_GDISniperSquad_Veteran at 1900 1500
+890: ifr4new CSE_CC3_OCLEDGE_OLD expect sn outside
+890: ifr4new CSE_CC3_OCLEDGE_OLD expect sn distance at 1900 1500 < 200
+890: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_GDISniperSquad_Veteran = 3
+890: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_GDIRifleSoldierSquad_Veteran = 2
+890: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_GDIMissileSoldierSquad_Veteran = 2
+1090: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_GDIV35Ox_CallSupportHunterKillerTeam+CC3_GDIV35Ox_CallSupportGDIAirborne+CC3_GDIV35Ox_CallSupportGDIAirborneRockets = 0
 # the mines, the Tiberium and the vapour: one Vertigo each
-362: ifr4new GGC_CC3_OCLEDGE_OLD find m1 CC3_NODVertigo_DeployMines at 700 0
-362: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_NODVertigo_DeployMines = 1
-362: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_NODMine = 0
-500: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_NODMine > 0
-600: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_NODVertigo_DeployMines = 0
-502: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_NODVertigo_SeedTiberium = 1
-562: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_NODVertigo_AirDispersion = 1
-560: ifr4new GGC_CC3_OCLEDGE_OLD expect t2 health = 2400
-700: ifr4new GGC_CC3_OCLEDGE_OLD expect t2 dead
-890: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_NODVertigo_SeedTiberium+CC3_NODVertigo_AirDispersion = 0
+362: ifr4new CSE_CC3_OCLEDGE_OLD find m1 CC3_NODVertigo_DeployMines at 700 0
+362: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_NODVertigo_DeployMines = 1
+362: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_NODMine = 0
+500: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_NODMine > 0
+600: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_NODVertigo_DeployMines = 0
+502: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_NODVertigo_SeedTiberium = 1
+562: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_NODVertigo_AirDispersion = 1
+560: ifr4new CSE_CC3_OCLEDGE_OLD expect t2 health = 2400
+700: ifr4new CSE_CC3_OCLEDGE_OLD expect t2 dead
+890: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_NODVertigo_SeedTiberium+CC3_NODVertigo_AirDispersion = 0
 # two squads of the shadow team glide in; the drones are made at the place
-432: ifr4new GGC_CC3_OCLEDGE_OLD expect objects CC3_NODShadowSquad_Veteran = 2
-432: ifr4new GGC_CC3_OCLEDGE_OLD find s1 CC3_NODShadowSquad_Veteran at 700 0
-720: ifr4new GGC_CC3_OCLEDGE_OLD expect s1 distance at 1200 1900 < 120
-622: ifr4new GGC_CC3_OCLEDGE_OLD find d1 CC3_AlienReconstructionBaseSpawned at 1000 1100
-622: ifr4new GGC_CC3_OCLEDGE_OLD expect d1 distance at 1000 1100 < 5
-890: ifr4old GGC_CC3_OCLEDGE_OLD expect objects CC3_GDIOrca_BombingRun+CC3_NODMine+CC3_GDIPitbull_Veteran+CC3_GDISniperSquad_Veteran+CC3_AlienReconstructionBaseSpawned = 0
-890: ifr4old GGC_CC3_OCLEDGE_OLD expect t1 health = 4000
+432: ifr4new CSE_CC3_OCLEDGE_OLD expect objects CC3_NODShadowSquad_Veteran = 2
+432: ifr4new CSE_CC3_OCLEDGE_OLD find s1 CC3_NODShadowSquad_Veteran at 700 0
+720: ifr4new CSE_CC3_OCLEDGE_OLD expect s1 distance at 1200 1900 < 120
+622: ifr4new CSE_CC3_OCLEDGE_OLD find d1 CC3_AlienReconstructionBaseSpawned at 1000 1100
+622: ifr4new CSE_CC3_OCLEDGE_OLD expect d1 distance at 1000 1100 < 5
+890: ifr4old CSE_CC3_OCLEDGE_OLD expect objects CC3_GDIOrca_BombingRun+CC3_NODMine+CC3_GDIPitbull_Veteran+CC3_GDISniperSquad_Veteran+CC3_AlienReconstructionBaseSpawned = 0
+890: ifr4old CSE_CC3_OCLEDGE_OLD expect t1 health = 4000
 every 30: report o1 t1 m1 v1 s1 t2
 1100: quit

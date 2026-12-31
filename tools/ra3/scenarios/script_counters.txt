@@ -16,6 +16,6 @@ faction: Allies Soviet
 5: campaign5 act SET_TIMER T_Over 1
 5: campaign5 act DISPLAY_COUNTDOWN_TIMER T_Over SCRIPT:A05_Objective_3_ReactorTimer
 6: campaign5 act HIDE_COUNTDOWN_TIMER C_Gone
-7: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 counters_shown = 1
-7: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 counters_shown = 2
+7: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 counters_shown = 1
+7: ifr4old CSE_RA3_SCRIPT_OPS_OLD expect campaign5 counters_shown = 2
 120: quit

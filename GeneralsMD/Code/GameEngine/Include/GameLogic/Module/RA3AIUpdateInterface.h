@@ -231,7 +231,7 @@ public:
 	/// (6FB750) the first of its weapon slots, by their IDs, whose weapon in use has a target: that weapon's place, and its turret (none: a hardpoint's)
 	Bool ra3FirstSlotWithTarget( WeaponSlotType &slot, WhichTurretType &turret ) const;
 	WhichTurretType ra3TurretOfSlot( WeaponSlotType slot ) const;	///< the turret that slot's weapons are on; TURRET_INVALID: none
-	static Bool ra3SlotsByTargetOn();		///< GGC_RA3_HELD_BY_RECORD_OLD unset
+	static Bool ra3SlotsByTargetOn();		///< CSE_RA3_HELD_BY_RECORD_OLD unset
 	Bool ra3TurretHoldsTarget(WhichTurretType tur) const;
 	Bool ra3TurretDroppedFor(WeaponSlotType wslot) const;
 	Bool ra3SlotTurretAngles(WeaponSlotType wslot, Real *angle, Real *pitch, Real *natural) const;
@@ -252,8 +252,8 @@ public:
 	void ra3SetMoveEndKeep( Bool keep ) { m_ra3MoveEndKeep = keep; }
 	/// (802FD0, 7F6D30: 70D440 and 6D9320) the cleanup of the move that ended has dropped its path and goal itself: what the next state gives stays
 	void ra3MoveEndDropped() { m_ra3MoveEndDropped = TRUE; }
-	static Bool ra3Move86DropsOn();	///< GGC_RA3_MOVE86_DROP_OLD unset, Red Alert 3's rules
-	static Bool ra3MoveEndGoalOn();	///< GGC_RA3_MOVE_END_GOAL_OLD unset, Red Alert 3's rules
+	static Bool ra3Move86DropsOn();	///< CSE_RA3_MOVE86_DROP_OLD unset, Red Alert 3's rules
+	static Bool ra3MoveEndGoalOn();	///< CSE_RA3_MOVE_END_GOAL_OLD unset, Red Alert 3's rules
 	/// (AI+496, E2: 0x551B90 writes 2, the end of a move 0x6D9320 writes 0, 0x6FE6E0 alone reads it) sent off a building's place.
 	/// Not saved: after a load its path may be asked for once more
 	Bool ra3SentAside() const { return m_ra3SentAside; }
@@ -268,7 +268,7 @@ public:
 	const RA3PathUnitRec &ra3PathRec() const { return m_ra3PathRec; }
 	void setRA3PathAtOnce( Bool on ) { m_ra3PathAtOnce = on; }
 	Bool ra3PathPartial() const { return m_ra3PathPartial; }
-	static Bool rollsOnWaiting();	///< GGC_RA3_WAIT_ROLL_OLD unset, Red Alert 3's data
+	static Bool rollsOnWaiting();	///< CSE_RA3_WAIT_ROLL_OLD unset, Red Alert 3's data
 	void ra3MaybeExtendPath( Bool fromCursor = FALSE );
 	void ra3PathStepped( Real speed );
 	Bool ra3Cursor600On() const;
@@ -277,17 +277,17 @@ public:
 	Bool ra3RingExtendReady() const;
 	void ra3RunRingExtend( PathfindServicesInterface *pathfinder );
 	/// (6B3150, 6B3250, 6B3580: the request's +0x18; 68A720, E1) a path asked for begins where the unit was as it asked, not where it has got
-	/// to when the search is made. (A path made longer begins where it is: 6B4830.) GGC_RA3_REQUEST_FROM_OLD=1: where it is, as before
+	/// to when the search is made. (A path made longer begins where it is: 6B4830.) CSE_RA3_REQUEST_FROM_OLD=1: where it is, as before
 	void ra3NoteRequest( Bool now );
 	/// (76D5D0: the slot's +93; 830320, E1) an order an ability gives back is noted with whether its unit goes backwards then (its locomotor's flag 0x80,
 	/// +164), and its next move begins backwards (status 50) once it is given. The original's bug, kept: 830220 leaves +93 as it was, so later orders
-	/// that wait in the slot go by the last ability's. Not saved. GGC_RA3_GIVEBACK_REVERSE_OLD=1: as it goes when it is given, after it, as before
+	/// that wait in the slot go by the last ability's. Not saved. CSE_RA3_GIVEBACK_REVERSE_OLD=1: as it goes when it is given, after it, as before
 	Bool ra3GivesBackwards();
 	const Coord3D *ra3PathFrom() const { return m_ra3FromRequest ? &m_ra3RequestedFrom : getObject()->getPosition(); }
 	/// (786940, 7A9510: AI+0x190 > 0 is asked there, E1) somebody held it up as it asked. The same switch
 	Bool ra3AskedHeldUp() const { return m_ra3FromRequest ? m_ra3RequestedHeldUp : m_ra3Push.blockCount > 0; }
 	/// (6B3250, 6B3360, 6B3470, 6B3580: the request's +0x10; 68A720, E1) whom it looks past is fixed as it asks, and its path's extends look past the same one
-	/// (6B4830 copies the request). While one of these lives, getIgnoredObstacleID tells him. GGC_RA3_REQUEST_IGNORE_OLD=1: whom it looks past as the search
+	/// (6B4830 copies the request). While one of these lives, getIgnoredObstacleID tells him. CSE_RA3_REQUEST_IGNORE_OLD=1: whom it looks past as the search
 	/// is made, as before
 	class RA3AsAsked
 	{
@@ -302,28 +302,28 @@ public:
 	void ra3NotePathRequest();
 	/// (786940) asked for now, held up, with a path in hand and its goal's cell one it can be on (69BB70), it is type 5 that is asked for (6B3360)
 	Bool ra3AsksWayBack() const;
-	/// (AI+0x17C, E2: only a straight path writes the frame there, 7866A0; 7A96B0 alone reads it) GGC_RA3_PATH_STAMP_OLD=1: any path does, as before
+	/// (AI+0x17C, E2: only a straight path writes the frame there, 7866A0; 7A96B0 alone reads it) CSE_RA3_PATH_STAMP_OLD=1: any path does, as before
 	void ra3StampPath( Bool straight );
 	/// (7F51E0, E1) a path that begins where the unit was as it asked (ra3PathFrom): its cursor to the piece the unit is at now
 	void ra3CursorToPlace();
-	/// GGC_RA3_REQUEST_STEPS_OLD=1: a request and its answer as before in what 7A9580, 70D310, 70D950 and 6B4830 have besides
+	/// CSE_RA3_REQUEST_STEPS_OLD=1: a request and its answer as before in what 7A9580, 70D310, 70D950 and 6B4830 have besides
 	static Bool ra3RequestStepsOn();
 	/// (70D310 -> 688AD0, E1) a locomotor that is to be exact: the last point of a new path is the very place asked for, put there once the path has its
-	/// curve; a path made longer keeps its end. GGC_RA3_EXACT_END_OLD=1: before the curve, and of a path made longer too, as before
+	/// curve; a path made longer keeps its end. CSE_RA3_EXACT_END_OLD=1: before the curve, and of a path made longer too, as before
 	static Bool ra3ExactEndLate();
 	void ra3ExactEnd();
 	/// (698960, 6D9200, 70D950, 6B4830, E1) an attack's path that ends short is made longer as any other's, by the ATTACK search from the path it has.
-	/// GGC_RA3_ATTACK_EXTEND_OLD=1: not, as before
+	/// CSE_RA3_ATTACK_EXTEND_OLD=1: not, as before
 	static Bool ra3ExtendsAttacks();
 	void ra3NoteAttackPath( const Coord3D &goal );
 	/// (6B3470, 6ABD90, 6D9200) the path in hand is the SAFE search's; its way was cut: ring 1 makes it longer
 	void ra3NoteSafePath( const Coord3D away[2], Real radius );
 	void ra3ExtendAttackPath( PathfindServicesInterface *pathServices );	///< a SAFE search's too
 	/// (6B4160, 70D310, E1) a request nobody waits for any more is searched for all the same, and its cells count; the answer is thrown away.
-	/// Not one of type 5 (6B3360), which wants the path of then. GGC_RA3_DROPPED_SEARCH_OLD=1: not searched for, as before
+	/// Not one of type 5 (6B3360), which wants the path of then. CSE_RA3_DROPPED_SEARCH_OLD=1: not searched for, as before
 	void ra3SearchDropped( PathfindServicesInterface *pathServices );
 	/// (70CD00, E1) those on its way are asked to make room, unless nothing can lie in its way; a NO_COLLIDE one that is PATH_THROUGH_INFANTRY (a magnetic
-	/// satellite's beam) asks too, which moveAllies looks at itself. GGC_RA3_NOCOLLIDE_SCAN_OLD=1: no NO_COLLIDE one, as before
+	/// satellite's beam) asks too, which moveAllies looks at itself. CSE_RA3_NOCOLLIDE_SCAN_OLD=1: no NO_COLLIDE one, as before
 	Bool ra3AsksRoom() const;
 	/// (786C80, E1) the weapon in use, or the first slot's
 	const Weapon *ra3AttackWeapon() const;
@@ -350,7 +350,7 @@ public:
 	void ra3ClearMovingModelCondition();
 
 	// Target chooser & scan timers
-	/// (AI+1156) whom it fights. None without a UnitAITargetChooserData (7B71A0), nor with GGC_RA3_CHOOSER_OLD=1, nor in Command & Conquer 3's
+	/// (AI+1156) whom it fights. None without a UnitAITargetChooserData (7B71A0), nor with CSE_RA3_CHOOSER_OLD=1, nor in Command & Conquer 3's
 	RA3TargetRecord *ra3TargetRecord() const;
 	void ra3GuardFrom( const Coord3D &place );
 	void ra3SetGuardPoint( const Coord3D &place ) { m_locationToGuard = place; }		///< (796840) that alone
@@ -412,10 +412,10 @@ public:
 	/// (0x7223C0) guards the area, going back to `from` (nullptr: its middle)
 	void guardArea( const PolygonTrigger *area, const Coord3D *from, GuardMode mode, CommandSourceType source );
 	void ra3OrderStance(Int stance);
-	void ra3NoAutoAcquireFor(UnsignedInt frames);	///< for the old way of picking targets alone (GGC_RA3_CHOOSER_OLD=1)
+	void ra3NoAutoAcquireFor(UnsignedInt frames);	///< for the old way of picking targets alone (CSE_RA3_CHOOSER_OLD=1)
 	/// (76CC20) that status for so many of its frames: on again at each of its updates till then, off at the first after it
 	void ra3StatusFor( const char *status, UnsignedInt frames );
-	static Bool ra3TimedStatusesOn();	///< GGC_RA3_AI_TIMED_STATUS_OLD=1: no such list
+	static Bool ra3TimedStatusesOn();	///< CSE_RA3_AI_TIMED_STATUS_OLD=1: no such list
 	void ra3ForgetShots();
 	Bool ra3InFlightNow() const;
 	void ra3OnThrown();
@@ -495,7 +495,7 @@ public:
 	void ra3BusyFor( UnsignedInt frames );
 	/// the last command it was given (AI+880) is one with nothing to give back: an ability's 85, a busy time's 45. type: what 6EFC50 remembers
 	void ra3LastCommandIsNone( Int type );
-	static Bool ra3ModuleLastOn();	///< GGC_RA3_MODULE_LASTCMD_OLD=1: a module's order is not its last command
+	static Bool ra3ModuleLastOn();	///< CSE_RA3_MODULE_LASTCMD_OLD=1: a module's order is not its last command
 	static Bool ra3IsCommand();		///< the order given now is one that goes through 787500
 	void ra3StartBusy( UnsignedInt until );
 	/// (727930) an ability holds it for a time; not a weapon that empties its clip (7AD5F0)
@@ -508,7 +508,7 @@ public:
 	void ra3FiringOver();
 	Int ra3SyncTarget( ObjectID &id, Coord3D &pos ) const;
 	/// WEAPON_RECORD (75A070, 712DF0; E1): the same of one weapon slot: what the record of its own turret, else the unit's, is at.
-	/// GGC_RA3_WEAPON_RECORD_OLD=1, or no record: ra3SyncTarget
+	/// CSE_RA3_WEAPON_RECORD_OLD=1, or no record: ra3SyncTarget
 	Int ra3SlotTarget( WeaponSlotType slot, ObjectID &id, Coord3D &pos ) const;
 	static Bool ra3WeaponRecordOn();
 	void ra3WakeNow();
@@ -557,7 +557,7 @@ public:
 	static Bool ra3OwnMovesKept();
 	Bool ra3FrozenNow() const;
 	virtual Bool worksWhileBusy() const override { return TRUE; }		///< (ours: its time is counted here; else its update does nothing then)
-	static Bool ra3BusyStopsOn();		///< GGC_RA3_BUSY_STOPS_OLD=1: its physics, its weapons and its other modules go on while it is busy, as before
+	static Bool ra3BusyStopsOn();		///< CSE_RA3_BUSY_STOPS_OLD=1: its physics, its weapons and its other modules go on while it is busy, as before
 	Bool ra3WeaponsWorkWhileBusy() const;
 	/// (command 74 / 77, a2+72) the facing the next move is to end with; FLT_MAX: none. For 6EFC50 alone
 	static void ra3OrderFacing( Real facing ) { s_ra3OrderFacing = facing; }

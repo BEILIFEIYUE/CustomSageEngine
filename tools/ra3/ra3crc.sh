@@ -14,11 +14,11 @@ SECOND="-headless -noFPSLimit"
 JOB=$HOME/tools/ra3crc_job.sh
 cat > $JOB <<EOS
 REPO="\$(cd "\$(dirname "\$0")/.." && pwd)"
-EXE="\$REPO/build/xmake/GeneralsMD/generalszh.exe"
+EXE="\$REPO/build/xmake/GeneralsMD/customsageengine.exe"
 OUT="\$REPO/build/ra3crc"; rm -rf "\$OUT"; mkdir -p "\$OUT"
 for run in 1 2; do
   MODE="-headless -noFPSLimit"; [ \$run = 2 ] && MODE="$SECOND"
-  MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 80 "\$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' \\
+  MILES_EMU_MUTE=1 CSE_CRC_LOG=1 timeout -k 5 80 "\$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' \\
     -quickstart -nologo -noshellmap \$MODE -ra3game C:/personal/56134 -ra3lang english -ra3skirmish '$MAP' -ra3scenario '$SCN' > "\$OUT/out\$run.txt" 2> "\$OUT/err\$run.txt"
   echo "run \$run exit \$?" >> "\$OUT/exit.txt"
 done

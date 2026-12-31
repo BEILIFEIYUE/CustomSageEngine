@@ -1,6 +1,6 @@
 -- tests/challenge/play.lua -- one of Uprising's Commander's Challenges played from the front end, its setup's PLAY button to its
 -- results and back to the world map (the enemies' things that count are destroyed at once: game.testDefeatEnemies):
---   generalszh.exe ... -raugame <Uprising dir> -win -ra3ui tests/challenge/play
+--   customsageengine.exe ... -raugame <Uprising dir> -win -ra3ui tests/challenge/play
 -- the environment's CAMPAIGN_MISSION=1..50 (1). The test's own profile (RA3ProfilesTest.ini), made anew.
 
 local ui = require("ui")

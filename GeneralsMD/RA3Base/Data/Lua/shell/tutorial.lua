@@ -1,4 +1,4 @@
--- shell/tutorial.lua -- OpenCNC (Tutorial Module): Commander Training (feg_m_tutorialMenu), the controller of
+-- shell/tutorial.lua -- CustomSageEngine (Tutorial Module): Commander Training (feg_m_tutorialMenu), the controller of
 -- "feg_m_tutorialmenu".
 --
 -- The screen, and what its class (feg_m_tutorialMenu) did, done here:

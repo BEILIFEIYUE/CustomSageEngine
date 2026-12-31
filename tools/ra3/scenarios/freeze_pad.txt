@@ -9,7 +9,7 @@
 # a helicopter in the air, a tank under it freezes.
 # Expectations: from the recording (E3) as noted at each; the frames are this scenario's (2026-11-11: down on its pad at
 # 507, frozen 534 to 1252, the reload's first missile at 1302, full at 1378: 49 / 125 after the thaw).
-# GGC_RA3_FREEZE_RELOAD_OLD=1: the frozen frames count, full at the thaw (line 56 fails). Rules 4 only (f10d n / o).
+# CSE_RA3_FREEZE_RELOAD_OLD=1: the frozen frames count, full at the thaw (line 56 fails). Rules 4 only (f10d n / o).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
 timebase: 15
 messages: on
@@ -37,9 +37,9 @@ faction: Allies Allies
 400: c1 move near af -90 -40
 400: c2 move near af -100 40
 400: c3 move near af -60 -90
-516: ifr4old GGC_RA3_VSTEP_6FAF10_OLD c1 attack vi
-516: ifr4old GGC_RA3_VSTEP_6FAF10_OLD c2 attack vi
-516: ifr4old GGC_RA3_VSTEP_6FAF10_OLD c3 attack vi
+516: ifr4old CSE_RA3_VSTEP_6FAF10_OLD c1 attack vi
+516: ifr4old CSE_RA3_VSTEP_6FAF10_OLD c2 attack vi
+516: ifr4old CSE_RA3_VSTEP_6FAF10_OLD c3 attack vi
 # frozen on the pad, nothing reloaded (E3: 0 / 2 at landing +1..+127 and +651..+737; normally 1 at +75)
 607: expect vi height < 8
 607: expect vi status UNDER_FROZEN
@@ -55,8 +55,8 @@ faction: Allies Allies
 # the frozen frames did not count: 60 frames after the thaw at most 26 + 60 of its 150 (E3: none while frozen)
 # (7EDB90, 8005C0, E1) 1014 keeps the frame it ends at and looks at it when it is updated: thawed after that, full at once (the
 # recording does not show the rounds between the thaw and 230 frames after it). =1: it goes on where it stopped (STAND-IN)
-1310: ifr4new GGC_RA3_THAW_RELOAD_OLD expect vi ammo = 2
-1310: ifr4old GGC_RA3_THAW_RELOAD_OLD ifr4new GGC_RA3_FREEZE_RELOAD_OLD expect vi ammo < 2
+1310: ifr4new CSE_RA3_THAW_RELOAD_OLD expect vi ammo = 2
+1310: ifr4old CSE_RA3_THAW_RELOAD_OLD ifr4new CSE_RA3_FREEZE_RELOAD_OLD expect vi ammo < 2
 # full within 230 frames of the thaw (E3)
 1480: expect vi ammo = 2
 1480: expect vi height < 8
@@ -67,11 +67,11 @@ faction: Allies Allies
 820: expect h1 nostatus UNDER_FROZEN
 820: expect h1 unmodified AttributeModifer_CryoBeam_02
 1481: quit
-# (rules 4, air package 3, E37 11-24; claude_docs/air3_1123.md) GGC_RA3_VSTEP_6FAF10_OLD (T38-11: 6FAF10's step, 7F3980's
+# (rules 4, air package 3, E37 11-24; claude_docs/air3_1123.md) CSE_RA3_VSTEP_6FAF10_OLD (T38-11: 6FAF10's step, 7F3980's
 # points within 1.0): up 3 frames longer and down 3 (the original's halving within 25), so vi is down on its pad 7 logic
 # frames later (logic 521, not 514: the run e37a3df). The Cryocopters' order follows it (lines 40-42 hold with it =1),
 # keeping the recording's relation (E3, test16-2 B1: the beams 9-11 frames after the landing); with the order at 516
 # the beams' cold is on it as 1014 begins and the reload time it takes then is the chilled one (full at 1541, line 58)
-523: ifr4new GGC_RA3_VSTEP_6FAF10_OLD c1 attack vi
-523: ifr4new GGC_RA3_VSTEP_6FAF10_OLD c2 attack vi
-523: ifr4new GGC_RA3_VSTEP_6FAF10_OLD c3 attack vi
+523: ifr4new CSE_RA3_VSTEP_6FAF10_OLD c1 attack vi
+523: ifr4new CSE_RA3_VSTEP_6FAF10_OLD c2 attack vi
+523: ifr4new CSE_RA3_VSTEP_6FAF10_OLD c3 attack vi

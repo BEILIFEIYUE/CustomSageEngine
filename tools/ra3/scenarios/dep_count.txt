@@ -8,7 +8,7 @@
 #   once it is up;
 # B Allied: the same with the Allied power plant (no ACTIVATE_AFTER_UNPACK; it unpacks 3 s): the refinery taken while it
 #   unpacks (as before).
-# GGC_RA3_DEP_HASOBJ_OLD=1 (the package's o run): as before (the ifr4old lines). Logic frames (timebase 15). E72 cal 1 / 3
+# CSE_RA3_DEP_HASOBJ_OLD=1 (the package's o run): as before (the ifr4old lines). Logic frames (timebase 15). E72 cal 1 / 3
 # (build/e72/aqc1, aqc3): put down at t 5, refused at 8 .. 154, taken at 155 (its unpacking's end, 150 frames); the old way
 # taken at 8.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
@@ -28,20 +28,20 @@ timebase: 15
 7: expect sp status UNDER_CONSTRUCTION
 7: expect sp status UNPACKING
 8: cy build SovietRefinery
-10: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect cy construct SovietRefinery none
-10: ifr4old GGC_RA3_DEP_HASOBJ_OLD expect cy construct SovietRefinery ready
+10: ifr4new CSE_RA3_DEP_HASOBJ_OLD expect cy construct SovietRefinery none
+10: ifr4old CSE_RA3_DEP_HASOBJ_OLD expect cy construct SovietRefinery ready
 30: report sp
 80: expect sp status UNPACKING
 80: cy build SovietRefinery
-82: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect cy construct SovietRefinery none
+82: ifr4new CSE_RA3_DEP_HASOBJ_OLD expect cy construct SovietRefinery none
 140: cy build SovietRefinery
-142: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect cy construct SovietRefinery none
+142: ifr4new CSE_RA3_DEP_HASOBJ_OLD expect cy construct SovietRefinery none
 150: cy build SovietRefinery
 151: cy build SovietRefinery
 152: cy build SovietRefinery
 153: cy build SovietRefinery
 154: cy build SovietRefinery
-154: ifr4new GGC_RA3_DEP_HASOBJ_OLD expect cy construct SovietRefinery none
+154: ifr4new CSE_RA3_DEP_HASOBJ_OLD expect cy construct SovietRefinery none
 154: expect sp status UNPACKING
 155: cy build SovietRefinery
 156: cy build SovietRefinery

@@ -16,11 +16,11 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// OpenCNCRules.cpp -- see OpenCNCRules.h.
+// CustomSageRules.cpp -- see CustomSageRules.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/LogicSwitch.h"
 #include "Common/crc.h"
 #include "Common/SageAssetManager.h"
@@ -45,31 +45,31 @@ namespace
 {
 
 // The rules version from which each feature is on. INT_MAX: still in development, in no rules version yet (on only
-// through GGC_RULES_ON). A feature gets its version, and RULES_OPENCNC_CURRENT moves up, when its line lands.
-const Int s_since[OpenCNCRules::FEATURE_COUNT] =
+// through CSE_RULES_ON). A feature gets its version, and RULES_CSE_CURRENT moves up, when its line lands.
+const Int s_since[CustomSageRules::FEATURE_COUNT] =
 {
-	RULES_OPENCNC_2,	// FEATURE_DET_MATH (M2, 2026-10-31)
-	RULES_OPENCNC_3,	// FEATURE_NEW_PATHFINDING (batch D, 2026-11-01: Red Alert 3's rule set, without the flow fields)
-	RULES_OPENCNC_4,	// FEATURE_NEW_PHYSICS (landing L: Red Alert 3's rule set alone, startGame)
-	RULES_OPENCNC_4,	// FEATURE_RA3_STATE_MACHINE (landing L: Red Alert 3's rule set alone, startGame)
+	RULES_CSE_2,	// FEATURE_DET_MATH (M2, 2026-10-31)
+	RULES_CSE_3,	// FEATURE_NEW_PATHFINDING (batch D, 2026-11-01: Red Alert 3's rule set, without the flow fields)
+	RULES_CSE_4,	// FEATURE_NEW_PHYSICS (landing L: Red Alert 3's rule set alone, startGame)
+	RULES_CSE_4,	// FEATURE_RA3_STATE_MACHINE (landing L: Red Alert 3's rule set alone, startGame)
 	RULES_RETAIL,	// FEATURE_RA3_BRIDGES (2026-11-04: in every Red Alert 3 game, whatever the rules version; startGame keeps
-					// it to that rule set; off: GGC_RULES_OFF=bridge or GGC_RA3_BRIDGE_OFF=1. Before: rules 4, GGC_RULES_ON=bridge)
+					// it to that rule set; off: CSE_RULES_OFF=bridge or CSE_RA3_BRIDGE_OFF=1. Before: rules 4, CSE_RULES_ON=bridge)
 };
 
-const char *const s_names[OpenCNCRules::FEATURE_COUNT] = { "math", "path", "physics", "fsm", "bridge" };
+const char *const s_names[CustomSageRules::FEATURE_COUNT] = { "math", "path", "physics", "fsm", "bridge" };
 
 Int s_version = RULES_RETAIL;
-Bool s_has[OpenCNCRules::FEATURE_COUNT] = {};
-Bool s_pathPart[OpenCNCRules::PATH_PART_COUNT] = {};
+Bool s_has[CustomSageRules::FEATURE_COUNT] = {};
+Bool s_pathPart[CustomSageRules::PATH_PART_COUNT] = {};
 Bool s_pathFromSwitches = false;	///< (the log) the parts come from the command-line switches
 
 // (rules 4) the rules version from which each part of the new physics is on, with FEATURE_NEW_PHYSICS (INT_MAX: in none
-// yet; GGC_RULES_ON=physics turns them all on). Landing L: all three from rules 4, as GGC_RULES_ON=physics had them; a
+// yet; CSE_RULES_ON=physics turns them all on). Landing L: all three from rules 4, as CSE_RULES_ON=physics had them; a
 // part that changes later comes into a later version
-const Int s_physSince[OpenCNCRules::PHYS_PART_COUNT] = { RULES_OPENCNC_4, RULES_OPENCNC_4, RULES_OPENCNC_4 };
-Bool s_physPart[OpenCNCRules::PHYS_PART_COUNT] = {};
+const Int s_physSince[CustomSageRules::PHYS_PART_COUNT] = { RULES_CSE_4, RULES_CSE_4, RULES_CSE_4 };
+Bool s_physPart[CustomSageRules::PHYS_PART_COUNT] = {};
 
-// the features named in a GGC_RULES_* variable ("math,fsm", "all")
+// the features named in a CSE_RULES_* variable ("math,fsm", "all")
 UnsignedInt parseFeatures(const char *text)
 {
 	UnsignedInt mask = 0;
@@ -81,9 +81,9 @@ UnsignedInt parseFeatures(const char *text)
 	for (char *tok = strtok(buf, ", ;"); tok; tok = strtok(nullptr, ", ;"))
 	{
 		if (strcmp(tok, "all") == 0)
-			return (1u << OpenCNCRules::FEATURE_COUNT) - 1;
+			return (1u << CustomSageRules::FEATURE_COUNT) - 1;
 		Bool known = false;
-		for (Int i = 0; i < OpenCNCRules::FEATURE_COUNT; ++i)
+		for (Int i = 0; i < CustomSageRules::FEATURE_COUNT; ++i)
 		{
 			if (strcmp(tok, s_names[i]) == 0)
 			{
@@ -98,11 +98,11 @@ UnsignedInt parseFeatures(const char *text)
 }
 
 #if defined(_MSC_VER) && defined(_M_X64)
-// (M0, the FMA3 experiment) GGC_FMA3_OFF=1: the C runtime's maths functions do not take their FMA3 code paths
+// (M0, the FMA3 experiment) CSE_FMA3_OFF=1: the C runtime's maths functions do not take their FMA3 code paths
 // (the maths library assessment, a project doc: the UCRT computes sinf etc. differently on CPUs with and without FMA3). Test aid only.
 const int s_fma3 = []()
 {
-	const char *e = getenv("GGC_FMA3_OFF");
+	const char *e = getenv("CSE_FMA3_OFF");
 	if (e && e[0] == '1')
 	{
 		_set_FMA3_enable(0);
@@ -114,7 +114,7 @@ const int s_fma3 = []()
 
 }
 
-namespace OpenCNCRules
+namespace CustomSageRules
 {
 
 void startGame(Int rulesVersion, Bool networkGame)
@@ -123,15 +123,15 @@ void startGame(Int rulesVersion, Bool networkGame)
 	for (Int i = 0; i < FEATURE_COUNT; ++i)
 		s_has[i] = rulesVersion >= s_since[i];
 
-	const char *offText = getenv("GGC_RULES_OFF");
-	const char *onText = getenv("GGC_RULES_ON");
+	const char *offText = getenv("CSE_RULES_OFF");
+	const char *onText = getenv("CSE_RULES_ON");
 	const UnsignedInt off = parseFeatures(offText);
 	const UnsignedInt on = parseFeatures(onText);
 	if ((off | on) != 0)
 	{
 		if (networkGame)
 		{
-			fprintf(stderr, "[rules] GGC_RULES_OFF / GGC_RULES_ON ignored in a network game\n");
+			fprintf(stderr, "[rules] CSE_RULES_OFF / CSE_RULES_ON ignored in a network game\n");
 		}
 		else
 		{
@@ -146,8 +146,8 @@ void startGame(Int rulesVersion, Bool networkGame)
 	}
 
 	// the new pathfinding's parts (A2, pathfinding bug 10): from the rules version (batch D), Red Alert 3's rule set
-	// alone and all but the flow fields; forced on by GGC_RULES_ON=path, all four (as before); on one machine the
-	// command-line switches turn it on with just the parts they name (GGC_RULES_OFF=path still wins)
+	// alone and all but the flow fields; forced on by CSE_RULES_ON=path, all four (as before); on one machine the
+	// command-line switches turn it on with just the parts they name (CSE_RULES_OFF=path still wins)
 	{
 		const Bool pathForcedOff = !networkGame && (off & (1u << FEATURE_NEW_PATHFINDING)) != 0;
 		const Bool pathForcedOn = !networkGame && !pathForcedOff && (on & (1u << FEATURE_NEW_PATHFINDING)) != 0;
@@ -184,7 +184,7 @@ void startGame(Int rulesVersion, Bool networkGame)
 	}
 
 	// rules 4 (F0): the new physics and the SAGE games' state machines are, from their rules version, for Red Alert 3's rule
-	// set alone (as the pathfinding's version); forced on by GGC_RULES_ON for any (the physics with all its parts)
+	// set alone (as the pathfinding's version); forced on by CSE_RULES_ON for any (the physics with all its parts)
 	{
 		const Bool physForcedOn = !networkGame && (on & (1u << FEATURE_NEW_PHYSICS)) != 0 && (off & (1u << FEATURE_NEW_PHYSICS)) == 0;
 		const Bool fsmForcedOn = !networkGame && (on & (1u << FEATURE_RA3_STATE_MACHINE)) != 0 &&
@@ -196,14 +196,14 @@ void startGame(Int rulesVersion, Bool networkGame)
 		// (bridges) Red Alert 3's rule set alone, forced on or not (only its data has the bridges' BridgeBuilder)
 		if (s_has[FEATURE_RA3_BRIDGES] && ruleSetOf(nullptr) != RULESET_RA3)
 			s_has[FEATURE_RA3_BRIDGES] = false;
-		// (2026-11-04) the bridges are in every Red Alert 3 game (s_since); GGC_RA3_BRIDGE_OFF=1 turns them off, as
-		// GGC_RULES_OFF=bridge does (one machine only)
+		// (2026-11-04) the bridges are in every Red Alert 3 game (s_since); CSE_RA3_BRIDGE_OFF=1 turns them off, as
+		// CSE_RULES_OFF=bridge does (one machine only)
 		{
-			const char *bridgeOff = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_OFF");
+			const char *bridgeOff = CSE_LOGIC_ENV("CSE_RA3_BRIDGE_OFF");
 			if (bridgeOff != nullptr && bridgeOff[0] == '1')
 			{
 				if (networkGame)
-					fprintf(stderr, "[rules] GGC_RA3_BRIDGE_OFF ignored in a network game\n");
+					fprintf(stderr, "[rules] CSE_RA3_BRIDGE_OFF ignored in a network game\n");
 				else
 					s_has[FEATURE_RA3_BRIDGES] = false;
 			}
@@ -212,8 +212,8 @@ void startGame(Int rulesVersion, Bool networkGame)
 			s_physPart[i] = s_has[FEATURE_NEW_PHYSICS] && (physForcedOn || rulesVersion >= s_physSince[i]);
 
 		// Red Alert 3's own units ask none of the new pathfinding's parts (their way is the search on its 20-unit cells; one in
-		// the air has no mesh): not made, not kept up. They stay for the command line's switches, GGC_RULES_ON=path, and with any old way
-		// (GGC_RA3_NAV_PARTS_OLD=1: for themselves)
+		// the air has no mesh): not made, not kept up. They stay for the command line's switches, CSE_RULES_ON=path, and with any old way
+		// (CSE_RA3_NAV_PARTS_OLD=1: for themselves)
 		const Bool pathForced = !networkGame && (on & (1u << FEATURE_NEW_PATHFINDING)) != 0;
 		if (ruleSetOf(nullptr) == RULESET_RA3 && !Sage::tiberiumGame() && s_physPart[PHYS_PUSH] && !pathForced && !s_pathFromSwitches)
 		{
@@ -226,11 +226,11 @@ void startGame(Int rulesVersion, Bool networkGame)
 	// the logic's transcendental functions: CORE-MATH (the same bits on every CPU) or the C runtime (as before)
 	DetMath::setCoreMath(s_has[FEATURE_DET_MATH]);
 
-	static const Bool s_log = getenv("GGC_RULES_LOG") != nullptr;
+	static const Bool s_log = getenv("CSE_RULES_LOG") != nullptr;
 	if (s_log || (off | on) != 0 || s_pathFromSwitches)
 	{
 		fprintf(stderr, "[rules] rules version %d (%s), rule set %s, features:", rulesVersion,
-			rulesVersion == RULES_RETAIL ? "original" : "OpenCNC", ruleSetName(ruleSetOf(nullptr)));
+			rulesVersion == RULES_RETAIL ? "original" : "CustomSageEngine", ruleSetName(ruleSetOf(nullptr)));
 		for (Int i = 0; i < FEATURE_COUNT; ++i)
 			fprintf(stderr, " %s=%s", s_names[i], s_has[i] ? "on" : "off");
 		if (s_has[FEATURE_NEW_PATHFINDING])
@@ -255,7 +255,7 @@ Int version()
 Int newGameRulesVersion()
 {
 	// (landing L) rules 4 is Red Alert 3's alone: the other rule sets' new games stay at 3, exactly as before
-	return ruleSetOf(nullptr) == RULESET_RA3 ? (Int)RULES_OPENCNC_CURRENT : (Int)RULES_OPENCNC_CURRENT_OTHERS;
+	return ruleSetOf(nullptr) == RULESET_RA3 ? (Int)RULES_CSE_CURRENT : (Int)RULES_CSE_CURRENT_OTHERS;
 }
 
 Bool has(Feature feature)
@@ -346,23 +346,23 @@ std::string &fingerprintTextBuffer()
 	return s_text;
 }
 
-/// GGC_NET_ALLOW_SWITCHES=1: network games read the switches too (a local multi-instance test; LogicSwitch.h)
+/// CSE_NET_ALLOW_SWITCHES=1: network games read the switches too (a local multi-instance test; LogicSwitch.h)
 bool allowedInNetworkGames()
 {
 	static const bool allow = []()
 	{
-		const char *v = getenv("GGC_NET_ALLOW_SWITCHES");
+		const char *v = getenv("CSE_NET_ALLOW_SWITCHES");
 		return v != nullptr && v[0] == '1';
 	}();
 	return allow;
 }
 
-/// a GGC_* / RA3_* variable GGC_NET_ALLOW_SWITCHES does not count: one whose name has a word (between underscores) that
+/// a CSE_* / RA3_* variable CSE_NET_ALLOW_SWITCHES does not count: one whose name has a word (between underscores) that
 /// is or ends in LOG, TRACE, DUMP, REPORT, STATS, DEBUG, DIAG, TIMING or PROFILE, or is CRC, HANG, CRASH, WATCH, PERF;
-/// GGC_NEW_GAME_RULES (the host's setting, it goes with the game options) and GGC_NET_ALLOW_SWITCHES itself
+/// CSE_NEW_GAME_RULES (the host's setting, it goes with the game options) and CSE_NET_ALLOW_SWITCHES itself
 bool notCounted(const std::string &name)
 {
-	if (name == "GGC_NEW_GAME_RULES" || name == "GGC_NET_ALLOW_SWITCHES")
+	if (name == "CSE_NEW_GAME_RULES" || name == "CSE_NET_ALLOW_SWITCHES")
 		return true;
 	static const char *const endings[] = { "LOG", "TRACE", "DUMP", "REPORT", "STATS", "DEBUG", "DIAG", "TIMING", "PROFILE" };
 	static const char *const words[] = { "CRC", "HANG", "CRASH", "WATCH", "PERF" };
@@ -416,7 +416,7 @@ void startGame(bool networkGame, bool networkReplay)
 	{
 		const unsigned print = fingerprint();
 		if (!s_ignoring)
-			fprintf(stderr, "[switch] GGC_NET_ALLOW_SWITCHES=1: this %s reads the logic switches (%08X: %s)\n",
+			fprintf(stderr, "[switch] CSE_NET_ALLOW_SWITCHES=1: this %s reads the logic switches (%08X: %s)\n",
 				networkGame ? "network game" : "network game's replay", print, fingerprintText());
 		else if (print != 0)
 			fprintf(stderr, "[switch] this program read logic switches before this %s; what was made from them stays (%08X: %s)\n",
@@ -444,7 +444,7 @@ bool anyOld()
 		for (const char *e = env; *e != 0 && !any; e += strlen(e) + 1)
 		{
 			const char *eq = strchr(e, '=');
-			any = eq != nullptr && eq - e > 8 && strncmp(e, "GGC_", 4) == 0 && strncmp(eq - 4, "_OLD", 4) == 0 && eq[1] == '1';
+			any = eq != nullptr && eq - e > 8 && strncmp(e, "CSE_", 4) == 0 && strncmp(eq - 4, "_OLD", 4) == 0 && eq[1] == '1';
 		}
 		FreeEnvironmentStringsA(env);
 	}
@@ -456,7 +456,7 @@ unsigned fingerprint()
 	std::map<std::string, std::string> counted = usedSwitches();
 	if (allowedInNetworkGames())
 	{
-		counted["GGC_NET_ALLOW_SWITCHES"] = "1";
+		counted["CSE_NET_ALLOW_SWITCHES"] = "1";
 		if (char *env = GetEnvironmentStringsA())
 		{
 			for (const char *e = env; *e != 0; e += strlen(e) + 1)
@@ -465,7 +465,7 @@ unsigned fingerprint()
 				if (eq == nullptr || eq == e)
 					continue;
 				const std::string name(e, eq - e);
-				if ((name.compare(0, 4, "GGC_") == 0 || name.compare(0, 4, "RA3_") == 0) && !notCounted(name))
+				if ((name.compare(0, 4, "CSE_") == 0 || name.compare(0, 4, "RA3_") == 0) && !notCounted(name))
 					counted[name] = eq + 1;
 			}
 			FreeEnvironmentStringsA(env);

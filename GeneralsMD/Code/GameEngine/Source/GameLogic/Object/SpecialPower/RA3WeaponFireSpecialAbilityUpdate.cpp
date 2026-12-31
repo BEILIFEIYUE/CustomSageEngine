@@ -53,21 +53,21 @@ RA3WeaponFireSpecialAbilityUpdate::RA3WeaponFireSpecialAbilityUpdate( Thing *thi
 RA3WeaponFireSpecialAbilityUpdate::~RA3WeaponFireSpecialAbilityUpdate() {}
 
 //-------------------------------------------------------------------------------------------------
-/// (7CBBE5-7CBBED, E2) 719BF0: before each shot at an object the clip is filled. GGC_RA3_ABILITY_REFILL_OLD=1: it is not, so a ClipSize of 1 did for one shot
+/// (7CBBE5-7CBBED, E2) 719BF0: before each shot at an object the clip is filled. CSE_RA3_ABILITY_REFILL_OLD=1: it is not, so a ClipSize of 1 did for one shot
 /// at an object in a life (a Burst Drone held on to something once and never again)
 static Bool refills()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_REFILL_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_ABILITY_REFILL_OLD" );
 	return !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
 }
 
 /** Its weapon is its own, one from its making on (76C250), and fires when it is ready (its machine in state 0) and its clip not empty (790D80). At an object the
 	* clip is filled first (719BF0). After a shot at no object it is loaded (790FB0, 725830, 7BDF60), had it a round or not: the clip is full at once, and it is
 	* ready after ClipReloadTime, or at once without one. After a shot at an object nothing loads it (75A460, 6DC190).
-	* The time of the loading is seen only while the ability goes on. GGC_RA3_ABILITY_CLIP_OLD=1: a new weapon for each shot, as before */
+	* The time of the loading is seen only while the ability goes on. CSE_RA3_ABILITY_CLIP_OLD=1: a new weapon for each shot, as before */
 Bool RA3WeaponFireSpecialAbilityUpdate::mayFire() const
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_CLIP_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_ABILITY_CLIP_OLD" );
 	return Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ) || ( !m_loads && m_shots != 0 );
 }
 
@@ -76,7 +76,7 @@ void RA3WeaponFireSpecialAbilityUpdate::load()
 	const WeaponTemplate *weapon = getRA3WeaponFireSpecialAbilityUpdateModuleData()->m_weapon;
 	if( m_shots < 0 || m_shots >= weapon->getClipSize() )
 		return;
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_RELOADING_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_ABILITY_RELOADING_OLD" );
 	const Bool states = RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
 	WeaponBonus bonus;
 	if( const SageAttributeModifierPool *pool = states ? SageAttributeModifierPool::of( getObject() ) : nullptr )		// (6F8FE0, as RA3Weapon::computeBonus)
@@ -90,7 +90,7 @@ void RA3WeaponFireSpecialAbilityUpdate::load()
 	m_shots = weapon->getClipSize();
 	m_loads = frames > 0;
 	m_loadedOn = TheGameLogic->getFrame() + (UnsignedInt)std::max( frames, 0 );
-	// ABILITY_RELOADING (7BDF60, 742590; E1): its status meanwhile, event 18 at its end. GGC_RA3_ABILITY_RELOADING_OLD=1: neither, nor event 17, nor its rate of fire
+	// ABILITY_RELOADING (7BDF60, 742590; E1): its status meanwhile, event 18 at its end. CSE_RA3_ABILITY_RELOADING_OLD=1: neither, nor event 17, nor its rate of fire
 	static const Int s_reloading = RA3WeaponStatuses::statusIndex( "IS_RELOADING_WEAPON" );
 	if( states && !m_loads )
 		RA3ObjectScripts::clipEvent( getObject(), TRUE );
@@ -104,7 +104,7 @@ Bool RA3WeaponFireSpecialAbilityUpdate::step()
 	if( m_loads && TheGameLogic->getFrame() >= m_loadedOn )
 	{
 		m_loads = FALSE;
-		const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_RELOADING_OLD" );
+		const char *old = CSE_LOGIC_ENV( "CSE_RA3_ABILITY_RELOADING_OLD" );
 		if( RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' ) )
 			RA3ObjectScripts::clipEvent( getObject(), TRUE );		// (742590)
 	}
@@ -141,10 +141,10 @@ Bool RA3WeaponFireSpecialAbilityUpdate::stepAnimation()
 
 //-------------------------------------------------------------------------------------------------
 /** (6F9550, 713BD0) a leap has a weapon's rolls too: with HitPercentage 0 (two of the data, only used as abilities) it is
-	* aimed at a place beside the target; not at a bridge. GGC_RA3_ABILITY_LEAP_MISS_OLD=1: always at the target */
+	* aimed at a place beside the target; not at a bridge. CSE_RA3_ABILITY_LEAP_MISS_OLD=1: always at the target */
 static Bool leapMisses( const Object *leaper, const Object *target, const WeaponTemplate *weapon, Coord3D &lands )
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_LEAP_MISS_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_ABILITY_LEAP_MISS_OLD" );
 	if( !TheGlobalData->m_ra3Only || Sage::tiberiumGame() || !RA3Pathfinder::ra3Rules4Game() || ( old != nullptr && old[0] == '1' ) )
 		return FALSE;
 	auto isBridge = [target]()

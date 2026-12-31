@@ -1,13 +1,13 @@
-# Rules 4, air package 2 (IDA round 38 B R38-07; claude_docs/air2_1123.md): A1 (GGC_RA3_AIR_ATTACK_CHILD_OLD): a jet's
+# Rules 4, air package 2 (IDA round 38 B R38-07; claude_docs/air2_1123.md): A1 (CSE_RA3_AIR_ATTACK_CHILD_OLD): a jet's
 # attack-move (33, 80F710's: child 811E40) meeting an enemy in the air: its 10 takes 812120 (JetAttackAircraft: 1 -> 2000
 # when within 0.75 x AttackPathTrailDistance (80DD30) -> 2001 -> 1) as the root's factory 81E0B0 gives for an
-# AIRBORNE_TARGET, not 811FC0 (JetAttackStaticObject, no 2000) always. A2 (GGC_RA3_STRAFE_POINT_OLD): 2000's point as
+# AIRBORNE_TARGET, not 811FC0 (JetAttackStaticObject, no 2000) always. A2 (CSE_RA3_STRAFE_POINT_OLD): 2000's point as
 # 7FFE20 (E2): AttackPathTrailDistance (here 100, JapanAntiAirShipAirLocomotor, scales 1: no random draw) past the target
 # from the jet (3D), or on its right when head on; before: 300 on along the jet's heading, on the ground.
 # sw, a Sea-Wing flown up as a Sky-Wing (mode 4, JetAIStateMachine), attack-moves past ea, an enemy Apollo hovering;
 # s2, another, attacks eb (the root's 10: 812120 already, so only A2 there). The enemies hold fire.
-# Our runs (E36 11-23, e36a2c / a2bc2 / a2bc3, GGC_FSM_LOG=1 GGC_DIAG_ATK=1): sw's 33>10 enters at 186 and 216 on ea;
-# its child is the root 10's 812120 in the new way, 811FC0 with GGC_RA3_AIR_ATTACK_CHILD_OLD=1 (A1 seen in [adiag]).
+# Our runs (E36 11-23, e36a2c / a2bc2 / a2bc3, CSE_FSM_LOG=1 CSE_DIAG_ATK=1): sw's 33>10 enters at 186 and 216 on ea;
+# its child is the root 10's 812120 in the new way, 811FC0 with CSE_RA3_AIR_ATTACK_CHILD_OLD=1 (A1 seen in [adiag]).
 # But no 2000 either way: in the attack our Sky-Wings take the water locomotor (RA3_JapanAntiAirShipWaterLocomotor_125:
 # AttackPathTrailDistance 0, so 80DD30's 0.75 x 0 is never reached), go down to 165 and wait for a path (their weapon
 # RA3_JapanAntiAirShipDummyWeapon: no shot), even with the Apollos flown over them at 250: an old fault of ours, not

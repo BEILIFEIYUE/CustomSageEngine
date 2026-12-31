@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3OrderChain.h -- OpenCNC: Red Alert 3's order chain (the four-line plan, S3-1; IDA round 11, 11.4).
+// RA3OrderChain.h -- CustomSageEngine: Red Alert 3's order chain (the four-line plan, S3-1; IDA round 11, 11.4).
 //
 // The original keeps a chain of orders for each object. A player's order mode (message 559 in the original; our
 // MSG_RA3_ORDER_MODE) says what a new order does:
@@ -26,7 +26,7 @@
 // The order a unit carries out is the head of its chain (4E3BD0): a chain with one order is an ordinary unit's. (4F23E0, E1) Not every message
 // makes an order: firing at the ground, docking, waypoints, guarding, scattering and letting out go to the units straight away in every
 // mode; a stance is one only while planning. An ability waits as the head until it can be used (81D5E0); behind one with
-// WaypointModeTerminal nothing is planned (4E00A0). GGC_RA3_ORDER_HEAD_OLD=1: a chain has only what was put behind something, and docking
+// WaypointModeTerminal nothing is planned (4E00A0). CSE_RA3_ORDER_HEAD_OLD=1: a chain has only what was put behind something, and docking
 // and firing at the ground are orders, a stance is none, as before.
 // Leaving planning mode releases every boundary in the same message: the chains whose head was the boundary start
 // their first planned order at once. An object's head order is done (IDA round 13, 13.4: asked once a frame, each
@@ -34,18 +34,18 @@
 // dragged to face, every participant near its place or done (a threshold for the group); the others, its AI idle again.
 // Then the next one starts. An order is the player's message, kept with its participants: when it starts, it is carried
 // out as the player's message for the participants whose head it is then (as a group, so a group move keeps its
-// formation). GGC_RA3_ORDERDONE_OLD=1: every order done when the AI is idle (as before round 13).
+// formation). CSE_RA3_ORDERDONE_OLD=1: every order done when the AI is idle (as before round 13).
 //
 // Only objects of the Red Alert 3 rule set (RA3StateMachine::usedFor) have chains. Orders are the unit orders of the
 // message stream (moves, attack moves, force moves, reverse moves, attacks, force attacks, enter); a stop
-// clears the chains. GGC_RA3_ORDERCHAIN_OLD=1: no chains (the order mode is ignored), as before.
+// clears the chains. CSE_RA3_ORDERCHAIN_OLD=1: no chains (the order mode is ignored), as before.
 //
 // (S3-1, 11-01) A unit's ability (MSG_RA3_POWER of a unit) goes into its unit's chain too; the interface's planning mode
 // button and waypoint (queue) mode send the order mode (GameClient/RA3Plan); the chains are in the CRC (nothing is added
 // when there are none). Order mode 3 (ours, not the original's): the planned orders dropped, the mode normal.
 // Not as the original yet: "its AI done" is our isIdle (the original asks the AI's slot +520); the chains are not in the save game; a planned
 // move back onto the unit's place or an earlier order does not close the plan into a round (4ECBE0, 4E5940, 4E3E50, the order C58EB0).
-// GGC_RA3_ORDERCHAIN_LOG=1 prints what happens to the chains.
+// CSE_RA3_ORDERCHAIN_LOG=1 prints what happens to the chains.
 
 #pragma once
 

@@ -1,4 +1,4 @@
--- cafe/dropdown.lua -- OpenCNC (R7.7): Red Alert 3's drop-down menu (std_mouseDropDownMenu, a Cafe2 component): the
+-- cafe/dropdown.lua -- CustomSageEngine (R7.7): Red Alert 3's drop-down menu (std_mouseDropDownMenu, a Cafe2 component): the
 -- skirmish screen's slots (player, faction, AI, team, colour) and its starting money.
 --
 -- The screens place it as "std_mouseDropDownMenuSymbol" (its "visRefMC", the designer's box, hidden), with the

@@ -20,10 +20,10 @@
 // Kane's Wrath's machines, and Red Alert 3's with the switch at each state's factory. Included there, in its namespace.
 
 /// (c5 triage, 2026-11-07) 7EEE50 is 14 bytes (functions.tsv: 7EEE50-7EEE5E) and draws no random number; Generals'
-/// AIIdleState::onEnter draws the look's initial offset. GGC_RA3_IDLE_DRAW_OLD=1: the draw as before
+/// AIIdleState::onEnter draws the look's initial offset. CSE_RA3_IDLE_DRAW_OLD=1: the draw as before
 static Bool idleDrawOld()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_IDLE_DRAW_OLD") && GGC_LOGIC_ENV("GGC_RA3_IDLE_DRAW_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_IDLE_DRAW_OLD") && CSE_LOGIC_ENV("CSE_RA3_IDLE_DRAW_OLD")[0] == '1';
 	return old;
 }
 
@@ -72,18 +72,18 @@ private:
 };
 RA3UnitIdleOldState::~RA3UnitIdleOldState() { deleteInstance( m_idle ); }
 
-/// OpenCNC (rules 4, E221 12-12, the third cycle's 10'-a DEAD_LOCOGOAL: R47B-28, r47_result_B-cont 10 L2, E1 + E2; R50T-21 t50e R-d: Yuriko
-/// killed walking moves 0 from her death's frame on, E3; GGC_RA3_DEAD_LOCOGOAL_OLD) the switch (unset: under rules 4 only)
+/// CustomSageEngine (rules 4, E221 12-12, the third cycle's 10'-a DEAD_LOCOGOAL: R47B-28, r47_result_B-cont 10 L2, E1 + E2; R50T-21 t50e R-d: Yuriko
+/// killed walking moves 0 from her death's frame on, E3; CSE_RA3_DEAD_LOCOGOAL_OLD) the switch (unset: under rules 4 only)
 static Bool deadLocoGoalNew()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEAD_LOCOGOAL_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_DEAD_LOCOGOAL_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
-/// (E221) GGC_RA3_DEAD_LOG=1: [ra3dead] lines (prints only)
+/// (E221) CSE_RA3_DEAD_LOG=1: [ra3dead] lines (prints only)
 static Bool deadLog()
 {
-	static const Bool on = getenv( "GGC_RA3_DEAD_LOG" ) != nullptr && getenv( "GGC_RA3_DEAD_LOG" )[0] == '1';
+	static const Bool on = getenv( "CSE_RA3_DEAD_LOG" ) != nullptr && getenv( "CSE_RA3_DEAD_LOG" )[0] == '1';
 	return on;
 }
 
@@ -127,15 +127,15 @@ public:
 	}
 	virtual StateReturnType onEnter() override
 	{
-		// OpenCNC (rules 4, E221 12-12, 10'-a DEAD_LOCOGOAL: 801FF0 calls 717480(owner, 0) first, E1 + E2; 8082B0, AIDeadState's, does not) the
-		// AI's target and its turrets' none (deadClearTarget). GGC_RA3_DEAD_LOCOGOAL_OLD=1: not, as before
+		// CustomSageEngine (rules 4, E221 12-12, 10'-a DEAD_LOCOGOAL: 801FF0 calls 717480(owner, 0) first, E1 + E2; 8082B0, AIDeadState's, does not) the
+		// AI's target and its turrets' none (deadClearTarget). CSE_RA3_DEAD_LOCOGOAL_OLD=1: not, as before
 		if ( deadLocoGoalNew() )
 			deadClearTarget( getMachineOwner() );
 		return m_dead->onEnter();
 	}
 	virtual StateReturnType update() override
 	{
-		// OpenCNC (rules 4, E221 12-12, 10'-a DEAD_LOCOGOAL: 7EE860 = AI vt+0x270 (6D9420, the locomotor's goal none) and 727890 (effectively
+		// CustomSageEngine (rules 4, E221 12-12, 10'-a DEAD_LOCOGOAL: 7EE860 = AI vt+0x270 (6D9420, the locomotor's goal none) and 727890 (effectively
 		// dead), nothing more, E1 + E2; R50D-57: 727890 stops nobody; R50T-21: she moves 0 from her death on, E3) an infantry whose
 		// locomotor works when dead (deadLocoWorks) is not slowed as Generals' dead state slows infantry: its locomotor's NONE holds it
 		// (doLocomotor's NONE, 7DCFD0 case 0: maintainCurrentPosition scrubs the speed to 0). =1: AIDeadState's, as before
@@ -215,7 +215,7 @@ RA3MoveOnPathOldState::~RA3MoveOnPathOldState() { deleteInstance( m_move ); }
 /// (F10) 1011 UnitAIPArkedState (C542A8: enter 7F3730, update 8805C0, cleanup 7EDB60; E1 rows, the enter / cleanup E0):
 /// it stays (its update 0) till 80DDD0 sends it to reload or another command comes. Ours: Generals' idle state inside,
 /// on the root machine (as Generals' jets after RELOAD_AMMO: AI_IDLE); it looks for no targets (8805C0), but with
-/// GGC_RA3_AIR_STANCE_OLD=1, as before
+/// CSE_RA3_AIR_STANCE_OLD=1, as before
 class RA3ParkedOldState : public SageState
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( RA3ParkedOldState, "RA3ParkedOldState" )

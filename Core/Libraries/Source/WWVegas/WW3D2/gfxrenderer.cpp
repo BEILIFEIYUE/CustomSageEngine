@@ -1309,8 +1309,8 @@ static bool									_SkinBlendOn = false;
 
 bool GfxSkinFVFCategoryContainer::Is_Gpu_Skinning_Enabled()
 {
-	// OPENCNC_CPU_SKIN=1 deforms every skin on the CPU (for comparisons).
-	static const bool enabled = getenv("OPENCNC_CPU_SKIN") == nullptr;
+	// CSE_CPU_SKIN=1 deforms every skin on the CPU (for comparisons).
+	static const bool enabled = getenv("CSE_CPU_SKIN") == nullptr;
 	return enabled;
 }
 
@@ -1446,8 +1446,8 @@ void GfxSkinFVFCategoryContainer::Render()
 			++cpuMeshes;
 		}
 	}
-	// OPENCNC_SKIN_STATS=1: report how many skins took which path, every 300 renders.
-	static const bool skinStats = getenv("OPENCNC_SKIN_STATS") != nullptr;
+	// CSE_SKIN_STATS=1: report how many skins took which path, every 300 renders.
+	static const bool skinStats = getenv("CSE_SKIN_STATS") != nullptr;
 	if (skinStats) {
 		static unsigned renders=0, gpuTotal=0, cpuTotal=0, gpuVerts=0, allVerts=0;
 		++renders; gpuTotal+=gpuMeshes; cpuTotal+=cpuMeshes; gpuVerts+=gpuVertexCount; allVerts+=VisibleVertexCount;

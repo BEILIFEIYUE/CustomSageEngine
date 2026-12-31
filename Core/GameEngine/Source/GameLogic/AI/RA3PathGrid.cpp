@@ -282,7 +282,7 @@ const RA3PathUnitRec *RA3PathGrid::peekRec( const Object *obj ) const
 	return pos != nullptr && goal != nullptr && pos->x == goal->x && pos->y == goal->y;
 }
 
-/// (6DD2D0, 68F110, 68D0F0) over a cell of water it is at the water's surface. GGC_RA3_GOAL_WATER_OLD=1: at the bottom
+/// (6DD2D0, 68F110, 68D0F0) over a cell of water it is at the water's surface. CSE_RA3_GOAL_WATER_OLD=1: at the bottom
 /*static*/ Bool RA3PathGrid::goalClaimPoint( const Object *obj, Coord3D &out )
 {
 	const RA3PathClaim *goal = goalClaimOf( obj );
@@ -291,7 +291,7 @@ const RA3PathUnitRec *RA3PathGrid::peekRec( const Object *obj ) const
 	const Bool odd = (goal->n & 1) != 0;
 	out.x = ra3PointOf( goal->x, odd );
 	out.y = ra3PointOf( goal->y, odd );
-	if (RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_GOAL_WATER_OLD") ))
+	if (RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_GOAL_WATER_OLD") ))
 		out.z = RA3Pathfinder::get()->ra3Spot20Point( obj, goal->x, goal->y, goal->layer ).z;
 	else
 		out.z = TheTerrainLogic->getLayerHeight( out.x, out.y, (PathfindLayerEnum)goal->layer );
@@ -339,9 +339,9 @@ RA3PathUnitRec *RA3PathGrid::recOf( Object *obj ) const
 	if (ai == nullptr)
 	{
 		// (7C236B-7C23AD, E2) but any other has, unless it has no body or an InactiveBody (its vt+184); without an AI it claims where it is only as a
-		// place to go to, when it is disabled (7AE860), and never where it stands (6B1C90). GGC_RA3_NOAI_CLAIM_OLD=1: none without an AI, as before
+		// place to go to, when it is disabled (7AE860), and never where it stands (6B1C90). CSE_RA3_NOAI_CLAIM_OLD=1: none without an AI, as before
 		if (!m_claimsOn || obj == nullptr || obj->isKindOf( KINDOF_IMMOBILE ) || obj->getAI() != nullptr || obj->getBodyModule() == nullptr
-			|| !RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_NOAI_CLAIM_OLD") ) || dynamic_cast<const InactiveBody *>( obj->getBodyModule() ) != nullptr)
+			|| !RA3Pathfinder::ra3Search23( CSE_LOGIC_ENV("CSE_RA3_NOAI_CLAIM_OLD") ) || dynamic_cast<const InactiveBody *>( obj->getBodyModule() ) != nullptr)
 			return nullptr;
 		RA3PathUnitRec &own = m_recsWithoutAI[obj->getID()];
 		own.map = m_claimsMap;
@@ -366,10 +366,10 @@ static Bool overBridgeEnd( const Object *obj, Int layer )	// (85FD30)
 	return layer >= 2 && layer <= 15 && RA3Pathfinder::get()->ra3BridgeGate( obj, layer, TRUE );
 }
 
-/// (the template's +212 bit 16, KindOf 176) YOURSQUAD alone has it. GGC_RA3_RECT_CLAIM_OLD=1: as any other
+/// (the template's +212 bit 16, KindOf 176) YOURSQUAD alone has it. CSE_RA3_RECT_CLAIM_OLD=1: as any other
 static Bool isLargeRectangle( const Object *obj )
 {
-	if (!RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_RECT_CLAIM_OLD") ))
+	if (!RA3Pathfinder::ra3Search23( CSE_LOGIC_ENV("CSE_RA3_RECT_CLAIM_OLD") ))
 		return FALSE;
 	static const Sage::EnumName *s_kinds = nullptr;
 	static Int s_bit = -1;
@@ -460,7 +460,7 @@ void RA3PathGrid::setGoalExtra( Object *obj, Int extra )
 /*static*/ Bool RA3PathGrid::layerKeepsClaim()
 {
 	const RA3Pathfinder *grid = RA3Pathfinder::get();
-	return grid != nullptr && grid->claimsOn() && !grid->ra3KeepsCells10() && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_LAYER_CLAIM_OLD") );
+	return grid != nullptr && grid->claimsOn() && !grid->ra3KeepsCells10() && RA3Pathfinder::ra3Search23( CSE_LOGIC_ENV("CSE_RA3_LAYER_CLAIM_OLD") );
 }
 
 void RA3PathGrid::claimPos( Object *obj, const Coord3D &pt, Real facing )
@@ -473,7 +473,7 @@ void RA3PathGrid::claimPos( Object *obj, const Coord3D &pt, Real facing )
 	if (obj->isEffectivelyDead())
 	{
 		// (6B1CB7, E2) over a cell of the ground it is on the ground from now on (6DD870) and keeps its claim, even one of its bridge's cells;
-		// over a bridge's it gives it back. GGC_RA3_LAYER_CLAIM_OLD=1: its layer stays
+		// over a bridge's it gives it back. CSE_RA3_LAYER_CLAIM_OLD=1: its layer stays
 		const RA3Cell *c = ra3CellL( layer, (Int)(pt.x * 0.05f), (Int)(pt.y * 0.05f) );
 		if (c != nullptr && c->layer != 1)
 			unhang( pos );
@@ -507,7 +507,7 @@ void RA3PathGrid::claimPos( Object *obj, const Coord3D &pt, Real facing )
 
 Bool RA3PathGrid::ra3ReclaimOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_GOAL_RECLAIM_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_GOAL_RECLAIM_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 

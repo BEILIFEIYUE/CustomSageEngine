@@ -1,5 +1,5 @@
 # empire_playtest2_parity: Automated RA3 1.12 parity verification for Empire Playtest-2 items E1-E9 (rules 4, map_mp_2_feasel1).
-# Verifies binary (bin) and INI (ini, GGC_RA3_BIN_BIND=0) dual-channel parity across:
+# Verifies binary (bin) and INI (ini, CSE_RA3_BIN_BIND=0) dual-channel parity across:
 # - E1: Point Defense Drones extra second health bar UI (0x005389D0 -> 0x00538890 ABSORB_ALL_DAMAGE cyan bar + droneShieldRatio)
 # - E2: Rocket Angel Paralysis Whip continuous laser rendering without alternating-frame strobe flicker (TheGameClient->getFrame())
 # - E3: Imperial Warrior Banzai (F) force-attacking ground overwrites Ordering=PRIMARY_WEAPON with Bonzai katana (0 rifle shots at range)
@@ -198,8 +198,8 @@ faction: Japan Allies
 # E7: By frame 56 gt_drop_vic has landed from ballistic drop -> STUNNED_FLAILING & LIFTED_INTO_AIR cleared, moves normally!
 # (12-26) LIFTED_INTO_AIR goes by the SoftLandingWeapon's modifier, 0.1 s, as it ends (4E8D56 -> 727530, E1 + E2: number 186, 186_lift_land), and that weapon does
 # not take one that was let go from above 30, still an air target. gt_drop_vic is held that high: it keeps the status (E1, no recording yet); v_low is not
-105: ifr4old GGC_RA3_LIFT_RECORDS_OLD expect gt_drop_vic nostatus LIFTED_INTO_AIR
-105: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect gt_drop_vic status LIFTED_INTO_AIR
+105: ifr4old CSE_RA3_LIFT_RECORDS_OLD expect gt_drop_vic nostatus LIFTED_INTO_AIR
+105: ifr4new CSE_RA3_LIFT_RECORDS_OLD expect gt_drop_vic status LIFTED_INTO_AIR
 21: expect v_low status LIFTED_INTO_AIR
 105: expect v_low nostatus LIFTED_INTO_AIR
 56: expect gt_drop_vic nocondition STUNNED_FLAILING
@@ -209,8 +209,8 @@ faction: Japan Allies
 
 # E4: All 3 airborne targets (Rocket Angel, Chopper-VX, and moving Apollo Fighter) slam-crashed & insta-killed by Yuriko!
 # (12-26) 80 was our own run's: it is thrown down 300 ahead at 20 a frame and dies as it is there (770810, E1), 22 frames after she has it: at 83
-82: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect enemy_apollo alive
-80: ifr4old GGC_RA3_LIFT_RECORDS_OLD expect enemy_apollo dead
+82: ifr4new CSE_RA3_LIFT_RECORDS_OLD expect enemy_apollo alive
+80: ifr4old CSE_RA3_LIFT_RECORDS_OLD expect enemy_apollo dead
 84: expect enemy_apollo dead
 95: expect enemy_ra_air dead
 95: expect enemy_vx_air dead

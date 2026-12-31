@@ -4,7 +4,7 @@
 # the look round, F4 stand-in 1, idle) -> 10 (goal type 0): h1 goes after it and fires; g1 is killed by the scenario at
 # 300 -> 10 fails -> 1: h1 drives back to where it stood (16's point) -> 0. h2 on HOLD_POSITION stays idle (94 is not
 # native: F8) and never leaves its place. h3 is sent with a move order and stops: 1 -> 0 -> 16 (its new place).
-# Switches: GGC_RA3_GUARD_OLD=1 (R5.7's guard-retaliate around where it stood: the same outline, other frames).
+# Switches: CSE_RA3_GUARD_OLD=1 (R5.7's guard-retaliate around where it stood: the same outline, other frames).
 # Expectations: ours, ESTIMATES before the first native run (no original recording of a guard fight in the test9-15
 # decodes); the distances are the outline's, replace the frames with the first f459 run's (f459ee.sh: the _log run's
 # paths 7:16>0, 7:16>10>91 / 7:16>10>1, 7:16>1>86).

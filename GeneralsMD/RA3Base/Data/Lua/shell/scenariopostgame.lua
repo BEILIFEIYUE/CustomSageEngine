@@ -1,4 +1,4 @@
--- shell/scenariopostgame.lua -- OpenCNC: Uprising Commander's Challenge Post-Game Results
+-- shell/scenariopostgame.lua -- CustomSageEngine: Uprising Commander's Challenge Post-Game Results
 -- (fes_m_scenarioPostGame), controller of "fes_m_scenariopostgame".
 --
 -- Screen structure & behaviour (matching fes_m_scenarioPostGame):

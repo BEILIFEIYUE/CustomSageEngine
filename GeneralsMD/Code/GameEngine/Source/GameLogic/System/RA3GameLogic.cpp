@@ -54,7 +54,7 @@
 #include "GameLogic/RA3PlayerTemplate.h"
 #include "GameLogic/RA3Scripts.h"
 #include "Common/Radar.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/RA3GlobalSettings1C.h"
 #include "Common/SageGame.h"
 #include "Common/LogicSwitch.h"
@@ -95,9 +95,9 @@
 #include "GameLogic/RA3Invisibility.h"
 #include "GameLogic/RA3Pathfinder.h"
 #include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
-#include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
-#include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2
-#include "GameLogic/AI/FlowField/FlowFieldCache.h" // OpenCNC nav redesign P3
+#include "GameLogic/AI/Steering/SteeringSystem.h" // CustomSageEngine nav redesign P1
+#include "GameLogic/AI/NavMesh/NavMeshSystem.h" // CustomSageEngine nav redesign P2
+#include "GameLogic/AI/FlowField/FlowFieldCache.h" // CustomSageEngine nav redesign P3
 #include "GameLogic/CaveSystem.h"
 #include "GameLogic/CrateSystem.h"
 #include "GameLogic/FPUControl.h"
@@ -114,17 +114,17 @@
 #include "GameLogic/Module/OpenContain.h"
 #include "GameLogic/Module/RA3BridgeBuilderBehavior.h"
 #include "GameLogic/Module/RA3EjectPassengersUpdate.h"
-#include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E178 12-06) the shields' frame work
+#include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// CustomSageEngine (rules 4, E178 12-06) the shields' frame work
 #include "GameLogic/Module/RA3SuppressionUpdate.h"
-#include "GameLogic/Module/RA3DistributedMoney.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression
-#include "GameLogic/Module/RA3WeaponStatuses.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) the map's objects' status 134
+#include "GameLogic/Module/RA3DistributedMoney.h"	// CustomSageEngine (rules 4, E138 12-01) RA3Suppression
+#include "GameLogic/Module/RA3WeaponStatuses.h"	// CustomSageEngine (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) the map's objects' status 134
 #include "GameLogic/Module/SpawnBehavior.h"
-#include "GameLogic/Module/RA3SpawnBehavior.h"	// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) their spawners woken (6E53B0)
+#include "GameLogic/Module/RA3SpawnBehavior.h"	// CustomSageEngine (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP) their spawners woken (6E53B0)
 #include "GameLogic/ExperienceTracker.h"
 #include "GameLogic/RA3DOTManager.h"
-#include "GameLogic/RA3ExperienceTracker.h"	// OpenCNC (rules 4, E151 12-05, XP-3) the deferred level grants
+#include "GameLogic/RA3ExperienceTracker.h"	// CustomSageEngine (rules 4, E151 12-05, XP-3) the deferred level grants
 #include "GameLogic/RA3PlayerTechManager.h"
-#include "GameLogic/RA3CrushRules.h"	// OpenCNC (rules 4, E138 12-01) the kept crushes
+#include "GameLogic/RA3CrushRules.h"	// CustomSageEngine (rules 4, E138 12-01) the kept crushes
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/RA3MeleeTouch.h"
 #include "GameLogic/RA3PartitionManager.h"
@@ -201,14 +201,14 @@ void RA3GameLogic::reset()
 	Thing::setPlacing( nullptr );
 	RA3Game::reset();
 	m_replaced.clear();		// (4F7B20)
-	RA3OrderChain::reset();	// OpenCNC (S3-1)
-	RA3Formation::reset();	// OpenCNC (IDA round 13)
+	RA3OrderChain::reset();	// CustomSageEngine (S3-1)
+	RA3Formation::reset();	// CustomSageEngine (IDA round 13)
 	RA3WeaponSet::ra3ListHandedShots( nullptr );
 	RA3BuildabilityGrid::resetCreated();
-	RA3Suppression::reset();	// OpenCNC (rules 4, E138 12-01, NBM-3)
+	RA3Suppression::reset();	// CustomSageEngine (rules 4, E138 12-01, NBM-3)
 	RA3DistributedMoney::reset();
-	RA3Crush::resetPending();	// OpenCNC (rules 4, E138 12-01, NBM-2)
-	RA3ExperienceTracker::resetGrants();	// OpenCNC (rules 4, E151 12-05, XP-3)
+	RA3Crush::resetPending();	// CustomSageEngine (rules 4, E138 12-01, NBM-2)
+	RA3ExperienceTracker::resetGrants();	// CustomSageEngine (rules 4, E151 12-05, XP-3)
 	CC3KWBodyFilterExtensions::resetAllCaptureTimers();
 	if (TheRA3DOTManager)
 		TheRA3DOTManager->reset();
@@ -222,40 +222,40 @@ void RA3GameLogic::resetObjects()
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (rules 4, IDA round 25 C (a)): Red Alert 3's update order (the phase arrays) for this game, with Red Alert 3's
-// rule set and the full rules 4 (the new physics and the state machines: physics alone made t12_head worse); fixed now, before any object is registered. GGC_RA3_UPDATE_ORDER_OLD=1: the heap
+// CustomSageEngine (rules 4, IDA round 25 C (a)): Red Alert 3's update order (the phase arrays) for this game, with Red Alert 3's
+// rule set and the full rules 4 (the new physics and the state machines: physics alone made t12_head worse); fixed now, before any object is registered. CSE_RA3_UPDATE_ORDER_OLD=1: the heap
 void RA3GameLogic::onGameRules( Bool nothingRegistered )
 {
 	RA3Pathfinder::chooseForGame();
-	// (6D3A40, E1) above the ground is higher than 0.0001. GGC_RA3_GROUND_EPS_OLD=1: than 0
+	// (6D3A40, E1) above the ground is higher than 0.0001. CSE_RA3_GROUND_EPS_OLD=1: than 0
 	RA3Placing::choose();
-	Thing::setLeastHeight( RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_GROUND_EPS_OLD") ) ? 0.0001f : 0.0f );
-	const Bool orderOld = GGC_LOGIC_ENV("GGC_RA3_UPDATE_ORDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPDATE_ORDER_OLD")[0] == '1';
+	Thing::setLeastHeight( RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_GROUND_EPS_OLD") ) ? 0.0001f : 0.0f );
+	const Bool orderOld = CSE_LOGIC_ENV("CSE_RA3_UPDATE_ORDER_OLD") && CSE_LOGIC_ENV("CSE_RA3_UPDATE_ORDER_OLD")[0] == '1';
 	clearUpdates();
-	m_updateOrder = !orderOld && OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS)
-		&& OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE) && nothingRegistered;
+	m_updateOrder = !orderOld && CustomSageRules::has(CustomSageRules::FEATURE_NEW_PHYSICS)
+		&& CustomSageRules::has(CustomSageRules::FEATURE_RA3_STATE_MACHINE) && nothingRegistered;
 }
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E131 2026-12-01, SD-3 / R44A-2 of claude_docs/r44_result_A.md 2 (a), seed_1130.md 3.2 / 4.2): Red Alert 3's
+/// CustomSageEngine (rules 4, E131 2026-12-01, SD-3 / R44A-2 of claude_docs/r44_result_A.md 2 (a), seed_1130.md 3.2 / 4.2): Red Alert 3's
 /// start draws (61BBB0: 613160 the start positions first, then 61B770 the factions and colours; E2; t44s E3: t22d-2 one start
 /// and six of its commentator's, then two colours of 7; t23 the commentator's start, three colours): no draws thrown away
 /// before a random faction (CE2FCC is read by the recorder only, E2); each inline draw the word % n (a draw for n = 1 too);
 /// every occupied slot's random colour (the commentator's, an observer's, too: the colours of the data, Red Alert 3's 7).
-/// GGC_RA3_START_DRAWS_OLD=1: as before (the colours first, the draws thrown away)
+/// CSE_RA3_START_DRAWS_OLD=1: as before (the colours first, the draws thrown away)
 Bool RA3GameLogic::positionsBeforeSides() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_START_DRAWS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_START_DRAWS_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /// each inline draw the word % n (61BA1B the faction: % 1001 % the list's length, randomFactionIndex; 61BB42 the colour, t44s E3: 7; 613715 /
 /// 6137F3 the position). One place or one colour to choose from: no draw (613702, 6137E0, 61BB2C, E2; Uprising's colours 626FDC, E2).
-/// GGC_RA3_ONE_CHOICE_DRAW_OLD=1: a draw then too
+/// CSE_RA3_ONE_CHOICE_DRAW_OLD=1: a draw then too
 Int RA3GameLogic::randomStartIndex( Int count ) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ONE_CHOICE_DRAW_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ONE_CHOICE_DRAW_OLD");
 	if (count <= 1 && positionsBeforeSides() && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 		return 0;
 	return positionsBeforeSides() ? GetGameLogicRandomModulo( count, __FILE__, __LINE__ ) : GameLogicExtension::randomStartIndex( count );
@@ -263,10 +263,10 @@ Int RA3GameLogic::randomStartIndex( Int count ) const
 
 /** (613160, E1) beside the nearest player of his team; without one far from all the others: the sum of the distances. The places are gone through
 	* once, and each distance is weighed as it comes: what was found before the first team mate was seen stays the mark to beat (the original's
-	* own). GGC_RA3_START_MATES_OLD=1: beside the first of the team that got its place by the draw */
+	* own). CSE_RA3_START_MATES_OLD=1: beside the first of the team that got its place by the draw */
 Int RA3GameLogic::pickStartPosition( const GameInfo &game, Int slotNum, Int places, const Real *distances ) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_START_MATES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_START_MATES_OLD");
 	if (!Sage::isRedAlert3Family() || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return -1;
 	if (places > MAX_SLOTS)
@@ -346,11 +346,11 @@ void RA3GameLogic::afterMapLoad( const AsciiString &mapName )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, 2026-11-04): the map's start as the original's. The order: IDA round 19 reader B 19.5.2 (E1:
+/** CustomSageEngine (Red Alert 3, 2026-11-04): the map's start as the original's. The order: IDA round 19 reader B 19.5.2 (E1:
 	* 623E40 -> 6234A0 -> 616AF0, 83BF50, 616D60, 616E40); the counts: claude_docs/test13_ids.md (the construction yards'
 	* ObjectIDs on five maps, E3). The IDs go, one at a time, from the first free one:
 	* (1) the bridges, 9 + n each, in the map file's order (RA3BridgeBuilderBehavior::buildAll, 616AF0; n:
-	*     GGC_RA3_BRIDGE_NSEG);
+	*     CSE_RA3_BRIDGE_NSEG);
 	* (2) the map's objects with KindOf WALK_ON_TOP_OF_WALL (616390 from 616AF0's end);
 	* (3) each player's PlayerSpellBook (83BF50 / 83B430: one per player whose template names one; not an observer). Ours
 	*     is made later, with his construction yard (placeNetworkBuildingsForPlayer, at his start), with the ID kept for it
@@ -364,12 +364,12 @@ void RA3GameLogic::afterMapLoad( const AsciiString &mapName )
 	*     onMapObjectPlaced);
 	* (5) the crate spawner when the game was set up with random crates (GameInfo+116, 616D60, E1; onMapObjectsMade);
 	* (6) the construction yards, in the slots' order.
-	* Red Alert 3's rule set; GGC_RA3_MAPOBJ_OLD=1: as before (no IDs kept; the map's objects by the Generals branches) */
+	* Red Alert 3's rule set; CSE_RA3_MAPOBJ_OLD=1: as before (no IDs kept; the map's objects by the Generals branches) */
 //-------------------------------------------------------------------------------------------------
 static Bool mapStartRule()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MAPOBJ_OLD") && GGC_LOGIC_ENV("GGC_RA3_MAPOBJ_OLD")[0] == '1';
-	return !old && OpenCNCRules::ruleSetOf(nullptr) == OpenCNCRules::RULESET_RA3;
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_MAPOBJ_OLD") && CSE_LOGIC_ENV("CSE_RA3_MAPOBJ_OLD")[0] == '1';
+	return !old && CustomSageRules::ruleSetOf(nullptr) == CustomSageRules::RULESET_RA3;
 }
 
 void RA3GameLogic::beforeMapObjects( Bool loadingSaveGame )
@@ -379,8 +379,8 @@ void RA3GameLogic::beforeMapObjects( Bool loadingSaveGame )
 	m_idStart = m_idBridges = m_idWalls = m_idBooks = m_idMapObjects = (UnsignedInt)TheGameLogic->getObjectIDCounter();
 	m_sounds = m_soundObjects = m_props = m_propsWereObjects = 0;
 
-	// OpenCNC (Red Alert 3, bridges, commit 2): Red Alert 3's bridges from the map's bridge points (616AF0) with the rules'
-	// "bridge", before the ordinary map objects (GGC_RA3_BRIDGE_AFTER=1: after them, below); not when loading a save (the
+	// CustomSageEngine (Red Alert 3, bridges, commit 2): Red Alert 3's bridges from the map's bridge points (616AF0) with the rules'
+	// "bridge", before the ordinary map objects (CSE_RA3_BRIDGE_AFTER=1: after them, below); not when loading a save (the
 	// original's 6234A0 neither: the save has them)
 	if (!loadingSaveGame && RA3BridgeBuilderBehavior::buildsBridges() && !RA3BridgeBuilderBehavior::buildsAfterMapObjects())
 		RA3BridgeBuilderBehavior::buildAll(FALSE);
@@ -394,7 +394,7 @@ void RA3GameLogic::onStartObjectMade( Object *obj, Player *owner )
 		RA3ObjectExtension::setPurchasePrice(obj, (Real)obj->getTemplate()->calcCostToBuild(owner));
 }
 
-/// OpenCNC (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP: R48C-19 / R48C-20, claude_docs r48 result C, second part, 6-3) the original makes the map's
+/// CustomSageEngine (rules 4, E207 12-08, 9-6 LOADED_FROM_MAP: R48C-19 / R48C-20, claude_docs r48 result C, second part, 6-3) the original makes the map's
 /// objects (616390) and the start buildings (605240) with status 134 LOADED_FROM_MAP in their initial status mask (the construction 7C1C90
 /// copies it in, 7C21B6, E2), then runs each module's build interface vt+8 (727270): SpawnBehavior's 6E53B0 wakes a SpawnOnUnpack
 /// spawner of such an object at now + trunc(15 x InitialDelay) (E1). Ours: Red Alert 3's status set (RA3WeaponStatuses: not in the CRC,
@@ -407,7 +407,7 @@ void RA3GameLogic::onStartObjectMade( Object *obj, Player *owner )
 /// registers it whatever 134: RA3Construction blocksCells agrees), the powers' charge start (R50-12: 737EC0 at the waking with 134, 737EE0
 /// at the finish without it, one start each, 720300 the same: ours the constructor, a building put down at its finish, E248 12-13
 /// BUILT_POWER_CHARGE).
-/// GGC_RA3_LOADED_FROM_MAP_OLD=1 (and rules 2 / 3, Generals): none of it, as before
+/// CSE_RA3_LOADED_FROM_MAP_OLD=1 (and rules 2 / 3, Generals): none of it, as before
 enum NameRule { NAMES_BY_SWITCH, SLOT_NAMES, START_NAMES };
 static NameRule s_nameRule = NAMES_BY_SWITCH;		///< the loaded save's, else the switch's
 
@@ -417,7 +417,7 @@ Bool RA3GameLogic::namesByStart()
 		return TRUE;
 	if (s_nameRule != NAMES_BY_SWITCH)
 		return s_nameRule == START_NAMES;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOT_NAME_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SLOT_NAME_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -437,14 +437,14 @@ AsciiString RA3GameLogic::getSlotPlayerName( const GameInfo &game, Int slot ) co
 	return name;
 }
 
-/// (868610, E1; Uprising 0x876C70) GGC_RA3_SIDES_OLD=1, and the other games: every side of FactionCivilian stays (PlyrNeutral, SkirmishCivilian and
+/// (868610, E1; Uprising 0x876C70) CSE_RA3_SIDES_OLD=1, and the other games: every side of FactionCivilian stays (PlyrNeutral, SkirmishCivilian and
 /// SkirmishNeutral too, and the neutral one is made again after the players), no team does
 enum SideRule { BY_SWITCH, EVERY_SIDE, ORIGINAL_SIDES };
 static SideRule s_sideRule = BY_SWITCH;		///< the loaded save's, else the switch's
 
 static Bool sidesAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SIDES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SIDES_OLD");
 	if (!RA3Scripts::uprisingRules() && s_sideRule != BY_SWITCH)
 		return s_sideRule == ORIGINAL_SIDES;
 	return RA3Scripts::uprisingRules() || (Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1'));
@@ -475,19 +475,19 @@ static Bool staysOnTheMap( const AsciiString &side )
 	return side.isEmpty() || side == "PlyrCivilian" || side == "PlyrCreeps";
 }
 
-/// GGC_RA3_SIDE_TEAMS_OLD=1: a team stays by its owner's name, the first of two alike; no teamSkirmishHuman; a side that stays is a skirmish side
+/// CSE_RA3_SIDE_TEAMS_OLD=1: a team stays by its owner's name, the first of two alike; no teamSkirmishHuman; a side that stays is a skirmish side
 /// too; a team a player takes in another's place has that one's place in the list
 static Bool sideTeamsAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SIDE_TEAMS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SIDE_TEAMS_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
-/// (Uprising 876C70, 864D20, 852FF0, 858050, E1: the steps of 868610, 8562F0, 844A70 and 849AA0) as in Red Alert 3. GGC_RAU_SLOT_SIDES_OLD=1: a player
+/// (Uprising 876C70, 864D20, 852FF0, 858050, E1: the steps of 868610, 8562F0, 844A70 and 849AA0) as in Red Alert 3. CSE_RAU_SLOT_SIDES_OLD=1: a player
 /// has the teams and the scripts of the map's side of his name only
 static Bool uprisingSidesTheSame()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RAU_SLOT_SIDES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RAU_SLOT_SIDES_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -644,14 +644,14 @@ static void giveSkirmishSides()
 		scriptsOf.push_back(from);
 		ownScripts.push_back(own);
 	}
-	TheSidesList->validateSides();		// (OpenCNC: everybody has a "team<Player>")
+	TheSidesList->validateSides();		// (CustomSageEngine: everybody has a "team<Player>")
 	RA3Scripts::copySideScripts(scriptsOf, ownScripts);
 }
 
 /// (6229B0's end, 6227A0, E1) PlyrCreeps has no allies, and everybody who plays or looks on is his enemy, as he is theirs
 static void makeCreepsEnemies()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CREEPS_ENEMY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CREEPS_ENEMY_OLD");
 	SidesInfo *creeps = TheSidesList->findSideInfo("PlyrCreeps");
 	if (creeps == nullptr || TheGameInfo == nullptr || !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
 		return;
@@ -697,7 +697,7 @@ void RA3GameLogic::onSlotSidesMade()
 		giveSkirmishSides();
 		return;
 	}
-	// (GGC_RAU_SLOT_SIDES_OLD=1: Uprising 0x858050 alone) a player gets the teams and the scripts of the map's side that has his name; those of the
+	// (CSE_RAU_SLOT_SIDES_OLD=1: Uprising 0x858050 alone) a player gets the teams and the scripts of the map's side that has his name; those of the
 	// sides that stayed stay too
 	for (Int i = 0; i < TheSidesList->getNumSkirmishTeams(); ++i)
 	{
@@ -736,10 +736,10 @@ Bool RA3GameLogic::ownsSlotTeams() const
 }
 
 /// (616390, E1; Uprising 0x621F40) an object the map gives to a Player_N who does not play is not made, but for the KindOf NEVER_CULL_FOR_MP. A
-/// prop and an ambient sound are there whoever has them: neither way asks. GGC_RA3_MAP_PROP_OWNER_OLD=1: they are not
+/// prop and an ambient sound are there whoever has them: neither way asks. CSE_RA3_MAP_PROP_OWNER_OLD=1: they are not
 static Bool propsHaveNoOwner()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAP_PROP_OWNER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MAP_PROP_OWNER_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -771,7 +771,7 @@ void RA3GameLogic::onLoadedFromMap( Object *obj )
 {
 	if (obj == nullptr || !RA3Pathfinder::ra3Rules4Game())
 		return;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_LOADED_FROM_MAP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_LOADED_FROM_MAP_OLD");
 	if (old != nullptr && old[0] == '1')
 		return;
 	RA3WeaponStatuses::set(obj, "LOADED_FROM_MAP", TRUE);
@@ -779,10 +779,10 @@ void RA3GameLogic::onLoadedFromMap( Object *obj )
 }
 
 /** (83B430, E1; Uprising 84A090 the same) by the game's mode: SpellBookMP in a skirmish and on a network (4D4590), else SpellBookSP; none when that one is empty.
-	* GGC_RA3_SPELL_BOOK_MODE_OLD=1: by whether the map has scripts */
+	* CSE_RA3_SPELL_BOOK_MODE_OLD=1: by whether the map has scripts */
 static AsciiString spellBookOf( const RA3PlayerTemplate *type )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SPELL_BOOK_MODE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SPELL_BOOK_MODE_OLD");
 	if ((old != nullptr && old[0] == '1') || Sage::tiberiumGame())
 		return type->getSpellBookForMode( RA3Scripts::hasRA3Scripts() );
 	const Bool many = !TheGameLogic->isInSinglePlayerGame() && !TheGameLogic->isInShellGame();
@@ -811,7 +811,7 @@ void RA3GameLogic::reserveSpellBookIDs()
 			if (spellBookName.isNotEmpty() && TheThingFactory->findTemplate(spellBookName, FALSE))
 			{
 				m_spellBookID[i] = TheGameLogic->allocateObjectID();
-				// OpenCNC (rules 4, E131 12-01, SD-4 / R44A-3): the original makes the book here (83B430 -> 4D8420; t44s E3: its
+				// CustomSageEngine (rules 4, E131 12-01, SD-4 / R44A-3): the original makes the book here (83B430 -> 4D8420; t44s E3: its
 				// draw is the load's first): its draw here; ours, made later with the ID kept, draws none then
 				rollKeptID();
 			}
@@ -835,17 +835,17 @@ void RA3GameLogic::beginMapObjectPass( Int pass )
 }
 
 /// (4): an OPTIMIZED_SOUND the map gives a sound of its own (objectSoundAmbient, a string that is not empty) is an object
-/// OpenCNC (diagnosis, 2026-11-04): with the original's rule, which of the map's objects take the Generals branches again
+/// CustomSageEngine (diagnosis, 2026-11-04): with the original's rule, which of the map's objects take the Generals branches again
 /// (a tree, prop or fluff the old rule did not make an object of; an ambient sound an object again), to find which of
-/// the new objects changes a scenario. GGC_RA3_MAPOBJ_DIAG=<groups> (comma list: tree, prop, fluff, shrub, amb, all),
-/// GGC_RA3_MAPOBJ_DIAG_NEAR=x,y,r (only those within r of x, y) / _FAR=x,y,r (only those further), GGC_RA3_MAPOBJ_DIAG_NAME=<a
+/// the new objects changes a scenario. CSE_RA3_MAPOBJ_DIAG=<groups> (comma list: tree, prop, fluff, shrub, amb, all),
+/// CSE_RA3_MAPOBJ_DIAG_NEAR=x,y,r (only those within r of x, y) / _FAR=x,y,r (only those further), CSE_RA3_MAPOBJ_DIAG_NAME=<a
 /// part of the template's name>. Nothing set: none
 static Bool mapObjDiag(const char *group, const ThingTemplate *tt, const Coord3D *pos)
 {
-	static const char *s_groups = getenv("GGC_RA3_MAPOBJ_DIAG");
-	static const char *s_name = getenv("GGC_RA3_MAPOBJ_DIAG_NAME");
-	static const char *s_near = getenv("GGC_RA3_MAPOBJ_DIAG_NEAR");
-	static const char *s_far = getenv("GGC_RA3_MAPOBJ_DIAG_FAR");
+	static const char *s_groups = getenv("CSE_RA3_MAPOBJ_DIAG");
+	static const char *s_name = getenv("CSE_RA3_MAPOBJ_DIAG_NAME");
+	static const char *s_near = getenv("CSE_RA3_MAPOBJ_DIAG_NEAR");
+	static const char *s_far = getenv("CSE_RA3_MAPOBJ_DIAG_FAR");
 	if (s_groups == nullptr && s_name == nullptr)
 		return FALSE;
 	if (s_groups != nullptr && strstr(s_groups, group) == nullptr && strstr(s_groups, "all") == nullptr)
@@ -865,7 +865,7 @@ static Bool mapObjDiag(const char *group, const ThingTemplate *tt, const Coord3D
 static Bool soundOfItsOwn(MapObject *pMapObj)
 {
 	Dict *d = pMapObj->getProperties();
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAP_SOUND_NAME_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MAP_SOUND_NAME_OLD");
 	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 		return d != nullptr && d->getType(TheKey_objectName) == Dict::DICT_ASCIISTRING && d->getAsciiString(TheKey_objectName).isNotEmpty();
 	if (d == nullptr || d->getType(TheKey_objectSoundAmbient) != Dict::DICT_ASCIISTRING)
@@ -876,7 +876,7 @@ static Bool soundOfItsOwn(MapObject *pMapObj)
 /// (616390, CB0898: objectDisabledGameplayTypes, bit 0)
 static Bool isNotInMultiplayer(MapObject *pMapObj)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAP_NOT_IN_MP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MAP_NOT_IN_MP_OLD");
 	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1') || !TheGameEngine->isMultiplayerSession())
 		return FALSE;
 	static const NameKeyType key = NAMEKEY("objectDisabledGameplayTypes");
@@ -915,7 +915,7 @@ static Bool leansWithGround( const MapObject &mapObject, const Coord3D &at, Matr
 
 static Bool addsLeaningProp( const MapObject &mapObject, const ThingTemplate *tt )
 {
-	const char *off = GGC_LOGIC_ENV("GGC_RA3_PROP_LEAN_OLD");
+	const char *off = CSE_LOGIC_ENV("CSE_RA3_PROP_LEAN_OLD");
 	const Bool old = off != nullptr && off[0] == '1';
 	if (!Sage::isRedAlert3Family())
 		return FALSE;
@@ -936,7 +936,7 @@ static Bool addsLeaningProp( const MapObject &mapObject, const ThingTemplate *tt
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (Red Alert 3, 2026-11-04): the original's rule (mapStartRule, (2) and (4)):
+// CustomSageEngine (Red Alert 3, 2026-11-04): the original's rule (mapStartRule, (2) and (4)):
 // an object unless its KindOf has OPTIMIZED_PROP (a prop) or OPTIMIZED_SOUND (a drawable without an object,
 // unless the map gives it a sound of its own); the branches below (trees, props, fluff, no trees) are not asked
 GameLogicExtension::MapObjectUse RA3GameLogic::useMapObject( MapObject *mapObject, const ThingTemplate *tt, Int pass, Bool useTrees, Bool forceFluffToProp )
@@ -963,7 +963,7 @@ GameLogicExtension::MapObjectUse RA3GameLogic::useMapObject( MapObject *mapObjec
 	const Bool isObject = !RA3GameObjectTemplate::of(tt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_OPTIMIZED_PROP);
 	if (isObject && propsHaveNoOwner() && ownerIsMissing(mapObject, tt))
 		return MAP_OBJECT_SKIPPED;
-	// (diagnosis: GGC_RA3_MAPOBJ_DIAG*, above soundOfItsOwn) the Generals branches for this one
+	// (diagnosis: CSE_RA3_MAPOBJ_DIAG*, above soundOfItsOwn) the Generals branches for this one
 	if (isObject)
 	{
 		const Bool fluff = tt->isKindOf(KINDOF_CLEARED_BY_BUILD) && tt->getFenceWidth() == 0.0f;
@@ -983,10 +983,10 @@ GameLogicExtension::MapObjectUse RA3GameLogic::useMapObject( MapObject *mapObjec
 
 /** (Uprising 621BF0: 870510, 86EA80, E1; Red Alert 3's 616390 has no such step) an object the map puts into one of its water areas stands on that
 	* water, the highest there above the ground, whatever height the map gives it; not an OPTIMIZED_PROP, a SIMPLE_OBJECT_PROP nor an INERT one.
-	* GGC_RAU_MAP_OBJECT_WATER_OLD=1: where the map says */
+	* CSE_RAU_MAP_OBJECT_WATER_OLD=1: where the map says */
 static void putOnWater( Object *object )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RAU_MAP_OBJECT_WATER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RAU_MAP_OBJECT_WATER_OLD");
 	if (!Sage::isUprisingData() || (old != nullptr && old[0] == '1'))
 		return;
 	const ThingTemplate *tt = object->getTemplate();
@@ -1017,7 +1017,7 @@ static void putOnWater( Object *object )
 /// (616390, 85DFC0, E1) alignToTerrain: it leans with the ground
 void RA3GameLogic::onMapObjectPlaced( Object *object, const MapObject *mapObject )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAP_LEAN_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MAP_LEAN_OLD");
 	Matrix3D leaning;
 	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && leansWithGround(*mapObject, *object->getPosition(), leaning))
 		object->setTransformMatrix(&leaning);
@@ -1038,10 +1038,10 @@ void RA3GameLogic::onMapObjectsMade()
 {
 	// (2026-11-04) Red Alert 3's rule set: the map's start, (1)-(4) (above placeNetworkBuildingsForPlayer)
 	m_idMapObjects = (UnsignedInt)TheGameLogic->getObjectIDCounter();
-	if (OpenCNCRules::ruleSetOf(nullptr) == OpenCNCRules::RULESET_RA3)
+	if (CustomSageRules::ruleSetOf(nullptr) == CustomSageRules::RULESET_RA3)
 		fprintf(stderr, "[ra3ids] %s: bridges %u-%u, wall objects %u-%u, spell books %u-%u, map objects %u-%u (%u); %d props "
 				"(%d of them OPTIMIZED_PROP the old branches made objects of), %d ambient sounds without an object, %d with "
-				"a sound of their own as objects\n", mapStartRule() ? "the original's rule" : "GGC_RA3_MAPOBJ_OLD", m_idStart,
+				"a sound of their own as objects\n", mapStartRule() ? "the original's rule" : "CSE_RA3_MAPOBJ_OLD", m_idStart,
 				m_idBridges - 1u, m_idBridges, m_idWalls - 1u, m_idWalls, m_idBooks - 1u, m_idBooks,
 				m_idMapObjects - 1u, m_idMapObjects - m_idBooks, m_props, m_propsWereObjects, m_sounds,
 				m_soundObjects);
@@ -1050,7 +1050,7 @@ void RA3GameLogic::onMapObjectsMade()
 		RA3GlobalSettings1C::spawnRandomCrateSpawner();
 }
 
-/// OpenCNC (Red Alert 3, bridges, commit 2): GGC_RA3_BRIDGE_AFTER=1: Red Alert 3's bridges after the ordinary map objects
+/// CustomSageEngine (Red Alert 3, bridges, commit 2): CSE_RA3_BRIDGE_AFTER=1: Red Alert 3's bridges after the ordinary map objects
 void RA3GameLogic::afterMapObjects( Bool loadingSaveGame )
 {
 	if (!loadingSaveGame && RA3BridgeBuilderBehavior::buildsBridges() && RA3BridgeBuilderBehavior::buildsAfterMapObjects())
@@ -1058,10 +1058,10 @@ void RA3GameLogic::afterMapObjects( Bool loadingSaveGame )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_START_YARD_OLD=1, and the other games: where the waypoint is, and without a name
+/// CSE_RA3_START_YARD_OLD=1, and the other games: where the waypoint is, and without a name
 static Bool startYardAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_START_YARD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_START_YARD_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -1122,10 +1122,10 @@ Bool RA3GameLogic::placeStart( Int slotNum, Int startPos, Player *player, const 
 	* Civilian 6, Random 7, Soviet 8, and so its replays number them (E3: 2, 3, 4 and 8 in tools/ra3/ref). So Japan, Allies, Soviet. Uprising the
 	* same (626C20, 861AF0, 8484F0). count: how many the caller has, by their starting building; the same three. Not here: a map may name the
 	* factions of each start position (52C3E0), none does. The place in the caller's list; -1: it is another list.
-	* GGC_RA3_FACTION_ORDER_OLD=1: by their names, Allies, Japan, Soviet (Uprising: as our store has them) */
+	* CSE_RA3_FACTION_ORDER_OLD=1: by their names, Allies, Japan, Soviet (Uprising: as our store has them) */
 static Int placeInOurList( Int drawn, Int count )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RANDOM_SIDES_OLD"), *byName = GGC_LOGIC_ENV("GGC_RA3_FACTION_ORDER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RANDOM_SIDES_OLD"), *byName = CSE_LOGIC_ENV("CSE_RA3_FACTION_ORDER_OLD");
 	const Bool byId = !(byName != nullptr && byName[0] == '1');
 	if (!Sage::isRedAlert3Family() || (!byId && Sage::currentGame() != Sage::Game::RedAlert3) || (old != nullptr && old[0] == '1'))
 		return -1;
@@ -1146,7 +1146,7 @@ static Int placeInOurList( Int drawn, Int count )
 }
 
 /// (61BA1B) the word % 1001 % the list's length. With both games' factions at once (ours, not the original's) the draw is mixed with the seed
-/// and the slot, each faction as likely as the others. GGC_RA3_RANDOM_SIDES_OLD=1: by our store's order
+/// and the slot, each faction as likely as the others. CSE_RA3_RANDOM_SIDES_OLD=1: by our store's order
 Int RA3GameLogic::randomFactionIndex( Int slot, Int count ) const
 {
 	if (!Sage::isDualRauMode() || count <= 0)
@@ -1172,10 +1172,10 @@ Int RA3GameLogic::randomFactionIndex( Int slot, Int count ) const
 
 //-------------------------------------------------------------------------------------------------
 /// SPELL_BOOK_PLACE (83B430, E1; Uprising 84A090 the same): it is only made, so it is at the map's origin, and what its powers hurt is hurt from there (an armor's sides).
-/// GGC_RA3_SPELL_BOOK_PLACE_OLD=1: where its player starts, or at 10, 10
+/// CSE_RA3_SPELL_BOOK_PLACE_OLD=1: where its player starts, or at 10, 10
 static Coord3D spellBookPlace( const Coord3D &before )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SPELL_BOOK_PLACE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SPELL_BOOK_PLACE_OLD");
 	if (!Sage::isRedAlert3Family() || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return before;
 	Coord3D origin;
@@ -1186,7 +1186,7 @@ static Coord3D spellBookPlace( const Coord3D &before )
 //-------------------------------------------------------------------------------------------------
 void RA3GameLogic::placeSpellBook( Int slotNum, Player *player, const PlayerTemplate *pt, Coord3D &pos )
 {
-	// OpenCNC (Red Alert 3, R6.7): the object that holds the player's powers (the secret protocols'), at the start
+	// CustomSageEngine (Red Alert 3, R6.7): the object that holds the player's powers (the secret protocols'), at the start
 	// position, out of reach (it cannot be selected; it cannot die: ImmortalBody)
 	const RA3PlayerTemplate *ra3Pt = (player && RA3Player::techManagerOf(player))
 		? RA3Player::techManagerOf(player)->getPlayerTemplate()
@@ -1202,7 +1202,7 @@ void RA3GameLogic::placeSpellBook( Int slotNum, Player *player, const PlayerTemp
 		const ObjectID next = TheGameLogic->getObjectIDCounter();
 		if (kept != INVALID_ID)
 			TheGameLogic->setObjectIDCounter(kept);
-		// OpenCNC (rules 4, E131 12-01, SD-4): its draw came with the kept ID (reserveSpellBookIDs): none now
+		// CustomSageEngine (rules 4, E131 12-01, SD-4): its draw came with the kept ID (reserveSpellBookIDs): none now
 		skipNextRoll(kept != INVALID_ID);
 		Coord3D at = spellBookPlace(pos);
 		Object *book = placeObjectAtPosition(slotNum, spellBookName, at, player, pt);
@@ -1225,17 +1225,17 @@ void RA3GameLogic::placeSpellBook( Int slotNum, Player *player, const PlayerTemp
 //-------------------------------------------------------------------------------------------------
 void RA3GameLogic::settleStartYard( Int slotNum, Object *building )
 {
-	if (OpenCNCRules::ruleSetOf(nullptr) == OpenCNCRules::RULESET_RA3)	// (2026-11-04) the map's start, (6)
+	if (CustomSageRules::ruleSetOf(nullptr) == CustomSageRules::RULESET_RA3)	// (2026-11-04) the map's start, (6)
 		fprintf(stderr, "[ra3ids] slot %d: construction yard %u (%s)\n", (int)slotNum, (unsigned)building->getID(),
 				building->getTemplate()->getName().str());
-	// OpenCNC (rules 4, E169 12-06, pwr47 / PT6-2: claude_docs/pkg_pwr_1206.md; r47_result_D 1: 605240 / 727270 / 7191D0 / 6FB280, E2)
+	// CustomSageEngine (rules 4, E169 12-06, pwr47 / PT6-2: claude_docs/pkg_pwr_1206.md; r47_result_D 1: 605240 / 727270 / 7191D0 / 6FB280, E2)
 	// the original counts the start yard's power once (its +0x471 bit 0x20 keeps it from twice; the three factions' yards alike: 50;
 	// the user's reading of the original, 12-06: the Allies' start 50, 150 with a power plant, E3): the count of its team join
 	// (becomingTeamMember: not under construction) taken back, the completion's below kept; packed up, nothing of it is left.
-	// GGC_RA3_START_YARD_POWER_OLD=1: counted twice, as before
+	// CSE_RA3_START_YARD_POWER_OLD=1: counted twice, as before
 	if (RA3Pathfinder::ra3Rules4Game())
 	{
-		const char *yardPowerOld = GGC_LOGIC_ENV("GGC_RA3_START_YARD_POWER_OLD");
+		const char *yardPowerOld = CSE_LOGIC_ENV("CSE_RA3_START_YARD_POWER_OLD");
 		if (!(yardPowerOld != nullptr && yardPowerOld[0] == '1'))
 			building->friend_adjustPowerForPlayer(FALSE);
 	}
@@ -1246,7 +1246,7 @@ void RA3GameLogic::placeWithoutGameInfo()
 {
 	if (!ThePlayerList)
 		return;
-	// OpenCNC (T1): in single-player/tutorial games (where TheGameInfo is null), create each faction player's
+	// CustomSageEngine (T1): in single-player/tutorial games (where TheGameInfo is null), create each faction player's
 	// PlayerSpellBook so Top Secret Protocols and scripted special powers work as in original Red Alert 3 (83BF50).
 	Coord3D bookPos;
 	bookPos.x = 10.0f;
@@ -1280,7 +1280,7 @@ void RA3GameLogic::placeWithoutGameInfo()
 
 //-------------------------------------------------------------------------------------------------
 /// (623DB0..623E20, E1) the original looks at UseShroud for the players of a match only; without one it reveals nothing, for what nobody has looked at is
-/// in the fog in any case (RA3PartitionManager). GGC_RA3_SHROUD_UNSEEN_OLD=1, and the other games: everybody has looked everywhere once
+/// in the fog in any case (RA3PartitionManager). CSE_RA3_SHROUD_UNSEEN_OLD=1, and the other games: everybody has looked everywhere once
 void RA3GameLogic::revealWithoutGameInfo( const Player *observer )
 {
 	if (RA3PartitionManager::hasNeverSeenStatus() || !TheMultiplayerSettings || TheMultiplayerSettings->isShroudInMultiplayer())
@@ -1296,20 +1296,20 @@ void RA3GameLogic::revealWithoutGameInfo( const Player *observer )
 //-------------------------------------------------------------------------------------------------
 Bool RA3GameLogic::capsRoundGround() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_FLATTEN_ROUND_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_FLATTEN_ROUND_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3GameLogic::waypointsHaveHeights() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_WAYPOINT_HEIGHT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_WAYPOINT_HEIGHT_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
 Bool RA3GameLogic::hasOneWaterLevel() const
 {
-	return RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_WATERLEVEL_ONE_OLD") );
+	return RA3Pathfinder::ra3Search23( CSE_LOGIC_ENV("CSE_RA3_WATERLEVEL_ONE_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1318,8 +1318,8 @@ void RA3GameLogic::onStartPlaced()
 	RA3GlobalSettings1C::applyMatchSettings();
 }
 
-// OpenCNC (diagnosis, round 25 C (a); prints only): GGC_RA3_UPDATE_ORDER_LOG=<first frame>,<last frame> with
-// GGC_RA3_UPDATE_ORDER_IDS=<id>,<id>... (or <first>-<last>): each update of those objects run in those frames, in its order ("[uorder]")
+// CustomSageEngine (diagnosis, round 25 C (a); prints only): CSE_RA3_UPDATE_ORDER_LOG=<first frame>,<last frame> with
+// CSE_RA3_UPDATE_ORDER_IDS=<id>,<id>... (or <first>-<last>): each update of those objects run in those frames, in its order ("[uorder]")
 static Bool orderLogged( const Object *obj, UnsignedInt frame )
 {
 	static Int s_f0 = -1, s_f1 = -1;
@@ -1328,10 +1328,10 @@ static Bool orderLogged( const Object *obj, UnsignedInt frame )
 	if (s_n < 0)
 	{
 		s_n = 0;
-		const char *f = getenv("GGC_RA3_UPDATE_ORDER_LOG");
+		const char *f = getenv("CSE_RA3_UPDATE_ORDER_LOG");
 		if (f != nullptr)
 			sscanf(f, "%d,%d", &s_f0, &s_f1);
-		const char *ids = getenv("GGC_RA3_UPDATE_ORDER_IDS");
+		const char *ids = getenv("CSE_RA3_UPDATE_ORDER_IDS");
 		for (const char *p = ids; p != nullptr && *p != 0 && s_n < 8; )
 		{
 			s_ids[s_n++] = (UnsignedInt)atoi(p);
@@ -1342,7 +1342,7 @@ static Bool orderLogged( const Object *obj, UnsignedInt frame )
 	}
 	if (s_f0 < 0 || (Int)frame < s_f0 || (Int)frame > s_f1 || obj == nullptr)
 		return false;
-	const char *ids = getenv("GGC_RA3_UPDATE_ORDER_IDS");
+	const char *ids = getenv("CSE_RA3_UPDATE_ORDER_IDS");
 	if (ids != nullptr && strchr(ids, '-') != nullptr)	// a range <first id>-<last id>
 		return (UnsignedInt)obj->getID() >= s_ids[0] && (UnsignedInt)obj->getID() <= (UnsignedInt)atoi(strchr(ids, '-') + 1);
 	for (Int k = 0; k < s_n; ++k)
@@ -1351,7 +1351,7 @@ static Bool orderLogged( const Object *obj, UnsignedInt frame )
 	return false;
 }
 
-/// OpenCNC (rules 4, IDA round 25 C (a), E1): Red Alert 3's update order. Its updates are kept in four phase arrays (the
+/// CustomSageEngine (rules 4, IDA round 25 C (a), E1): Red Alert 3's update order. Its updates are kept in four phase arrays (the
 /// AI 0, the horde contain 1, the rest 2; 3 empty) and a forever list, appended in the order they come (registration in
 /// the object's module order: 4EE040; a forever one woken: to the end of its phase's array: 4EDEC0); never reordered, an
 /// update's place is where it was put (the heap's place followed its wake frame and the heap's shape). A frame runs the
@@ -1433,7 +1433,7 @@ void RA3GameLogic::clearUpdates()
 	RA3InvisibilityManager::reset();
 }
 
-/// (4F8780-4F87AF, E2) each type its object is disabled by is one the module works through. GGC_RA3_DISABLED_MASK_OLD=1: one of them is enough
+/// (4F8780-4F87AF, E2) each type its object is disabled by is one the module works through. CSE_RA3_DISABLED_MASK_OLD=1: one of them is enough
 static Bool worksThrough( UpdateModulePtr u, const Object *obj )
 {
 	// (Object+620 bit 8, TEMPORARILY_BUSY: ours is a time of its AI's)
@@ -1444,7 +1444,7 @@ static Bool worksThrough( UpdateModulePtr u, const Object *obj )
 	if (!disabled.any())
 		return TRUE;
 #if RETAIL_COMPATIBLE_CRC
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DISABLED_MASK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_DISABLED_MASK_OLD");
 	if (old != nullptr && old[0] == '1')
 		return disabled.anyIntersectionWith(u->getDisabledTypesToProcess());
 #endif
@@ -1475,10 +1475,10 @@ UpdateSleepTime RA3GameLogic::runUpdate( UpdateModulePtr u, UnsignedInt now, Int
 }
 
 /// (7A3AD0, E1: the first function of SquishCollide's update table C30EE8, its phase 880710 = 2, E2; Uprising 7E9A30, C41CE0, AEC1A0) a kept crush
-/// kills in phase 2, where the victim's module is; ours for one without physics at the phase's beginning. GGC_RA3_KEPT_CRUSH_PHASE_OLD=1: before the objects' frame start
+/// kills in phase 2, where the victim's module is; ours for one without physics at the phase's beginning. CSE_RA3_KEPT_CRUSH_PHASE_OLD=1: before the objects' frame start
 static Bool crushesInPhase2()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_KEPT_CRUSH_PHASE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_KEPT_CRUSH_PHASE_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -1525,12 +1525,12 @@ void RA3GameLogic::runUpdates( UnsignedInt now, UpdateModulePtr &current )
 }
 
 // ------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md; r48_result_A 1, E1 + E2; R48T-1..4, E3) the round after
+/// CustomSageEngine (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md; r48_result_A 1, E1 + E2; R48T-1..4, E3) the round after
 /// phase 2: each object whose AI update (phase 0) noted firing runs it once (AIUpdateInterface::ra3RunFireRound), by id. Only
 /// what is left: an object's weapon set runs its own at its place in phase 2 (RA3WeaponSetUpdate, runFireRoundOf; 7AD200, E1 + E2), and
-/// Red Alert 3's weapons are all in such a module's data. GGC_RA3_WEAPONSET_UPDATE_OLD=1: every one here. The modules of the projectiles it
+/// Red Alert 3's weapons are all in such a module's data. CSE_RA3_WEAPONSET_UPDATE_OLD=1: every one here. The modules of the projectiles it
 /// makes are appended after phase 2 has run: they first run next frame (7BB870's wake + 1). Nothing noted with
-/// GGC_RA3_FIRE_ROUND_OLD=1: empty
+/// CSE_RA3_FIRE_ROUND_OLD=1: empty
 void RA3GameLogic::fireRound()
 {
 	if (m_fireQueue.empty())
@@ -1556,7 +1556,7 @@ Bool RA3GameLogic::firesThisRound( const Object *obj ) const
 
 Bool RA3GameLogic::weaponSetsRun() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_WEAPONSET_UPDATE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_WEAPONSET_UPDATE_OLD");
 	return m_updateOrder && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -1583,20 +1583,20 @@ void RA3GameLogic::runFireRoundOf( Object *obj, Bool slotBySlot )
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (rules 4, round 25 C (a); round 26 C 26.5.1 (2), E1: 4EE040, gl26.c 864-930, its one caller the Object
+// CustomSageEngine (rules 4, round 25 C (a); round 26 C 26.5.1 (2), E1: 4EE040, gl26.c 864-930, its one caller the Object
 // constructor 7C1C90): appended to its phase's array (909-913), in the object's module order (885-888); a wake frame
 // of forever: to the forever list (900-906) (the original asserts nothing on a wake frame before now)
 void RA3GameLogic::registerUpdate( UpdateModulePtr u )
 {
 	const Object *obj = u->friend_getObject();
-	if (orderLogged(obj, TheGameLogic->getFrame()))	// (OpenCNC diagnosis, round 25 C (a))
+	if (orderLogged(obj, TheGameLogic->getFrame()))	// (CustomSageEngine diagnosis, round 25 C (a))
 		fprintf(stderr, "[uorder] f%u register %u %s %s wake %u\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
 			obj->getTemplate()->getName().str(), u->getModuleNameKey() != NAMEKEY_INVALID ? TheNameKeyGenerator->keyToName(u->getModuleNameKey()).str() : "?",
 			(unsigned)u->friend_getNextCallFrame());
 	appendUpdate(u, u->friend_getNextCallFrame() >= UPDATE_SLEEP_FOREVER ? -1 : u->getUpdatePhaseSlot());
 }
 
-// OpenCNC (rules 4, IDA round 25 C (a), E1: 4EDEC0): no reordering: one on the forever list woken goes to the end of
+// CustomSageEngine (rules 4, IDA round 25 C (a), E1: 4EDEC0): no reordering: one on the forever list woken goes to the end of
 // its phase's array; one in an array (even one that has just returned forever this phase) only gets its frame
 void RA3GameLogic::wakeUpdate( UpdateModulePtr u, UnsignedInt when, Bool registered )
 {
@@ -1614,7 +1614,7 @@ void RA3GameLogic::removeUpdatesOf( Object *obj )
 	const Int MAX_SUO = 256;
 	UpdateModulePtr updates[MAX_SUO];
 	Int numSUO = 0;
-	// OpenCNC (rules 4, round 25 C (a); round 26 C 26.5.1 (4), E1: 4E2F60, gl26.c 3166-3204): out of its array (a phase's or the forever
+	// CustomSageEngine (rules 4, round 25 C (a); round 26 C 26.5.1 (4), E1: 4E2F60, gl26.c 3166-3204): out of its array (a phase's or the forever
 	// list), each swapped with the last, in the order of the object's module table, each at its place then (not the
 	// heap's higher places first)
 	for (BehaviorModule** b = obj->getBehaviorModules(); *b && numSUO < MAX_SUO; ++b)
@@ -1664,8 +1664,8 @@ void RA3GameLogic::runScriptFrame()
 //-------------------------------------------------------------------------------------------------
 void RA3GameLogic::runFirstPaths()
 {
-	// OpenCNC (rules 4, the four-switch package A; r31 trace T6 E3, 6B4C00 static) the pathfinding queue's first batch: after
-	// the commands, before the objects' updates (the second in AI::update, after them). GGC_RA3_PF_TWICE_OLD=1: none here
+	// CustomSageEngine (rules 4, the four-switch package A; r31 trace T6 E3, 6B4C00 static) the pathfinding queue's first batch: after
+	// the commands, before the objects' updates (the second in AI::update, after them). CSE_RA3_PF_TWICE_OLD=1: none here
 	if (TheAI != nullptr && TheAI->pathfinder() != nullptr && RA3Pathfinder::ra3PfTwiceOn())
 	{
 		PerfStats::Scope perf(PerfStats::PATHFIND);
@@ -1676,13 +1676,13 @@ void RA3GameLogic::runFirstPaths()
 //-------------------------------------------------------------------------------------------------
 void RA3GameLogic::runDamageOverTime()
 {
-	// OpenCNC (rules 4, E138 12-01, NBM-3 / NUG-1 / NBM-2; claude_docs/dmgpkg1_1201.md) Red Alert 3's suppression (the entries' frames:
+	// CustomSageEngine (rules 4, E138 12-01, NBM-3 / NUG-1 / NBM-2; claude_docs/dmgpkg1_1201.md) Red Alert 3's suppression (the entries' frames:
 	// segment 1's 4D99C0; the SuppressionUpdates' looks due here too) and the vehicle-style crushes kept for victims without
-	// physics; nothing unless rules 4 (GGC_RA3_SUPPRESSION_OLD / GGC_RA3_CRUSH_KILLFLAG_OLD)
+	// physics; nothing unless rules 4 (CSE_RA3_SUPPRESSION_OLD / CSE_RA3_CRUSH_KILLFLAG_OLD)
 	RA3Suppression::update();
 
 	// the damage over time (4F81F0's segment 1: after the suppression's manager, before the modules' updates, E1; the original's is
-	// before the commands: so is this, GGC_RA3_FRAME_SEG1_OLD=1: after them)
+	// before the commands: so is this, CSE_RA3_FRAME_SEG1_OLD=1: after them)
 	if (TheRA3DOTManager)
 		TheRA3DOTManager->update();
 	RA3InvisibilityManager::update();
@@ -1699,11 +1699,11 @@ void RA3GameLogic::runKeptCrushes()
 static Bool placedAsOriginal( const char *old );
 
 /** (78E360, E1) the things kept for an object that are due reach it in the order they were made: the weapons' records, the hits it leeches for what
-	* it is attached to, a kill from its AI's update. GGC_RA3_ONE_QUEUE_OLD=1: the leeched hits not here but in its statuses' update */
+	* it is attached to, a kill from its AI's update. CSE_RA3_ONE_QUEUE_OLD=1: the leeched hits not here but in its statuses' update */
 static void deliverKept( Object *obj, UnsignedInt now )
 {
 	std::vector<UnsignedInt> others;		// which of them are not records
-	if (RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ONE_QUEUE_OLD") ))
+	if (RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_ONE_QUEUE_OLD") ))
 		RA3WeaponStatuses::ra3DueLeeched( obj, now, others );
 	const UnsignedInt kill = RA3ObjectExtension::dueKill( obj, now );
 	if (kill != 0)
@@ -1757,12 +1757,12 @@ void RA3GameLogic::startEachObject( UnsignedInt now )
 //-------------------------------------------------------------------------------------------------
 void RA3GameLogic::startObjectsFrame( UnsignedInt now )
 {
-	if (placedAsOriginal( GGC_LOGIC_ENV("GGC_RA3_OBJECT_FRAME_OLD") ))
+	if (placedAsOriginal( CSE_LOGIC_ENV("CSE_RA3_OBJECT_FRAME_OLD") ))
 	{
 		startEachObject( now );
 		return;
 	}
-	// OpenCNC (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11, dxp52, E2: 4F81F0 calls Object_onFrame
+	// CustomSageEngine (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11, dxp52, E2: 4F81F0 calls Object_onFrame
 	// 78E560 for each object at segment 1's end (4F89D3-4F89F1), whose first step is 745E10: each of the 12 disabled types with the
 	// frame >= its end frame off (745A50), 7191D0(1) when none is left; t52a 47958 -> 48108, E3) the disabled types whose frame has come
 	// go off here. This frame's order: the scripts, the terrain, the CRC, the commands, the AI players' orders, the first pathfinding
@@ -1770,10 +1770,10 @@ void RA3GameLogic::startObjectsFrame( UnsignedInt now )
 	// pass, then the delayed records' hand-over and the shields' frame start, then every module's update (the AI's too: a unit disabled
 	// till frame F acts in F, its kept command given by F's AI update), the AI players, the destroy list, and the frame's end pass. The
 	// steps of 78E560 (745E10, the two timers judged with >, the records, the pose) run here step by step, not object by object
-	// (every object's expiry, then every record): this is GGC_RA3_OBJECT_FRAME_OLD=1's way, startEachObject has the original's. The pass at the frame's end stays for the knock-down's frames (ours by the
+	// (every object's expiry, then every record): this is CSE_RA3_OBJECT_FRAME_OLD=1's way, startEachObject has the original's. The pass at the frame's end stays for the knock-down's frames (ours by the
 	// recordings: not moved, R52B-11) and meets no type due but those this pass left to it. Red Alert 3's type 8 TEMPORARILY_BUSY is ours
 	// AIUpdateInterface::ra3StartFreeze, which ends in its frame's AI update already (>=); status 77's busy time (>) is not this.
-	// GGC_RA3_DISABLE_EXPIRY_OLD=1 (and rules 2 / 3): only the frame's end, a frame late, as before
+	// CSE_RA3_DISABLE_EXPIRY_OLD=1 (and rules 2 / 3): only the frame's end, a frame late, as before
 	if (RA3ObjectExtension::disableExpiryOn())
 		for (Object *ra3Obj = TheGameLogic->getFirstObject(); ra3Obj; ra3Obj = ra3Obj->getNextObject())
 			if (ra3Obj->isDisabled())
@@ -1785,12 +1785,12 @@ void RA3GameLogic::startObjectsFrame( UnsignedInt now )
 		RA3ObjectExtension::deliverKeptHits(ra3Obj, now);
 	}
 
-	// OpenCNC (rules 4, E178 12-06, SYS-2 / BOMB-9: Object_onFrame 78E560 at segment 1's end, TheShieldSphereManager 773080 in segment 2,
+	// CustomSageEngine (rules 4, E178 12-06, SYS-2 / BOMB-9: Object_onFrame 78E560 at segment 1's end, TheShieldSphereManager 773080 in segment 2,
 	// before the modules' updates, E1 + E2; claude_docs/pkg_shield_1206.md) every object's pose saved, then the shields' sweep of the
-	// projectiles; nothing unless rules 4 and GGC_RA3_SHIELD_SWEEP_OLD or GGC_RA3_MAGNET_PULL_OLD not 1
-	// OpenCNC (rules 4, E222 12-12, 10'-b DELAY_RECORD_PHASE: R49-14, 78E560 Object_onFrame at segment 1's end hands each object's due
+	// projectiles; nothing unless rules 4 and CSE_RA3_SHIELD_SWEEP_OLD or CSE_RA3_MAGNET_PULL_OLD not 1
+	// CustomSageEngine (rules 4, E222 12-12, 10'-b DELAY_RECORD_PHASE: R49-14, 78E560 Object_onFrame at segment 1's end hands each object's due
 	// records to its body, E1 + E2; t50e LD: F+T+1, E3) the delayed records whole (WeaponStore::ra3DeliverRecords; none unless rules 4 and
-	// GGC_RA3_DELAY_RECORD_OLD / GGC_RA3_DELAY_RECORD_PHASE_OLD not 1). In the records' order, not the objects' (startEachObject's); here, before the
+	// CSE_RA3_DELAY_RECORD_OLD / CSE_RA3_DELAY_RECORD_PHASE_OLD not 1). In the records' order, not the objects' (startEachObject's); here, before the
 	// objects' frame start
 	// (E260 12-14, the 51st round's: R51-42 = R51D-7, 4F81F0 hands each object's records over at segment 1's end (78E560 per object,
 	// 4F89D3-4F89F1), its last step, before the modules' updates, E2: the place, E222-DR-PHASE. (Segment 1 in order: the suppression 4F85BB,
@@ -1820,7 +1820,7 @@ void RA3GameLogic::runSleepyUpdates( GameLogic &logic, UnsignedInt now )
 		if (u->getDisabledTypesToProcess().testForAll(dis))
 #endif
 		{
-			if (orderLogged(obj, now))	// (OpenCNC diagnosis, round 25 C (a))
+			if (orderLogged(obj, now))	// (CustomSageEngine diagnosis, round 25 C (a))
 				fprintf(stderr, "[uorder] f%u heap phase %d: %u %s %s at %.1f %.1f %.1f\n", now, (int)u->friend_getNextCallPhase(),
 					(unsigned)obj->getID(), obj->getTemplate()->getName().str(),
 					u->getModuleNameKey() != NAMEKEY_INVALID ? TheNameKeyGenerator->keyToName(u->getModuleNameKey()).str() : "?",
@@ -1850,7 +1850,7 @@ static Bool placedAsOriginal( const char *old )
 /** (4F8245-4F8373, E2) time stands still for a camera's movement (CAMERA_MOD_FREEZE_TIME, till the movement is over: 5EACB0, 5B9840) or for the debug
 	* window's pause (5571F0: ours is asked after the scripts, whose update alone lets the window answer anew), and no message 1 (5AF510's, the game's end: MSG_CLEAR_GAME_DATA) waits: that one lets the debug window go on and the
 	* frame runs. Not a script's FREEZE_TIME: that (5A6E5F, +182E8) stops only what is seen, 4F81F0 does not read it (freezeClient).
-	* (OpenCNC: not in a network game, as GameEngine::isTimeFrozen; 4F81F0 does not ask) */
+	* (CustomSageEngine: not in a network game, as GameEngine::isTimeFrozen; 4F81F0 does not ask) */
 static Bool standsStill()
 {
 	if (TheNetwork != nullptr || TheTacticalView == nullptr || !TheTacticalView->isTimeFrozen() || TheTacticalView->isCameraMovementFinished())
@@ -1867,19 +1867,19 @@ Bool RA3GameLogic::runFrame( GameLogic &logic )
 {
 	const UnsignedInt now = logic.beginFrame();
 	// segment 1: the suppression and the damage over time come before the commands
-	const Bool damageFirst = placedAsOriginal( GGC_LOGIC_ENV("GGC_RA3_FRAME_SEG1_OLD") );
+	const Bool damageFirst = placedAsOriginal( CSE_LOGIC_ENV("CSE_RA3_FRAME_SEG1_OLD") );
 	// segment 3 opens with the first batch of paths: after the objects' frame start (1) and the shields (2)
-	const Bool pathsLast = placedAsOriginal( GGC_LOGIC_ENV("GGC_RA3_FRAME_PATHS_OLD") );
+	const Bool pathsLast = placedAsOriginal( CSE_LOGIC_ENV("CSE_RA3_FRAME_PATHS_OLD") );
 	// segment 2: the queries' trees and the contacts, then the shields; at the frame's end only the shroud is left
-	const Bool contactsFirst = placedAsOriginal( GGC_LOGIC_ENV("GGC_RA3_FRAME_CONTACTS_OLD") ) && RA3PartitionManager::hasOwnContacts();
+	const Bool contactsFirst = placedAsOriginal( CSE_LOGIC_ENV("CSE_RA3_FRAME_CONTACTS_OLD") ) && RA3PartitionManager::hasOwnContacts();
 	// segment 5: the levels gained come after the victory conditions
-	const Bool grantsLast = placedAsOriginal( GGC_LOGIC_ENV("GGC_RA3_FRAME_GRANTS_OLD") );
+	const Bool grantsLast = placedAsOriginal( CSE_LOGIC_ENV("CSE_RA3_FRAME_GRANTS_OLD") );
 	// after the segments: the destroyed objects are still there for the victory conditions and the levels
-	const Bool destroyLast = placedAsOriginal( GGC_LOGIC_ENV("GGC_RA3_FRAME_DESTROY_OLD") );
+	const Bool destroyLast = placedAsOriginal( CSE_LOGIC_ENV("CSE_RA3_FRAME_DESTROY_OLD") );
 
 	// looked at before the scripts: they stand still too, and the frame whose script freezes the camera's time still runs to its end.
-	// GGC_RA3_FRAME_FREEZE_OLD=1: after them
-	const Bool freezeFirst = placedAsOriginal( GGC_LOGIC_ENV("GGC_RA3_FRAME_FREEZE_OLD") );
+	// CSE_RA3_FRAME_FREEZE_OLD=1: after them
+	const Bool freezeFirst = placedAsOriginal( CSE_LOGIC_ENV("CSE_RA3_FRAME_FREEZE_OLD") );
 	if (freezeFirst)
 	{
 		TheFramePacer->setTimeFrozen(standsStill());
@@ -1938,8 +1938,8 @@ Bool RA3GameLogic::runFrame( GameLogic &logic )
 	const Int64 perfObjectsStart = PerfStats::g_enabled ? PerfStats::now() : 0;
 	// (77D260 in phase 2, E2) one made since the last updates has no stance till those of this frame are over, so its AI's first update still finds
 	// its root in 0; one made as the map is read has none till frame 1's (4EE040: the first any is due in).
-	// GGC_RA3_NEWBORN_PHASE_OLD=1: before the updates, a frame early
-	const Bool stancesInPhase2 = placedAsOriginal( GGC_LOGIC_ENV("GGC_RA3_NEWBORN_PHASE_OLD") );
+	// CSE_RA3_NEWBORN_PHASE_OLD=1: before the updates, a frame early
+	const Bool stancesInPhase2 = placedAsOriginal( CSE_LOGIC_ENV("CSE_RA3_NEWBORN_PHASE_OLD") );
 	if (!stancesInPhase2)
 		RA3AIUpdateInterface::ra3BeginNewborn();
 	if (m_updateOrder)
@@ -2005,20 +2005,20 @@ void RA3GameLogic::onPaused()
 {
 	if (!TheLookAtTranslator || !RA3Pathfinder::ra3Rules4Game())
 		return;
-	const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+	const char *uiOld = CSE_LOGIC_ENV("CSE_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 	if (!(uiOld != nullptr && uiOld[0] == '1'))
 		TheLookAtTranslator->stopScrolling();
 }
 
-/// OpenCNC (S3-1): Red Alert 3's order chains (nothing when there are none)
+/// CustomSageEngine (S3-1): Red Alert 3's order chains (nothing when there are none)
 void RA3GameLogic::xferCRC( Xfer *xfer )
 {
 	RA3OrderChain::xferCRC(xfer);
 }
 
-// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b E205-DDI; R50-36: Object::xfer 78F460 saves each object's delayed records, E2)
+// CustomSageEngine (rules 4, E222 12-12, the 10' leftovers 10'-b E205-DDI; R50-36: Object::xfer 78F460 saves each object's delayed records, E2)
 // version 12: 11's way (the objects from the list's last) and at the end the WeaponStore's delayed damage with its records (WeaponStore::
-// ra3XferDelayed; STAND-IN: in one place, not with each victim); written only in a Red Alert 3 game of rules 4 with GGC_RA3_DDI_SAVE_OLD
+// ra3XferDelayed; STAND-IN: in one place, not with each victim); written only in a Red Alert 3 game of rules 4 with CSE_RA3_DDI_SAVE_OLD
 // unset, read back in a Red Alert 3 game (WeaponStore::ra3GameLogicVersion). 10 / 11 (Generals', older saves): as before, no delayed damage
 XferVersion RA3GameLogic::getXferVersion( Xfer *xfer, XferVersion version ) const
 {
@@ -2080,13 +2080,13 @@ void RA3GameLogic::registerLogicSnapshots( GameState &state )
 
 Bool RA3GameLogic::usesExactTriggerEdges() const
 {
-	const char *edgeOld = GGC_LOGIC_ENV("GGC_RA3_AREA_EDGE_OLD");
+	const char *edgeOld = CSE_LOGIC_ENV("CSE_RA3_AREA_EDGE_OLD");
 	return Sage::isRedAlert3Family() && !(edgeOld != nullptr && edgeOld[0] == '1');	// (999230)
 }
 
 Bool RA3GameLogic::logsWaterAreas() const
 {
-	return getenv("GGC_RA3_WATER") != nullptr;
+	return getenv("CSE_RA3_WATER") != nullptr;
 }
 
 void RA3GameLogic::normalizeMapSideDict( Dict &d ) const

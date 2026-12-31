@@ -1,8 +1,8 @@
-// OpenCNC (M1, the four-line plan): build CORE-MATH (correctly rounded math functions, C written for GCC and Clang)
+// CustomSageEngine (M1, the four-line plan): build CORE-MATH (correctly rounded math functions, C written for GCC and Clang)
 // with MSVC. Every CORE-MATH source file is compiled as C++ with this header forced in front of it (/FI). It
 // supplies what MSVC lacks: unsigned __int128 (as the class ocn_cm::u128), the GCC builtins, __attribute__.
 // The sources themselves are unchanged except for one line per file that picks this u128 (see
-// Dependencies/core-math/README.OpenCNC.md).
+// Dependencies/core-math/README.CustomSageEngine.md).
 //
 // The results do not depend on how this is done: CORE-MATH's functions return the correctly rounded result, so any
 // correct build returns the same bits. tools/detmath/check_linux.sh checks that against a GCC build of the original sources.

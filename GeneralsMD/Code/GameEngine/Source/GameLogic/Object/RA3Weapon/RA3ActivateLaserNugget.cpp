@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3ActivateLaserNugget.h"
 
 #include "Common/DrawModule.h"
@@ -65,10 +65,10 @@ void RA3ActivateLaserNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 }
 
 /** 7CF5E0 (E1): Lifetime in whole frames, the rest cut off, shorter by the shooter's RATE_OF_FIRE; and the last of them counts (7C3A40, 7C3B30, E1: it is
-	* out once the frame is above the one it lasts to). GGC_RA3_LASER_TIME_OLD=1 (drawing only): rounded up, whatever his rate */
+	* out once the frame is above the one it lasts to). CSE_RA3_LASER_TIME_OLD=1 (drawing only): rounded up, whatever his rate */
 UnsignedInt RA3ActivateLaserNugget::beamFrames(const Object *shooter) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_LASER_TIME_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_LASER_TIME_OLD");
 	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
 		return m_lifetime;
 	const Int frames = (Int)(LOGICFRAMES_PER_SECONDS_REAL * m_seconds);
@@ -80,7 +80,7 @@ UnsignedInt RA3ActivateLaserNugget::beamFrames(const Object *shooter) const
 /// a weapon with a projectile: its beam as it fires (the shot itself lands elsewhere, later)
 void RA3ActivateLaserNugget::onWeaponFired(const RA3WeaponTemplate *weapon, const Object *source, Object *victim, const Coord3D *targetPos, const WeaponBonus &bonus) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_LASER_TARGET_BONE_ORDERING_OLD");
 	if (weapon->getProjectileTemplate() == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return;
 	RA3WeaponHitContext hit;
@@ -100,7 +100,7 @@ void RA3ActivateLaserNugget::executeOnImpact(const RA3WeaponHitContext &hit) con
 	if (!source)
 		return;
 	Object *victim = hit.primaryVictimID ? TheGameLogic->findObjectByID(hit.primaryVictimID) : nullptr;
-	const char *laserOrdOld = GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD");
+	const char *laserOrdOld = CSE_LOGIC_ENV("CSE_RA3_LASER_TARGET_BONE_ORDERING_OLD");
 	const Bool laserTargetNew = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(laserOrdOld != nullptr && laserOrdOld[0] == '1');
 	const char *targetBone = nullptr;

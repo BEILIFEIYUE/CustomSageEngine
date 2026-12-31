@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3SpecialAbilityUpdate.h -- OpenCNC (Red Alert 3, R5.9): Red Alert 3's SpecialAbilityUpdate and
+// RA3SpecialAbilityUpdate.h -- CustomSageEngine (Red Alert 3, R5.9): Red Alert 3's SpecialAbilityUpdate and
 // WeaponFireSpecialAbilityUpdate. Its special power (a SpecialPowerModule with UpdateModuleStartsAttack), at a unit, at
 // a place or at none (around itself): the object goes within StartAbilityRange of the target, unpacks (UnpackTime,
 // UnpackConditions on), triggers the power (its reload starts, its SelfAttributeModifier: SpecialPowerModule; statuses
@@ -53,17 +53,17 @@
 // which unpacks under construction (RA3StructureUnpackUpdate); CHECK_BUILD_ASSISTANT: only on free ground it may build
 // on (else nothing happens); a construction yard packs into its MCV (held while it "unpacks":
 // DISABLE_NEW_OBJECT_DURING_UNPACK); COPY_UPGRADES: its object upgrades go with it.
-// (OpenCNC, multi-game 1.3.10: Command & Conquer 3's ChainedButton) ChainedPower: once it has triggered, the object uses
+// (CustomSageEngine, multi-game 1.3.10: Command & Conquer 3's ChainedButton) ChainedPower: once it has triggered, the object uses
 // that power of its own at the same target (the unit, the place, or none): the Zone Troopers walk within jump range
 // (SpecialPowerGetToJumpJetRange), then jump (SpecialPowerJumpJetDispatch).
 //     ChainedPower = CC3_SpecialPowerJumpJetDispatch
-// (OpenCNC, multi-game 1.3.10b: Command & Conquer 3's SwitchLocomotorsSpecialAbilityUpdate, the Shadows' gliders)
+// (CustomSageEngine, multi-game 1.3.10b: Command & Conquer 3's SwitchLocomotorsSpecialAbilityUpdate, the Shadows' gliders)
 // SwitchLocomotors = FLY: once it triggers, its upgraded locomotor set (the flying one: it rises to the locomotor's
 // height); LAND: it glides down within LandingRange of the place (lower the nearer), lands once it triggers there and
 // then has its own set again (then it packs: its ExitClearStatus off).
 //     SwitchLocomotors = LAND
 //     LandingRange = 320
-// (OpenCNC, multi-game 1.3.17a: Command & Conquer 3's TeleportSpecialAbilityUpdate, the Shock Troopers' blink packs, the
+// (CustomSageEngine, multi-game 1.3.17a: Command & Conquer 3's TeleportSpecialAbilityUpdate, the Shock Troopers' blink packs, the
 // Firehawk's stratofighter booster) Teleport: once it triggers it is at the place (at most TeleportMaxDistance away
 // along the way there; TeleportHeight above the ground: an aircraft), SourceWeapon fired where it was and
 // DestinationWeapon where it is; a squad's members there too, each at its place (CC3HordeContain::membersTeleport).
@@ -105,7 +105,7 @@ public:
 	ModelConditionFlags m_activeConditions;      ///< (IDA round 9, 9.3.5) ActiveModelCondition: from the order to its end
 	ModelConditionFlags m_unpackingConditions;   ///< (2026-10-29) only while it unpacks (UNPACKING)
 	ModelConditionFlags m_packingConditions;     ///< (2026-10-29) while it packs up (PACKING: the bear's roar)
-	ModelConditionFlags m_specialWeaponConditions;	///< OpenCNC (rules 4, MC-1 L2) WhichSpecialWeapon's SPECIAL_WEAPON_n: from its unpacking's start to its end
+	ModelConditionFlags m_specialWeaponConditions;	///< CustomSageEngine (rules 4, MC-1 L2) WhichSpecialWeapon's SPECIAL_WEAPON_n: from its unpacking's start to its end
 	Bool m_faceTarget = TRUE;           ///< (R5.13)
 	Int m_weaponSlotId = -1;            ///< (2026-10-29) its weapon fired from this game slot's bones (-1: the engine PRIMARY's)
 	Int m_weaponSlotOrdering = 0;       ///< (its WeaponSlotType: 0 PRIMARY ...)
@@ -134,20 +134,20 @@ public:
 	Bool m_busyDuringUnpack = FALSE;	///< (S3-3) Options BUSY_DURING_UNPACK: not called off while it unpacks
 	Bool m_busyDuringPack = FALSE;	///< (S3-3) Options BUSY_DURING_PACK: not called off while it packs
 	/// (the BUSY package, B1; the coordinator 11-18) BusyForDuration as the original's 15 a second, truncated (frames; 7CBA60:
-	/// trunc(Busy x 15) from the trigger): rules 4 unless GGC_RA3_ABILITY_BUSY_OLD=1 (m_busyTime: the old way's, rounded up)
+	/// trunc(Busy x 15) from the trigger): rules 4 unless CSE_RA3_ABILITY_BUSY_OLD=1 (m_busyTime: the old way's, rounded up)
 	UnsignedInt m_busyTimeR4 = 0;
 	/// (B2) FreezeAfterTriggerDuration (frames: 7BBFD0 truncates the seconds to whole ones first, then x 15): rules 4 unless
-	/// GGC_RA3_ABILITY_FREEZE_OLD=1
+	/// CSE_RA3_ABILITY_FREEZE_OLD=1
 	UnsignedInt m_freezeTime = 0;
-	std::vector<AsciiString> m_triggerStatusR4;	///< (B3) WeaponFire's SetObjectStatusOnTrigger: rules 4 unless GGC_RA3_ABILITY_TRIGSTATUS_OLD=1
+	std::vector<AsciiString> m_triggerStatusR4;	///< (B3) WeaponFire's SetObjectStatusOnTrigger: rules 4 unless CSE_RA3_ABILITY_TRIGSTATUS_OLD=1
 	std::vector<AsciiString> m_exitClearStatusR4;	///< (B3) its ClearObjectStatusOnExit
-	UnsignedInt m_abilityOptions[2] = { 0, 0 };	///< (B4) Options' bits (AbilityOptions): rules 4 unless GGC_RA3_ABILITY_OPTPARSE_OLD=1
+	UnsignedInt m_abilityOptions[2] = { 0, 0 };	///< (B4) Options' bits (AbilityOptions): rules 4 unless CSE_RA3_ABILITY_OPTPARSE_OLD=1
 	/// (rules 4, F-13; R34-05, E1: md+0x38) ParalyzeDurationWhenAborted (frames: trunc(seconds x 15), 773E10): its unit busy
-	/// that long after an abort (AIUpdateInterface::ra3BusyFor); rules 4 unless GGC_RA3_SCRAMBLE96_OLD=1
+	/// that long after an abort (AIUpdateInterface::ra3BusyFor); rules 4 unless CSE_RA3_SCRAMBLE96_OLD=1
 	UnsignedInt m_paralyzeAbortTime = 0;
-	/// OpenCNC (rules 4, E147 12-04, the RP11 package (b); R46T-2: 70A300 reads the data's +0xF8, E2) ClearTriggerDistance (XSD
+	/// CustomSageEngine (rules 4, E147 12-04, the RP11 package (b); R46T-2: 70A300 reads the data's +0xF8, E2) ClearTriggerDistance (XSD
 	/// ReplaceSelfSpecialAbility.xsd: 120; the importer writes it): CLEAR_LOCATION's early clearing within it (3D) of the place;
-	/// read in rules 4 unless GGC_RA3_REPLACE_EARLY_CLEAR_OLD=1
+	/// read in rules 4 unless CSE_RA3_REPLACE_EARLY_CLEAR_OLD=1
 	Real m_clearTriggerDistance = 120.0f;
 	Real m_dominateRadius = 0.0f;
 	RA3ObjectFilter m_dominateFilter;
@@ -267,13 +267,13 @@ public:
 	/// as 96 is left (7EEA40 -> 773E10(0, 1): callOff's rules; isSpecialAbility && isActive, 23.4.6)
 	static Bool activeFor(Object *obj, UnsignedInt powerID);
 	static void callOffFor(Object *obj, UnsignedInt powerID, Bool orderDriven = TRUE);
-	/// OpenCNC (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0 -> 727AC0 -> 6F6040 -> vt+144 773E10(0, 1), E1 + E2)
+	/// CustomSageEngine (rules 4, E187 12-07, the damage package: NBM-7 / R44C-11; 7CEAB0 -> 727AC0 -> 6F6040 -> vt+144 773E10(0, 1), E1 + E2)
 	/// a cold level with OnEnterCancelSpecialAbilities entered (RA3SecondaryDamageTracker): each of obj's abilities whose machine is in
 	/// 99 Unpack .. 102 Pack (ours STATE_UNPACK, STATE_PACK) aborted (ra3Abort), but one packing up (the module's +56 1 / 3: 774230 /
 	/// 758550) whose power has no reload (839C50 0: the toggles, the Unpack / PackReplaceSelf ...). TRUE if one was
 	static Bool ra3CancelForFreeze(Object *obj);
-	/// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 CANCEL_ABILITY_CMD; R51-18 = R51B-63..65, E2) a game of rules 4 with
-	/// GGC_RA3_CANCEL_ABILITY_CMD_OLD not 1: a player's power command calls the unit's abilities off first (RA3Commands.cpp
+	/// CustomSageEngine (rules 4, E256 12-14, the fourth cycle's no. 6 CANCEL_ABILITY_CMD; R51-18 = R51B-63..65, E2) a game of rules 4 with
+	/// CSE_RA3_CANCEL_ABILITY_CMD_OLD not 1: a player's power command calls the unit's abilities off first (RA3Commands.cpp
 	/// ra3CancelForPress: ra3CancelForFreeze and the toggles'), and a command of any source but the computer's calls one off (onCommand;
 	/// AIUpdateInterface::aiDoCommand)
 	static Bool ra3CancelCmdOn();
@@ -283,11 +283,11 @@ public:
 	Bool canReplaceAt( const Coord3D &where, Real angle ) const;
 	/// (rules 4, e19_exp) obj's ability that makes it into building (its first ReplaceWith), or null
 	static const RA3SpecialAbilityUpdate *replacingInto( const Object *obj, const ThingTemplate *building );
-	/// OpenCNC (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12: AD5510 -> 6EB150, AD4B60 -> 6EAA00, E1) the
+	/// CustomSageEngine (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12: AD5510 -> 6EB150, AD4B60 -> 6EAA00, E1) the
 	/// building obj's ability of this power puts down where the player places it: an Unpack's (ReplaceSelfSpecialAbility) first
 	/// ReplaceWith that is a STRUCTURE, an AssembleStructure's first Assemble that is one; null if none. For the interface only
 	static const ThingTemplate *placedBuilding( const Object *obj, const RA3SpecialPowerTemplate *sp );
-	/// OpenCNC (E121 11-30, BTN-1; R43A-12: B15000 / B14C70 -> A94B00 -> 5535F0, E1: the build assistant, the unit the builder) the
+	/// CustomSageEngine (E121 11-30, BTN-1; R43A-12: B15000 / B14C70 -> A94B00 -> 5535F0, E1: the build assistant, the unit the builder) the
 	/// legal build code of the building obj's ability places (placedBuilding) at `at`, turned `angle`: an Unpack's options as
 	/// replaceCode's (NO_OBJECT_OVERLAP, IGNORE_BUILDER, TERRAIN_RESTRICTIONS unless REPLACE_IGNORE_TERRAIN_RESTRICTIONS), an
 	/// AssembleStructure's as canAssembleThere's; -1 when none of its abilities places that building. (B14C70 passes 0xC0CAB: the ground, and
@@ -296,47 +296,47 @@ public:
 	/// (the BUSY package, B1) a status on or off by Red Alert 3's name (RA3WeaponStatuses, and the engine's of that name where
 	/// it mirrors): AIUpdateInterface's busy time (IGNORE_AI_COMMAND)
 	static void setNamedStatus(Object *obj, const char *status, Bool on);
-	/// OpenCNC (rules 4, S-A1b) set by AIUpdateInterface::ra3GiveKeptCommand around a kept power's order given back when the
+	/// CustomSageEngine (rules 4, S-A1b) set by AIUpdateInterface::ra3GiveKeptCommand around a kept power's order given back when the
 	/// busy time is over: its first steps (the unpack's start) the next frame, not this one (t35a, E3: 1021's kamikaze re-sent
 	/// at 2260 unpacks from 2261, triggers 2268); off again after the order
 	static void setReexecDelay(Bool on) { s_reexecDelay = on; }
 	static Bool s_reexecDelay;	///< (S-A1b) see setReexecDelay (within one call: not saved)
-	/// (the BUSY package, B4) rules 4 unless GGC_RA3_ABILITY_OPTPARSE_OLD=1: its Options from AbilityOptions
+	/// (the BUSY package, B4) rules 4 unless CSE_RA3_ABILITY_OPTPARSE_OLD=1: its Options from AbilityOptions
 	static Bool optParseOn();
-	/// OpenCNC (rules 4, Allied Playtest-17 #8: ra3_1.12.game.i64 0x007385D0 -> 0x00558D20, E1 + E2)
-	/// WeaponFireSpecialAbilityUpdate::isValidTargetLocation min/max range gate for ground targeting (GGC_RA3_SP_MIN_RANGE_CURSOR_OLD unset).
+	/// CustomSageEngine (rules 4, Allied Playtest-17 #8: ra3_1.12.game.i64 0x007385D0 -> 0x00558D20, E1 + E2)
+	/// WeaponFireSpecialAbilityUpdate::isValidTargetLocation min/max range gate for ground targeting (CSE_RA3_SP_MIN_RANGE_CURSOR_OLD unset).
 	static Bool spMinRangeCursorOn();
 	static Bool isValidTargetLocation( const Object *caster, const RA3SpecialPowerTemplate *sp, const Coord3D &targetPos );
-	/// OpenCNC (rules 4, SM-17; IDA R34-14, E1 + E2) the Options' approach and range bits (FAIL_WITH_INVALID_APPROACH 30,
+	/// CustomSageEngine (rules 4, SM-17; IDA R34-14, E1 + E2) the Options' approach and range bits (FAIL_WITH_INVALID_APPROACH 30,
 	/// USE_OBJECT_GEOMETRY_FOR_WITHIN_RANGE_CHECK 20, LOSE_STEALTH_ON_TRIGGER 9) and the walk into range of the ability machine
-	/// 8107C0 (its 1 / 110: no 10 s give-up): rules 4 with OPTPARSE unless GGC_RA3_ABILITY_RANGEBITS_OLD=1 (RA3EjectPassengersUpdate
+	/// 8107C0 (its 1 / 110: no 10 s give-up): rules 4 with OPTPARSE unless CSE_RA3_ABILITY_RANGEBITS_OLD=1 (RA3EjectPassengersUpdate
 	/// too)
 	static Bool rangeBitsOn();
-	/// OpenCNC (rules 4, F-13 = S-A5b; IDA R37-13, E1: 7EDA50, 7EEA40, 773E10 909-943) an ability whose unit may not use its
+	/// CustomSageEngine (rules 4, F-13 = S-A5b; IDA R37-13, E1: 7EDA50, 7EEA40, 773E10 909-943) an ability whose unit may not use its
 	/// power now (6FB480: SCRAMBLED without CAN_NOT_BE_SCRAMBLED, or NO_SPECIAL_ABILITY) is aborted at any stage: rules 4
-	/// unless GGC_RA3_SCRAMBLE96_OLD=1
+	/// unless CSE_RA3_SCRAMBLE96_OLD=1
 	static Bool scramble96On();
-	/// OpenCNC (rules 4, E179 12-06, the command give-back package: M-13's rest) giveCommandBack's RECONSTITUTE give-back (773E10 ->
+	/// CustomSageEngine (rules 4, E179 12-06, the command give-back package: M-13's rest) giveCommandBack's RECONSTITUTE give-back (773E10 ->
 	/// 76D5D0) for obj, used by the family's modules that keep its command otherwise (RA3TimeBeltUpdate, RA3EjectPassengersUpdate): the
 	/// repeated-command memory forgotten (GB-7), the stored command pending and given now when the gate lets it (S-A4)
 	static void ra3GiveBackStored( Object *obj );
-	/// OpenCNC (rules 4, MC-1 L2; busy34.c 76C3E0 / 785870, E1) SPECIAL_WEAPON_n (SpecialWeaponConditions) on as it starts
+	/// CustomSageEngine (rules 4, MC-1 L2; busy34.c 76C3E0 / 785870, E1) SPECIAL_WEAPON_n (SpecialWeaponConditions) on as it starts
 	/// unpacking, off as it ends (finish; the Sickle's leap: its ExtraCrushLevels' crusher level 11): rules 4 unless
-	/// GGC_RA3_SPECIAL_WEAPON_MC_OLD=1
+	/// CSE_RA3_SPECIAL_WEAPON_MC_OLD=1
 	static Bool specialWeaponMcOn();
-	/// OpenCNC (rules 4, MC-1, R41A-17; pa30.c 7D8FA0, E1) what it becomes has UNPACKING for NewObjectUnpackTime (the original's
-	/// timed model condition: RA3WeaponStatuses::setTimedCondition): rules 4 unless GGC_RA3_REPLACE_UNPACK201_OLD=1
+	/// CustomSageEngine (rules 4, MC-1, R41A-17; pa30.c 7D8FA0, E1) what it becomes has UNPACKING for NewObjectUnpackTime (the original's
+	/// timed model condition: RA3WeaponStatuses::setTimedCondition): rules 4 unless CSE_RA3_REPLACE_UNPACK201_OLD=1
 	static Bool replaceUnpack201On();
-	/// OpenCNC (Uprising RU1-14 / RU1-17): GGC_RAU_COMPAT_OLD / GGC_RAU_PROJ_REPLACE_OLD gate
+	/// CustomSageEngine (Uprising RU1-14 / RU1-17): CSE_RAU_COMPAT_OLD / CSE_RAU_PROJ_REPLACE_OLD gate
 	static Bool rauProjReplaceOn();
-	/// OpenCNC (Uprising RU1-17, 0x0073BD40 / 0x0075CE30): sets/clears SPECIAL_POWER_SELECTED status + model condition and notes selection frame
+	/// CustomSageEngine (Uprising RU1-17, 0x0073BD40 / 0x0075CE30): sets/clears SPECIAL_POWER_SELECTED status + model condition and notes selection frame
 	static void rauNotePowerSelected( Object *obj, const RA3SpecialPowerTemplate *sp, Bool selected );
 	/// (rules 4, e19_exp) the last time it ended without doing it at a place (no room there, or it got no nearer): the place it
 	/// was given and the frame (FALSE: never); read by the AI (RA3AIPlayer::updateExpansion; not saved)
 	Bool lastFailedAt( Coord3D &pos, UnsignedInt &frame, Int *why = nullptr ) const
 	{ pos = m_failPos; frame = m_failFrame; if (why) *why = m_failWhy; return m_failFrame != 0; }
-	/// (Command & Conquer 3 1.9: 6411DE, 6354C6, 631D60) a glider lands as the original's. GGC_CC3_GLIDE_LAND_OLD=1: lower the nearer it is,
-	/// as before (and with GGC_CC3_FLY_Z_OLD=1)
+	/// (Command & Conquer 3 1.9: 6411DE, 6354C6, 631D60) a glider lands as the original's. CSE_CC3_GLIDE_LAND_OLD=1: lower the nearer it is,
+	/// as before (and with CSE_CC3_FLY_Z_OLD=1)
 	static Bool cc3GlideLandOn();
 	/// it is coming down to land (its MOVING_TO_DISMOUNT): the height it wants is the ground's (6267AE), it does not circle (66465C)
 	static Bool cc3ComingDown( const Object *obj );
@@ -362,11 +362,11 @@ protected:
 	enum { STAGE_NONE, STAGE_PACKING, STAGE_UNPACKING, STAGE_PACKED, STAGE_UNPACKED };	///< (+56)
 
 	static Bool ra3MachineOn();
-	/// what Uprising's program has besides (ra3ep1_1.0.game). GGC_RAU_ABILITY_MACHINE_OLD=1: 1.12's steps alone
+	/// what Uprising's program has besides (ra3ep1_1.0.game). CSE_RAU_ABILITY_MACHINE_OLD=1: 1.12's steps alone
 	static Bool uprisingSteps();
 	/// it shows that it unpacks, gets ready, packs up: all but Uprising's DISGUISERs
 	Bool showsStages() const;
-	/// the toggles, EjectPassengers, the time belt and the capture on this machine. GGC_RA3_ABILITY_KINDS_OLD=1: each its own way, as before
+	/// the toggles, EjectPassengers, the time belt and the capture on this machine. CSE_RA3_ABILITY_KINDS_OLD=1: each its own way, as before
 	static Bool kindsOn();
 	virtual Bool ownMachine() const;
 	virtual Bool countsAsAbility() const { return TRUE; }
@@ -412,8 +412,8 @@ protected:
 
 	enum State { STATE_IDLE, STATE_APPROACH, STATE_UNPACK, STATE_PACK, STATE_FACE, STATE_ASSEMBLE,
 	             STATE_LAND,	///< (multi-game 1.3.10b) coming down (SWITCH_LAND)
-	             STATE_REPLACE_STAGE,	///< OpenCNC (rules 4, E147 RP11 (a)) a ReplaceSelf triggered: to its place, turned, replaced
-	             STATE_NOROOM_PACK,	///< OpenCNC (rules 4, E256 12-14, REPLACE_NOROOM_PACK) a ReplaceSelf with no room: its PackTime, then the end
+	             STATE_REPLACE_STAGE,	///< CustomSageEngine (rules 4, E147 RP11 (a)) a ReplaceSelf triggered: to its place, turned, replaced
+	             STATE_NOROOM_PACK,	///< CustomSageEngine (rules 4, E256 12-14, REPLACE_NOROOM_PACK) a ReplaceSelf with no room: its PackTime, then the end
 	             STATE_BEAM,	///< Uprising BeamSpecialAbilityUpdate active sweep stage
 	             STATE_PREPARE };	///< (740440) unpacked, not ready yet: m_prepTime
 
@@ -429,14 +429,14 @@ protected:
 	/// (544E30, 544E40) a building there, turned so: turned to 45 + 90 n degrees, on the grid
 	static void standingPlace( const ThingTemplate *what, Coord3D &at, Real &angle );
 	static Real snappedAngle( Real angle );
-	static Bool snapsAsOriginal();		///< not GGC_RA3_REPLACE_SNAP_OLD=1
-	/// the way what it becomes faces: the order's angle, else its own (GGC_RA3_REPLACE_SNAP_OLD=1: a building's PlacementViewAngle)
+	static Bool snapsAsOriginal();		///< not CSE_RA3_REPLACE_SNAP_OLD=1
+	/// the way what it becomes faces: the order's angle, else its own (CSE_RA3_REPLACE_SNAP_OLD=1: a building's PlacementViewAngle)
 	Real replaceAngle() const;
 	/// (e19_exp) replaceAngle's rule for an angle asked (INVALID_ANGLE: none)
 	Real replaceAngleFor( Real asked, const ThingTemplate *becomes = nullptr ) const;
 	/// (e19_exp) the build assistant's code for what it becomes at `at`, turned so (canReplaceHere's options)
 	Int replaceCode( const ThingTemplate *tt, Coord3D &at, Real standAngle ) const;
-	/// where what it becomes stands: the order's place (GGC_RA3_REPLACE_SNAP_OLD=1: when it came with an angle), else `pos` as it is
+	/// where what it becomes stands: the order's place (CSE_RA3_REPLACE_SNAP_OLD=1: when it came with an angle), else `pos` as it is
 	void replacePlace( Coord3D &pos ) const;
 	/// (R6.4 (3)) the building it puts up may stand at the place
 	Bool canAssembleThere() const;
@@ -502,26 +502,26 @@ protected:
 	Bool m_landPathSeen = FALSE;	///< (+9C) the end of its path was looked at, this time
 	Bool m_landSpotSet = FALSE;
 	Coord3D m_landSpot = { 0.0f, 0.0f, 0.0f };	///< (+90) the end of its path, when that is not in range
-	/// OpenCNC (rules 4, E208 12-08, ABILITY_APPROACH_SPOT; R47T3-2: 81F800, E1 + E2) the approach spot: the first of Red Alert 3's
+	/// CustomSageEngine (rules 4, E208 12-08, ABILITY_APPROACH_SPOT; R47T3-2: 81F800, E1 + E2) the approach spot: the first of Red Alert 3's
 	/// 20-unit cells on the line from it toward aim (300 long) whose place is in its start range, the line ended by the first cell
 	/// it may not stand on (or off the map). FALSE: none (the walk goes to aim)
 	Bool ra3ApproachSpot( const Coord3D &aim, Coord3D &spot ) const;
 	/// (E208; 7F23F0 -> 7745E0 at a cell's place) ra3InStartRange from `at` (not from where it is)
 	Bool ra3InStartRangeAtOld( const Coord3D &at, const Coord3D &aim, Real range ) const;
 	Coord3D m_walkGoal = { 0.0f, 0.0f, 0.0f };	///< (rules 4, SM-17) where its walk goes (not saved: Red Alert 3 has no saves yet)
-	/// OpenCNC (rules 4, E147 12-04, the RP11 package: claude_docs/rp11pkg_1204.md; R46T-1 / R46T-5: 7D9670, E2; t46c E3) the stage
+	/// CustomSageEngine (rules 4, E147 12-04, the RP11 package: claude_docs/rp11pkg_1204.md; R46T-1 / R46T-5: 7D9670, E2; t46c E3) the stage
 	/// after a ReplaceSelf's trigger (STATE_REPLACE_STAGE), one step an update from the next: more than 1 (2D) from its place, with
 	/// an AI and a locomotor, a straight step there at the locomotor's speed, its facing and z as they are (7D7BA0(obj, place,
 	/// 99999, 777A40, 0)); then a quarter of the angle to the order's a frame while | |now| - |to| | >= 0.0001 (the absolute
 	/// values: B-1); then the build assistant's check at the angle it has (5535F0) and it becomes the building, turned to the
-	/// order's angle (7D8FA0), or fails as R6.4's. GGC_RA3_REPLACE_SLIDE_OLD=1: replaced as it triggers, as before
+	/// order's angle (7D8FA0), or fails as R6.4's. CSE_RA3_REPLACE_SLIDE_OLD=1: replaced as it triggers, as before
 	UpdateSleepTime ra3ReplaceStageOld( UnsignedInt now );
 	/// (RP11 (a)) the build assistant's code for what it becomes at its place (replacePlace), turned `angle`, is LBC_OK
 	/// (canReplaceHere's options)
 	Bool ra3StageCanPlace( Real angle ) const;
-	/// OpenCNC (rules 4, E147 RP11 (b); R46T-2 / R46T-6: 70A300, E2; t22d-2 f131 E3) CLEAR_LOCATION's early clearing: once an
+	/// CustomSageEngine (rules 4, E147 RP11 (b); R46T-2 / R46T-6: 70A300, E2; t22d-2 f131 E3) CLEAR_LOCATION's early clearing: once an
 	/// order, from the first update after the order's frame, within ClearTriggerDistance (3D) of its place: the place cleared for
-	/// what it becomes, turned as the unit faces now (B-2), the unit itself left out. GGC_RA3_REPLACE_EARLY_CLEAR_OLD=1: none
+	/// what it becomes, turned as the unit faces now (B-2), the unit itself left out. CSE_RA3_REPLACE_EARLY_CLEAR_OLD=1: none
 	void ra3EarlyClear( UnsignedInt now );
 	/// (RP11 (c)-1) its StartAbilityRange as the approach measures it (its weapon's range, a little inside, when none)
 	Real ra3StartRangeOld() const;

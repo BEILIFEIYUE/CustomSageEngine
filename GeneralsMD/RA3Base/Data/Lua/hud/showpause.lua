@@ -1,4 +1,4 @@
--- hud/showpause.lua -- OpenCNC (R7.6): shows the in-game interface with its pause menu open (-ra3ui hud/showpause), for
+-- hud/showpause.lua -- CustomSageEngine (R7.6): shows the in-game interface with its pause menu open (-ra3ui hud/showpause), for
 -- pictures of it.
 local ui = require("ui")
 local shown, why = ui.show("tacticalhud", nil, require("hud.tactical"))

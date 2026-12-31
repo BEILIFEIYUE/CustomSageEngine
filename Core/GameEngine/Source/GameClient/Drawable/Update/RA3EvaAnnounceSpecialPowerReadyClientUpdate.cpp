@@ -60,19 +60,19 @@ RA3EvaAnnounceSpecialPowerReadyClientUpdate::~RA3EvaAnnounceSpecialPowerReadyCli
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_EVA_POWER_READY_OLD=1 (and Command & Conquer 3, Kane's Wrath): nothing of a dead object, nothing of a neutral one, said without a place
+/// CSE_RA3_EVA_POWER_READY_OLD=1 (and Command & Conquer 3, Kane's Wrath): nothing of a dead object, nothing of a neutral one, said without a place
 static Bool powerReadyAsOriginal()
 {
-	static const Bool s_old = getenv("GGC_RA3_EVA_POWER_READY_OLD") != nullptr && getenv("GGC_RA3_EVA_POWER_READY_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_EVA_POWER_READY_OLD") != nullptr && getenv("CSE_RA3_EVA_POWER_READY_OLD")[0] == '1';
 	return !s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
 //-------------------------------------------------------------------------------------------------
 /** (71CF70, 71CF00, E1) a player's power is on show while he has its technology and none that takes it away; the buildings it needs are not asked
-	* for here. GGC_RA3_EVA_POWER_SHOWN_OLD=1: only while he may use it, so that a new construction yard has it announced again */
+	* for here. CSE_RA3_EVA_POWER_SHOWN_OLD=1: only while he may use it, so that a new construction yard has it announced again */
 static Bool powerShownAsOriginal()
 {
-	static const Bool s_old = getenv("GGC_RA3_EVA_POWER_SHOWN_OLD") != nullptr && getenv("GGC_RA3_EVA_POWER_SHOWN_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_EVA_POWER_SHOWN_OLD") != nullptr && getenv("CSE_RA3_EVA_POWER_SHOWN_OLD")[0] == '1';
 	return !s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 

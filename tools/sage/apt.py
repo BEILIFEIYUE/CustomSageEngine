@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""apt.py -- OpenCNC (R7.2): Red Alert 3's user interface movies (APT): .apt, .const, .dat, .ru.
+"""apt.py -- CustomSageEngine (R7.2): Red Alert 3's user interface movies (APT): .apt, .const, .dat, .ru.
 
     python apt.py dump <screen.apt> <screen.const>            the structure, one line per record (see dump())
     python apt.py compare <screen.apt> <screen.const> <x.xml>  against an apt2xml / AptEditor XML of the same file

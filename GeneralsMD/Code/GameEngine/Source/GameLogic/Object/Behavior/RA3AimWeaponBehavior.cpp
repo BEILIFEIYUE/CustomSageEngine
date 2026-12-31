@@ -61,7 +61,7 @@ RA3AimWeaponBehavior::~RA3AimWeaponBehavior() {}
 
 Bool RA3AimWeaponBehavior::ra3AimWeaponOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AIM_WEAPON_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AIM_WEAPON_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -76,10 +76,10 @@ void RA3AimWeaponBehavior::onObjectCreated()
 
 namespace
 {
-/// GGC_RA3_AIM_LEVELS_OLD=1: AIM_HIGH alone, as before
+/// CSE_RA3_AIM_LEVELS_OLD=1: AIM_HIGH alone, as before
 Bool ra3AimLevelsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AIM_LEVELS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AIM_LEVELS_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
@@ -126,9 +126,9 @@ UnsignedInt RA3AimWeaponBehavior::aimStep()
 	{
 		if (ai == nullptr)
 			return 0;		// (one without an AI: never again)
-		// (7020E0, E1) the place its record is at comes before the one it has picked. GGC_RA3_AIM_PLACE_OLD=1: after
+		// (7020E0, E1) the place its record is at comes before the one it has picked. CSE_RA3_AIM_PLACE_OLD=1: after
 		const RA3AIUpdateInterface *own = RA3AIUpdateInterface::of(obj);
-		const RA3TargetRecord *record = own != nullptr && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AIM_PLACE_OLD")) ? own->ra3TargetRecord() : nullptr;
+		const RA3TargetRecord *record = own != nullptr && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_AIM_PLACE_OLD")) ? own->ra3TargetRecord() : nullptr;
 		if (record != nullptr && record->place() != nullptr)
 			at = record->place();
 		if (obj->getCurrentWeapon() != nullptr)		// (without a weapon it stays as it is)
@@ -152,7 +152,7 @@ UnsignedInt RA3AimWeaponBehavior::aimStep()
 		obj->setModelConditionState(MODELCONDITION_AIM_HIGH);
 	else if (!high && was)
 		obj->clearModelConditionState(MODELCONDITION_AIM_HIGH);
-	static const Bool log = getenv("GGC_RA3_WEAPON_MC_LOG") != nullptr && getenv("GGC_RA3_WEAPON_MC_LOG")[0] == '1';
+	static const Bool log = getenv("CSE_RA3_WEAPON_MC_LOG") != nullptr && getenv("CSE_RA3_WEAPON_MC_LOG")[0] == '1';
 	if (log && high != was)
 		fprintf(stderr, "[wmc] f%u %u %s AIM_HIGH %s (slope %.3f)\n", now, (unsigned)obj->getID(), obj->getTemplate()->getName().str(),
 			high ? "on" : "off", slope);

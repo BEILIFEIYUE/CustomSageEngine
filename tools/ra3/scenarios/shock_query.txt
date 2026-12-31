@@ -5,10 +5,10 @@
 # Oni ko fires its rush weapon (MetaImpact 89, radius 75, infantry only; its DamageNugget 50 of radius 75 about the target) at an
 # Apocalypse t0 60 east. q1 50 behind the King Oni (110 from t0), q2 (63 from ko, 72 from t0), q4 (58 from both), q3 50 beyond t0 (110
 # from ko).
-#  new (SHOCK_QUERY): q2 q4 thrown; q1 and q3 stand. GGC_RA3_SHOCK_QUERY_OLD=1 (SHOCK_CENTRE alone, E244: about the King Oni): q1 thrown
-#  too, q3 stands. GGC_RA3_SHOCK_CENTRE_OLD=1 (the HEAD before E244: about the hit): q3 thrown, q1 stands. The DamageNugget about t0 in
+#  new (SHOCK_QUERY): q2 q4 thrown; q1 and q3 stand. CSE_RA3_SHOCK_QUERY_OLD=1 (SHOCK_CENTRE alone, E244: about the King Oni): q1 thrown
+#  too, q3 stands. CSE_RA3_SHOCK_CENTRE_OLD=1 (the HEAD before E244: about the hit): q3 thrown, q1 stands. The DamageNugget about t0 in
 #  every way: q3 hurt, q1 not.
-# The process: GGC_RA3_SHOCK_CENTRE_LOG=1's [shockcentre] "... from its shooter: in / out (SHOCK_QUERY)" lines in d (q1 not among them: not
+# The process: CSE_RA3_SHOCK_CENTRE_LOG=1's [shockcentre] "... from its shooter: in / out (SHOCK_QUERY)" lines in d (q1 not among them: not
 # found about t0; q3 out).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 # (164, 12-26) As the original's ram fires it ("straight": 790F30, 714170), and at a conscript where the Apocalypse stood: a nugget that does not take the
@@ -35,15 +35,15 @@ faction: Allies Soviet
 6: report q1 q2 q3 q4
 15: expect q2 moved > 1
 15: expect q4 moved > 1
-15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4new GGC_RA3_SHOCK_QUERY_OLD expect q1 moved = 0
-15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_QUERY_OLD expect q1 moved > 1
-15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect q1 moved = 0
-15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect q3 moved = 0
-15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect q3 moved > 1
+15: ifr4new CSE_RA3_SHOCK_CENTRE_OLD ifr4new CSE_RA3_SHOCK_QUERY_OLD expect q1 moved = 0
+15: ifr4new CSE_RA3_SHOCK_CENTRE_OLD ifr4old CSE_RA3_SHOCK_WAVE_OLD ifr4old CSE_RA3_SHOCK_QUERY_OLD expect q1 moved > 1
+15: ifr4old CSE_RA3_SHOCK_WAVE_OLD ifr4old CSE_RA3_SHOCK_CENTRE_OLD expect q1 moved = 0
+15: ifr4new CSE_RA3_SHOCK_CENTRE_OLD expect q3 moved = 0
+15: ifr4old CSE_RA3_SHOCK_WAVE_OLD ifr4old CSE_RA3_SHOCK_CENTRE_OLD expect q3 moved > 1
 15: expect q3 healthpct < 100
 15: expect q1 healthpct = 100
 40: expect q2 moved > 1
-40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4new GGC_RA3_SHOCK_QUERY_OLD expect q1 moved = 0
-40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect q3 moved = 0
+40: ifr4new CSE_RA3_SHOCK_CENTRE_OLD ifr4new CSE_RA3_SHOCK_QUERY_OLD expect q1 moved = 0
+40: ifr4new CSE_RA3_SHOCK_CENTRE_OLD expect q3 moved = 0
 40: report ko q1 q2 q3 q4
 41: quit

@@ -5,7 +5,7 @@
 # Guardian tank it pulls IS_BEING_DRAGGED, the tank GRAPPLE_UPDATE_ACTIVE, neither once it is dead; the Cryocopter's
 # cold: HAS_SECONDARY_DAMAGE while there is any; a tank at a fifth of its health REALLYDAMAGED; an oil derrick an
 # engineer captured NO_REFUND (EngineerContain's ObjectStatusToSet); a Vindicator on its pad PARKED_AT_AIRFIELD.
-# GGC_RA3_ENGINESTATUS_OLD=1: as before (none of these).
+# CSE_RA3_ENGINESTATUS_OLD=1: as before (none of these).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 
@@ -35,8 +35,8 @@ every 30: report sh h1 tb c1 ap gt e1 rd od
 150: expect h1 passengers = 1
 150: expect sh status INSIDE_GARRISON
 # (174) NOT_IN_WORLD comes from 75D0B0 alone, for what is in a store or on its way through one (76F9D4, 779321, 7CABC2); a container takes in by 750E80 (E1)
-150: ifr4new GGC_RA3_CONTAIN_STEPS_OLD expect sh nostatus NOT_IN_WORLD
-150: ifr4old GGC_RA3_CONTAIN_STEPS_OLD expect sh status NOT_IN_WORLD
+150: ifr4new CSE_RA3_CONTAIN_STEPS_OLD expect sh nostatus NOT_IN_WORLD
+150: ifr4old CSE_RA3_CONTAIN_STEPS_OLD expect sh status NOT_IN_WORLD
 150: expect sh weapon RA3_JapanInfiltrationShiruken
 150: expect sh noweapon RA3_JapanInfiltrationNinjaSword
 151: sh exit
@@ -49,8 +49,8 @@ every 30: report sh h1 tb c1 ap gt e1 rd od
 150: expect tb passengers = 1
 150: expect tb status CANNOT_LAND_AT_AIRFIELD
 150: expect tb status CONTAINER_OCCUPIED
-150: ifr4new GGC_RA3_CONTAIN_STEPS_OLD expect c1 nostatus NOT_IN_WORLD
-150: ifr4old GGC_RA3_CONTAIN_STEPS_OLD ifr4old GGC_RA3_PASSENGER_SEATS_OLD expect c1 status NOT_IN_WORLD
+150: ifr4new CSE_RA3_CONTAIN_STEPS_OLD expect c1 nostatus NOT_IN_WORLD
+150: ifr4old CSE_RA3_CONTAIN_STEPS_OLD ifr4old CSE_RA3_PASSENGER_SEATS_OLD expect c1 status NOT_IN_WORLD
 300: tb evacuate
 500: expect tb passengers = 0
 500: expect tb nostatus CANNOT_LAND_AT_AIRFIELD
@@ -59,16 +59,16 @@ every 30: report sh h1 tb c1 ap gt e1 rd od
 # the harpoon
 10: ap ability RA3_SpecialPower_Harpoon
 12: ap attack gt
-# (E145 12-04, BHR-1: a toggle's switch reloads every weapon of its unit, ReloadAllWeaponsOnToggle (the original's 7A8420, E1 + E2; test26 E3): the harpoon reloaded at its toggle (10): gt held and dragged from 70, checked at 80; the ifr4old lines: the values before, GGC_RA3_TOGGLE_RELOAD_OLD=1)
-60: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect gt disabled HELD
+# (E145 12-04, BHR-1: a toggle's switch reloads every weapon of its unit, ReloadAllWeaponsOnToggle (the original's 7A8420, E1 + E2; test26 E3): the harpoon reloaded at its toggle (10): gt held and dragged from 70, checked at 80; the ifr4old lines: the values before, CSE_RA3_TOGGLE_RELOAD_OLD=1)
+60: ifr4old CSE_RA3_TOGGLE_RELOAD_OLD expect gt disabled HELD
 # (174) the harpooned one gets IS_BEING_DRAGGED and IMMOBILE, no HELD (7CCEA0, E1)
-80: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifr4new GGC_RA3_GRAPPLE_HELD_OLD expect gt enabled HELD
-80: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifr4new GGC_RA3_GRAPPLE_HELD_OLD expect gt status IMMOBILE
-80: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD ifr4old GGC_RA3_GRAPPLE_HELD_OLD expect gt disabled HELD
-60: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect gt status IS_BEING_DRAGGED
-80: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect gt status IS_BEING_DRAGGED
-60: ifr4old GGC_RA3_TOGGLE_RELOAD_OLD expect ap status GRAPPLE_UPDATE_ACTIVE
-80: ifr4new GGC_RA3_TOGGLE_RELOAD_OLD expect ap status GRAPPLE_UPDATE_ACTIVE
+80: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD ifr4new CSE_RA3_GRAPPLE_HELD_OLD expect gt enabled HELD
+80: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD ifr4new CSE_RA3_GRAPPLE_HELD_OLD expect gt status IMMOBILE
+80: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD ifr4old CSE_RA3_GRAPPLE_HELD_OLD expect gt disabled HELD
+60: ifr4old CSE_RA3_TOGGLE_RELOAD_OLD expect gt status IS_BEING_DRAGGED
+80: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD expect gt status IS_BEING_DRAGGED
+60: ifr4old CSE_RA3_TOGGLE_RELOAD_OLD expect ap status GRAPPLE_UPDATE_ACTIVE
+80: ifr4new CSE_RA3_TOGGLE_RELOAD_OLD expect ap status GRAPPLE_UPDATE_ACTIVE
 330: expect gt dead
 335: expect ap nostatus GRAPPLE_UPDATE_ACTIVE
 # the cold: on while any is in it (75 a second for 3 s, 25 a second goes: none left about 6 s after the beam stops)
@@ -87,8 +87,8 @@ every 30: report sh h1 tb c1 ap gt e1 rd od
 6: en enter od
 200: expect od owner me
 # (174) 7C5990 puts the ObjectStatusToSet on the engineer, not on the building (E1)
-200: ifr4new GGC_RA3_ENGINEER_OLD expect od nostatus NO_REFUND
-200: ifr4old GGC_RA3_ENGINEER_OLD expect od status NO_REFUND
+200: ifr4new CSE_RA3_ENGINEER_OLD expect od nostatus NO_REFUND
+200: ifr4old CSE_RA3_ENGINEER_OLD expect od status NO_REFUND
 # a Vindicator (15 s) on its pad
 2: af produce AlliedAntiGroundAircraft
 480: find vi AlliedAntiGroundAircraft near af 0 0

@@ -79,10 +79,10 @@ Bool RA3CaptureBehavior::retailCaptureOrderOn()
 {
 	if (Sage::tiberiumGame())
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_CC3_CAPTURE_BEHAVIOR_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_CC3_CAPTURE_BEHAVIOR_OLD");
 		return !(old != nullptr && old[0] == '1');
 	}
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAPTURE_BEHAVIOR_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CAPTURE_BEHAVIOR_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 

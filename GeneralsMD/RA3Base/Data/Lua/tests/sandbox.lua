@@ -1,4 +1,4 @@
--- tests/sandbox.lua -- OpenCNC (R7.1): what the user interface's scripts cannot do: files, programs, the
+-- tests/sandbox.lua -- CustomSageEngine (R7.1): what the user interface's scripts cannot do: files, programs, the
 -- environment, bytecode.
 
 local test = require("test")

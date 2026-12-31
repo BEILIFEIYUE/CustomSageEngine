@@ -59,7 +59,7 @@ PhysicsTurningType RA3Locomotor::ra3OldRotateTowards( Object *obj, const Coord3D
 		const Real radius = ra3WingsTurnRadius( obj, speed );
 		if (radius > 0.0f && speed / radius < turnRate)
 			turnRate = speed / radius;
-		static const Int wingsLog = getenv("GGC_RA3_WINGS_LOG") ? atoi( getenv("GGC_RA3_WINGS_LOG") ) : 0;
+		static const Int wingsLog = getenv("CSE_RA3_WINGS_LOG") ? atoi( getenv("CSE_RA3_WINGS_LOG") ) : 0;
 		if (wingsLog && (wingsLog == 1 || wingsLog == (Int)obj->getID()))
 			fprintf( stderr, "[ra3wings] frame %u id %u %s at %.1f %.1f facing %.4f speed %.1f radius %.1f rate %.1f deg/s (TurnRate %.1f)\n",
 				TheGameLogic->getFrame(), (unsigned)obj->getID(), obj->getTemplate()->getName().str(),
@@ -160,7 +160,7 @@ void RA3Locomotor::ra3OldNewPath( Object *obj, Path *path )
 		}
 		const Real scale = GameLogicRandomValueReal( m_template->m_ra3MinRandomTurnRadiusScale, m_template->m_ra3MaxRandomTurnRadiusScale );
 		m_ra3WingsRadius = base * scale;
-		static const Int wingsLog = getenv("GGC_RA3_WINGS_LOG") ? atoi( getenv("GGC_RA3_WINGS_LOG") ) : 0;
+		static const Int wingsLog = getenv("CSE_RA3_WINGS_LOG") ? atoi( getenv("CSE_RA3_WINGS_LOG") ) : 0;
 		if (wingsLog && (wingsLog == 1 || wingsLog == (Int)obj->getID()))
 			fprintf( stderr, "[ra3wings] frame %u id %u %s new path: speed %.1f of %.1f, %s radius %.1f, scale %.3f (%.2f-%.2f)\n",
 				TheGameLogic->getFrame(), (unsigned)obj->getID(), obj->getTemplate()->getName().str(),
@@ -174,7 +174,7 @@ void RA3Locomotor::ra3OldNewPath( Object *obj, Path *path )
 			ai->ra3MoverNewPath( path );
 		return;
 	}
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MOVE14_OLD") && GGC_LOGIC_ENV("GGC_RA3_MOVE14_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_MOVE14_OLD") && CSE_LOGIC_ENV("CSE_RA3_MOVE14_OLD")[0] == '1';
 	if (old || !m_template->m_ra3ReorientAtStart || !path || !obj || !obj->getPhysics() || !path->getFirstNode())
 		return;
 	PhysicsBehavior *physics = obj->getPhysics();
@@ -411,7 +411,7 @@ Bool RA3Locomotor::ra3OldHeight( Object *obj, PhysicsBehavior *physics, const Co
 					const Bool under = fabs( pos.z - (seaZ + m_template->m_ra3WaterSurfaceOffset) ) >= 0.1f;
 					RA3WeaponStatuses::set( obj, "SUBMERGED", under );
 					RA3WeaponStatuses::set( obj, "SURFACED", !under );
-					const char *akulaDiveOld = GGC_LOGIC_ENV("GGC_RA3_AKULA_EXIT_DIVE_OLD");
+					const char *akulaDiveOld = CSE_LOGIC_ENV("CSE_RA3_AKULA_EXIT_DIVE_OLD");
 					if (TheGlobalData && TheGlobalData->m_ra3Only && !(akulaDiveOld != nullptr && akulaDiveOld[0] == '1') && under)
 						obj->clearModelConditionState( MODELCONDITION_USER_4 );
 				}

@@ -68,43 +68,43 @@ faction: Allies Soviet
 560: expect money = 4000
 # the power plants off for 10 s
 200: expect s2 gone
-200: ifr4old GGC_RA3_SPY_OLD expect ep disabled HACKED
-# (12-25: 0x7B4770, E1: only the plant he is in is UNDERPOWERED, 20 s; the others only show it. GGC_RA3_SPY_OLD=1: all are HACKED)
-200: ifr4new GGC_RA3_SPY_OLD expect ep disabled UNDERPOWERED
-200: ifr4old GGC_RA3_SPY_OLD expect ep2 disabled HACKED
-200: ifr4new GGC_RA3_SPY_OLD expect ep2 enabled
-# (12-24: 0x7B4770, E1: EnergyProduction 100 x Amount 0.2 = 20 s, not the EnergyDisabler's own 10 s; GGC_RA3_INFILTRATE_ENERGY_OLD=1: 10 s)
+200: ifr4old CSE_RA3_SPY_OLD expect ep disabled HACKED
+# (12-25: 0x7B4770, E1: only the plant he is in is UNDERPOWERED, 20 s; the others only show it. CSE_RA3_SPY_OLD=1: all are HACKED)
+200: ifr4new CSE_RA3_SPY_OLD expect ep disabled UNDERPOWERED
+200: ifr4old CSE_RA3_SPY_OLD expect ep2 disabled HACKED
+200: ifr4new CSE_RA3_SPY_OLD expect ep2 enabled
+# (12-24: 0x7B4770, E1: EnergyProduction 100 x Amount 0.2 = 20 s, not the EnergyDisabler's own 10 s; CSE_RA3_INFILTRATE_ENERGY_OLD=1: 10 s)
 # (12-24: asked at 690, not 700: the spy is in 2 frames earlier, the contacts look 2 frames ahead as 1.12's, 6FBE70; off 300 frames as before)
-690: ifr4old GGC_RA3_SPY_OLD ifr4new GGC_RA3_INFILTRATE_ENERGY_OLD expect ep disabled HACKED
-600: ifr4new GGC_RA3_SPY_OLD expect ep disabled UNDERPOWERED
-690: ifr4old GGC_RA3_SPY_OLD ifr4new GGC_RA3_INFILTRATE_ENERGY_OLD expect ep2 disabled HACKED
-600: ifr4new GGC_RA3_SPY_OLD expect ep2 enabled
-690: ifr4old GGC_RA3_SPY_OLD ifr4old GGC_RA3_INFILTRATE_ENERGY_OLD expect ep enabled
-690: ifr4old GGC_RA3_SPY_OLD ifr4old GGC_RA3_INFILTRATE_ENERGY_OLD expect ep2 enabled
+690: ifr4old CSE_RA3_SPY_OLD ifr4new CSE_RA3_INFILTRATE_ENERGY_OLD expect ep disabled HACKED
+600: ifr4new CSE_RA3_SPY_OLD expect ep disabled UNDERPOWERED
+690: ifr4old CSE_RA3_SPY_OLD ifr4new CSE_RA3_INFILTRATE_ENERGY_OLD expect ep2 disabled HACKED
+600: ifr4new CSE_RA3_SPY_OLD expect ep2 enabled
+690: ifr4old CSE_RA3_SPY_OLD ifr4old CSE_RA3_INFILTRATE_ENERGY_OLD expect ep enabled
+690: ifr4old CSE_RA3_SPY_OLD ifr4old CSE_RA3_INFILTRATE_ENERGY_OLD expect ep2 enabled
 900: expect ep enabled
 900: expect ep2 enabled
 # the war factory: the vehicles and war factories seen for 30 s
 200: expect s3 gone
 200: expect s8 gone
 200: expect ev spied
-200: ifr4old GGC_RA3_SPY_OLD expect ew spied
+200: ifr4old CSE_RA3_SPY_OLD expect ew spied
 # (12-25: 0x750AE0, 0x7B4480, E1: UnitFilter takes vehicles, the war factories are not seen but stopped for 30 s)
-200: ifr4new GGC_RA3_SPY_OLD expect ew notspied
-200: ifr4new GGC_RA3_SPY_OLD expect ew disabled HACKED
-200: ifr4old GGC_RA3_SPY_OLD expect ecy spied
+200: ifr4new CSE_RA3_SPY_OLD expect ew notspied
+200: ifr4new CSE_RA3_SPY_OLD expect ew disabled HACKED
+200: ifr4old CSE_RA3_SPY_OLD expect ecy spied
 # (12-25: 0x7508C0, E1: an observer stands on the yard for good; the yard itself is not marked)
-200: ifr4new GGC_RA3_SPY_OLD expect ecy notspied
-200: ifr4new GGC_RA3_SPY_OLD expect objects VisionObserver >= 1
+200: ifr4new CSE_RA3_SPY_OLD expect ecy notspied
+200: ifr4new CSE_RA3_SPY_OLD expect objects VisionObserver >= 1
 200: spawn ev2 enemy SovietAntiVehicleVehicleTech1 near start 1300 -200 facing 180
 220: expect ev2 spied
 1100: expect ev notspied
 1100: expect ew notspied
-1100: ifr4new GGC_RA3_SPY_OLD expect ew enabled
+1100: ifr4new CSE_RA3_SPY_OLD expect ew enabled
 # the construction yard: seen for good; their radar off for 60 s
 200: expect s4 gone
 200: expect noradar enemy
-1100: ifr4old GGC_RA3_SPY_OLD expect ecy spied
-1100: ifr4new GGC_RA3_SPY_OLD expect objects VisionObserver >= 1
+1100: ifr4old CSE_RA3_SPY_OLD expect ecy spied
+1100: ifr4new CSE_RA3_SPY_OLD expect objects VisionObserver >= 1
 1100: expect noradar enemy
 2000: expect radar enemy
 # the superweapon: charging again from nothing
@@ -112,9 +112,9 @@ faction: Allies Soviet
 200: expect esw charged RA3_SpecialPowerIronCurtain < 5
 # the battle lab: the Kirov paralyzed for 30 s
 200: expect s7 gone
-200: ifr4old GGC_RA3_SPY_OLD expect ek disabled PARALYZED
+200: ifr4old CSE_RA3_SPY_OLD expect ek disabled PARALYZED
 # (12-25: 0x7B4480, E1: what flies is killed)
-200: ifr4new GGC_RA3_SPY_OLD expect ek gone
-1100: ifr4old GGC_RA3_SPY_OLD expect ek enabled
+200: ifr4new CSE_RA3_SPY_OLD expect ek gone
+1100: ifr4old CSE_RA3_SPY_OLD expect ek enabled
 200: expect evaasked EnemyBuildingInfiltrated >= 1
 2010: quit

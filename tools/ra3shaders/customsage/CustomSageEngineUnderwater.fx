@@ -1,5 +1,5 @@
 //////////////////////////////////////////////////////////////////////////////
-// OpenCNC: Red Alert 3's underwater look (UnderwaterDeferred.fx: the depth tint
+// CustomSageEngine: Red Alert 3's underwater look (UnderwaterDeferred.fx: the depth tint
 // and the caustics of CommonUnderwater.fxh) drawn with the terrain's geometry.
 //
 // Red Alert 3 draws these as full-screen passes that rebuild the world position
@@ -8,7 +8,7 @@
 // Terrain.fx's TerrainTile): the same functions on the same world positions,
 // with the vertex normal in place of the one rebuilt from depth derivatives.
 //
-// Written for OpenCNC (GPL). Converted with tools/ra3shaders/fx2spirv.py
+// Written for CustomSageEngine (GPL). Converted with tools/ra3shaders/fx2spirv.py
 // together with Red Alert 3's shader headers (--include <the game's Shaders>).
 //////////////////////////////////////////////////////////////////////////////
 

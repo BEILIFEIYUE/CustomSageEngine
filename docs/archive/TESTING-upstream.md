@@ -1,9 +1,9 @@
-> **OpenCNC note:** the unit tests and benchmarks below were part of the upstream
-> CMake build, which OpenCNC replaced with xmake. They have no xmake target yet, so
+> **CustomSageEngine note:** the unit tests and benchmarks below were part of the upstream
+> CMake build, which CustomSageEngine replaced with xmake. They have no xmake target yet, so
 > the CMake commands in this file no longer apply. The retail-compatibility replay check
-> below needs a VC6 build and does not apply either: for the replay CRC checks OpenCNC
+> below needs a VC6 build and does not apply either: for the replay CRC checks CustomSageEngine
 > uses, see [`SETUP.md`](SETUP.md) (section 六) and `tools/crccheck_local.sh`. The memory pool tests are
-> `build/xmake/Core/ggc_memory_test.exe` (xmake target `ggc_memory_test`).
+> `build/xmake/Core/cse_memory_test.exe` (xmake target `cse_memory_test`).
 
 # Test Replays
 
@@ -14,7 +14,7 @@ You can also test with these replays locally:
 - Copy the maps into `%USERPROFILE%/Documents/Command and Conquer Generals Zero Hour Data/Maps`
 - Start the test with this: (copy into a .bat file next to your executable)
 ```
-START /B /W generalszh.exe -jobs 4 -headless -replay subfolder/*.rep > replay_check.log
+START /B /W customsageengine.exe -jobs 4 -headless -replay subfolder/*.rep > replay_check.log
 echo %errorlevel%
 PAUSE
 ```

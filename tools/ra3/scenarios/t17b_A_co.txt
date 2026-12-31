@@ -6,7 +6,7 @@
 # test17-1-2 (claude_docs/test17b_decode_p1.md / _p2.md section 9). A alone: 7 men, h at the corner (5580, 1920) facing 75.0, the order at t15.
 # Frames: t = 15 + (the replay's frame - 24539). Default stance. Log lines only (reports every frame + [yield]);
 # diag/t17_prep/t17sum.py with T17SUM_ALIGN=order T17SUM_ORDER=<t> [T17SUM_FROM / _TO] gives the decode's "+k".
-# Map: -ra3skirmish map_mp_2_feasel1; GGC_RULES_ON=physics,fsm; -headless -noFPSLimit.
+# Map: -ra3skirmish map_mp_2_feasel1; CSE_RULES_ON=physics,fsm; -headless -noFPSLimit.
 timebase: 15
 messages: on
 0: anchor at 5406.5 2103.0

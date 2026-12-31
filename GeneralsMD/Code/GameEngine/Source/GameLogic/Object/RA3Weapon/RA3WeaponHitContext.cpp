@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3WeaponHitContext.h"
 
 #include "Common/GlobalData.h"
@@ -53,7 +53,7 @@ Bool RA3DrawnShot::isOf( const RA3WeaponTemplate *weapon )
 {
 	if (weapon == nullptr || weapon != s_weapon)
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DRAWN_HITS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_DRAWN_HITS_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
@@ -61,7 +61,7 @@ Bool RA3DrawnShot::Asks::now()
 {
 	if (!s_asks)
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DRAWN_WARHEAD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_DRAWN_WARHEAD_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
@@ -70,12 +70,12 @@ const WeaponTemplate *RA3DamageWeaponScope::s_current = nullptr;
 const WeaponTemplate *RA3DamageWeaponScope::s_fired = nullptr;
 const DamageInfo *RA3DamageWeaponScope::s_of = nullptr;
 
-// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM): see the header
+// CustomSageEngine (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM): see the header
 Bool RA3ProjectileEnd::ra3BridgePartDirect( const Object *victim )
 {
 	if (victim == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_PART_VICTIM_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_BRIDGE_PART_VICTIM_OLD");
 	if (old != nullptr && old[0] == '1')
 		return FALSE;
 	return victim->isKindOf(KINDOF_BRIDGE) || victim->isKindOf(KINDOF_BRIDGE_SEGMENT) || victim->isKindOf(KINDOF_BRIDGE_ENDCAP)
@@ -85,7 +85,7 @@ Bool RA3ProjectileEnd::ra3BridgePartDirect( const Object *victim )
 /// (prints only)
 Bool RA3ProjectileEnd::logOn()
 {
-	static const Bool on = getenv("GGC_RA3_EFFECTS") != nullptr && getenv("GGC_RA3_EFFECTS")[0] == '2';
+	static const Bool on = getenv("CSE_RA3_EFFECTS") != nullptr && getenv("CSE_RA3_EFFECTS")[0] == '2';
 	return on;
 }
 
@@ -106,12 +106,12 @@ void RA3ProjectileEnd::log( const Object *projectile, const char *why, const Obj
 		line("  ", other, "");
 }
 
-// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: SHOCK_TARGET_GATE): see the header
+// CustomSageEngine (rules 4, E269 12-16, the fifth cycle's no. 5: SHOCK_TARGET_GATE): see the header
 ObjectID RA3StraightShot::s_target = INVALID_ID;
 Bool RA3StraightShot::gateOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_TARGET_GATE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SHOCK_TARGET_GATE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }

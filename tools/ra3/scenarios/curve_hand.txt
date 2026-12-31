@@ -8,7 +8,7 @@
 #  1. n1 lasers c1 and keeps at it: c1 bombed; d: its bombs a frame or four later than =1 (c1 still whole at t 103).
 #  2. n2 lasers c2, told to move at t 90 (as oclmonitor's n1): her bomber let go at t 97 (+75); d: it has dropped nothing, c2 lives
 #     (the original's 1033); =1: dropped at +74, c2 dies (oclmonitor 39's red).
-# GGC_RA3_PP_CURVE_HAND_LOG=1: [curvehand] the hand and each ready update after it.
+# CSE_RA3_PP_CURVE_HAND_LOG=1: [curvehand] the hand and each ready update after it.
 # Logic frames (timebase 15; the line at t runs at the end of logic frame t + 2). Map: -ra3skirmish map_mp_2_feasel1; without graphics:
 # -headless -noFPSLimit.
 timebase: 15
@@ -25,18 +25,18 @@ faction: Soviet Allies
 12: n2 attack c2
 every 5: report c1 c2
 40: expect objects Soviet_BombingRun = 2
-# (E259 12-14, PP_CURVE_HAND_REACH, R51-04 = R51B-1..-3, E2 + E3) with GGC_RA3_PP_CURVE_HAND_REACH_OLD unset the hand is 725950's: XY less
+# (E259 12-14, PP_CURVE_HAND_REACH, R51-04 = R51B-1..-3, E2 + E3) with CSE_RA3_PP_CURVE_HAND_REACH_OLD unset the hand is 725950's: XY less
 # the bomber's bounding radius within the AttackRange less 10 (logic 100: 100.50 - 11.18 <= 90), the shot at the second update after (102,
 # +78): the bombs as before, the hand a frame earlier; n2's bomber let go at +75 is not handed by either rule (its last test +74, 128.37)
 # 1. kept at
-103: ifr4new GGC_RA3_PP_CURVE_HAND_OLD expect c1 healthpct = 100
-103: ifr4old GGC_RA3_PP_CURVE_HAND_OLD expect c1 dead   # (=1: bombed by t 102)
-105: ifr4new GGC_RA3_PP_CURVE_HAND_OLD expect c1 dead   # (e247ak1: handed logic 101 at 88.2 of 95, fired 102)
+103: ifr4new CSE_RA3_PP_CURVE_HAND_OLD expect c1 healthpct = 100
+103: ifr4old CSE_RA3_PP_CURVE_HAND_OLD expect c1 dead   # (=1: bombed by t 102)
+105: ifr4new CSE_RA3_PP_CURVE_HAND_OLD expect c1 dead   # (e247ak1: handed logic 101 at 88.2 of 95, fired 102)
 240: expect c1 dead
 # 2. let go at +75
 90: n2 move near start 0 900
 98: expect n2 nostatus IS_FIRING_WEAPON
-240: ifr4new GGC_RA3_PP_CURVE_HAND_OLD expect c2 alive
-240: ifr4new GGC_RA3_PP_CURVE_HAND_OLD expect c2 healthpct = 100
-240: ifr4old GGC_RA3_PP_CURVE_HAND_OLD expect c2 dead
+240: ifr4new CSE_RA3_PP_CURVE_HAND_OLD expect c2 alive
+240: ifr4new CSE_RA3_PP_CURVE_HAND_OLD expect c2 healthpct = 100
+240: ifr4old CSE_RA3_PP_CURVE_HAND_OLD expect c2 dead
 241: quit

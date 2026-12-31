@@ -1,11 +1,11 @@
 # slots_hammer_interleave (E201 12-07; the 12-07 order's 8b-2, the weapons small package's slots part: the 12-07 package survey in claude_docs 8b;
-# GGC_RA3_INTERLEAVE_NEXTFRAME_OLD: R48A-20 7AD200 / 78B5F0, E1; R48T-16 / R48T-17 / R47T3-14, E3: t26's Hammer 999 fires at its
+# CSE_RA3_INTERLEAVE_NEXTFRAME_OLD: R48A-20 7AD200 / 78B5F0, E1; R48T-16 / R48T-17 / R47T3-14, E3: t26's Hammer 999 fires at its
 # reload's end + 1 (each cycle Fire 3 + Reload 9..15 + 1), the not interleaved 1056 at its reload's end). Rules 4: a Hammer
 # (AllowInterleavedFiring) and a Guardian (not interleaved) each shoot an enemy construction yard from t 10 to t 300; the Hammer's
 # shots come a frame later each cycle in d (fewer by t 300, its last later), the Guardian's alike in d and o.
-# Process (the calibration, GGC_RA3_INTERLEAVE_LOG=1): each run of [interleave] "reloading, no request" for h1 ends the frame before
+# Process (the calibration, CSE_RA3_INTERLEAVE_LOG=1): each run of [interleave] "reloading, no request" for h1 ends the frame before
 # its Ready, the Ready's frame has "ready, the request new" (or the turret's aim gets its permit), the shot comes the frame after.
-# The values: E201's calibration e201ca2 (d = the package; o = its five switches =1; i = GGC_RA3_INTERLEAVE_NEXTFRAME_OLD=1 alone = o;
+# The values: E201's calibration e201ca2 (d = the package; o = its five switches =1; i = CSE_RA3_INTERLEAVE_NEXTFRAME_OLD=1 alone = o;
 # each other switch alone = d). e201ca2 d: shots at logic 15 30 48 62 81 ..., every one the frame after its Ready (shot - the last held
 # frame = 2, 17 of 17: R48T-17's 999 +1); i: 15 29 46 59 77 ... (a frame sooner each cycle).
 # (E203 12-08, 8c WEAPON_DRAW_ENTER: R47A-18 / R47T3-11) the Hammer's reload draws at its Fire's end: shots at 91 / 291 (e203ca4 d)
@@ -13,7 +13,7 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making
 0: anchor at 1520 1980
 0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -500 -300 facing 0
 0: spawn y1 enemy AlliedConstructionYard near h1 140 0 facing 180
@@ -28,21 +28,21 @@ timebase: 15
 10: h1 attack y1
 10: g1 attack y2
 # (E222 12-12, 10'-b TEMP_WEAPON_DRAWS: E203-TW1, E1 + E2) under rules 4 a temporary weapon's shot draws nothing: the stream moves, h1's
-# shot frames 88 / 293 (e222dk2). GGC_RA3_TEMP_WEAPON_DRAWS_OLD=1: 91 / 291, as before.
+# shot frames 88 / 293 (e222dk2). CSE_RA3_TEMP_WEAPON_DRAWS_OLD=1: 91 / 291, as before.
 every 15: within 10 300 report h1 g1
-100: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 6
-100: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 6
-100: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 95
-100: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 91
+100: ifr4new CSE_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 6
+100: ifr4old CSE_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 6
+100: ifr4old CSE_RA3_WEAPON_DRAW_ENTER_OLD ifr4new CSE_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 95
+100: ifr4old CSE_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new CSE_RA3_WEAPON_DRAW_ENTER_OLD ifr4new CSE_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 91
 # (172, 12-26) which shot is the last goes by the draws of the reloads (9..15 frames, 3 of its Fire, 1 more: 78B5F0): one within 19 frames
-100: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe > 80
-100: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 90
-300: ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 18
-300: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 18
-300: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 290
-300: ifr4old GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 291
-300: ifr4new GGC_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe > 280
-300: ifr4old GGC_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 286
+100: ifr4new CSE_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new CSE_RA3_WEAPON_DRAW_ENTER_OLD ifr4new CSE_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe > 80
+100: ifr4old CSE_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 90
+300: ifr4new CSE_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 18
+300: ifr4old CSE_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shots = 18
+300: ifr4old CSE_RA3_WEAPON_DRAW_ENTER_OLD ifr4new CSE_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 290
+300: ifr4old CSE_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new CSE_RA3_WEAPON_DRAW_ENTER_OLD ifr4new CSE_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 291
+300: ifr4new CSE_RA3_TEMP_WEAPON_DRAWS_OLD ifr4new CSE_RA3_WEAPON_DRAW_ENTER_OLD ifr4new CSE_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe > 280
+300: ifr4old CSE_RA3_INTERLEAVE_NEXTFRAME_OLD expect h1 shotframe = 286
 300: expect h1 shots >= 10
 300: expect g1 shots = 10   # (not interleaved: alike in d and o)
 # (172, 12-26: 831410, 6FEDD0, E1) its turret turns to the point chosen on the yard first: a frame later at most

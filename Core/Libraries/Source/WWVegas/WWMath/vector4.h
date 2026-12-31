@@ -65,7 +65,7 @@ public:
 
 
 	// Constructors
-#ifdef GGC_WWMATH_NAN_INIT
+#ifdef CSE_WWMATH_NAN_INIT
 	WWINLINE Vector4() { X = Y = Z = W = WWMATH_NAN_INIT_VALUE; }
 #else
 	WWINLINE Vector4() {};

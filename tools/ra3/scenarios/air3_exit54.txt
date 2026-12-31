@@ -1,7 +1,7 @@
-# Rules 4, T38-14 / AIR3-1 (air package 3, GGC_RA3_EXIT_CMD61_OLD; IDA round 38 R38-18 and round 35 R35-33, E1: the
+# Rules 4, T38-14 / AIR3-1 (air package 3, CSE_RA3_EXIT_CMD61_OLD; IDA round 38 R38-18 and round 35 R35-33, E1: the
 # exit's command 61 -> 796E70 -> setState(54); the original's t38k, E3: 1398 / 1401, made with no rally point, go into
 # 54 UnitAIReturnForLandingState as they are made and stay in it parked, so their first sortie leaves 54 and lets the pad
-# go (7F38B0, R38-11 (2), GGC_RA3_PAD_KEPT_OLD) as every later one does; the one back first takes the first free pad).
+# go (7F38B0, R38-11 (2), CSE_RA3_PAD_KEPT_OLD) as every later one does; the one back first takes the first free pad).
 # Two Vindicators of one airfield: vA made first (the first pad in the airfield's order), vB second. Their first sortie,
 # from where they were made: vB to the nearer target, vA 100 frames later to the farther, so vB is back first and takes
 # the first free pad. New: vA's (vB on the first pad, vA on the other); =1 (made in 0, the exit path to the pad: its
@@ -41,9 +41,9 @@
 2350: expect vA distance near af 0 0 < 80
 2350: expect vB distance near af 0 0 < 80
 # new: vB back first on the first pad (vA's, let go as vA left 54), vA on the other; =1: each on its own
-2350: ifr4new GGC_RA3_EXIT_CMD61_OLD expect vB distance near af 51 -24 < 20
-2350: ifr4new GGC_RA3_EXIT_CMD61_OLD expect vA distance near af 51 -24 > 40
-2350: ifr4old GGC_RA3_EXIT_CMD61_OLD expect vA distance near af 51 -24 < 20
-2350: ifr4old GGC_RA3_EXIT_CMD61_OLD expect vB distance near af 51 -24 > 40
+2350: ifr4new CSE_RA3_EXIT_CMD61_OLD expect vB distance near af 51 -24 < 20
+2350: ifr4new CSE_RA3_EXIT_CMD61_OLD expect vA distance near af 51 -24 > 40
+2350: ifr4old CSE_RA3_EXIT_CMD61_OLD expect vA distance near af 51 -24 < 20
+2350: ifr4old CSE_RA3_EXIT_CMD61_OLD expect vB distance near af 51 -24 > 40
 2350: report vA vB
 2351: quit

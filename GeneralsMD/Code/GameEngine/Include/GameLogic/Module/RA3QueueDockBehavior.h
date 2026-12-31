@@ -36,8 +36,8 @@
 class RA3QueueDockBehaviorModuleData : public UpdateModuleData
 {
 public:
-	Int m_numberApproachPositionsData = 5;		///< (GGC_RA3_QUEUE_DOCK_OLD)
-	Bool m_isAllowPassthrough = FALSE;			///< (GGC_RA3_QUEUE_DOCK_OLD)
+	Int m_numberApproachPositionsData = 5;		///< (CSE_RA3_QUEUE_DOCK_OLD)
+	Bool m_isAllowPassthrough = FALSE;			///< (CSE_RA3_QUEUE_DOCK_OLD)
 	AsciiString m_queueBonePrefix;
 	AsciiString m_turnTableBone;
 	AsciiString m_dockStartBone;
@@ -124,10 +124,10 @@ public:
 
 	static Bool ra3RefineLog();
 
-	/// GGC_RA3_QUEUE_DOCK_OLD=1: a dock as Zero Hour's (RA3QueueDockBehaviorOld.inl), and the states that go with it
+	/// CSE_RA3_QUEUE_DOCK_OLD=1: a dock as Zero Hour's (RA3QueueDockBehaviorOld.inl), and the states that go with it
 	static Bool isOld();
 
-	// GGC_RA3_QUEUE_DOCK_OLD=1 only, from here on: RA3QueueDockBehaviorOld.inl
+	// CSE_RA3_QUEUE_DOCK_OLD=1 only, from here on: RA3QueueDockBehaviorOld.inl
 
 	// DockUpdateInterface
 	virtual Bool isClearToApproach( Object const *docker ) const override;

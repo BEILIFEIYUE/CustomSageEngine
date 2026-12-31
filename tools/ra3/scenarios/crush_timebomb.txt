@@ -1,6 +1,6 @@
 # 95_2 (SQUISH_NEEDED; 7A34E0, E1): only what has a SquishCollide is crushed. A Hammer tank drives over an enemy time bomb and another over a heap of
 # ore on the ground: both stay (CrushableLevel 0, no SquishCollide). A Peacekeeper in the way of the third dies as ever.
-# GGC_RA3_SQUISH_NEEDED_OLD=1: the bomb and the ore go under the tracks, as before (the report shows it; they may be driven round instead).
+# CSE_RA3_SQUISH_NEEDED_OLD=1: the bomb and the ore go under the tracks, as before (the report shows it; they may be driven round instead).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 timebase: 15
@@ -17,9 +17,9 @@ timebase: 15
 5: h2 move near op 60 0
 5: h3 move near p 60 0
 every 2: within 5 60 report h1 tb h2 op h3 p
-60: ifr4new GGC_RA3_SQUISH_NEEDED_OLD expect tb alive
+60: ifr4new CSE_RA3_SQUISH_NEEDED_OLD expect tb alive
 # (199, 12-27) the ore lives a second (its LifetimeUpdate, 15 frames) and sinks then by itself; the tank is over it from 8 on
-14: ifr4new GGC_RA3_SQUISH_NEEDED_OLD expect h2 distance op < 20
-14: ifr4new GGC_RA3_SQUISH_NEEDED_OLD expect op alive
+14: ifr4new CSE_RA3_SQUISH_NEEDED_OLD expect h2 distance op < 20
+14: ifr4new CSE_RA3_SQUISH_NEEDED_OLD expect op alive
 60: expect p dead
 65: quit

@@ -3,8 +3,8 @@
 # free miner (AlliedMiner, an EXPANSION_UNIT) is in 2000 LocateNode when it comes out (not idle), so the original's exit
 # (7B6A00) gives it no exit path command: from the creation point (3702.63, 730.93) it drives to the node's bone 1
 # (3781.7, 652.5) in 36 frames (still 1, a turn 1; 112.3 driven, a kink at the 20-unit point (3741, 701)), never toward the
-# refinery's natural rally point (t35d 1922, E3). Ours with GGC_RA3_EXIT_EXPANSION_GATE_OLD unset: no exit path ("[exit] ...
-# held" with GGC_RA3_EXIT_LOG=1); 2000 -> 105 -> 2005 at once, still 1 + a turn 2, then straight to bone 1 through (3741, 701)
+# refinery's natural rally point (t35d 1922, E3). Ours with CSE_RA3_EXIT_EXPANSION_GATE_OLD unset: no exit path ("[exit] ...
+# held" with CSE_RA3_EXIT_LOG=1); 2000 -> 105 -> 2005 at once, still 1 + a turn 2, then straight to bone 1 through (3741, 701)
 # (114.7 driven), at it 38 frames after it came out (the e31ex1d run: out at logic 3, at the bone 41, docked 42-72; its stop
 # 2.3 short of the bone: the search path's end, MR-11's kind, not this package's). =1 (as before): the exit path to the rally
 # point ((60, 40) out 20, our 10-unit snap: (3770.5, 740.5), at it logic 25-31), then the queue spot (3741, 701), the bone at 71.
@@ -20,21 +20,21 @@ messages: on
 3: find m AlliedMiner near rf 0 0   # (out at logic 3 = t 1)
 every 151: report m
 # new: never near the rally point (49.5 the closest, logic 19); at bone 1 from logic 40 (docked to 72)
-5: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
-10: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
-15: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
-20: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
-25: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
-30: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
-35: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
-40: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
-39: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3781.7 652.5 < 4   # at bone 1 (the original: 36 frames after it came out)
-45: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3781.7 652.5 < 4
-55: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3781.7 652.5 < 4
-65: ifr4new GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3781.7 652.5 < 4
+5: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
+10: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
+15: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
+20: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
+25: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
+30: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
+35: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
+40: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 > 40
+39: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3781.7 652.5 < 4   # at bone 1 (the original: 36 frames after it came out)
+45: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3781.7 652.5 < 4
+55: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3781.7 652.5 < 4
+65: ifr4new CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3781.7 652.5 < 4
 # before: at the rally point (logic 25-31), not at the bone by logic 57
-26: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 < 3
-29: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 < 3
-39: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3781.7 652.5 > 40
-55: ifr4old GGC_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3781.7 652.5 > 20
+26: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 < 3
+29: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3770.5 740.5 < 3
+39: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3781.7 652.5 > 40
+55: ifr4old CSE_RA3_EXIT_EXPANSION_GATE_OLD expect m distance at 3781.7 652.5 > 20
 200: quit

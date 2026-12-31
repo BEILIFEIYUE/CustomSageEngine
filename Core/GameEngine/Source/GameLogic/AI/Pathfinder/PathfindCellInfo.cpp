@@ -92,10 +92,10 @@ PathfindCellInfo *PathfindCellInfo::getACellInfo(PathfindCell *cell,const ICoord
 		info->m_totalCost = 0;
 		info->m_open = 0;
 		info->m_closed = 0;
-		info->m_lineStamp = 0;	// (OpenCNC R9.5) no line checks passed
-		info->m_routeProgress = -1;	// (OpenCNC aiwalls step 1) no progress along a route
+		info->m_lineStamp = 0;	// (CustomSageEngine R9.5) no line checks passed
+		info->m_routeProgress = -1;	// (CustomSageEngine aiwalls step 1) no progress along a route
 #if RETAIL_COMPATIBLE_PATHFINDING
-		info->m_openBlock = nullptr;	// (OpenCNC R9.5) in no block of the open list's index
+		info->m_openBlock = nullptr;	// (CustomSageEngine R9.5) in no block of the open list's index
 		info->m_openEpoch = 0;
 #endif
 		info->m_obstacleID = INVALID_ID;

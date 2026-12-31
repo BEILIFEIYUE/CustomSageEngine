@@ -1,7 +1,7 @@
 # shield_ally (E178 12-06; claude_docs/pkg_shield_1206.md; BOMB-9: ALLOW_ALLIES_PROJECTTILE_GOTHROUGH, 772C40 E1 + E2). Rules 4, as the
 # original: our own Guardian tank out of our Athena's shield firing at an enemy Hammer tank inside it: an ally's shells (no KindOf
 # ALWAYS_COLLIDE_WITH_OWN_SHIELD_SPHERES) go through the sphere, not caught: the Hammer hurt, no catch.
-# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): no sweep at all: the Hammer hurt alike.
+# CSE_RA3_SHIELD_SWEEP_OLD=1 CSE_RA3_SHIELD_ABSORB_OLD=1 CSE_RA3_MAGNET_PULL_OLD=1 (as before): no sweep at all: the Hammer hurt alike.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
 # without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers (cal: e178cal .. e178ca5).
 faction: Allies Soviet

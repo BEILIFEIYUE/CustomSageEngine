@@ -8,8 +8,8 @@
 #   e2 facing 30, told -45: 4 steps (11.25, -7.5, -26.25, -45), the power plant 4 frames later;
 #   e3 facing 75, told -45: 1 step (45) and |45| = |-45|: stops on the way, the power plant 1 frame later (checked at 45, made at -45).
 #      (196_3, 12-26: it was 30, told -10; the original turns only to 45 + 90 n degrees: 7D9670 -> 544E30, E2.)
-#   e4 facing -45, told -10: at -45 (GGC_RA3_REPLACE_SNAP_OLD=1: at -10).
-# GGC_RA3_REPLACE_SLIDE_OLD=1 (the HEAD's): all three in the order's frame.
+#   e4 facing -45, told -10: at -45 (CSE_RA3_REPLACE_SNAP_OLD=1: at -10).
+# CSE_RA3_REPLACE_SLIDE_OLD=1 (the HEAD's): all three in the order's frame.
 #   (cal e147rp1: e1 made the frame after its trigger, e3 two frames later, e2 four; as reckoned.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as deploy.txt); without
 #   graphics: -headless -noFPSLimit.
@@ -28,15 +28,15 @@ faction: Allies Soviet
 5: e4 ability RA3_SpecialPower_UnpackReplaceSelf near start 300 450 facing -10
 every 1: report e1 e2 e3
 # the HEAD's: all three made in the order's frame
-7: ifr4old GGC_RA3_REPLACE_SLIDE_OLD expect objects JapanPowerPlant = 4
+7: ifr4old CSE_RA3_REPLACE_SLIDE_OLD expect objects JapanPowerPlant = 4
 # the stage: e1 not turning (B-1), e3 stopping half way (B-1), e2 the 4 steps
-8: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e1 gone
-8: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e2 here
+8: ifr4new CSE_RA3_REPLACE_SLIDE_OLD expect e1 gone
+8: ifr4new CSE_RA3_REPLACE_SLIDE_OLD expect e2 here
 # (the order carried out in its own frame, the stage from the next, 7DB8D0: +201, awake at the frame + 1)
-6: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e1 gone
-6: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e3 here
-7: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e3 gone
-9: ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect e2 here
+6: ifr4new CSE_RA3_REPLACE_SLIDE_OLD expect e1 gone
+6: ifr4new CSE_RA3_REPLACE_SLIDE_OLD expect e3 here
+7: ifr4new CSE_RA3_REPLACE_SLIDE_OLD expect e3 gone
+9: ifr4new CSE_RA3_REPLACE_SLIDE_OLD expect e2 here
 13: expect objects JapanPowerPlant = 4
 13: find p1 JapanPowerPlant near start -300 150
 13: find p2 JapanPowerPlant near start 0 150
@@ -45,6 +45,6 @@ every 1: report e1 e2 e3
 13: expect p2 facing = -45
 13: expect p3 facing = -45
 13: find p4 JapanPowerPlant near start 300 450
-13: ifr4new GGC_RA3_REPLACE_SNAP_OLD expect p4 facing = -45
-13: ifr4old GGC_RA3_REPLACE_SNAP_OLD expect p4 facing = -10
+13: ifr4new CSE_RA3_REPLACE_SNAP_OLD expect p4 facing = -45
+13: ifr4old CSE_RA3_REPLACE_SNAP_OLD expect p4 facing = -10
 14: quit

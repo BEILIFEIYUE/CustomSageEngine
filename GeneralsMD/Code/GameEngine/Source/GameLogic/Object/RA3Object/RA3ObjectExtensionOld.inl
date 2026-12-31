@@ -17,7 +17,7 @@
 */
 
 // RA3ObjectExtensionOld.inl -- the announcer of one that is hurt before 1.12's 538C50 was read: Command & Conquer 3's, and Red Alert 3's
-// with GGC_RA3_HURT_SAYS_OLD=1; and a map's upgrades (GGC_RA3_MAP_UPGRADE_RANK_OLD=1). Included by RA3ObjectExtension.cpp.
+// with CSE_RA3_HURT_SAYS_OLD=1; and a map's upgrades (CSE_RA3_MAP_UPGRADE_RANK_OLD=1). Included by RA3ObjectExtension.cpp.
 
 #pragma once
 
@@ -47,8 +47,8 @@ void RA3ObjectExtension::sayHurtOld(const DamageInfo *damageInfo)
 		else if (source->getShroudedStatus(owner->getPlayerIndex()) >= OBJECTSHROUD_FOGGED &&
 		         RA3GameObjectTemplate::of(m_object->getTemplate()).hasEva("damagedFromShroudedSourceOwner"))
 			ownerType = "damagedFromShroudedSourceOwner";
-		// (R11.5 (6), a test aid) GGC_RA3_EVALOG=1: what each hurt says, and why
-		static const Bool evaLog = getenv("GGC_RA3_EVALOG") != nullptr;
+		// (R11.5 (6), a test aid) CSE_RA3_EVALOG=1: what each hurt says, and why
+		static const Bool evaLog = getenv("CSE_RA3_EVALOG") != nullptr;
 		if (evaLog)
 			fprintf(stderr, "[ra3eva] frame %u %u hurt by %u (stealthed %d can %d firing %d detected %d): %s\n",
 				TheGameLogic->getFrame(), (unsigned)m_object->getID(), (unsigned)source->getID(),
@@ -116,7 +116,7 @@ void RA3ObjectExtension::applyMapUpgradesOld(Dict *properties)
 }
 
 //-------------------------------------------------------------------------------------------------
-// GGC_RA3_CONTAIN_PICK_OLD=1
+// CSE_RA3_CONTAIN_PICK_OLD=1
 ContainModuleInterface *RA3ObjectExtension::getContainForOld(const Object *rider, Bool checkCapacity) const
 {
 	for (ContainModuleInterface *c : m_object->getContains())

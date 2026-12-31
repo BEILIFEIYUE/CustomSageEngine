@@ -1,5 +1,5 @@
 # The skirmish AI's team, ALPHA_STRIKE (8A4A20, E1): its target's part of its health is AlphaStrikeTargetHealthPct at most, it is destroyed soon enough
-# (AlphaStrikeTargetTimeToKill) and a member is near. Old rules: GGC_RA3_AI_MICRO_ALPHA_OLD, only with GGC_RA3_AI_TEAM_MICRO_OLD=1.
+# (AlphaStrikeTargetTimeToKill) and a member is near. Old rules: CSE_RA3_AI_MICRO_ALPHA_OLD, only with CSE_RA3_AI_TEAM_MICRO_OLD=1.
 # (182, 12-26) Rewritten: three programs in a day had moved the old lines, which asked at what moment one course of the match got there. Everybody is healed all
 # the time now, so nobody falls and the team's state stands still; then one thing is changed and the state has to follow at its next thought (UpdateTime 0.5 s).
 # When the team arrives is drawn (t 2080 to 2260); all lines are well after it. The same for the seeds 1234 and 1 to 5 (-skirmishSeed).
@@ -25,10 +25,10 @@ every 2: h4 heal
 every 2: h5 heal
 every 2: h6 heal
 every 600: report h1 tc
-5990: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamstate OPEN_TARGET
-5990: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamnotseen ALPHA_STRIKE
-6040: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamstate ALPHA_STRIKE
-5990: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h3 teamstate OPEN_TARGET
-5990: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h3 teamnotseen ALPHA_STRIKE
-6040: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h3 teamstate ALPHA_STRIKE
+5990: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect h1 teamstate OPEN_TARGET
+5990: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect h1 teamnotseen ALPHA_STRIKE
+6040: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect h1 teamstate ALPHA_STRIKE
+5990: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect h3 teamstate OPEN_TARGET
+5990: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect h3 teamnotseen ALPHA_STRIKE
+6040: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect h3 teamstate ALPHA_STRIKE
 6050: quit

@@ -52,7 +52,7 @@
 #include "Common/PlayerList.h"
 #include "Common/PlayerTemplate.h"
 #include "Common/Radar.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/SageGame.h"
 #include "Common/LogicSwitch.h"
 #include "Common/RandomValue.h"
@@ -91,9 +91,9 @@
 #include "GameLogic/AI.h"
 #include "GameLogic/AIPathfind.h"
 #include "GameLogic/AI/Steering/SteeringBaseline.h" // P1-S1 baseline instrumentation
-#include "GameLogic/AI/Steering/SteeringSystem.h" // OpenCNC nav redesign P1
-#include "GameLogic/AI/NavMesh/NavMeshSystem.h" // OpenCNC nav redesign P2
-#include "GameLogic/AI/FlowField/FlowFieldCache.h" // OpenCNC nav redesign P3
+#include "GameLogic/AI/Steering/SteeringSystem.h" // CustomSageEngine nav redesign P1
+#include "GameLogic/AI/NavMesh/NavMeshSystem.h" // CustomSageEngine nav redesign P2
+#include "GameLogic/AI/FlowField/FlowFieldCache.h" // CustomSageEngine nav redesign P3
 #include "GameLogic/CaveSystem.h"
 #include "GameLogic/CrateSystem.h"
 #include "GameLogic/FPUControl.h"
@@ -416,15 +416,15 @@ void GameLogic::init()
 	ThePartitionManager->init();
 	ThePartitionManager->setName("ThePartitionManager");
 
-	// the three systems of the new pathfinding: inert unless OpenCNCRules::pathPart() (FEATURE_NEW_PATHFINDING, or the
+	// the three systems of the new pathfinding: inert unless CustomSageRules::pathPart() (FEATURE_NEW_PATHFINDING, or the
 	// -ra3steering / -ra3navmesh / -ra3navquery / -ra3flowfield test switches on one machine)
-	// create the steering system (OpenCNC nav redesign P1; inert unless -ra3steering)
+	// create the steering system (CustomSageEngine nav redesign P1; inert unless -ra3steering)
 	NEW SteeringSystem; // registers itself as TheSteering
 
-	// create the navmesh system (OpenCNC nav redesign P2; inert unless -ra3navmesh)
+	// create the navmesh system (CustomSageEngine nav redesign P2; inert unless -ra3navmesh)
 	NEW NavMeshSystem; // registers itself as TheNavMesh
 
-	// create the flow-field cache (OpenCNC nav redesign P3; inert unless -ra3flowfield)
+	// create the flow-field cache (CustomSageEngine nav redesign P3; inert unless -ra3flowfield)
 	NEW FlowFieldCache; // registers itself as TheFlowField
 
 
@@ -815,7 +815,7 @@ static void populateRandomSideAndColor( GameInfo *game )
 	}
 #endif
 
-	// OpenCNC: games that only use the original 8 slots pick random colours from the data's colours,
+	// CustomSageEngine: games that only use the original 8 slots pick random colours from the data's colours,
 	// as the original game did; bigger games from all of them (MultiplayerSettings::addExtraPlayerColors).
 	// With more occupied slots than colours (only possible in bigger games), observers get none, so
 	// that every playing slot gets one.
@@ -889,7 +889,7 @@ static void populateRandomSideAndColor( GameInfo *game )
 			}
 			while (colorIdx == -1)
 			{
-				// OpenCNC (rules 4, E131 12-01, SD-3): 61BB42, the word % the colours (t44s E3: 7)
+				// CustomSageEngine (rules 4, E131 12-01, SD-3): 61BB42, the word % the colours (t44s E3: 7)
 				colorIdx = extension->randomStartIndex(randomColorCount);
 				if (game->isColorTaken(colorIdx))
 					colorIdx = -1;
@@ -1069,7 +1069,7 @@ static void populateRandomStartPosition( GameInfo *game )
 			while (posIdx == -1)
 			{
 				// This while loop shouldn't be neccessary, since we're first.  Why not, though?
-				// OpenCNC (rules 4, E131 12-01, SD-3): 613715, the word % the map's players
+				// CustomSageEngine (rules 4, E131 12-01, SD-3): 613715, the word % the map's players
 				posIdx = extension->randomStartIndex(numPlayers);
 				if (game->isStartPositionTaken(posIdx))
 					posIdx = -1;
@@ -1179,7 +1179,7 @@ static void populateRandomStartPosition( GameInfo *game )
 			posIdx = 0;
 		while (posIdx == -1)
 		{
-			// OpenCNC (rules 4, E131 12-01, SD-3): 6137F3, the word % the map's players, again till a taken one (t44s E3)
+			// CustomSageEngine (rules 4, E131 12-01, SD-3): 6137F3, the word % the map's players, again till a taken one (t44s E3)
 			posIdx = extension->randomStartIndex(numPlayers);
 			if (!game->isStartPositionTaken(posIdx))
 				posIdx = -1;
@@ -1258,7 +1258,7 @@ void GameLogic::startNewGame( Bool loadingSaveGame )
 
 void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 {
-	// OpenCNC (net0, P0-7): a network game, and the replay of one, reads the logic's test switches as not set (the
+	// CustomSageEngine (net0, P0-7): a network game, and the replay of one, reads the logic's test switches as not set (the
 	// defaults: Common/LogicSwitch.h); every read site reads again in this game
 	LogicSwitch::startGame(TheNetwork != nullptr,
 		TheRecorder != nullptr && TheRecorder->isPlaybackMode() && rts::isMultiplayerGame(TheRecorder->getGameMode()));
@@ -1376,10 +1376,10 @@ void GameLogic::tryStartNewGame( Bool loadingSaveGame )
 		}
 	}
 
-	// OpenCNC (T4): the rules this game plays by: features of later rules versions are on only from their version
+	// CustomSageEngine (T4): the rules this game plays by: features of later rules versions are on only from their version
 	// (net0: a network game's replay refuses the rules' test switches as the game did: LogicSwitch::isNetworkGame)
-	OpenCNCRules::startGame(TheGameInfo ? TheGameInfo->getRulesVersion()
-		: (TheGlobalData && TheGlobalData->m_ra3Only ? OpenCNCRules::newGameRulesVersion() : RULES_RETAIL),
+	CustomSageRules::startGame(TheGameInfo ? TheGameInfo->getRulesVersion()
+		: (TheGlobalData && TheGlobalData->m_ra3Only ? CustomSageRules::newGameRulesVersion() : RULES_RETAIL),
 		LogicSwitch::isNetworkGame());
 	m_extension->onGameRules( m_sleepyUpdates.empty() );
 
@@ -2762,11 +2762,11 @@ void GameLogic::processDestroyList()
 		UpdateModulePtr sleepyUpdatesForThisObject[MAX_SUO];
 		Int numSUO = 0;
 
-		// OpenCNC (2026-11-01): the object's own update modules that are in the heap (registerObject put them there:
+		// CustomSageEngine (2026-11-01): the object's own update modules that are in the heap (registerObject put them there:
 		// its behavior modules' updates), sorted by their place in it: the same ones in the same order as the scan of
 		// the whole heap found, without going through every update of the world for each object destroyed (battle5k:
-		// 4 ms a frame). GGC_DESTROY_SCAN_OLD=1: the scan, as before
-		const Bool scanOld = GGC_LOGIC_ENV("GGC_DESTROY_SCAN_OLD") && GGC_LOGIC_ENV("GGC_DESTROY_SCAN_OLD")[0] == '1';
+		// 4 ms a frame). CSE_DESTROY_SCAN_OLD=1: the scan, as before
+		const Bool scanOld = CSE_LOGIC_ENV("CSE_DESTROY_SCAN_OLD") && CSE_LOGIC_ENV("CSE_DESTROY_SCAN_OLD")[0] == '1';
 		if (m_extension->ownsUpdateOrder())
 			m_extension->removeUpdatesOf(currentObject);
 		else if (scanOld)
@@ -3116,10 +3116,10 @@ inline Bool isLowerPriority(const UpdateModulePtr a, const UpdateModulePtr b)
 	DEBUG_ASSERTCRASH(a && b, ("these may no longer be null"));
 	UnsignedInt f1 = a->friend_getPriority();
 	UnsignedInt f2 = b->friend_getPriority();
-	// OpenCNC (diagnosis, 2026-11-04): GGC_UPDATE_TIEBREAK_ID=1: of two updates due in the same frame and phase, the
+	// CustomSageEngine (diagnosis, 2026-11-04): CSE_UPDATE_TIEBREAK_ID=1: of two updates due in the same frame and phase, the
 	// object with the smaller ID first (as it is, the heap's shape decides: it changes with every object that has an
 	// update, anywhere on the map). Changes the order of updates: for diagnosis only
-	const Bool s_tieById = GGC_LOGIC_ENV("GGC_UPDATE_TIEBREAK_ID") && GGC_LOGIC_ENV("GGC_UPDATE_TIEBREAK_ID")[0] == '1';
+	const Bool s_tieById = CSE_LOGIC_ENV("CSE_UPDATE_TIEBREAK_ID") && CSE_LOGIC_ENV("CSE_UPDATE_TIEBREAK_ID")[0] == '1';
 	if (s_tieById && f1 == f2)
 	{
 		const Object *oa = a->friend_getObject(), *ob = b->friend_getObject();
@@ -3953,7 +3953,7 @@ void GameLogic::update()
     Profile::StopRange("map_load");
 #endif
 		m_startNewGame = FALSE;
-		// OpenCNC (diagnosis, E131 12-01): GGC_RANDOM_LOG_WORDS=1: "[rndload]", what the load drew (RandomValue.cpp)
+		// CustomSageEngine (diagnosis, E131 12-01): CSE_RANDOM_LOG_WORDS=1: "[rndload]", what the load drew (RandomValue.cpp)
 		LogGameLogicRandomLoaded();
 
 	#ifdef DUMP_PERF_STATS
@@ -4170,7 +4170,7 @@ UnsignedInt GameLogic::beginFrame()
 	UnsignedInt now = getFrame();
 	TheGameClient->setFrame(now);
 
-	// OpenCNC (diagnosis, E113 2026-11-30, SD-8 of claude_docs/seed_1130.md): GGC_RANDOM_LOG_WORDS=1: the logic stream's draws
+	// CustomSageEngine (diagnosis, E113 2026-11-30, SD-8 of claude_docs/seed_1130.md): CSE_RANDOM_LOG_WORDS=1: the logic stream's draws
 	// and words at the start of this frame's work ("[rndf]", once a frame; RandomValue.cpp); changes nothing
 	LogGameLogicRandomFrame(now);
 
@@ -4216,9 +4216,9 @@ void GameLogic::noteFrameCRC()
 
 		DEBUG_LOG(("Appended %sCRC on frame %d: %8.8X", isPlayback ? "Playback " : "", m_frame, m_CRC));
 
-		// OpenCNC: GGC_CRC_LOG=1 also prints the CRCs of a game being played (replays print theirs
+		// CustomSageEngine: CSE_CRC_LOG=1 also prints the CRCs of a game being played (replays print theirs
 		// in RecorderClass::handleCRCMessage), e.g. to compare a game continued after a load
-		static const Bool s_crcLog = getenv("GGC_CRC_LOG") != nullptr;
+		static const Bool s_crcLog = getenv("CSE_CRC_LOG") != nullptr;
 		if (s_crcLog && !isPlayback)
 		{
 			printf("logic crc frame %u %8.8X\n", m_frame, m_CRC);
@@ -4235,14 +4235,14 @@ void GameLogic::finishFrame()
 	if (!m_startNewGame)
 		TestSkirmish::update();
 
-	// (R10.13) GGC_WATCH: what happens to the objects named there (reads only; also in a replay played back headless,
+	// (R10.13) CSE_WATCH: what happens to the objects named there (reads only; also in a replay played back headless,
 	// where the client is not updated)
 	if (!m_startNewGame)
 		DebugMode::watch();
 	if (perfToolsStart != 0)
 		PerfStats::addSub(PerfStats::SUB_GAMETOOLS, PerfStats::now() - perfToolsStart);
 
-	// OpenCNC nav redesign P1: the steering pass LAST, after the AI/locomotor
+	// CustomSageEngine nav redesign P1: the steering pass LAST, after the AI/locomotor
 	// modules: its motive force replaces the locomotor's for this frame (RA3's
 	// applyMotiveForce does that within a frame), and integrates next frame.
 	if (!m_startNewGame && TheSteering && isInGame())
@@ -4251,7 +4251,7 @@ void GameLogic::finishFrame()
 		TheSteering->update();
 	}
 
-	// OpenCNC nav redesign P2: build the navmesh once the grid is classified
+	// CustomSageEngine nav redesign P2: build the navmesh once the grid is classified
 	// (queries still come from the grid until P2-3 switches the interface).
 	if (!m_startNewGame && TheNavMesh && isInGame())
 	{
@@ -4259,7 +4259,7 @@ void GameLogic::finishFrame()
 		TheNavMesh->buildIfNeeded();
 	}
 
-	// OpenCNC (T2): GGC_CRC_LAYERS_FRAMES, the save state of objects every frame (reads only)
+	// CustomSageEngine (T2): CSE_CRC_LAYERS_FRAMES, the save state of objects every frame (reads only)
 	if (!m_startNewGame)
 		printSaveStatePerFrame(m_frame, m_objList);
 
@@ -4529,7 +4529,7 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 	{
 		CRCGEN_LOG(("CRC after objects for frame %d is 0x%8.8X", m_frame, xferCRC->getCRC()));
 		printCRCSection("objects", m_frame, xferCRC);
-		printCRCLayers(m_frame, m_objList);	// OpenCNC (T2): GGC_CRC_LAYERS
+		printCRCLayers(m_frame, m_objList);	// CustomSageEngine (T2): CSE_CRC_LAYERS
 	}
 
 	if (isInGameLogicUpdate())
@@ -4584,7 +4584,7 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 	if (xferCRC->getXferMode() == XFER_CRC)
 		m_extension->xferCRC(xferCRC);
 
-	// OpenCNC (rules 4, F0): with fsm on, each SageMachine's state path (nothing otherwise, nor with GGC_FSM_CRC_OFF=1 on one
+	// CustomSageEngine (rules 4, F0): with fsm on, each SageMachine's state path (nothing otherwise, nor with CSE_FSM_CRC_OFF=1 on one
 	// machine: every older rule's CRC as before)
 	if (xferCRC->getXferMode() == XFER_CRC)
 		SageFsm::xferCRC(xferCRC);
@@ -4611,11 +4611,11 @@ UnsignedInt GameLogic::getCRC( Int mode, AsciiString deepCRCFileName )
 }
 
 // ------------------------------------------------------------------------------------------------
-// OpenCNC: GGC_CRC_SECTIONS=1 prints the CRC after each part of the logic CRC (in release builds too),
+// CustomSageEngine: CSE_CRC_SECTIONS=1 prints the CRC after each part of the logic CRC (in release builds too),
 // to find the part that differs between two runs of the same game
 static void printCRCSection(const char *what, UnsignedInt frame, XferCRC *xferCRC)
 {
-	static const Bool s_print = getenv("GGC_CRC_SECTIONS") != nullptr;
+	static const Bool s_print = getenv("CSE_CRC_SECTIONS") != nullptr;
 	if (s_print)
 	{
 		printf("crc section frame %u %-16s %8.8X\n", frame, what, xferCRC->getCRC());
@@ -4624,10 +4624,10 @@ static void printCRCSection(const char *what, UnsignedInt frame, XferCRC *xferCR
 }
 
 // ------------------------------------------------------------------------------------------------
-// OpenCNC (T2, the four-line plan): CRCs by layer, for finding which system a difference comes from. GGC_CRC_LAYERS=1
+// CustomSageEngine (T2, the four-line plan): CRCs by layer, for finding which system a difference comes from. CSE_CRC_LAYERS=1
 // prints at every CRC checkpoint one line with a CRC of every object's AI module (state machine, goal, path, locomotors),
 // physics module, other behaviour modules (their full save state: what a save game writes) and the object itself (as
-// the game's CRC sees it); GGC_CRC_LAYERS=2 also one line per object. Only printed: the game's own CRC is unchanged.
+// the game's CRC sees it); CSE_CRC_LAYERS=2 also one line per object. Only printed: the game's own CRC is unchanged.
 // The save state is written in save mode (as when saving a game, which reads only) into a CRC instead of a file.
 namespace
 {
@@ -4654,7 +4654,7 @@ protected:
 
 static void printCRCLayers(UnsignedInt frame, Object *objList)
 {
-	static const Int s_mode = getenv("GGC_CRC_LAYERS") ? atoi(getenv("GGC_CRC_LAYERS")) : 0;
+	static const Int s_mode = getenv("CSE_CRC_LAYERS") ? atoi(getenv("CSE_CRC_LAYERS")) : 0;
 	if (s_mode <= 0)
 		return;
 	XferSaveCRC ai, phys, other;
@@ -4690,11 +4690,11 @@ static void printCRCLayers(UnsignedInt frame, Object *objList)
 	objCRC.close();
 }
 
-// OpenCNC (T2): the same per-object lines every frame, for finding the first frame an object's save state differs
+// CustomSageEngine (T2): the same per-object lines every frame, for finding the first frame an object's save state differs
 // (also state the game's CRC and the unit trace do not see, which can change the game later):
-//   GGC_CRC_LAYERS_FRAMES=a-b   "crc obj frame ..." lines (as GGC_CRC_LAYERS=2) at the end of every frame a..b
-//   GGC_CRC_LAYERS_OBJ=id,id    only these objects (default all)
-//   GGC_CRC_DUMP=1              also every value each module writes ("crc dump frame F id I Module #n size hex"),
+//   CSE_CRC_LAYERS_FRAMES=a-b   "crc obj frame ..." lines (as CSE_CRC_LAYERS=2) at the end of every frame a..b
+//   CSE_CRC_LAYERS_OBJ=id,id    only these objects (default all)
+//   CSE_CRC_DUMP=1              also every value each module writes ("crc dump frame F id I Module #n size hex"),
 //                               to find the field: the n-th value written by that module's xfer()
 namespace
 {
@@ -4756,11 +4756,11 @@ static void printSaveStatePerFrame(UnsignedInt frame, Object *objList)
 	if (!s_init)
 	{
 		s_init = TRUE;
-		const char *f = getenv("GGC_CRC_LAYERS_FRAMES");
+		const char *f = getenv("CSE_CRC_LAYERS_FRAMES");
 		if (f && sscanf(f, "%d-%d", &s_from, &s_to) != 2)
 			s_from = s_to = -1;
-		s_dump = getenv("GGC_CRC_DUMP") != nullptr;
-		if (const char *ids = getenv("GGC_CRC_LAYERS_OBJ"))
+		s_dump = getenv("CSE_CRC_DUMP") != nullptr;
+		if (const char *ids = getenv("CSE_CRC_LAYERS_OBJ"))
 		{
 			for (const char *c = ids; *c; )
 			{
@@ -5274,7 +5274,7 @@ void GameLogic::setControlBarOverride(const AsciiString& commandSetName, Int slo
 // ------------------------------------------------------------------------------------------------
 Bool GameLogic::findControlBarOverride(const AsciiString& commandSetName, Int slot, ConstCommandButtonPtr& commandButton) const
 {
-	// OpenCNC (2026-11-02): none (the usual case: only scripts set them): no key made and looked up. CommandSet::
+	// CustomSageEngine (2026-11-02): none (the usual case: only scripts set them): no key made and looked up. CommandSet::
 	// getCommandButton asks this for every button; the key is a new AsciiString each time, which was most of what
 	// a scan of a command set cost (the Red Alert 3 AIs ask for thousands of buttons a frame). The same answer
 	if (m_controlBarOverrides.empty())

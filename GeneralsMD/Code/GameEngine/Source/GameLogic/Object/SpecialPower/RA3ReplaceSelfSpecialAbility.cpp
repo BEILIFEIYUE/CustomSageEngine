@@ -110,10 +110,10 @@ Bool RA3ReplaceSelfSpecialAbility::step()
 	return m_replacing ? replaceStep() : RA3SpecialAbilityUpdate::step();
 }
 
-/// GGC_RA3_REPLACE_MOVER_OLD=1: it slides straight there, turning nowhere
+/// CSE_RA3_REPLACE_MOVER_OLD=1: it slides straight there, turning nowhere
 static Bool slidesByMover()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_REPLACE_MOVER_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_REPLACE_MOVER_OLD" );
 	return !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
 }
 

@@ -1,6 +1,6 @@
 # m2_unpack (the miner package 2, MR-12, E31 11-23; rules 4; claude_docs/miner2_1123.md; IDA round 38 R38-03 (b): 775270 ->
 # 6FB280 -> 6E5470, E1; D23's three free miners at the placing + 300, E3): a refinery put down by its yard gives its free
-# miner as it is up: the SpawnOnUnpack spawner woken then (GGC_RA3_SPAWN_UNPACK_WAKE_OLD unset), at the placing + 300 (its
+# miner as it is up: the SpawnOnUnpack spawner woken then (CSE_RA3_SPAWN_UNPACK_WAKE_OLD unset), at the placing + 300 (its
 # UnpackTime 20 s); before (=1): at its next 7-frame poll, + 304 here.
 # DRAFT (E31): the frames wait for the diagnosis.
 # Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
@@ -20,6 +20,6 @@ every 50: list SovietMiner
 # package P1 only (HEAD 2e1ad030a, the smoke e31m2s1: the exit path's end as before) 166.4 from rf against 163.2; with MR-1 a
 # (m2d1) it was 176.4 against 173.6)
 750: find m SovietMiner near rf 0 0
-750: ifr4new GGC_RA3_SPAWN_UNPACK_WAKE_OLD expect m distance rf > 165
-750: ifr4old GGC_RA3_SPAWN_UNPACK_WAKE_OLD expect m distance rf < 165
+750: ifr4new CSE_RA3_SPAWN_UNPACK_WAKE_OLD expect m distance rf > 165
+750: ifr4old CSE_RA3_SPAWN_UNPACK_WAKE_OLD expect m distance rf < 165
 1000: quit

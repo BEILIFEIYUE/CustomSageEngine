@@ -1,5 +1,5 @@
-# line_bone_axis (rules 4, E236 12-12, the third cycle's L5 9-1 LINE_BONE_AXIS; diag/e236; GGC_RA3_LINE_BONE_AXIS_OLD, under
-# GGC_RA3_STRAIGHT_PROJ_OLD's new way). The original (R50-01 = r50_result_A 1, R50-17 = R50D-35; 7BB870 -> 7AF7F0 / 747570, E1; 709680 ->
+# line_bone_axis (rules 4, E236 12-12, the third cycle's L5 9-1 LINE_BONE_AXIS; diag/e236; CSE_RA3_LINE_BONE_AXIS_OLD, under
+# CSE_RA3_STRAIGHT_PROJ_OLD's new way). The original (R50-01 = r50_result_A 1, R50-17 = R50D-35; 7BB870 -> 7AF7F0 / 747570, E1; 709680 ->
 # 7E30A0, 7FDD60 strict < 0, E2): a StraightLineProjectile without LAUNCH_AT_TARGET_POS flies its launch bone's X axis, d / floor(d /
 # MuzzleVelocity) a frame, and is past its point (its X axis . (point - where it is) < 0) after the step that crosses the point's plane:
 # off at its next update (7ABC50 on its point).
@@ -9,14 +9,14 @@
 #  B: a Guardian fires (the scenario's "fire": at once, no aim) at a tank 60 degrees off its facing, about 190 off: the shell goes along
 #     its barrel (not at the tank), past the point's plane after its first step (its point 72 degrees off the barrel with the bone's
 #     offset), off on its point at L+2 (=1: toward the point, 3 steps, off at L+4).
-# The process (rule 11-3): GGC_RA3_LINE_LOG=1's [ra3line] lines: the launch's step along the shot's X axis (A: level; B: along the barrel,
+# The process (rule 11-3): CSE_RA3_LINE_LOG=1's [ra3line] lines: the launch's step along the shot's X axis (A: level; B: along the barrel,
 # 60 degrees off the line to the point), each step's ahead (A: about -0.56 after step 1; B: below 0 after step 2), the due frame, the off
 # frame on the point (diag/e211/tools/chkline.py). The frames from the calibration e236lk2 (d: A off at logic 17 = t 15, B
 # off at logic 24 = t 22; =1: t 16 / t 24).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making (as fire_round_turret)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making (as fire_round_turret)
 0: anchor at 1520 1980
 0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -500 -300 facing 0
 0: spawn e1 enemy SovietAntiVehicleVehicleTech1 near h1 79 0 facing 0
@@ -31,20 +31,20 @@ timebase: 15
 every 1: within 9 40 report h1 e1 g1 t1
 # A: the Hammer, level, straight ahead
 10: h1 attack e1
-14: ifr4new GGC_RA3_LINE_BONE_AXIS_OLD expect e1 health = 550
-15: ifr4new GGC_RA3_LINE_BONE_AXIS_OLD expect e1 health < 550
-15: ifr4old GGC_RA3_LINE_BONE_AXIS_OLD expect e1 health = 550   # (=1: a frame later, on its point after MinTargetDistance)
-16: ifr4old GGC_RA3_LINE_BONE_AXIS_OLD expect e1 health < 550
+14: ifr4new CSE_RA3_LINE_BONE_AXIS_OLD expect e1 health = 550
+15: ifr4new CSE_RA3_LINE_BONE_AXIS_OLD expect e1 health < 550
+15: ifr4old CSE_RA3_LINE_BONE_AXIS_OLD expect e1 health = 550   # (=1: a frame later, on its point after MinTargetDistance)
+16: ifr4old CSE_RA3_LINE_BONE_AXIS_OLD expect e1 health < 550
 # B: the Guardian's shell along its barrel, 60 degrees off
 19: expect t1 healthpct = 100
 20: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon t1
 21: expect t1 healthpct = 100
-22: ifr4new GGC_RA3_LINE_BONE_AXIS_OLD ifr4old GGC_RA3_TEMP_AIM_BASE_OLD expect t1 healthpct < 100
+22: ifr4new CSE_RA3_LINE_BONE_AXIS_OLD ifr4old CSE_RA3_TEMP_AIM_BASE_OLD expect t1 healthpct < 100
 # (E251 12-14, TEMP_AIM_BASE: R51-12) the fire command's shell aims at t1's place, not a contact point: off at logic 25 = t 23 (e251fk2)
-22: ifr4new GGC_RA3_LINE_BONE_AXIS_OLD ifr4new GGC_RA3_TEMP_AIM_BASE_OLD expect t1 healthpct = 100
-23: ifr4new GGC_RA3_LINE_BONE_AXIS_OLD ifr4new GGC_RA3_TEMP_AIM_BASE_OLD expect t1 healthpct < 100
-22: ifr4old GGC_RA3_LINE_BONE_AXIS_OLD expect t1 healthpct = 100
-24: ifr4old GGC_RA3_LINE_BONE_AXIS_OLD expect t1 healthpct < 100
+22: ifr4new CSE_RA3_LINE_BONE_AXIS_OLD ifr4new CSE_RA3_TEMP_AIM_BASE_OLD expect t1 healthpct = 100
+23: ifr4new CSE_RA3_LINE_BONE_AXIS_OLD ifr4new CSE_RA3_TEMP_AIM_BASE_OLD expect t1 healthpct < 100
+22: ifr4old CSE_RA3_LINE_BONE_AXIS_OLD expect t1 healthpct = 100
+24: ifr4old CSE_RA3_LINE_BONE_AXIS_OLD expect t1 healthpct < 100
 40: expect t1 healthpct < 100
 40: expect t1 health = 490   # (the same in both: on its point, the same damage)
 41: quit

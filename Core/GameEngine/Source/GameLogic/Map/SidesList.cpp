@@ -593,7 +593,7 @@ void SidesList::prepareForMP_or_Skirmish()
 		DEBUG_LOG(("Skirmish map using standard scripts"));
 		CachedFileInputStream theInputStream;
 		if (theInputStream.open(path)) {
-				// OpenCNC: cleared only when there are standard scripts to read; a Red Alert 3 map keeps its
+				// CustomSageEngine: cleared only when there are standard scripts to read; a Red Alert 3 map keeps its
 				// own skirmish teams (there is no SkirmishScripts.scb)
 				m_skirmishTeamrec.clear();
 				ChunkInputStream *pStrm = &theInputStream;

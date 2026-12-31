@@ -3,17 +3,17 @@
 > 下面大部分脚本（`lan.sh`、`scnall.sh`、`ra3crc.sh`、`replaycheck.sh`、`bench.sh`、`shots.sh`、`maps.sh`、`matrix.py`、`sweep.py`）是维护者开发机专用的：路径写死，经 `tools/runwin.sh` 排队到 Windows 执行。在别的机器上跑红警 3 的测试场景、Lua 自测、重录基线用 `ra3test_local.sh`，回放 CRC 用 `tools/crccheck_local.sh`，配置见仓库根目录的 `SETUP.md`（第五、六节）。
 
 - 局域网（R9.1 起，`GameClient/RA3Lan.h`）：
-  - `lan.sh N <地图> <秒> ["房主参数"] ["所有实例的参数"]`：在设备上开 N 个红警 3 模式的实例联机（`-multiInstance`，地址 127.0.0.1..N），由 `-lanTest` 自动建局、加入、接受、开局；默认无界面（`LAN_WINDOWED=1` 开窗口），静音，`GGC_CRC_LOG=1`。输出在 `build/multirun`，最后报告每个实例的槽位、CRC 检查点数和是否与第一个实例一致。超过一次命令的时限时先报 "(still running)"，用 `~/tools/longwait.sh` 等完后 `lan.sh report N` 看结果。
+  - `lan.sh N <地图> <秒> ["房主参数"] ["所有实例的参数"]`：在设备上开 N 个红警 3 模式的实例联机（`-multiInstance`，地址 127.0.0.1..N），由 `-lanTest` 自动建局、加入、接受、开局；默认无界面（`LAN_WINDOWED=1` 开窗口），静音，`CSE_CRC_LOG=1`。输出在 `build/multirun`，最后报告每个实例的槽位、CRC 检查点数和是否与第一个实例一致。超过一次命令的时限时先报 "(still running)"，用 `~/tools/longwait.sh` 等完后 `lan.sh report N` 看结果。
     - 例：`lan.sh 4 map_mp_12_feasel1 330 "-lanTestAI 4" "-skirmishTeams 2 -testQuitAtFrame 6000"`：4 个玩家加 4 个电脑，两队，6000 帧。
   - `LAN_UI=1 lan.sh 2 - 165 "" "-testQuitAtFrame 900"`（R9.2）：不用 `-lanTest`，用界面：开窗口，第一个实例跑 `-ra3ui tests/shell/lanhost`，其他的跑 `tests/shell/lanjoin`（从主菜单进大厅、建局、加入、选阵营、准备、开始），截图存在 `build/multirun`。
   - `LAN_PLAY=1 LAN_WAIT=172 lan.sh 3 map_mp_4_feasel2 260 "-lanTestAI 1" ""`（R9.3）：三个实例开窗口、用 `-lanTest` 开局，第一个跑 `tests/shell/lanplayhost`、第二个跑 `lanplayjoin`，第三个在第 600 帧停止回应（`-testHangAtFrame`）：局内聊天、断线窗口、放弃掉线的玩家、认输退出、回到大厅。`LAN_EXTRA_<i>` 给第 i 个实例加参数。之后可以用 `replaycheck.sh 00000000.rep <第一个实例的 out1.txt 的拷贝>` 检查联机录像。
-  - `LAN_12=1 LAN_WAIT=165 lan.sh 12 - 900 "" "-skirmishTeams 2"`（R9.6，红警 3 6v6 的验收）：第一个实例开窗口跑 `tests/shell/lan12`，从主菜单用界面建 12 人局（`map_mp_12_feasel1`，两列 12 行），其他 11 个无界面 `-lanTest join` 加入（槽位 i 在第 i % 2 队）并接受；开局后第二队在第 900 帧认输（`GGC_LAN_TEST_QUIT_TEAM=1:900`，`LAN_QUIT_TEAM` 可改），三秒后离开网络游戏（其他人收到离开消息，不弹断线窗口）再退出；第一队的其他人在第 2700 帧退出（`LAN_12_LAST`）。房主看到胜利、战绩（12 个玩家）、"继续"回到大厅；截图 `lan12_setup`、`lan12_game`、`lan12_victory`、`lan12_postgame`。报告里离开了网络游戏的实例只比较到它离开的那一帧（之后它自己跑的不算这一局）。
-  - `LAN_ENV="变量=值 ..."`：给所有实例加环境变量，例如 `GGC_HANG_DUMP=45`：一个实例的客户端帧停了 45 秒时，在崩溃转储目录写一个小转储（各线程的栈），只写一次，用来查卡死。
+  - `LAN_12=1 LAN_WAIT=165 lan.sh 12 - 900 "" "-skirmishTeams 2"`（R9.6，红警 3 6v6 的验收）：第一个实例开窗口跑 `tests/shell/lan12`，从主菜单用界面建 12 人局（`map_mp_12_feasel1`，两列 12 行），其他 11 个无界面 `-lanTest join` 加入（槽位 i 在第 i % 2 队）并接受；开局后第二队在第 900 帧认输（`CSE_LAN_TEST_QUIT_TEAM=1:900`，`LAN_QUIT_TEAM` 可改），三秒后离开网络游戏（其他人收到离开消息，不弹断线窗口）再退出；第一队的其他人在第 2700 帧退出（`LAN_12_LAST`）。房主看到胜利、战绩（12 个玩家）、"继续"回到大厅；截图 `lan12_setup`、`lan12_game`、`lan12_victory`、`lan12_postgame`。报告里离开了网络游戏的实例只比较到它离开的那一帧（之后它自己跑的不算这一局）。
+  - `LAN_ENV="变量=值 ..."`：给所有实例加环境变量，例如 `CSE_HANG_DUMP=45`：一个实例的客户端帧停了 45 秒时，在崩溃转储目录写一个小转储（各线程的栈），只写一次，用来查卡死。
   - `-lanTest` 的等待按毫秒计（R9.4）：加上 `-noFPSLimit` 时前端一帧不到一毫秒，按帧等会让加入、接受、开始被反复发送（大量数据包，加入的人被踢掉）。
   - 红警 3 模式的 `-lanTest`：地图可以写文件、名字（`map_mp_2_feasel1`）或人数；电脑困难、凶残轮流；槽位 i 的阵营按盟军、苏联、帝国轮流，`-skirmishTeams k` 时在第 i % k 队；种子用 `-skirmishSeed`（默认 1234）。
 - 遭遇战 AI 的数据（R8.1）：
   - `gen_ai_layout.py --schemas <SDK 的 Schemas> --out GeneralsMD/Code/GameEngine/Source/GameLogic/AI/RA3AILayout.inl`：从 SDK 的 XSD 生成 AI 资产的编译布局表（`Sage::XmlView` 用）。只在 XSD 或要读的类型变了时重跑。
-  - `-ra3aidump <文件>`：引擎把全部 AI 资产（人格、战略、建造、预算状态，微操，目标启发式，开局，阵营定义，AIData）写成 XML，然后退出。例：`generalszh.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -headless -ra3aidump C:/temp/ai.xml`。
+  - `-ra3aidump <文件>`：引擎把全部 AI 资产（人格、战略、建造、预算状态，微操，目标启发式，开局，阵营定义，AIData）写成 XML，然后退出。例：`customsageengine.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -headless -ra3aidump C:/temp/ai.xml`。
   - `aicheck.py ref --data <目录> --schemas <Schemas> --out ref.xml [--names <SDK 的 SageXml/SkirmishAI>] [--sdk <同上>]`：用 tools/sage 解出参照。
     - `<目录>/data/` 下要有 global 资源流的各个版本：`global.manifest/.bin/.relo/.imp` 从 `GlobalStream.big` 取，`global.N.*` 从 `CoreN.big` 取。
     - 每个资产取最新的、有数据的版本。
@@ -68,11 +68,11 @@
   - `lua_allies.txt`（R7.5）：`game_allies` 整局由 `Data/Lua/tests/game/allies.lua` 来打，场景文件只布置敌方基地。
 - `replay.py <回放> [消息名前缀]`（R7.5）：列出回放里记下的命令，按种类和玩家计数；给了前缀时再逐条列出这些消息（帧、玩家、参数）。消息的名字和编号从 `MessageStream.h` 读出。
 - `-ra3luatest`（R7.1）：Lua 运行时和界面脚本的自测（`GameClient/RA3Lua.h`）。
-  - 运行：`generalszh.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -headless -ra3luatest`。
+  - 运行：`customsageengine.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -headless -ra3luatest`。
   - 内容：运行 `Data/Lua/tests/*.lua`，再做运行时自己的检查，完成后退出。
   - 结果：看 stderr 最后的 `[ra3lua] self-tests: n passed, m failed`。
 - `-ra3apt <界面>[@<帧号或帧标签>][,<界面>...]`（R7.3）：在窗口里显示红警 3 的界面影片（`GameClient/RA3Apt.h`）。
-  - 运行：`generalszh.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -win -xres 1280 -yres 720 -ra3apt feg_m_mainmenu3d`。
+  - 运行：`customsageengine.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -win -xres 1280 -yres 720 -ra3apt feg_m_mainmenu3d`。
   - 环境变量 `RA3_APT_DUMP`、`RA3_APT_STEP`、`RA3_APT_HIDE`，以及和 `tools/sage/apt.py layout` 的对照方法，见 `tools/sage/README.md` 的"APT 的播放和绘制"。
 - `-ra3ui <脚本>`（R7.4）：在游戏的界面里运行 `Data/Lua/<脚本>.lua`（`GameClient/RA3UI.h`），在 `-ra3apt` 的界面显示之后。
   - 界面脚本的接口是 `ui` 模块，说明写在 `GeneralsMD/RA3Base/Data/Lua/ui.lua` 开头；它建在引擎的原生模块 `apt` 上。
@@ -96,7 +96,7 @@
       - 界面上的按钮只在鼠标移到它中间、确实指着它时才点（影片还没播到显示它、展开的面板还挡着时不点），和玩家看到的一样。
       - 点地面要有画面，所以开窗口跑：`-win -noFPSLimit -ra3skirmish map_mp_2_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/hud_build.txt`。场景里有 Lua 时，关掉屏幕边缘滚动、丢掉真实鼠标的消息（界面和游戏都收不到），只用脚本的输入：窗口可能正好在用户的鼠标下面，被限制在窗口边上的真实鼠标会一直滚动镜头，移动时会改变界面上鼠标指着的东西。
     - `scenarios/hud_play.txt`（R7.6 验收，开窗口：`-win -noFPSLimit -ra3skirmish map_mp_2_feasel1`）：一整局只用界面打到胜利。场景只做设置：开局资金 20000，敌人的基地和 `lua_allies.txt` 一样（电厂、兵营、哨戒炮，没有部队，没人操作）。`Data/Lua/tests/game/play.lua` 从建造栏建电厂、矿场，在建造场研究安全许可，建战车工厂（R7.8：放之前鼠标先停在建造场上，拿着的建筑画成红色，再停到要放的地方）；载具分页里点战车工厂的子分页，一辆一辆排六辆守护者坦克；框选它们，点攻击移动再点雷达上敌人的基地；到了以后右键逐个点敌人的建筑（哨戒炮优先），直到全部摧毁；检查胜利、结束画面 VICTORIOUS 并淡出。镜头只靠点雷达移动；做完后脚本用 `scenario.quit()` 结束场景（约 13000 帧以内）。
-    - `scenarios/mouse.txt`（R10.1，开窗口、不解除帧率限制：`-win -ra3skirmish map_mp_2_feasel1`）：真实鼠标下命令。`Data/Lua/tests/game/mouse.lua` 用 `ui.input.win32` 把鼠标消息投递到游戏窗口（按住约 130 毫秒，松开时偏 2 个像素，和真人一样），检查左键选中、右键点空地移动、右键拖动镜头不下命令、右键点矿移动、右键点敌方电厂攻击，共 7 项。诊断时加 `GGC_CLICK_LOG=1`、`GGC_MSG_LOG=1`、`GGC_CURSOR_LOG=1`。
+    - `scenarios/mouse.txt`（R10.1，开窗口、不解除帧率限制：`-win -ra3skirmish map_mp_2_feasel1`）：真实鼠标下命令。`Data/Lua/tests/game/mouse.lua` 用 `ui.input.win32` 把鼠标消息投递到游戏窗口（按住约 130 毫秒，松开时偏 2 个像素，和真人一样），检查左键选中、右键点空地移动、右键拖动镜头不下命令、右键点矿移动、右键点敌方电厂攻击，共 7 项。诊断时加 `CSE_CLICK_LOG=1`、`CSE_MSG_LOG=1`、`CSE_CURSOR_LOG=1`。
     - `scenarios/onwater.txt`（R7.8（二），无界面或开窗口：`-ra3skirmish map_mp_2_feasel1`）：`Data/Lua/tests/game/water.lua` 检查开局在海上的建造场浮在海面（`OVER_WATER`），旁边海上电厂和船厂能放、战车工厂不能，陆地上战车工厂能放、船厂不能；再造一个电厂放到海上，展开时和建好后都浮在海面上。
     - `scenarios/battle12.txt`（R7.8（四）帧率，开窗口：`-win -xres 1280 -yres 720 -renderFps 1000 -perfReport 150 -ra3skirmish map_mp_12_feasel1`，环境变量 `VK8_PRESENT_MODE=immediate`）：12 个玩家（`players: 12`，阵营轮流盟军、苏联、帝国），每人 10 辆一级坦克、2 辆三级坦克、12 个反步兵和 6 个反坦克步兵（共 360 个单位）摆在地图中间空地（3100 2650）外一圈，第 30 帧全部攻击移动到中间；全图可见（`reveal`），镜头对着中间，游戏内界面显示，本方坦克选中（`Data/Lua/tests/game/battle.lua`）；第 4500 帧退出。地图 `map_mp_12_feasel1` 由 `tools/maps/add_start_positions.py` 生成，放在用户数据的 `data\maps`（EA 数据，不进仓库）。结果用 `tools/perf/perf_summary.py <stderr>` 看 "drawn frames" 表。
       - 场景命令（R7.8（四））：`players: <n>`（`-ra3skirmish` 的玩家数，本地玩家加 n−1 个电脑，各自为战）；物主写 `p<k>`（第 k 个槽位的玩家，`p1` 是本地玩家）；`squad <名字> <物主> <GameObject> <数量> <位置> [facing <角度>] [spacing <间距>]`（成行摆一组，组名 `<名字>`，每个 `<名字>#<n>`）；`reveal`（本地玩家看到全图）；`camera at <x> <y>`。
@@ -113,7 +113,7 @@
     - Cafe 组件（`cafe/`）：`listbox.lua`（滚动列表：遮罩、交替底色、滚轮）、`scrollbar.lua`（滚动条：箭头按住连续滚、拖动滑块）、`dropdown.lua`（下拉菜单：文字、颜色块、图片三种，点别处关上）、`checkbox.lua`、`button.lua`（R7.7：其它内容符号，如出生位置的 `startPositionButtonContent`；原版的点击和悬停音效）。
     - 音乐（R7.7（六），`GameClient/RA3Music.h`）：原版的 Pathfinder 音乐数据（`PathMusicMap`、`PathMusicTrack` 的 MUS 文件，EALayer3 第 1 版，`Common/SagePathMusic.h`）。主菜单 `game.music("MenuTrack")`（每次进主菜单换下一首，同一首在放时不动），战绩画面先 `game.musicEvent("SetPlayerSoviet")` 等再放 `StatsWinTrack` / `StatsLoseTrack`，开局时停；`game.musicState()` 给测试看在放什么。主菜单墙上的炸弹和飞艇：`shell/wall.lua`。
     - 游戏接口：`game.maps()`、`game.factions()`、`game.colors()`、`game.personalities()`、`game.skirmishRules()`、`game.startSkirmish{ map, money, slots }`（`GameClient/RA3GameAPI.h`）。
-    - 窗口测试：`-win -xres 1280 -yres 720 -ra3ui tests/shell/menu`（主菜单：3D、六个标题和字符串、点开对战和战役、禁用项不响应、透视下的点击，墙上的炸弹和飞艇，菜单音乐；最后点"退出"），`-ra3skirmish map_mp_2_feasel1 -ra3ui tests/shell/flow`（游戏里自动显示战术界面，Esc 暂停菜单点"退出"，显示战绩，点"主菜单"回到主菜单），`-ra3ui tests/shell/skirmish`（对战 > 遭遇战，用鼠标选地图、槽位、阵营、颜色、队伍、出生位置、资金，"开始"开局，检查玩家和资金，离开游戏后显示战绩，点"统计"页签，点"主菜单"回到主菜单）。看主菜单的 3D：`-ra3ui tests/window/menu3d`；看遭遇战设置（含 12 人的两列）：`-ra3ui tests/window/skirmish`；看 12 个玩家的载入画面：`-ra3ui tests/window/loading`；看 12 个玩家的战绩（图表、统计表）：`-ra3ui tests/window/postgame`；一局真实的遭遇战之后的战绩：`-noFPSLimit -ra3ui tests/window/aftergame`；选项（`-ra3ui tests/shell/options`：用鼠标改设置、返回不存、确认保存，最后改回原值；看画面：`-ra3ui tests/window/options`）；（R11.3）选项的快捷键页和网络页（`OPENCNC_RA3_HOTKEYS=<文件> -ra3ui tests/shell/hotkeys`，文件里先写一行 `AttackMove = KEY_K`：读进来的键；分组、点一项后按键改键、ESC 放弃、单按修饰键、被占的键让出、全部清除和默认都先问；网络页的地址、端口只收数字、发送延迟和遥测禁用；存到这个文件、返回时其余设置不存。15 项，不写 `Options.ini`）；前端的验收（R7.7（七））：`-ra3ui tests/shell/twelve`（主菜单 > 对战 > 遭遇战，12 人地图 `map_mp_12_feasel1`、11 个电脑，开始，载入画面 12 行，游戏里 12 个玩家、镜头在自己的建造场上、造一个电厂放下，`game.testDefeatEnemies()` 让敌人出局后胜利，结束画面后回到前端的战绩（12 个玩家、胜利音乐），点"主菜单"；地图用 `tools/maps/add_start_positions.py --ra3` 从原版地图做，放进用户数据的 `data\maps`，见 `tools/maps/README.md`；`-ra3ui` 的测试里关掉屏幕边缘滚动，测试者的鼠标在窗口边上时镜头不再跑走）；听音乐：`-ra3ui tests/window/music`（主菜单的音乐、苏联的胜利音乐、下一首菜单音乐、停；加环境变量 `MILES_EMU_RECORD=<文件>` 把输出录成 32 位浮点的原始数据）。
+    - 窗口测试：`-win -xres 1280 -yres 720 -ra3ui tests/shell/menu`（主菜单：3D、六个标题和字符串、点开对战和战役、禁用项不响应、透视下的点击，墙上的炸弹和飞艇，菜单音乐；最后点"退出"），`-ra3skirmish map_mp_2_feasel1 -ra3ui tests/shell/flow`（游戏里自动显示战术界面，Esc 暂停菜单点"退出"，显示战绩，点"主菜单"回到主菜单），`-ra3ui tests/shell/skirmish`（对战 > 遭遇战，用鼠标选地图、槽位、阵营、颜色、队伍、出生位置、资金，"开始"开局，检查玩家和资金，离开游戏后显示战绩，点"统计"页签，点"主菜单"回到主菜单）。看主菜单的 3D：`-ra3ui tests/window/menu3d`；看遭遇战设置（含 12 人的两列）：`-ra3ui tests/window/skirmish`；看 12 个玩家的载入画面：`-ra3ui tests/window/loading`；看 12 个玩家的战绩（图表、统计表）：`-ra3ui tests/window/postgame`；一局真实的遭遇战之后的战绩：`-noFPSLimit -ra3ui tests/window/aftergame`；选项（`-ra3ui tests/shell/options`：用鼠标改设置、返回不存、确认保存，最后改回原值；看画面：`-ra3ui tests/window/options`）；（R11.3）选项的快捷键页和网络页（`CSE_RA3_HOTKEYS=<文件> -ra3ui tests/shell/hotkeys`，文件里先写一行 `AttackMove = KEY_K`：读进来的键；分组、点一项后按键改键、ESC 放弃、单按修饰键、被占的键让出、全部清除和默认都先问；网络页的地址、端口只收数字、发送延迟和遥测禁用；存到这个文件、返回时其余设置不存。15 项，不写 `Options.ini`）；前端的验收（R7.7（七））：`-ra3ui tests/shell/twelve`（主菜单 > 对战 > 遭遇战，12 人地图 `map_mp_12_feasel1`、11 个电脑，开始，载入画面 12 行，游戏里 12 个玩家、镜头在自己的建造场上、造一个电厂放下，`game.testDefeatEnemies()` 让敌人出局后胜利，结束画面后回到前端的战绩（12 个玩家、胜利音乐），点"主菜单"；地图用 `tools/maps/add_start_positions.py --ra3` 从原版地图做，放进用户数据的 `data\maps`，见 `tools/maps/README.md`；`-ra3ui` 的测试里关掉屏幕边缘滚动，测试者的鼠标在窗口边上时镜头不再跑走）；听音乐：`-ra3ui tests/window/music`（主菜单的音乐、苏联的胜利音乐、下一首菜单音乐、停；加环境变量 `MILES_EMU_RECORD=<文件>` 把输出录成 32 位浮点的原始数据）。
 - 长时间运行（R7.8（五））：
   - `-win -xres 1280 -yres 720 -noFPSLimit -ra3ui tests/shell/loop`：主菜单 > 对战 > 遭遇战（`map_mp_2_feasel1`，阵营轮流盟军、苏联、帝国，一个电脑），开局、造电厂（帝国不造）、玩到第 1800 帧、离开、战绩、主菜单，共 6 轮。
     - 每回到主菜单记下 `game.resources()`：进程的私有内存、句柄、GDI 和 USER 对象，渲染器的纹理、缓冲区、显存、管线；还有 Lua 的内存。
@@ -130,7 +130,7 @@
     - `hud_pause`：暂停菜单；
     - `hud_victory`：胜利画面。
   - 布局对照：`-ra3apt <界面>` 加 `RA3_APT_DUMP=100`，把引擎的绘制列表和 `tools/sage/apt.py layout <aptout> <界面> 99 <宽> <高> <stderr>` 比较，各种分辨率都可以。
-- `replaycheck.sh <回放> <录制时的输出>`（R7.8（三））：在设备上播放一个红警 3 回放（默认无界面，`REPLAYCHECK_WINDOWED=1` 开窗口），把每个检查点的 CRC 和录制时 `GGC_CRC_LOG=1` 打出的 `logic crc frame` 行比较，输出 "CRC SAME" / "CRC DIFFERS"。录一个：`-win -ra3ui tests/shell/replay`（`GGC_CRC_LOG=1`，标准输出存下来），它从战绩画面的"保存"把回放存为 `ocn_ra3_replay_test.rep`；开窗口播放并检查界面：`-win -replay ocn_ra3_replay_test.rep -ra3ui tests/shell/playback`；从前端的回放剧场播放、快进、删除：`-win -ra3ui tests/shell/theater`。录制的最后一个检查点如果在离开游戏的那一帧，它不在回放里，比较时允许少这一个。
+- `replaycheck.sh <回放> <录制时的输出>`（R7.8（三））：在设备上播放一个红警 3 回放（默认无界面，`REPLAYCHECK_WINDOWED=1` 开窗口），把每个检查点的 CRC 和录制时 `CSE_CRC_LOG=1` 打出的 `logic crc frame` 行比较，输出 "CRC SAME" / "CRC DIFFERS"。录一个：`-win -ra3ui tests/shell/replay`（`CSE_CRC_LOG=1`，标准输出存下来），它从战绩画面的"保存"把回放存为 `ocn_ra3_replay_test.rep`；开窗口播放并检查界面：`-win -replay ocn_ra3_replay_test.rep -ra3ui tests/shell/playback`；从前端的回放剧场播放、快进、删除：`-win -ra3ui tests/shell/theater`。录制的最后一个检查点如果在离开游戏的那一帧，它不在回放里，比较时允许少这一个。
 - `ra3crc.sh`：在设备上把一个场景无界面跑两次，比较逻辑 CRC（确定性检查）。`RA3CRC_WINDOWED=1`：第二次开窗口跑（静音），检查逻辑不受画面影响（R5.3：炮弹的发射点取自模型的静止姿势）。
 - `maps.sh`：逐张地图无界面开一局遭遇战，打印地图报告。
 - `units.py`、`bench.sh`（R5.1）：单位数值对照。
@@ -162,7 +162,7 @@
   - `compare`（R6.10（四））：回机场装弹的武器比一个弹夹内的间隔；兜圈攻击的飞机（`CirclesForAttack`）间隔只要求不短于数据；目标被打死时按命中次数比较；协议派来的飞机不比较（由 `powers4` 测）。`measure` 不算目标死后的开火。
   - `units.py coverage <facts.txt>`（R5.13）：每个单位的技能，以及哪些场景用 `ability` 命令测过。其余技能注明由武器触发（目标指示器、干扰器）、单位自己触发（幻影坦克站着不动时变成树），或归入 R6（展开、建造、超级武器、协议轰炸机）。`--strict` 时有没测过的就返回 1。
 - 场景 `antimask.txt`（R5.2）：娜塔莎的狙击枪打不了建筑，守护者坦克可以（`RequiredAntiMask`）。
-- 场景 `damage.txt`（R5.4）：维和步兵霰弹枪的 5° 扇形（从自己身上算起，40 伤害到 155 处降到 25）、光棱坦克的延迟伤害。`GGC_RA3_DAMAGE=1`：每次伤害效果命中写进日志（武器、目标、离命中点的距离、算出的和实际造成的伤害）。
+- 场景 `damage.txt`（R5.4）：维和步兵霰弹枪的 5° 扇形（从自己身上算起，40 伤害到 155 处降到 25）、光棱坦克的延迟伤害。`CSE_RA3_DAMAGE=1`：每次伤害效果命中写进日志（武器、目标、离命中点的距离、算出的和实际造成的伤害）。
 - 场景 `effects.txt`（R5.4）：维和步兵近距离把动员兵打飞（冲击波，倒地约 4 秒，期间再中弹不会再飞）、火箭天使的锁定枪让锤子坦克瘫痪 0.2 秒、波能坦克和娜塔莎的直线伤害（目标后面的也打中，侧面和太远的不中）。场景命令 `<单位> fire <武器> <单位2>` 直接开一次火（不管射程和瞄准），用来测单位还没有的武器（技能、升级）；武器名是 `RA3_` 加武器模板名，单位武器组里暂时用不上的武器也会导入。`expect <单位> disabled [EMP|HELD|PARALYZED|...]` / `enabled` 检查瘫痪，`report` 的行尾列出瘫痪类型和剩余帧数。
 - 场景 `armor.txt`（R5.5）：方向伤害。守护者正面、侧面、背面中弹受伤 60 / 63 / 66，偏离朝向 50° 算侧面（红警 3 的扇区是前后各 45°）；天启坦克自动回血（受伤 1 秒后每 0.5 秒 2 点）。
 - 场景 `crush.txt`（R5.6）：碾压等级。锤子坦克（碾压 20）压死维和步兵（可被碾压 10），压不了谭雅（50）。
@@ -174,9 +174,9 @@
   - 环境变量 `RA3_REPORT_AI=1`：`report` 加上 AI 状态、当前移动方式、有没有路径。
 - 场景 `veterancy.txt`（R5.7）：老兵等级。守护者坦克升老兵后伤害 ×1.25、精英满血 ×1.25、英雄自动回血；出厂老兵升级；打死锤子坦克得 1000 经验。场景命令 `<单位> level <0..3>`、`<单位> experience <点数>`、`<单位> upgrade <RA3_升级名>`，`expect <单位> level|experience <比较> <值>`。R5.7（三）：玩家级的升级（如 `RA3_Upgrade_SovietFaction`）给单位所属的玩家；`expect <单位> condition|nocondition <模型状态>` 检查单位现在显示的模型状态（如 `USER_9`、`STUNNED_STANDING_UP`），`report` 的行尾在倒地时列出 `FLAILING`（空中）、`LYING`（躺着）、`STANDING_UP`（起身）。
 - 原版截图对照（R3.12）：原版截图和我们的截图放在 `build/ra3ref/`（不提交）。诊断用环境变量：
-  - `GGC_RA3_WATER=1`：列出地图的水域；
-  - `GGC_RA3_MAPOBJ=<名字片段|*>`：列出地图物体、路径点的位置和那里的地面高度；
-  - `GGC_RA3_WATERDBG=<位>`：关掉水的某些部分（1 水下变暗、2 焦散、4 反射、16 海面、32 白沫、128 海面的光照）。
+  - `CSE_RA3_WATER=1`：列出地图的水域；
+  - `CSE_RA3_MAPOBJ=<名字片段|*>`：列出地图物体、路径点的位置和那里的地面高度；
+  - `CSE_RA3_WATERDBG=<位>`：关掉水的某些部分（1 水下变暗、2 焦散、4 反射、16 海面、32 白沫、128 海面的光照）。
 - **测试场地（R3.12）**：高度改正以后，第一出生点西边原来的空地成了海，出生点本身也在海湾里（原版就是这样，盟军建造场浮在水上）。所以测地面单位的场景开头都有 `anchor at 1520 1980`，把 `start` 定在海湾北边那片 210 高的平坦草地上；`naval.txt` 用海湾、西边的海和这片草地的绝对坐标。场景命令 `anchor <位置>`：之后 `<位置>` 里的 `start` 就是这个点。
 - 场景 `stances.txt`（R5.7）：升级状态和姿态。英雄天启坦克换老兵主炮（`RA3StatusBitsUpgrade` 设 `WEAPON_UPGRADED_01`）；四辆守护者分别是停火、原地不动、警戒、攻击，对面的锤子坦克开走后：停火的不开火，原地不动的不动，警戒的追一段再回来，攻击的一直追。场景命令：
   - `<单位> stance AGGRESSIVE|GUARD|HOLD_POSITION|HOLD_FIRE`：只能设单位的 `RA3StancesBehavior` 允许的姿态；
@@ -190,7 +190,7 @@
   - 激流的鱼雷在水下走，伤到水下的阿库拉。
   - 场景命令 `spawn ... onwater`：放在水面上（和 OCL 的 `USE_WATER_SURFACE` 一样；不加时放在地面，海里就是海底）。
 - 场景 `transport.txt`（R5.8）：运输。激流气垫船装 5 个步兵（第 6 个装不下）、载着走、放下、车毁时乘客一起死；突击运输车里的乘客从车里开火。场景命令 `<单位> enter <单位2>`、`exit`、`evacuate`、`kill`，`expect <单位> inside <单位2>|outside`、`expect <单位> passengers <比较> <数>`。
-- 场景 `garrison.txt`（R5.8）：驻军。动员兵进中立的旅馆，旅馆归我方，从窗口骨骼向外开火；满员和敌人进不去；撤出后变回中立；建筑被毁时乘客活着出来；苏联碉堡始终归建造者。场景命令 `spawn ... neutral`、`expect <单位> owner me|enemy|neutral`、`expect <单位> canenter|cannotenter <单位2>`；`GGC_RA3_BONES=1` 时日志列出找到的开火点骨骼。
+- 场景 `garrison.txt`（R5.8）：驻军。动员兵进中立的旅馆，旅馆归我方，从窗口骨骼向外开火；满员和敌人进不去；撤出后变回中立；建筑被毁时乘客活着出来；苏联碉堡始终归建造者。场景命令 `spawn ... neutral`、`expect <单位> owner me|enemy|neutral`、`expect <单位> canenter|cannotenter <单位2>`；`CSE_RA3_BONES=1` 时日志列出找到的开火点骨骼。
 - 场景 `ifv.txt`（R5.8）：按乘客换武器。多功能步兵车空车时用导弹，装维和步兵换霰弹枪，装动员兵换机枪；多功能炮塔同样。场景命令 `expect <单位> noweapon <武器>`。
 - 场景 `engineers.txt`（R5.8）：工程师。占领中立油井和敌方兵营，修满自己受损的兵营（用掉工程师），修满后进不去，敌方基地防御进不去。R6.1：油井被占领时给 500，之后每 2 秒给 15。
 - 场景 `airfield.txt`（R6.6（一））：机场。
@@ -203,7 +203,7 @@
   - 航母的武器（一个弹夹 5 发，每 0.5 秒一发，先瞄准 1 秒，打完 11.5 秒后再来）每发造一架无人机（武器的 OCL：`ISSUE_ATTACK_AFTER_CREATION`、`RETURN_TO_SOURCE`）。
   - 每架飞向航母攻击的目标，打出唯一一发导弹（150），然后飞回航母上空进入航母（消失）。
   - 航母被毁时无人机一起坠毁（`DieOnProducerDeathUpdate`）。
-  - `GGC_RA3_DRONES=1`：日志列出无人机何时返航。
+  - `CSE_RA3_DRONES=1`：日志列出无人机何时返航。
 - 场景 `slaves.txt`（R6.6（三））：从属单位和范围治疗。
   - 战车工厂保持 3 架维修无人机（`SpawnBehavior`：一开始 3 架，死一架 10 秒后补一架，工厂毁掉时一起毁掉）；无人机（`SlavedUpdate`）不离开工厂 200，没事时在 50 以内。
   - 每架每 0.35 秒在工厂 200 以内找一辆己方受损的车辆（`AttachUpdate` 的 `FIND_BEST_PARENT`：先找有炸弹车附着的，再找最残的，一辆车只去一架），飞过去落在车上，每秒修 20（`PassiveAreaEffectBehavior` 的 `AffectAttached`），修满后再找下一辆；车上有 `UNDERGOING_REPAIR` 状态（附着在车上的恐怖机器人因此会死）。
@@ -222,7 +222,7 @@
   - 辐射目标：武器的 `DOTNugget`（每 0.1 秒 10，直到被治疗或死亡，记在单位的 `RA3AttributeModifierPool` 里），外加一个附着在目标上、归目标主人的伤害源；帝国武士几秒后死亡。
   - 生产回扣：对 100 以内每个单位开另一把武器，附着一个归苏联玩家的助手（`OWNED_BY_SECONDARY_OBJECT`）；这些单位死亡时苏联得到其造价的 25%（`MoneyGainAttachUpdate`：海啸坦克 1000，得 250），范围外的不算。
   - 场景命令 `<单位> ability ... at|near ...` 的地点现在落在地面上（和点地图一样）。
-  - 诊断：`GGC_RA3_DAMAGE=1` 也列出持续伤害的每一下。
+  - 诊断：`CSE_RA3_DAMAGE=1` 也列出持续伤害的每一下。
 - 场景 `powers3.txt`（R6.7（三））：在地图上放东西的玩家技能，苏联对盟军，双方 10 级（买下通往这些技能的全部协议）。
   - 轨道垃圾：生成器和陨石生成器先扔陨石（OCL 的 `FlingObject`，即 `RA3FlingObject`：陨石自己飞到落点，`RA3FlungUpdate`，落地即死，死亡武器爆炸），约 3 秒后扔出 3 块卫星残骸，再造一个在周围随机打 3 发的效果物体（`BombardAreaUpdate`，即 `RA3BombardAreaUpdate`）；两辆守护者坦克和一个维和步兵死亡。
   - 磁力卫星：光束把坦克吸住（`SuckUpObjectsUpdate`，即 `RA3SuckUpObjectsUpdate`：`DISABLED_HELD`、`LIFTED_INTO_AIR`），8 秒内升到离地 450，在那里死亡。
@@ -253,7 +253,7 @@
   - 低电：电厂被毁后（两个超级武器要 150 电），超级武器被 `UNDERPOWERED` 停用，充能停住；有电后继续。提示 `LowPower`（`MiscEvaEvents` 给引擎"低电"消息配的提示）。
   - 充满：模型状态 `SPECIALPOWER1_READY`（`RA3MonitorSpecialPowerTimerUpdate`），拥有者听到"铁幕就绪""超时空传送仪就绪"（`RA3EvaAnnounceClientUpdate`）；用掉后状态取消。
   - 敌方的铁幕：建成时提示"侦测到铁幕"（`EvaAnnounceClientCreate`），使用时提示"铁幕已启动"（技能模板的 `EvaEventToPlayOnInitiateEnemy`）；敌方的就绪提示本地玩家听不到。
-  - 场景检查 `expect eva|evaasked <EvaEvent> <比较> <次数>`：开场以来对本地玩家播出 / 排队的次数；`expect <单位> charged <技能> <比较> <百分比>`：充能进度。诊断用环境变量：`GGC_RA3_EVA=1`（每个排队和播出的提示）。
+  - 场景检查 `expect eva|evaasked <EvaEvent> <比较> <次数>`：开场以来对本地玩家播出 / 排队的次数；`expect <单位> charged <技能> <比较> <百分比>`：充能进度。诊断用环境变量：`CSE_RA3_EVA=1`（每个排队和播出的提示）。
   - 同一时间只说一条，下一条要等这一条说完；排队超过 `ExpirationTime` 的丢掉。开窗口不限帧时一条语音要过很多帧，所以第一条之后只检查排队。
 - 场景 `powers9.txt`（R6.8（三））：超级武器和超时空技能的细节。
   - 超时空传送仪（它的 `TeleportStoredObjectsUpdate`）：传送的步兵在途中死亡（`InstaKillObjectFilter`）；落在建筑上的坦克死亡（`Telefrag INSTANT_DEATH_TELEPORTER_ONLY`、`CollidesWithOnTeleport`），建筑不受伤；落在空地上的没事。只传送过滤器（`AlliedChronosphereSpecialPowerObjectFilter`）接受的物体。
@@ -326,7 +326,7 @@
   - 帝国兵营研究自己的科技（30 秒、500），之后能造忍者。
   - 老兵工厂（`GiveUpgradeToProduced`）：兵营有 `Upgrade_ProductionVeterancy_VETERAN` 时，造出的单位是老兵。
   - 场景命令 `<建筑> research <RA3_升级>`；检查 `expect <单位> upgraded|notupgraded <RA3_升级>`。
-  - `GGC_RA3_TECH=1`：日志列出科技等级交给了几个对象；`GGC_RA3_SUBOBJECTS=1`：日志列出升级显示、隐藏的模型部件。
+  - `CSE_RA3_TECH=1`：日志列出科技等级交给了几个对象；`CSE_RA3_SUBOBJECTS=1`：日志列出升级显示、隐藏的模型部件。
 - 场景 `sellrepair.txt`（R6.4（三））：出售和维修。
   - 维修（`RepairUpdate`，玩家开关）：每秒回 `HealAmountPerSecond`（10）点血，修满全部血量要花造价的 `PercentOfBuildCostToRebuildInfo`（50%），边修边扣钱；没钱时停住等钱，修满自动停。
   - 出售（`StructureSellUpdate`）：`SOLD` 状态 2 秒，之后按游戏数据的 `SellPercentage`（50%）退钱，并以 `SUICIDED` 死亡结束：建筑的"自杀"`CreateObjectDie` 放出一个步兵（建造场是工程师），不触发建筑碎裂。
@@ -337,9 +337,9 @@
   - 建造场造一块墙（`BuildTime` 0，10 元），玩家一次拉出一排：每隔一块的宽度（30）放一块，第一块是建造场造好的，之后每块放下时付钱，一排最多 `MaxNumSegments`（10）块，只能放在可建造的地方；每块展开 5 秒。
   - 一排中间的块是墙身（`WALL_SEGMENT` 模型状态），两头是墙墩；中间一块被毁后，两边变成墙墩。
   - 场景命令 `<建造场> wall <名字> <墙块> <位置> to <位置>`。
-  - `GGC_RA3_WALL=1`：日志列出每块墙找到的相邻块。
+  - `CSE_RA3_WALL=1`：日志列出每块墙找到的相邻块。
 - 场景 `bunker.txt`（R6.4（三））：苏联战斗工程师的碉堡（`AssembleStructureSpecialAbilityUpdate`）。工程师走到离地点 30 处，扣 500（技能的 `Money`），碉堡在那里建造 10 秒（`NewObjectAssemblyTime`），期间工程师不能动；完成后工程师自由，技能冷却 120 秒，碉堡可以进驻。
-- 建筑被摧毁时（`BuildingDestructionBehavior`）在模型的 `CONTACT_POINT_01`、`02`…骨骼上播放特效（只在客户端，逻辑不变；碎片物体还没做）。`GGC_RA3_DESTRUCTION=1`：日志列出找到的骨骼数。
+- 建筑被摧毁时（`BuildingDestructionBehavior`）在模型的 `CONTACT_POINT_01`、`02`…骨骼上播放特效（只在客户端，逻辑不变；碎片物体还没做）。`CSE_RA3_DESTRUCTION=1`：日志列出找到的骨骼数。
 - 场景 `deploy.txt`（R6.4（二））：展开成建筑，以及反过来（`ReplaceSelfSpecialAbility`，导入为 `RA3SpecialAbilityUpdate` 的 `ReplaceWith`）。
   - 帝国电厂核心原地展开：收拢 3 秒（期间不能动，`DISABLE_DURING_REPLACE`），变成电厂后按电厂自己的 `UnpackTime` 展开 10 秒。
   - 苏联基地车收拢 2 秒变成建造场，建造场展开 2 秒（`NewObjectUnpackTime`）。
@@ -349,7 +349,7 @@
   - 斯普特尼克展开成苏联前哨（展开 5 秒），完成后前哨周围 300 可以放建筑，之前不行。
   - 起重机有自己的两条队列，和建造场同时造。
   - 场景命令 `legal <GameObject> <位置>`：这座建筑能不能站在那里（`isLocationLegalToBuild` 的结果：0 可以，1 地形，2 不平，3 有东西挡着），不看建造范围；找空地用。
-  - `GGC_RA3_ABILITY=1` 时，展开失败会列出挡路的物体。
+  - `CSE_RA3_ABILITY=1` 时，展开失败会列出挡路的物体。
 - 场景 `construction.txt`（R6.4）：盟军和苏联建造场先造后放。
   - 建造场有两条队列：主建筑、防御，每条一次一座，开造时扣钱。
   - 苏联建筑 `BuildTime` 为 0，立刻能放；盟军电厂在建造场里造 10 秒。
@@ -362,7 +362,7 @@
     - `expect <建造场> construct <建筑> none|building|ready`；
     - `expect <建筑> constructed <比较> <百分比>`。
   - 诊断用环境变量：
-    - `GGC_NO_UPDATE_CATCH=1`：一帧里的崩溃不再被 `GameEngine::update` 接住，直接生成崩溃转储，能看到出事的位置；
+    - `CSE_NO_UPDATE_CATCH=1`：一帧里的崩溃不再被 `GameEngine::update` 接住，直接生成崩溃转储，能看到出事的位置；
     - `RA3_IMPORT_SKIP=<模块>[,<模块>...]`：导入时去掉这些模块，用来查是哪个模块出的问题。
 - 场景 `production.txt`（R6.3）：生产。
   - 苏联兵营造两个动员兵，战车工厂造镰刀并开到集结点。
@@ -401,69 +401,69 @@
     - `expect <单位> mining | notmining`：矿车是否在干活（去矿场或精炼厂的路上，或在那里）；
     - `expect money [enemy] <比较> <值>`：我方（或敌方）的钱。
 - 场景 `toggles.txt`（R5.9）：切换类技能。维和步兵举盾、守护者开目标指示（冷却 2 秒）、锤子坦克换吸取光束、基洛夫开加速（换移动方式），再切回来。场景命令 `<单位> ability <RA3_技能> [<单位2> | at x y]`，`expect <单位> ready|notready <RA3_技能>`、`expect <单位> status|nostatus <状态>`。
-- 场景 `spconditions.txt`（R11.2（七））：技能的状态条件。海蝎的特斯拉新星只能在海上放（`RequiredConditions=OVER_WATER`），工程师在水上不能开医疗帐篷（`PreventConditions`）。`GGC_RA3_SPCOND_OLD=1` 不看这些条件（对照用）。
+- 场景 `spconditions.txt`（R11.2（七））：技能的状态条件。海蝎的特斯拉新星只能在海上放（`RequiredConditions=OVER_WATER`），工程师在水上不能开医疗帐篷（`PreventConditions`）。`CSE_RA3_SPCOND_OLD=1` 不看这些条件（对照用）。
 - XSD 修复第 1 包（规则直读，规则 4；合并修复清单 M-01、M-02、M-08、M-14）：场景命令 `ifr4new <开关> <命令>`：只在规则 4 的局（`Pathfinder::ra3Rules4Game`）且 `<开关>` 不是 1 时执行（新做法）；`ifr4old <开关> <命令>`：其余的局（规则 2 / 3，或 `<开关>=1`）。同一个场景写两种做法的预期，哪种都应全部通过。
-  - 场景命令 `loadclips`（E145 12-04，武器包一；**只给场景测试用**，回放、对局、电脑局、联机都走不到）：从这一行起新造的武器出生就是满弹匣（WPN-3 之前的做法；原版新武器从空弹匣开始装弹，`Weapon::ra3StartNew`）；`loadclips off`：停。只置一个标志，不抽随机数、不动装弹计时和状态位。写法 `0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips`，放在场景第一条命令之前（同一帧按文件顺序执行）：给前提是“单位一出生就满弹”、测的是别的东西的场景（航母无人机、弹匣、眩晕等 18 个）；WPN-3 本身由 `newunit_firstshot.txt` 测。
-  - 场景 `maxsimul.txt`（M-01，`GGC_RA3_MAXSIMUL_OLD`）：数据的 `MaxSimultaneousOfType`（三个突击队、六个超级武器、帝国超级武器的两个核心，各 1）：场上、工厂队列里、建造场队列里（在造或造好待放）有一个时不能再开造。首版每个模板各数各的（核心和它的建筑不合在一起数），待 IDA R34-11 核。
-  - 场景 `outage_radar.txt`（M-02，`GGC_RA3_OUTAGE_RADAR_OLD`）：三个阵营 `PowerOutageTurnsOffRadar=false`：缺电时雷达照常。
-  - 场景 `sellrefund.txt`（M-08，`GGC_RA3_REFUND_OLD`）：卖盟军、苏联、帝国精炼厂和苏联碉堡退 `RefundValue`（500 / 300 / 550 / 250），以前退造价的 50 %（1000 / 1000 / 1250 / 250）。是否还乘比例待 IDA R34-12。
-  - 场景 `forbidupg.txt`（M-14，`GGC_RA3_FORBIDDEN_UPG_OLD`）：武器 nugget 的 `ForbiddenUpgrade`：有神风强化、高科技协议时旧的那份不再生效（夜叉自爆伤害 650 而不是 500 + 650，目标指示器和缩小射线只加高科技的属性修改，冷冻量 100 而不是 175）。碾压协议的两把碾压武器暂不禁（它们升级后的 nugget 还没有效果，M-47）。`powers6.txt` 第 48 行改为 `ifr4old`，文件末尾加规则 4 的一行。
-- 寻路收尾 P-B 第一次提交（PF-08，规则 4；IDA 第三十三轮 R33-11，E3）：攻击接近（85，82B930）找站位的 82B560 / 82B7D0 走原版的 20 格（`GGC_RA3_SPOT20_OLD=1` 照旧走我们的 10 格），点取 20X + 1（偶数脚印）或格心（奇数）；属性修正 COLLISION_GEOMETRY_SIZE_MULT 乘进形状（`GGC_RA3_GEOM_SCALE_OLD`）；包围球和中心高度按 987E80 / 987B70（`GGC_RA3_GEOM_SPHERE_OLD`）。场景命令 `expect <物体> sphere <比较> <值>`：包围球半径。
+  - 场景命令 `loadclips`（E145 12-04，武器包一；**只给场景测试用**，回放、对局、电脑局、联机都走不到）：从这一行起新造的武器出生就是满弹匣（WPN-3 之前的做法；原版新武器从空弹匣开始装弹，`Weapon::ra3StartNew`）；`loadclips off`：停。只置一个标志，不抽随机数、不动装弹计时和状态位。写法 `0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips`，放在场景第一条命令之前（同一帧按文件顺序执行）：给前提是“单位一出生就满弹”、测的是别的东西的场景（航母无人机、弹匣、眩晕等 18 个）；WPN-3 本身由 `newunit_firstshot.txt` 测。
+  - 场景 `maxsimul.txt`（M-01，`CSE_RA3_MAXSIMUL_OLD`）：数据的 `MaxSimultaneousOfType`（三个突击队、六个超级武器、帝国超级武器的两个核心，各 1）：场上、工厂队列里、建造场队列里（在造或造好待放）有一个时不能再开造。首版每个模板各数各的（核心和它的建筑不合在一起数），待 IDA R34-11 核。
+  - 场景 `outage_radar.txt`（M-02，`CSE_RA3_OUTAGE_RADAR_OLD`）：三个阵营 `PowerOutageTurnsOffRadar=false`：缺电时雷达照常。
+  - 场景 `sellrefund.txt`（M-08，`CSE_RA3_REFUND_OLD`）：卖盟军、苏联、帝国精炼厂和苏联碉堡退 `RefundValue`（500 / 300 / 550 / 250），以前退造价的 50 %（1000 / 1000 / 1250 / 250）。是否还乘比例待 IDA R34-12。
+  - 场景 `forbidupg.txt`（M-14，`CSE_RA3_FORBIDDEN_UPG_OLD`）：武器 nugget 的 `ForbiddenUpgrade`：有神风强化、高科技协议时旧的那份不再生效（夜叉自爆伤害 650 而不是 500 + 650，目标指示器和缩小射线只加高科技的属性修改，冷冻量 100 而不是 175）。碾压协议的两把碾压武器暂不禁（它们升级后的 nugget 还没有效果，M-47）。`powers6.txt` 第 48 行改为 `ifr4old`，文件末尾加规则 4 的一行。
+- 寻路收尾 P-B 第一次提交（PF-08，规则 4；IDA 第三十三轮 R33-11，E3）：攻击接近（85，82B930）找站位的 82B560 / 82B7D0 走原版的 20 格（`CSE_RA3_SPOT20_OLD=1` 照旧走我们的 10 格），点取 20X + 1（偶数脚印）或格心（奇数）；属性修正 COLLISION_GEOMETRY_SIZE_MULT 乘进形状（`CSE_RA3_GEOM_SCALE_OLD`）；包围球和中心高度按 987E80 / 987B70（`CSE_RA3_GEOM_SPHERE_OLD`）。场景命令 `expect <物体> sphere <比较> <值>`：包围球半径。
   - 场景 `geomscale.txt`（P-B PF-08）：冷冻直升机的缩小射线打中多功能车：规则 4 外接圆 14 → 7、包围球 16.12 → 8.06（原版圆柱的公式）；开关 =1 或规则 2 / 3 外接圆不变、包围球按引擎的 max(R, h / 2)。
   - 场景 `m7spot_gate.txt`、`m7spot_end.txt`（P-B PF-08，SPOT20，Snow Plow）：原版 M7 回放（R33-11 E3，逐格复算）的三次后退：两辆 V4 打门楼 1 → (1001, 2921) / (941, 2921)，637 打端头 2 → (1081, 4201)，规则 4 各在 15 以内；640 那次原版 82B560 第 2 格整线作废、走 82B7D0，只记录（待冒烟确认）。
 - 寻路收尾 P-D 第一次提交（P-D PF-16，场景入库，无代码改动）：阶段全套和桥包用的十个场景从 build/ 挪进本目录（逐字节原样；build/ 下的旧副本留着，旧作业照跑）：fullpar 的 t11 组 `t11_gs2`、`t11_crowd`、`t11_s3b2`、`t11_ghead`、`t11_gmerge`、`t11_gmerge_g60`，桥 `t30_bridge`（Snow Plow 桥 1 上下桥）、`bridge_cross_old` / `bridge_cross_new`，`orig_test9_2_q3400`。补记已有的场景命令（桥第 0 次提交起就有）：`expect <物体> z <比较> <值>` 是物体位置的世界 z，`expect <物体> id <比较> <值>` 是物体编号，`expect <物体> layer ground|bridge|<n>` 是寻路层；`height` 是离地 / 离水面的高度，单位在桥面上读出来约 0。
-- （R11.5（一））红警 3 的射程按原版：`AttackRange − 5`（不小于 0）乘修正，最小射程 `MinimumAttackRange − 5`，`ScaleAttackRangeByAmmoRemaining` 的乘剩余弹药的比例；`GGC_RA3_RANGE_OLD=1` 照引擎的（× 修正 − 2.5）。场景里写射程的预期（`expect ... range`）按这个算。
-- （R11.5（二））红警 3 武器的瞄准、开火、冷却、换弹时间各自按原版的每秒 15 帧向上取整（一帧是引擎的两帧）；`GGC_RA3_TIME_OLD=1` 照旧按毫秒。
-- 场景 `shapes.txt`（R11.5（五））：碰撞体的全部形状。前哨的外接圆按五个盒子算（30.22），站在它的翼上的动员兵碰到它，转过来以后跟着转。场景命令 `expect <单位> radius <比较> <值>`、`expect <单位> touches | nottouches <单位2>`。`GGC_RA3_SHAPES_OLD=1` 只用第一个形状。
-- 场景 `bombers.txt`（R11.5（三））：基洛夫在训练营上空投弹把它炸毁（以前引擎把射程不到一个寻路格的武器当作要碰到建筑的接触武器，基洛夫碰不到），世纪轰炸机炸毁锤子坦克。`GGC_RA3_CONTACT_OLD=1` 照旧。
-- （R11.5（四））`DetectionRate`、`ContinuousFireWeaponDelay`、`TimePerPassenger`、`NodeLifetime`、`FireWeaponUpdate` 的 `FireInterval` 按原版的 15 帧截断（`FireInterval` 至少 1 帧）；`GGC_RA3_TIME_OLD=1` 照旧。
+- （R11.5（一））红警 3 的射程按原版：`AttackRange − 5`（不小于 0）乘修正，最小射程 `MinimumAttackRange − 5`，`ScaleAttackRangeByAmmoRemaining` 的乘剩余弹药的比例；`CSE_RA3_RANGE_OLD=1` 照引擎的（× 修正 − 2.5）。场景里写射程的预期（`expect ... range`）按这个算。
+- （R11.5（二））红警 3 武器的瞄准、开火、冷却、换弹时间各自按原版的每秒 15 帧向上取整（一帧是引擎的两帧）；`CSE_RA3_TIME_OLD=1` 照旧按毫秒。
+- 场景 `shapes.txt`（R11.5（五））：碰撞体的全部形状。前哨的外接圆按五个盒子算（30.22），站在它的翼上的动员兵碰到它，转过来以后跟着转。场景命令 `expect <单位> radius <比较> <值>`、`expect <单位> touches | nottouches <单位2>`。`CSE_RA3_SHAPES_OLD=1` 只用第一个形状。
+- 场景 `bombers.txt`（R11.5（三））：基洛夫在训练营上空投弹把它炸毁（以前引擎把射程不到一个寻路格的武器当作要碰到建筑的接触武器，基洛夫碰不到），世纪轰炸机炸毁锤子坦克。`CSE_RA3_CONTACT_OLD=1` 照旧。
+- （R11.5（四））`DetectionRate`、`ContinuousFireWeaponDelay`、`TimePerPassenger`、`NodeLifetime`、`FireWeaponUpdate` 的 `FireInterval` 按原版的 15 帧截断（`FireInterval` 至少 1 帧）；`CSE_RA3_TIME_OLD=1` 照旧。
 - （R11.5（三））对照逻辑改动用实时跑的一局（设备上的 `~/tools/ra3live_job.sh`，环境变量写在 `build/ra3live/env.txt`，输出 `build/ra3live/out.txt`），和 `crc_base_ra3ai12*.out` 逐行比；录像回放对逻辑改动不敏感，只用来查回归。
-- 场景 `hitstored.txt`（R11.2（八））：弹体结束时的弹头。燃烧瓶（`HitStoredTarget`，过滤器 `STRUCTURE`）扔建筑时打在建筑上，烧死驻军；扔步兵时在落点。`GGC_RA3_HITSTORED_OLD=1` 照旧，`GGC_RA3_EFFECTS=1` 时日志写每个弹头打在哪。
+- 场景 `hitstored.txt`（R11.2（八））：弹体结束时的弹头。燃烧瓶（`HitStoredTarget`，过滤器 `STRUCTURE`）扔建筑时打在建筑上，烧死驻军；扔步兵时在落点。`CSE_RA3_HITSTORED_OLD=1` 照旧，`CSE_RA3_EFFECTS=1` 时日志写每个弹头打在哪。
 - 场景 `abilities.txt`（R5.9）：开火类技能（`RA3SpecialAbilityUpdate`）。尤里子的心灵爆破、战熊的咆哮（EMP 附近的敌方步兵）、娜塔莎狙击驾驶员（先走进射程，坦克变成无人、中立）。场景命令 `expect <单位> locomotorset <SET_…>`。
 - 场景 `transform.txt`（R5.9）：日本变形单位。天狗、打击者原地变形起飞（不动也会升起）、变回落地不掉血；海翼从海里升起，在陆地上空不能变回，在海上变回落入水下。
 - 场景 `selfabilities.txt`（R5.9）：给自己加效果、冲锋的技能。帝国武士万岁冲锋、海啸坦克纳米装甲（回血）、忍者烟雾弹、日本工程师冲刺、鬼王冲锋、将军战舰撞击。`ability` 的目标地点可写 `at x y` 或 `near <单位> dx dy`。
-- 场景 `attach.txt`（R5.9）：附着。恐怖机器人钻进敌方守护者坦克，在里面吃坦克（坦克死后出来；坦克被别人打死时一起死；一辆坦克只能进一个），爆裂无人机用技能附着到坦克上，下移动命令后脱离。诊断用环境变量：`GGC_RA3_ATTACH=1`（每次附着效果）、`GGC_RA3_ABILITY=1`（技能的走近、触发）、`GGC_RA3_EFFECTS=1`（每把运行效果的武器）、`RA3_DUMP_INI=<文字>`（导入生成的 INI 里含这段文字的块）。
+- 场景 `attach.txt`（R5.9）：附着。恐怖机器人钻进敌方守护者坦克，在里面吃坦克（坦克死后出来；坦克被别人打死时一起死；一辆坦克只能进一个），爆裂无人机用技能附着到坦克上，下移动命令后脱离。诊断用环境变量：`CSE_RA3_ATTACH=1`（每次附着效果）、`CSE_RA3_ABILITY=1`（技能的走近、触发）、`CSE_RA3_EFFECTS=1`（每把运行效果的武器）、`RA3_DUMP_INI=<文字>`（导入生成的 INI 里含这段文字的块）。
 - 场景 `specials.txt`（R5.9）：牛蛙人肉炮把乘客弹到 400 外，谭雅时间腰带回到之前的位置和血量，间谍贿赂身边的敌方坦克（花 1000）。
 - 场景 `grapple.txt`（R5.10）：抓住目标的武器。尤里子的念力把锤子坦克举起来、每次削去最大血量的 4%；天启坦克打开鱼叉后把守护者坦克拉到跟前、碾碎；动员兵的燃烧瓶烧死驻在旅馆里的维和步兵。
 - 场景 `disguise.txt`（R5.10）：伪装和隐形。间谍伪装成敌方动员兵、突击运输车伪装成敌方锤子坦克后，那些敌人不再打它们；幻影坦克停下后自己变成树，没人把它当目标，一动就变回来；幻影坦克打开力场后，175 内的己方步兵和车辆隐形，关掉后恢复；战熊（侦测 301）找出伪装的间谍和运输车。
 - 场景 `sweep.txt`（R5.10）：扫过的伤害。海豚的声波从前方 20 起、以每秒 170 推进 150，扫到的敌舰各挨一次（被瞄准那艘后面的也挨），自己人不挨；海蝎的特斯拉新星（技能，展开 1 秒）一秒内扩到 175，圈内水上的敌方单位各受 200，圈外和自己人不受。
 - 场景 `shield.txt`（R5.10）：雅典娜炮的护盾。打开后 20 秒内，罩外打进来的伤害被护盾挡住（罩内己方动员兵不掉血），罩内打的照常；时间到后护盾消失，又会掉血。
-- 场景 `torpedo.txt`（R5.10）：多发弹体的武器。薙刀战舰的扇形鱼雷（技能）一次放出 5 枚，分别朝正前方和左右 20°、40° 直线前进，撞上第一艘船就爆炸消失：正前方和右 20° 的敌舰被打中，两条航线之间的那艘不挨。诊断：`GGC_RA3_EFFECTS=1` 时日志里有每枚弹体的去向和撞到了谁。
+- 场景 `torpedo.txt`（R5.10）：多发弹体的武器。薙刀战舰的扇形鱼雷（技能）一次放出 5 枚，分别朝正前方和左右 20°、40° 直线前进，撞上第一艘船就爆炸消失：正前方和右 20° 的敌舰被打中，两条航线之间的那艘不挨。诊断：`CSE_RA3_EFFECTS=1` 时日志里有每枚弹体的去向和撞到了谁。
 - 场景 `magnet.txt`（R5.10）：突击驱逐舰的黑洞装甲。打开后 200 内能打它的敌方单位被迫打它（带 `MAGNETIZED`）：被命令去打旁边海豚的敌方海蝎改打驱逐舰；关掉后海蝎又能照命令打海豚。
 - 场景 `discharge.txt`（R5.10）：波能炮提前发射。波能炮每发蓄能 4 秒；一台等满再打（天启坦克掉 1875），另一台蓄到一半左右用技能提前打，伤害按蓄能比例（不到一半）。
 - 场景 `leech.txt`（R5.10）：锤子坦克的吸取光束。切到光束后，打掉的血按 100% 给自己回血（半血的锤子从 275 回到 335）；用光束打死守护者坦克，得到守护者的炮（升级 `Leech_AlliedTankCannonUpgrade`），切回主炮后和主炮一起用。
 - 场景 `losehealth.txt`（R5.10）：基洛夫的加力燃烧。打开后每秒掉 200 血（6000 → 5600），关掉后不再掉。
 - 场景 `crushlevels.txt`（R5.10）：按模型状态改变碾压等级（`ExtraCrushLevels`）。坦克杀手钻进蜘蛛洞（`USER_6`）后可被碾压等级从 10 变成 30，高于锤子坦克的碾压等级 20：开过去的锤子绕开它，它活着。新的检查：`expect <单位> crusher | crushable <比较> <等级>`。
-- 场景 `c4.txt`（R5.10）：谭雅的 C4（附着到锤子坦克上，1 秒后引爆，坦克被毁，她脱离后能走）和防空步兵的磁力炸弹（切到炸弹后走近守护者坦克扔出，炸弹附着到坦克上，1 秒后炸开）。诊断用环境变量：`GGC_RA3_ATTACH=1`、`GGC_RA3_EFFECTS=1`。
-- 场景 `freeze.txt`（R5.10）：冷冻（`SecondaryDamageNugget`、`SecondaryDamageTracker`）。冷冻直升机照锤子坦克，先减速再冻住，冻住的坦克被动员兵一枪打碎；停止照射后坦克解冻。诊断用环境变量：`GGC_RA3_COLD=1`（每次冷冻档位变化）。
-- 场景 `spiderhole.txt`（R5.10）：坦克杀手的洞（`SpiderHoleUpdate`）。钻进洞后用 `IN_SPIDER_HOLE` 护甲组：守护者坦克的炮弹只打掉 3（洞外 6），出洞后恢复。诊断用环境变量：`GGC_RA3_DAMAGE=1`。
-- 场景 `scrambler.txt`（R5.10）：水翼船的武器干扰器。切到干扰器后照着敌方海蝎，海蝎带 `SCRAMBLED`、`NO_ATTACK`，打不出去；关掉后恢复开火。诊断用环境变量：`GGC_RA3_EFFECTS=1`。
+- 场景 `c4.txt`（R5.10）：谭雅的 C4（附着到锤子坦克上，1 秒后引爆，坦克被毁，她脱离后能走）和防空步兵的磁力炸弹（切到炸弹后走近守护者坦克扔出，炸弹附着到坦克上，1 秒后炸开）。诊断用环境变量：`CSE_RA3_ATTACH=1`、`CSE_RA3_EFFECTS=1`。
+- 场景 `freeze.txt`（R5.10）：冷冻（`SecondaryDamageNugget`、`SecondaryDamageTracker`）。冷冻直升机照锤子坦克，先减速再冻住，冻住的坦克被动员兵一枪打碎；停止照射后坦克解冻。诊断用环境变量：`CSE_RA3_COLD=1`（每次冷冻档位变化）。
+- 场景 `spiderhole.txt`（R5.10）：坦克杀手的洞（`SpiderHoleUpdate`）。钻进洞后用 `IN_SPIDER_HOLE` 护甲组：守护者坦克的炮弹只打掉 3（洞外 6），出洞后恢复。诊断用环境变量：`CSE_RA3_DAMAGE=1`。
+- 场景 `scrambler.txt`（R5.10）：水翼船的武器干扰器。切到干扰器后照着敌方海蝎，海蝎带 `SCRAMBLED`、`NO_ATTACK`，打不出去；关掉后恢复开火。诊断用环境变量：`CSE_RA3_EFFECTS=1`。
 - 场景 `deaths.txt`（R5.11）：死亡条件和步兵的慢速死亡。动员兵被杀后倒地、8.5 秒后消失；被特斯拉步兵打死的用电击死法（`DEATH_1`）；冻住的被杀立刻消失；锤子坦克被杀立刻消失。新的检查：`expect <单位> gone | here`。
 - 场景 `wrecks.txt`（R5.11）：死亡留下的东西（`CreateObjectDie`）。锤子坦克留下坍塌残骸（之后消失），兵营留下废墟，冻住的动员兵留下碎片（普通死亡不留）。新的检查：`expect objects <GameObject> <比较> <数量>`。
 - 场景 `crushdeath.txt`（R5.11）：被碾死（`CrushDie`：`FRONTCRUSHED`），以及切到磁力炸弹的防空兵被碾时炸碾它的车（`WHEN_BEING_CRUSHED`）。
-- 场景 `mirv.txt`（R5.11）：V4 火箭车的多弹头。火箭在弹道最高点引爆，10 枚小火箭各自散布，落向原来的目标（兵营被毁）。诊断用环境变量：`GGC_RA3_EFFECTS=1`（每次死亡开火、每枚弹体去哪里）。
-- 场景 `voices.txt`（R5.12）：语音和音效。激流 ACV 普通、交战中、受攻击时的选中语音，受攻击时移动的撤退语音，攻击移动、下水的语音；娜塔莎对激流的专用攻击语音、狙击驾驶员的技能语音；海蝎特斯拉脉冲的技能声音；动员兵的死亡惨叫；守护者的碾压声。场景命令 `<单位> voice select|move|attackmove|attack|ground|guard|enter|evacuate|dock|repair [<单位> | at x y | near ...]`、`<单位> voice ability <技能>`：按玩家下命令时的规则选语音；检查 `expect <单位> sound|nosound <种类>`（单位的某种声音，如 `VoiceSelectUnderFire`、`SoundCrushing`，或声音事件名），`expect sounds <声音事件> <比较> <次数>`。诊断用环境变量：`GGC_RA3_SOUNDS=1`（每次请求播放的声音）。R5.12（二）：激流 ACV 在水上的语音、起步声和循环音（按模型状态换声音），守护者的起步声和移动循环音。R5.12（四）：动员兵每弹夹一次的连射声，冷冻直升机光束的循环音。场景命令 `<单位> health <百分比> by <单位>`：被那个单位打伤。R5.12（五）：`expect sounds valid` 检查游戏里每个物体的每个声音都是有东西可放的声音事件。诊断用环境变量：`GGC_RA3_AUDIO=1`（导入时为空的声音事件）。
+- 场景 `mirv.txt`（R5.11）：V4 火箭车的多弹头。火箭在弹道最高点引爆，10 枚小火箭各自散布，落向原来的目标（兵营被毁）。诊断用环境变量：`CSE_RA3_EFFECTS=1`（每次死亡开火、每枚弹体去哪里）。
+- 场景 `voices.txt`（R5.12）：语音和音效。激流 ACV 普通、交战中、受攻击时的选中语音，受攻击时移动的撤退语音，攻击移动、下水的语音；娜塔莎对激流的专用攻击语音、狙击驾驶员的技能语音；海蝎特斯拉脉冲的技能声音；动员兵的死亡惨叫；守护者的碾压声。场景命令 `<单位> voice select|move|attackmove|attack|ground|guard|enter|evacuate|dock|repair [<单位> | at x y | near ...]`、`<单位> voice ability <技能>`：按玩家下命令时的规则选语音；检查 `expect <单位> sound|nosound <种类>`（单位的某种声音，如 `VoiceSelectUnderFire`、`SoundCrushing`，或声音事件名），`expect sounds <声音事件> <比较> <次数>`。诊断用环境变量：`CSE_RA3_SOUNDS=1`（每次请求播放的声音）。R5.12（二）：激流 ACV 在水上的语音、起步声和循环音（按模型状态换声音），守护者的起步声和移动循环音。R5.12（四）：动员兵每弹夹一次的连射声，冷冻直升机光束的循环音。场景命令 `<单位> health <百分比> by <单位>`：被那个单位打伤。R5.12（五）：`expect sounds valid` 检查游戏里每个物体的每个声音都是有东西可放的声音事件。诊断用环境变量：`CSE_RA3_AUDIO=1`（导入时为空的声音事件）。
 - 场景 `toggles2.txt`（R5.13）：其余的切换技能。
   - 标枪兵的激光锁定，盟军工程师的医疗帐篷（展开 1 秒，被定身），火箭天使的锁定枪，日本基地防御的对空炮（和协议版 `_S07`），日本矿车的机枪，磁暴步兵和特斯拉坦克的短路（不能动，旁边的敌方车辆一直被瘫痪），苏联矿车的装甲，恐怖机器人的瘫痪光束。
   - 都切过去再切回来；被定身的单位也能把技能关掉。
 - 场景 `abilities2.txt`（R5.13）：其余的技能。
   - 军犬吠叫（100 内的敌方步兵瘫痪 10 秒）、冷冻直升机的缩小射线、爆裂无人机自毁（3 秒后消失）、镰刀跳到 250 外、陆上的牛蛙发射乘员、伏击协议的坦克杀手钻洞。
-  - `GGC_RA3_ABILITY=1`：技能的每一步，以及单位"自己当炮弹"飞出、落地、引爆。
+  - `CSE_RA3_ABILITY=1`：技能的每一步，以及单位"自己当炮弹"飞出、落地、引爆。
 - 场景 `navalabilities.txt`（R5.13）：海上的技能。
   - 无畏舰的快速发射（每秒掉 50 血）、海啸坦克水上形态的纳米装甲、海豚跃起、夜叉潜艇自爆撞船（船掉 500）、航母的 EMP 导弹（落点 150 内瘫痪）、阿库拉的超级鱼雷（先转向目标，两发一起直线射出，沿海面撞上路上的船）、两种矿车水上形态的切换。
 - 场景 `animsounds.txt`（R5.12）：动画帧上的声音（`AnimationSoundClientBehavior`）。动员兵跑步的脚步声、被杀的倒地声。只有画出来的单位才有，要开窗口（静音）并把镜头对准：`-win -xres 1024 -yres 576`，`RA3_HOLD_CAMERA=1200,1980,0.8 MILES_EMU_MUTE=1`。
 - 场景 `aircrash.txt`（R5.11）：飞机坠毁、船沉没。地面上的阿波罗被杀留下残骸；空中的被杀后当场解体或坠落（二选一），坠落物落地后留下残骸；海蝎被击沉后残骸下沉消失。
 - 场景 `air.txt`（R5.6）：飞机。阿波罗、米格、双刃、辩护者、基洛夫从地面起飞，3 秒后的高度、直线飞行的速度；锤子坦克打不了飞机，米格能打。场景命令：`expect <单位> airborne|grounded`（是否空中目标）；`expect <单位> shots <比较> <值>`（`measure` 到目前为止的开火次数）。
 - 场景 `modifiers.txt`（R5.4）：属性修改。守护者的目标指示器（它的另一种模式，用 `fire` 开火）让锤子坦克 1.1 秒内受到的伤害乘 1.5（60 变 90）；恐怖机器人的瘫痪武器让坦克 1.2 秒不能动。`expect <单位> modified|unmodified <AttributeModifier>` 检查，`report` 行尾列出生效的修改和剩余帧数。`RA3_ATTRIBUTE_REPORT=1`：启动时把所有 AttributeModifier 写进日志（`[ra3attribute]`，JSON）。
-- 场景 `ocl.txt`（R5.4）：武器生成物体。光棱坦克打中目标后，目标处的节点再打附近最多 5 个敌人（各 25，每个一道光束），不打目标本身；雅典娜炮的光束在目标处持续 2 秒、每 1/15 秒打一次。`GGC_RA3_SCATTER=1`：每个节点打了谁。
+- 场景 `ocl.txt`（R5.4）：武器生成物体。光棱坦克打中目标后，目标处的节点再打附近最多 5 个敌人（各 25，每个一道光束），不打目标本身；雅典娜炮的光束在目标处持续 2 秒、每 1/15 秒打一次。`CSE_RA3_SCATTER=1`：每个节点打了谁。
 - 场景 `projectiles.txt`、`beams.txt`（R5.3）：前者是标枪兵的导弹、守护者和锤子坦克的炮弹、V4 火箭的弧线；后者是光棱坦克、坦克杀手、鬼王的光束，动员兵和镰刀机甲的曳光弹。都在 `map_mp_2_feasel1` 的空地上，配合 `VK8_DUMP_FRAMES` 和 `RA3_HOLD_CAMERA=x,y,缩放`（例如 `1195,1882,0.55`，缩放小于 1 拉近）截图。诊断用环境变量：
-  - `GGC_RA3_BONES=1`：每把武器的发射骨骼（状态、武器位、炮管、位置）写进日志；
-  - `GGC_RA3_BEAMS=1`：光束和曳光弹读到的数据（贴图、宽度、`ColorEmissive`、起点骨骼、末端粒子）、每次点亮的光束、每次画的曳光弹；
-  - `GGC_RA3_TRACER_TEST=1`：曳光弹飞到终点后不消失，留在那里方便截图；
-  - `GGC_RA3_TEXTURE_DUMP=<目录>`：把光束用到的贴图存成 .dds。
+  - `CSE_RA3_BONES=1`：每把武器的发射骨骼（状态、武器位、炮管、位置）写进日志；
+  - `CSE_RA3_BEAMS=1`：光束和曳光弹读到的数据（贴图、宽度、`ColorEmissive`、起点骨骼、末端粒子）、每次点亮的光束、每次画的曳光弹；
+  - `CSE_RA3_TRACER_TEST=1`：曳光弹飞到终点后不消失，留在那里方便截图；
+  - `CSE_RA3_TEXTURE_DUMP=<目录>`：把光束用到的贴图存成 .dds。
 - `shots.sh`（R3.11）：逐张地图开一局窗口遭遇战，镜头停在出生点，截图并拼成每页 8 张的总览（`build/ra3shots/`，不提交）。测试用环境变量：`RA3_HOLD_CAMERA=1` 镜头停在出生点，`RA3_HOLD_CAMERA=x,y[,缩放]` 停在某一点（不经过镜头限制），`RA3_SCROLL_CAMERA=dx,dy` 每帧按玩家滚动的方式移动镜头（经过镜头限制，用来截地图边缘）。
-- 场景 `shadows.txt`（R3.10）：两辆守护者坦克和一座电厂放在 `map_mp_2_feasel1` 的空地上，截图检查阴影。`GGC_RA3_SHADOWS=0` 关掉阴影，用来对比。
-- 场景 `fx.txt`、`combat.txt`（R3.9）：前者每 1.5 秒在镜头旁播放坦克开火、坦克被毁、建筑被毁的 FXList（场景命令 `fx <FXList> <位置>`）；后者是两辆守护者对两辆锤子坦克。设置 `GGC_RA3_PARTICLES=1` 时，日志每 2 秒列出所有粒子系统。
+- 场景 `shadows.txt`（R3.10）：两辆守护者坦克和一座电厂放在 `map_mp_2_feasel1` 的空地上，截图检查阴影。`CSE_RA3_SHADOWS=0` 关掉阴影，用来对比。
+- 场景 `fx.txt`、`combat.txt`（R3.9）：前者每 1.5 秒在镜头旁播放坦克开火、坦克被毁、建筑被毁的 FXList（场景命令 `fx <FXList> <位置>`）；后者是两辆守护者对两辆锤子坦克。设置 `CSE_RA3_PARTICLES=1` 时，日志每 2 秒列出所有粒子系统。
 - 场景 `cc3_combat.txt`（多游戏接入 0.2.5）：命令与征服 3 的第一场战斗。`-cncgame <CC3 目录> -ra3skirmish map_mp_2_bass1 -headless -noFPSLimit`，地图中间两辆掠食者、一辆猛犸对两辆蝎子坦克（`NODRaiderTank`）、一辆火焰坦克，相距 200；另一辆掠食者往西开 300。GDI 赢，两次运行的 CRC 相同，它的 CRC 是 CC3 的基线（设备的 `~/tools/crc_base_cc3combat.txt`，1000 帧）。
 - 场景 `cc4_combat.txt`（多游戏接入 0.2.7）：CC4 的第一场战斗。`-cncgame <CC4 目录> -ra3skirmish map_mp_10_arctic_feasel_2 -headless -noFPSLimit`，地图中间（离两个爬行者远）两辆斗牛犬（`GDIVehicleA`）、一辆猛犸（`GDIVehicleD`）对两辆 `NODVehicleA`、一辆战斗机车（`NODVehicleB`），相距 200。两次运行的 CRC 相同，作为 CC4 的基线（设备的 `~/tools/crc_base_cc4combat.txt`，1000 帧）。凯恩之怒用 `cc3_combat.txt` 同一张图，基线 `~/tools/crc_base_kwcombat.txt`。
 - （多游戏接入 0.5）CC3、凯恩之怒、CC4 的引擎名字带游戏前缀（`CC3_GDIPredator`、`CC3_<武器>`、`CC3FX_`…，见 `Core/GameEngine/Include/Common/SageGame.h`），场景里照旧写游戏自己的名字（`spawn g1 me GDIPredator`），查找时自动加前缀；红警 3 的名字不变。三个游戏的场景 CRC 基线 0.5 重录过（武器的 CRC 含武器名）：`~/tools/crc_base_{cc3,kw,cc4}combat.txt`、`crc_base_cc3scrin.txt`。
@@ -471,7 +471,7 @@
 - 场景 `kw_harvester.txt`（凯恩之怒）：和 `cc3_harvester.txt` 一样，精炼厂的采矿车自己去采矿、听命令走开、再回去采，开进泰矿不受伤。`-cncgame <KW>`，无窗口。
 - 场景 `crash_flight.txt`（红警 3）：飞着的飞机被打掉，残骸按原版飞行轨迹往前飞，落地时死亡。
 - 场景 `cc3_lineup.txt`、`kw_lineup.txt`、`cc4_lineup.txt`（多游戏接入 0.6）：三个游戏各摆三排（CC4 两排）本地玩家的单位，揭开地图、镜头对着它们，配合 `VK8_DUMP_FRAMES` 截图看画面（CC3 19 个：GDI、Nod、Scrin；凯恩之怒 16 个：铁爪、ZOCOM、黑手、凯恩之印、Reaper-17、Traveler-59；CC4 14 个）。CC3、凯恩之怒用 `map_mp_2_bass1`，CC4 用 `map_mp_10_arctic_feasel_2`，窗口运行，`RA3_CAMERA=50,330`。日志里 `[ra3draw] model condition X: the engine does not have it` 列出引擎没有的模型条件（每个一次），那些条件的状态不会选到。三个游戏的场景 CRC 基线 0.6 又重录过：模型能建出来以后，武器从骨骼上的发射点开火（以前没有模型，从物体中心）。
-- 场景 `cc3_all_gdi.txt`、`cc3_all_nod.txt`、`cc3_all_scrin.txt`（多游戏接入 1.1）：CC3 一个阵营有造价的全部单位（每行 8 个）和建筑（每行 4 个）摆出来，镜头逐行移动截图（`<VK8_DUMP_DIR>\cc3_gdi_u<行>.bmp`、`_s<行>`）。窗口运行：`-cncgame <CC3 目录> -win -ra3skirmish map_mp_2_bass1`，`RA3_CAMERA=55,480`，`VK8_DUMP_DIR=<文件夹>`。加 `GGC_RA3_DRAWREPORT=1` 时，每种物体第一次画的时候写一行 `[ra3report]`（模型、第几个模型状态、第几个动画状态），`python tools/sage/drawcheck.py <日志>` 汇总每个摆出的物体画没画出来（没有绘制模块、没有模型、缺 Effect、什么都没画）。用到的场景命令：`lineup <组名> <物主> <阵营> units|structures <位置> [columns <n>] [spacing <间距>] [facing <角度>]`（数据里这个阵营有造价的全部单位或建筑，按名字排成几行；每个叫 `<组名><k>`，整组 `<组名>`，每行 `<组名>.<行>`；阵营按数据写：`GDI`、`NOD`、`ALIEN`）、`camera <组名>`（镜头对着组里还活着的物体的中间）、`shot <名字> [<组名>]`（下一帧存成 `<VK8_DUMP_DIR>\<名字>.bmp`；给了组名时组里没东西就不存）。
+- 场景 `cc3_all_gdi.txt`、`cc3_all_nod.txt`、`cc3_all_scrin.txt`（多游戏接入 1.1）：CC3 一个阵营有造价的全部单位（每行 8 个）和建筑（每行 4 个）摆出来，镜头逐行移动截图（`<VK8_DUMP_DIR>\cc3_gdi_u<行>.bmp`、`_s<行>`）。窗口运行：`-cncgame <CC3 目录> -win -ra3skirmish map_mp_2_bass1`，`RA3_CAMERA=55,480`，`VK8_DUMP_DIR=<文件夹>`。加 `CSE_RA3_DRAWREPORT=1` 时，每种物体第一次画的时候写一行 `[ra3report]`（模型、第几个模型状态、第几个动画状态），`python tools/sage/drawcheck.py <日志>` 汇总每个摆出的物体画没画出来（没有绘制模块、没有模型、缺 Effect、什么都没画）。用到的场景命令：`lineup <组名> <物主> <阵营> units|structures <位置> [columns <n>] [spacing <间距>] [facing <角度>]`（数据里这个阵营有造价的全部单位或建筑，按名字排成几行；每个叫 `<组名><k>`，整组 `<组名>`，每行 `<组名>.<行>`；阵营按数据写：`GDI`、`NOD`、`ALIEN`）、`camera <组名>`（镜头对着组里还活着的物体的中间）、`shot <名字> [<组名>]`（下一帧存成 `<VK8_DUMP_DIR>\<名字>.bmp`；给了组名时组里没东西就不存）。
 - 场景 `kw_all_<阵营>.txt`（多游戏接入 2.x 的准备）：凯恩之怒 9 个阵营（`gdi`、`steeltalons`、`zocom`、`nod`、`blackhand`、`markedofkane`、`scrin`、`reaper17`、`traveler59`）各一个，同 `cc3_all_*.txt`，单位 7 行、建筑 9 行，截图 `kw_<阵营>_u<行>`、`_s<行>`。`-cncgame <凯恩之怒目录> -win -ra3skirmish map_mp_2_bass1`。
 - 场景 `cc4_dual_stand.txt`（CC4 第一个包）：红警 3 和 CC4 同时载入，四个 CC4 单位站在红警 3 地图上。`-ra3game <红警 3 目录> -cc4game <CC4 目录> -ra3skirmish map_mp_2_feasel1 -headless -noFPSLimit`；开窗口时存一张图 `cc4_dual_stand.bmp`（`VK8_DUMP_DIR`）。
 - 场景 `cc4_all_gdi.txt`、`cc4_all_nod.txt`（多游戏接入 3.1a）：CC4 的 GDI、Nod 全部单位和建筑，同 `cc3_all_*.txt`。CC4 的单位用指挥点、不用钱，`lineup` 在 CC4 里把有指挥点的物体也算上（红警 3 的轰炸机也有指挥点，所以只在 CC4 里这样）。截图 `cc4_<阵营>_u<行>`、`_s<行>`。`-cncgame <CC4 目录> -win -ra3skirmish map_mp_10_arctic_feasel_2`，`RA3_CAMERA=50,330`（设备上 `~/tools/allshots.sh cc4 cc4_all_gdi 50,330`）。GDI 的同温层运输机起飞后爬到镜头前，场景拍完第 2 排用 `remove CC4_GDIAircraftR_B` 把它移走。
@@ -481,41 +481,41 @@
 - 场景 `cc3_squadselect.txt`（多游戏接入 1.3.4，开窗口、不解除帧率限制：`-win -cncgame <CC3 或凯恩之怒目录> -ra3skirmish map_mp_2_bass1`）：真实鼠标选小队、下命令。`Data/Lua/tests/game/squads.lua` 照 `mouse.lua` 的做法投递鼠标消息，检查鼠标指着走出队形的成员时界面指着小队、点成员和框选只选中小队（框里还有坦克）、双击成员选中屏幕上同类的小队、右键点空地小队按队形走、右键点敌方小队小队攻击整个敌方小队，共 15 项；截图 `ss_1`–`ss_5`。加 `RA3_REPORT_AI=1` 时报告里有小队在打什么。场景命令（1.3.4）：`expect <单位> attacking <单位>`（它的 AI 现在打的就是那个）。Lua（1.3.4）：`game.object()` 对小队多给 `members`（成员的编号），对成员多给 `squad`；`game.mousedOver()`（界面当作鼠标指着的物体，成员算它的小队）；`ui.input.win32("leftDouble", x, y)`（双击的第二下，Windows 的顺序是按下、松开、双击、松开）。
 - 场景 `cc3_squadmsg.txt`（多游戏接入 1.3.5，无窗口，`messages: on`）：给小队的成员下命令（选择里的成员在逻辑里换成小队，攻击别的小队的成员就是攻击那个小队），`~/tools/scencrc.sh cc3squadmsg`。场景命令（1.3.5）：`member <名字> <小队> <n>`（小队的第 n 个成员）。放回放时可以带上同一个场景：它放下同样的单位，命令来自回放（场景这时以玩家身份发的命令被丢掉）；场景里的 `me` 在放回放时是录像的那个玩家（本地玩家是观战者）。设备上 `~/tools/sagereplaycheck.sh <scencrc.sh 的场景名>`：按消息录一次、带场景放一次，逐个检查点比较，输出 `REPLAY SAME` / `REPLAY DIFFERS`。
 - 场景 `cc3_squadvet.txt`（多游戏接入 1.3.6，无窗口）：小队的老兵等级。步枪小队打掉民兵小队，成员挣的经验归小队（每个民兵 22 点，共 198），成员自己 0 点；再给小队 1000 点，小队和成员都是 1 级。`~/tools/scencrc.sh cc3squadvet`，基线 `crc_base_cc3squadvet.txt`。
-- 场景 `captureai.txt`（R10.14，无窗口，用户的问题 21）：敌方工程师占了观察哨和油井，两座都留着、归敌方、不被卖掉；玩家自己的油井下出售命令也不卖（红警 3 的 `NOT_SELLABLE`，`BuildAssistant::isSellable`）。`GGC_RA3_SELLALL=1`（以前的规则）时失败。
+- 场景 `captureai.txt`（R10.14，无窗口，用户的问题 21）：敌方工程师占了观察哨和油井，两座都留着、归敌方、不被卖掉；玩家自己的油井下出售命令也不卖（红警 3 的 `NOT_SELLABLE`，`BuildAssistant::isSellable`）。`CSE_RA3_SELLALL=1`（以前的规则）时失败。
 - 场景 `dogwater.txt`（R10.14，`tests/game/dogwater.lua`，用户的问题 17）：警犬走进水里有 `OVER_WATER`，走回岸上就没有了。
 - 场景 `mirageclick.txt`（R10.14，开窗口，`tests/game/mirageclick.lua`，用户的问题 25）：幻影坦克停下变成树后，用真实鼠标左键点树，选中幻影坦克，它还在伪装。
-- `GGC_WATCH=<名字>,<名字>`（R10.14）：模板名含这些字的物体每次变化（所属、血量、状态、模型状态、隐藏、迷雾）写一行 `[watch] frame ...`，物体没了也写。逻辑更新里也调用，无窗口回放用户的录像时也能看（`REPLAYCHECK_ENV="GGC_WATCH=OilDerrick"`）。
+- `CSE_WATCH=<名字>,<名字>`（R10.14）：模板名含这些字的物体每次变化（所属、血量、状态、模型状态、隐藏、迷雾）写一行 `[watch] frame ...`，物体没了也写。逻辑更新里也调用，无窗口回放用户的录像时也能看（`REPLAYCHECK_ENV="CSE_WATCH=OilDerrick"`）。
 - 场景 `miragefield.txt`（R10.15，开窗口，用户的问题 27、25）：幻影坦克开力场（`USER_6`：护盾绘制模块的 `EXCloakingField` 球），另一辆停下变成树后被选中（自己看到树和树下的坦克）；截图 `mirage_field`、`mirage_owner`。
 - 场景 `lookfreeze.txt`（R10.15，开窗口，用户的问题 18）：冷冻直升机冻住一辆守护者坦克，旁边一辆没冻的；截图 `look_frozen`。
 - 场景 `lookpowers.txt`（R10.15，开窗口，`tests/game/lookaim.lua`，用户的问题 19、18）：冷冻卫星的瞄准圈（`game.aimCursor`）、`TriggerFX`、光束、冻住的锤子坦克，铁幕下的守护者；截图 `look_aim`、`look_cryo1`–`3`、`look_iron`。
-- 场景 `lookguardian.txt`（R10.16，开窗口，`tests/game/lookguardian.lua`，用户的问题 20）：守护者坦克 g1 开标记激光照锤子坦克（炮塔对着目标、激光从 `FX_Laser` 骨骼射出），g2 用主炮打另一辆（炮口火焰，目标上的 `DamageFX` 火光）；截图 `look_guard1`、`look_gc00`–`09`。`-win -xres 1280 -yres 720`，加 `GGC_RA3_LOGIC_CLOCK=1`（粒子按逻辑帧走，每张图隔一帧），`GGC_RA3_DAMAGEFX=1` 时日志写出命中的特效。
+- 场景 `lookguardian.txt`（R10.16，开窗口，`tests/game/lookguardian.lua`，用户的问题 20）：守护者坦克 g1 开标记激光照锤子坦克（炮塔对着目标、激光从 `FX_Laser` 骨骼射出），g2 用主炮打另一辆（炮口火焰，目标上的 `DamageFX` 火光）；截图 `look_guard1`、`look_gc00`–`09`。`-win -xres 1280 -yres 720`，加 `CSE_RA3_LOGIC_CLOCK=1`（粒子按逻辑帧走，每张图隔一帧），`CSE_RA3_DAMAGEFX=1` 时日志写出命中的特效。
 - 场景 `barfollow.txt`（R10.17，开窗口，`tests/game/barfollow.lua`，用户的问题 28）：用真实鼠标点两座战车工厂、兵营、建造场、坦克，建造栏跟着切到生产建筑的页和子页签，玩家自己点的页签在选择不变时不动，15 项。
 - 场景 `lookshrink.txt`（R10.18，开窗口，用户的问题 22）：冷冻直升机的缩小射线打中一辆多功能步兵车，它画成一半大（`COLLISION_GEOMETRY_SIZE_MULT`）；截图 `look_shrink0`、`look_shrink1`。
-- 场景 `lookathena.txt`（R10.18，开窗口，用户的问题 23、24）：雅典娜攻击电厂（四道收拢的淡红激光，`ConvergingLaserState`），再开护盾（`LOCOMOTOR_NORMAL_UPGRADED` 下的罩子，跟着护盾半径变大）；截图 `look_ath0`–`7`、`look_shield`。`GGC_RA3_BEAMS=1` 时日志写出激光。
-- 场景 `lookwreck.txt`（R10.18，开窗口，用户的问题 26）：打死一辆守护者坦克，残骸（`DynamicsDraw` 的 `BoneVolumes`）炸开、落地；截图 `look_wreck_before`、`look_wreck0`–`5`。加 `GGC_RA3_LOGIC_CLOCK=1`。
-- 场景 `lookoutline.txt`（R11，开窗口，用户的问题 31）：幻影坦克（开着走）、双刃直升机、冷冻直升机依次选中，截图 `look_ol_mirage`、`look_ol_twinblade`、`look_ol_cryo`（`VK8_DUMP_DIR`）：外框只圈实心的部件，不圈旋翼、肩上的闪电这些开混合或有排序级的面片。`GGC_RA3_OUTLINES=all` 照旧圈所有不透明部件（对照用）；`GGC_RA3_PARTS=<模型名的一部分>` 载入时每个部件写一行（effect、technique、排序级、投影标志、常量、是否画外框）。
-- 场景 `fogghost.txt`（R11.4，开窗口，`tests/game/fogghost.lua`，用户的问题 4、33）：迷雾里最后看到的样子。观察哨开局在迷雾里（快照是中立的），被敌方工程师占领后快照仍是中立的、能点到；狗看见过的旅馆在迷雾里被毁后仍画着；揭开地图后观察哨是敌人的、没有快照。截图 `fogghost_*`（`VK8_DUMP_DIR`）。8 项；`GGC_RA3_GHOSTS_OLD=1` 时 2 项失败。
-- 场景 `foginfo.txt`（R11.4（续），开窗口，`tests/game/foginfo.lua`）：迷雾里的建筑在界面上按最后看到的样子。观察哨在迷雾里被敌方工程师占领；本地玩家的坦克和工程师在远处，用真实的鼠标指上去：坦克不是攻击光标（还当它是中立的），工程师是"进入"光标，左键点它选不中；`game.object(id).ghost` 有当时的玩家、血量、建造进度；揭开地图后坦克是攻击光标。9 项；`GGC_RA3_SEEN_OLD=1` 时 1 项失败。Lua：`game.cursor()`（现在的光标，INI 里的名字）。
-- 场景 `lookshield.txt`（R11，开窗口）：雅典娜开护盾，玩家颜色由场景头 `colors: <c1> <c2> ...` 指定（多人颜色的编号，从 0 起，日志列出全部颜色；3 黄色、6 蓝色），截图 `look_shieldA`、`look_shieldB`。罩子的颜色是 75% 阵营色加 25% 白乘上它的发光色。`GGC_RA3_PARTS=AUANTISTRUCTURE` 写出部件、顶点流、阵营色和大小，`GGC_RA3_PARTS_VERTICES=1` 每个顶点，`GGC_RA3_TEXDUMP=<贴图名的一部分>[,...]` 把贴图存到 `VK8_DUMP_DIR`。
-- 场景 `fogedge.txt`（R11.4，开窗口）：一只狗在迷雾里，镜头对着它视野的边，截图 `fogedge`；加 `GGC_RA3_SHROUD_DUMP=30` 存下迷雾贴图 `shroud.pgm`，和 `GGC_RA3_SHROUD_TEXELS=1` 对比。
+- 场景 `lookathena.txt`（R10.18，开窗口，用户的问题 23、24）：雅典娜攻击电厂（四道收拢的淡红激光，`ConvergingLaserState`），再开护盾（`LOCOMOTOR_NORMAL_UPGRADED` 下的罩子，跟着护盾半径变大）；截图 `look_ath0`–`7`、`look_shield`。`CSE_RA3_BEAMS=1` 时日志写出激光。
+- 场景 `lookwreck.txt`（R10.18，开窗口，用户的问题 26）：打死一辆守护者坦克，残骸（`DynamicsDraw` 的 `BoneVolumes`）炸开、落地；截图 `look_wreck_before`、`look_wreck0`–`5`。加 `CSE_RA3_LOGIC_CLOCK=1`。
+- 场景 `lookoutline.txt`（R11，开窗口，用户的问题 31）：幻影坦克（开着走）、双刃直升机、冷冻直升机依次选中，截图 `look_ol_mirage`、`look_ol_twinblade`、`look_ol_cryo`（`VK8_DUMP_DIR`）：外框只圈实心的部件，不圈旋翼、肩上的闪电这些开混合或有排序级的面片。`CSE_RA3_OUTLINES=all` 照旧圈所有不透明部件（对照用）；`CSE_RA3_PARTS=<模型名的一部分>` 载入时每个部件写一行（effect、technique、排序级、投影标志、常量、是否画外框）。
+- 场景 `fogghost.txt`（R11.4，开窗口，`tests/game/fogghost.lua`，用户的问题 4、33）：迷雾里最后看到的样子。观察哨开局在迷雾里（快照是中立的），被敌方工程师占领后快照仍是中立的、能点到；狗看见过的旅馆在迷雾里被毁后仍画着；揭开地图后观察哨是敌人的、没有快照。截图 `fogghost_*`（`VK8_DUMP_DIR`）。8 项；`CSE_RA3_GHOSTS_OLD=1` 时 2 项失败。
+- 场景 `foginfo.txt`（R11.4（续），开窗口，`tests/game/foginfo.lua`）：迷雾里的建筑在界面上按最后看到的样子。观察哨在迷雾里被敌方工程师占领；本地玩家的坦克和工程师在远处，用真实的鼠标指上去：坦克不是攻击光标（还当它是中立的），工程师是"进入"光标，左键点它选不中；`game.object(id).ghost` 有当时的玩家、血量、建造进度；揭开地图后坦克是攻击光标。9 项；`CSE_RA3_SEEN_OLD=1` 时 1 项失败。Lua：`game.cursor()`（现在的光标，INI 里的名字）。
+- 场景 `lookshield.txt`（R11，开窗口）：雅典娜开护盾，玩家颜色由场景头 `colors: <c1> <c2> ...` 指定（多人颜色的编号，从 0 起，日志列出全部颜色；3 黄色、6 蓝色），截图 `look_shieldA`、`look_shieldB`。罩子的颜色是 75% 阵营色加 25% 白乘上它的发光色。`CSE_RA3_PARTS=AUANTISTRUCTURE` 写出部件、顶点流、阵营色和大小，`CSE_RA3_PARTS_VERTICES=1` 每个顶点，`CSE_RA3_TEXDUMP=<贴图名的一部分>[,...]` 把贴图存到 `VK8_DUMP_DIR`。
+- 场景 `fogedge.txt`（R11.4，开窗口）：一只狗在迷雾里，镜头对着它视野的边，截图 `fogedge`；加 `CSE_RA3_SHROUD_DUMP=30` 存下迷雾贴图 `shroud.pgm`，和 `CSE_RA3_SHROUD_TEXELS=1` 对比。
 - `audit.py`（R11.1，数据体检）：原版数据要求的东西，和我们的代码读了没有、做了没有逐项对一遍。数据用 SDK 的 `SageXml`（三个阵营、Neutral、BaseObjects、Includes、Civilian、FXParticleSystems 和物体用到的 GlobalData 文件），报告里有 EA 的名字，写在 `build/ra3audit/`，不提交。
   - `audit.py fields --xml <SageXml> --src <仓库>`：每种"元素.属性"在数据里出现几次，我们的代码里有没有带引号提到它的名字（不算生成的布局表）。没提到的就是没读：`unread.tsv`（按阵营数据里的次数排），没提到的元素 `unread_elements.tsv`。代码里名字是拼出来的（`"FirstHeight" + "Min"`）也算没提到，要人工核对。
   - `audit.py statuses --xml <SageXml> --src <仓库> --names <ObjectStatus 名表> [--xsd <Schemas/xsd>]`：数据里当条件用的每个物体状态（只看名字带 `Status` 的属性），有没有东西设置它：代码里的 `RA3WeaponStatuses::set` / `setByEngine` 和它推出的状态、我们读了的数据字段、引擎自己的同名状态（只在检查回退到它的地方算数）；都没有的，是原版引擎自己设的。名表用 ra3-rl-sim 的 `sim_re/data/B_objectstatus_bits.csv`。
     - （R11.1（二））哪些字段是"设置"按 XSD 的全部状态字段分好（`SETTERS`）；`--xsd` 时模块没写的设置字段按 XSD 默认值算（`EngineerContain` 的 `NO_REFUND`）。几种模块共用的字段，按"代码在提到模块名字附近提到这个字段"判断读没读，在共用读取函数里读的标"要人工核对"。
   - `audit.py names --xml <SageXml> --game <红警 3 目录> [--lang english|chinese_t]`：每个物体的名字标签（导入器的 `NAME:<物体>`、数据的 `DisplayName`）在字符串表里有没有（按 `.skudef` 链找最新的 `data\gamestrings.csf`）。
   - `audit.py commands --xml <SageXml>`：三个阵营物体命令集里的 `LogicCommand` 类型，各有几个物体用，界面有没有按钮（`HUD_TYPES`，和 `Data/Lua/hud` 保持一致）。
-- 场景 `locostatus.txt`（R11.1，无窗口，用户的问题 32）：移动方式的 `ActiveObjectStatus`。激流 ACV 在海上用水上移动方式时有 `WATER_LOCOMOTOR_ACTIVE`、`OVER_WATER`，第二个武器位换成鱼雷，打船；战车工厂造的那一种（`AlliedAntiInfantryVehicle_Ground`）在陆地上没有，6 项。`GGC_RA3_LOCOSTATUS_OLD=1`：照 R11.1 之前（不设这些状态，对照 CRC 用）。
+- 场景 `locostatus.txt`（R11.1，无窗口，用户的问题 32）：移动方式的 `ActiveObjectStatus`。激流 ACV 在海上用水上移动方式时有 `WATER_LOCOMOTOR_ACTIVE`、`OVER_WATER`，第二个武器位换成鱼雷，打船；战车工厂造的那一种（`AlliedAntiInfantryVehicle_Ground`）在陆地上没有，6 项。`CSE_RA3_LOCOSTATUS_OLD=1`：照 R11.1 之前（不设这些状态，对照 CRC 用）。
 - 场景 `evacuate.txt`（R11.1，开窗口，`tests/game/evacuate.lua`，用户的问题 30）：战车工厂造的激流 ACV 载着两个维和步兵，用真实鼠标选中：选择面板显示它的名字（`DisplayName` 的文字，不是 MISSING），技能按钮是下车（`EVACUATE`），点它乘客下车，空了以后按钮不能按，6 项。`-win -xres 1280 -yres 720 -noFPSLimit`。
-- 场景 `enginestatus.txt`（R11.1（二），无窗口）：原版引擎自己设的状态和以前没读的设置字段。忍者在驻军里有 `INSIDE_GARRISON`、`NOT_IN_WORLD`、只有飞镖；双刃载人时 `CANNOT_LAND_AT_AIRFIELD`、`CONTAINER_OCCUPIED`，乘客 `NOT_IN_WORLD`；鱼叉的 `IS_BEING_DRAGGED` / `GRAPPLE_UPDATE_ACTIVE`；冰冻的 `HAS_SECONDARY_DAMAGE`；两成血的 `REALLYDAMAGED`；占领的油井 `NO_REFUND`；停机位上的复仇者 `PARKED_AT_AIRFIELD`，32 项。`GGC_RA3_ENGINESTATUS_OLD=1`：照以前（其中 11 项失败，对照 CRC 用）。
+- 场景 `enginestatus.txt`（R11.1（二），无窗口）：原版引擎自己设的状态和以前没读的设置字段。忍者在驻军里有 `INSIDE_GARRISON`、`NOT_IN_WORLD`、只有飞镖；双刃载人时 `CANNOT_LAND_AT_AIRFIELD`、`CONTAINER_OCCUPIED`，乘客 `NOT_IN_WORLD`；鱼叉的 `IS_BEING_DRAGGED` / `GRAPPLE_UPDATE_ACTIVE`；冰冻的 `HAS_SECONDARY_DAMAGE`；两成血的 `REALLYDAMAGED`；占领的油井 `NO_REFUND`；停机位上的复仇者 `PARKED_AT_AIRFIELD`，32 项。`CSE_RA3_ENGINESTATUS_OLD=1`：照以前（其中 11 项失败，对照 CRC 用）。
 - 场景 `orders.txt`（R11.3（一），开窗口，`tests/game/orders.lua`）：选择面板的命令和它们的快捷键，世界里用真实鼠标（`ui.input.win32`），按钮用界面的鼠标，键用 `ui.input.key`。守护者坦克强制攻击自己的维和步兵（按钮，再点那个步兵：掉血）；按住 CTRL 是强制攻击模式、ALT 加 A 是进攻姿态、D 瞄准倒车、ESC 放弃；倒车（按钮，点它身后 260：倒着开过去，朝向变化不到 30 度）；维和步兵用路径点（打开高级命令、按下路径点按钮，右键点两处：先到第一个再到第二个，按钮再按一次关掉）、强制移动；兵营右键设集结点，选中时集结点上有旗子（`RallyPointMarker`），截图 `orders_rally`（`VK8_DUMP_DIR`）；工程师右键点中立油井就占领（`GARRISON_BUILDING`）；什么都不选时没有旗子。25 项。
 - 场景 `hotkeys.txt`（R11.3（三），开窗口，`tests/game/hotkeys.lua`）：红警 3 的快捷键（`DefaultHotKeys`），每个键用 `ui.input.gameKey` 像键盘那样放进游戏的消息流（先给界面，再给引擎的按键表）。引擎的：Q（屏幕内的单位，不含工程师、矿车、建筑；再按：全地图）、W（同类）、CTRL / SHIFT 加 1（编组、加入）、1（选编组）、X（散开）、ALT 加 1（看编组）、CTRL 加 J、J（视角书签）、H（回基地）、按住小键盘 8（放大）、小键盘 5（复位）；界面的：T、E（页签）、F1（第一个按钮：兵营排上一个兵）、Z、C（出售、维修模式）、ALT 加 Q（第一个协议瞄准）、`（协议商店）、N（下一辆矿车，镜头过去）、SHIFT 加空格（全部血条，截图 `hotkeys_healthbars`）、TAB / SHIFT 加 TAB（子组：守护者在前、工程师在后）、F（守护者的标记激光开、关）、END（隐藏界面）、CTRL 加 R（集结点）。33 项。
 - 场景 `planning.txt`（R11.3（五），开窗口，`tests/game/planning.lua`）：选择面板的规划模式和单位简介，世界里用游戏自己的鼠标（框选、右键），按钮用界面的鼠标，键用 `ui.input.gameKey`。两辆守护者（A 组）和两个维和步兵（B 组）。CTRL 加 Z 开规划模式（按钮亮）；A 组右键点地面（短）、按 A 再点地面（攻击移动），B 组右键两次（长、短）：都记成步骤，谁也不动，截图 `planning_lines`（计划的黄色虚线）；打开高级命令点规划模式按钮关掉：第一步同时开始，先到的 A 组原地等 B 组到了才走第二步，然后计划结束；再规划一次、执行中玩家自己下命令：单位退出计划、计划结束。单选一辆守护者，单位简介按钮可用，点它：对话框、标题 Guardian Tank、`ui_guardian` 影片画在它的面上，截图 `unit_intro`；点"关闭"关掉、影片停；再打开按 Esc 关掉（不开暂停菜单）。16 项。
 - `sweep.py`（R11.3（二），玩家操作扫一遍）：每个单位和建筑一局，用真实鼠标把玩家会做的操作做一遍，记下游戏收到了什么。报告和截图有 EA 的名字和画面，写在 `build/` 下，不提交。
-  - `sweep.py gen --facts <facts.txt> --out build/sweep --win-out C:/personal/GeneralsGameCode/build/sweep [--size 1280x720] [--only 名字,名字]`：`facts.txt` 是游戏 `RA3_UNIT_REPORT` 的输出（137 个多人单位和建筑）。每个写一个 `sw_NNN_<名字>.in`：单位在起始点北面的草地上（只能在水里的、船厂在西边的海上），周围是自己的激流 ACV、电厂，敌人的天启坦克（不开火）和兵营，中立油井，地图上离起始点最近的民房和矿，每 5 秒回满血。还写 `job_<尺寸>.sh`（`~/runwin.sh build/sweep/job_1280x720.sh 5`，在 Windows 上逐个开窗口跑，`GGC_MSG_LOG=1`、`GGC_RA3_GAP=1`、`GGC_RA3_LOGIC_CLOCK=1`，截图在 `shots/<尺寸>/`，日志在 `logs/<尺寸>/`；上一次的日志和截图改名为 `<目录>.<时间>` 留着）。崩溃（退出码不对、或者有新的 `ReleaseCrashInfo.txt` / 转储）或卡住时，把最后开始的动作和崩溃报告写进 `logs/<尺寸>/<场景>.crash<k>.txt`，跳过这个动作再跑，最多 4 次。
+  - `sweep.py gen --facts <facts.txt> --out build/sweep --win-out C:/personal/GeneralsGameCode/build/sweep [--size 1280x720] [--only 名字,名字]`：`facts.txt` 是游戏 `RA3_UNIT_REPORT` 的输出（137 个多人单位和建筑）。每个写一个 `sw_NNN_<名字>.in`：单位在起始点北面的草地上（只能在水里的、船厂在西边的海上），周围是自己的激流 ACV、电厂，敌人的天启坦克（不开火）和兵营，中立油井，地图上离起始点最近的民房和矿，每 5 秒回满血。还写 `job_<尺寸>.sh`（`~/runwin.sh build/sweep/job_1280x720.sh 5`，在 Windows 上逐个开窗口跑，`CSE_MSG_LOG=1`、`CSE_RA3_GAP=1`、`CSE_RA3_LOGIC_CLOCK=1`，截图在 `shots/<尺寸>/`，日志在 `logs/<尺寸>/`；上一次的日志和截图改名为 `<目录>.<时间>` 留着）。崩溃（退出码不对、或者有新的 `ReleaseCrashInfo.txt` / 转储）或卡住时，把最后开始的动作和崩溃报告写进 `logs/<尺寸>/<场景>.crash<k>.txt`，跳过这个动作再跑，最多 4 次。
   - `Data/Lua/tests/game/sweep.lua`（`lua tests.game.sweep u tag=<截图前缀> [skip=<动作号>,...]`，参数在 `scenario.args`）：单位：选中；右键点地面、水面、运输车、电厂、民房、油井、矿、敌人的坦克和兵营，每次之后按 S；面板上能用的命令按钮逐个点（攻击移动、倒车、强制攻击，打开高级命令，四种姿态、强制移动、路径点、停止；要瞄准的再点地面或敌人的坦克，路径点右键两处再关掉）；最后用一次技能（展开、收起这类技能会把它换成别的物体）。建筑（场景开头打到六成血）：选中、建造栏上第一个能造的（左键，再右键两次：暂停、取消）、右键设集结点、维修开关、技能、卖掉。每个动作前后写 `[sweep] begin <号> <动作>`、`[sweep] end <号> <动作>: <结果>; changed yes|no`（位置、姿态、血量、乘客、武器、出售、倒车、技能充能有没有变）。碰界面的调用（鼠标、键、`ui.capture`）都回到主线程做：从协程里调会让游戏崩溃。
   - `sweep.py report --logs build/sweep/logs --out build/ra3audit/sweep_report.txt`：每个单位每个动作：结果、单位变没变、这期间游戏收到的玩家命令（`[msg]`，不算回放镜头和选择）、第一次出现的缺口，以及崩溃。
   - `sweep.py sheets --shots build/sweep/shots --out <文件夹>`：每个单位的截图拼成一张 PNG（`<文件夹>/<尺寸>/sw_NNN_<名字>.png`）。
-- `GGC_RA3_GAP=1`（R11.1（三），缺口日志，只写日志不改逻辑）：每局结束时（场景的 `quit`、回放放完、`RA3Game::reset`）把这一局里原版数据要求了、引擎没做的写成 `[ra3gap]` 开头、制表符分隔的几行（`Common/RA3Game.h`）：
+- `CSE_RA3_GAP=1`（R11.1（三），缺口日志，只写日志不改逻辑）：每局结束时（场景的 `quit`、回放放完、`RA3Game::reset`）把这一局里原版数据要求了、引擎没做的写成 `[ra3gap]` 开头、制表符分隔的几行（`Common/RA3Game.h`）：
   - `import <项> <次数> <第一个物体>`：导入器没接的定义部分（模块、KindOf、没进武器组的武器等），按这一局里造出来的、带这一项的物体计数；
   - `status <名字> <次数> <第一个物体>`：被检查（武器、模块的条件）而引擎没有对应位、这一局也没有东西设过的状态；
   - `condition <名字> <次数> <第一个模型>`：模型里走得到的状态要的模型状态位，这一局没有一个可画物体有过；`condition-unknown <名字>`：数据里有、引擎没有这一位的模型状态；
@@ -524,20 +524,20 @@
 - `gapsum.py <日志或目录>... [--out <文件>]`（R11.1（三））：把很多局的 `[ra3gap]` 汇总：导入缺口（几局、几次、哪些物体），在任何一局都没被设过的状态，在任何一局都没出现过的模型状态，未知模型状态，规则说明。报告有 EA 的名字，写在 `build/ra3audit/`。
 - 场景命令 `query <单位> <单位2> [<标签>]`（R11.2（二））：引擎对"前一个打后一个"的回答，一行 `[ra3matrix] <标签> ...`：玩家命令和电脑自己能不能打（`player=` / `ai=`：`yes`、`aftermoving` 走近后能、`no`、`invalid`），会选的武器、它的伤害估计和射程，距离，目标血量，是不是正在打它，目标在空中 / 水下，目标的类别（`vmask=`，`WeaponSet::victimAntiMask`），以及每个武器位（`slots=位:武器:能不能瞄:估计:射程:最小射程`）。单位不在了写 `[ra3matrix] <标签> gone`。
 - `matrix.py`（R11.2（二），规则矩阵）：谁能打、能伤到谁，数据的回答和引擎的对比。报告有 EA 的名字，写在 `build/` 下，不提交。
-  - `matrix.py gen --xml <SageXml> --out build/matrix --win-out C:/personal/GeneralsGameCode/build/matrix [--env GGC_RA3_GAP=1]`：三个阵营 `Units/`、`Structures/` 里开局就有武器的 59 个单位和建筑，对 9 个目标（动员兵、锤子坦克、兵营、空中的双刃和阿波罗、水面的水翼船、水下的阿库拉、海上和陆上的激流），在 `map_mp_2_feasel1` 的陆地道和海岸道上一对一对地放：放下后 1 秒 `query`，4 秒后再 `query`（有没有自己打起来），然后下攻击命令，10 秒后最后一次 `query`。生成 `mx_NN.txt` 场景、`pairs.tsv` 和 `job.sh`（`~/runwin.sh build/matrix/job.sh 5` 在 Windows 上逐个无窗口跑，日志在 `build/matrix/logs/`，531 对约 1 分钟）。
+  - `matrix.py gen --xml <SageXml> --out build/matrix --win-out C:/personal/GeneralsGameCode/build/matrix [--env CSE_RA3_GAP=1]`：三个阵营 `Units/`、`Structures/` 里开局就有武器的 59 个单位和建筑，对 9 个目标（动员兵、锤子坦克、兵营、空中的双刃和阿波罗、水面的水翼船、水下的阿库拉、海上和陆上的激流），在 `map_mp_2_feasel1` 的陆地道和海岸道上一对一对地放：放下后 1 秒 `query`，4 秒后再 `query`（有没有自己打起来），然后下攻击命令，10 秒后最后一次 `query`。生成 `mx_NN.txt` 场景、`pairs.tsv` 和 `job.sh`（`~/runwin.sh build/matrix/job.sh 5` 在 Windows 上逐个无窗口跑，日志在 `build/matrix/logs/`，531 对约 1 分钟）。
   - `matrix.py compare --xml <SageXml> --logs build/matrix/logs --out build/ra3audit`：逐对比较，写 `matrix.tsv` 和 `matrix_summary.txt`。数据的回答：开局就有的武器（要升级的不算；要状态的，模拟了的只有水上的 `WATER_LOCOMOTOR_ACTIVE`，别的状态（锤子坦克炮的 `GENERIC_TOGGLE_STATE`）跟着引擎有没有这个武器算）能瞄准目标（`RequiredAntiMask` 有目标的一个类别、`ForbiddenAntiMask` 没有），并且有伤害块（直接的或弹体的弹头里的）的过滤器收它（七步，和引擎一样；R11.2（四）起 `Rule=NONE` 要覆盖全部 `Include`，点名放行后照样看状态），乘上目标护甲对这种伤害的百分比。只靠生成的物体、激光、技能造成伤害的算"也许"。目标的类别是从数据怎么用 `ForbiddenAntiMask` 推出的模型：陆上建筑是 `ANTI_STRUCTURE` 加 `ANTI_GROUND`，空中的车辆有 `ANTI_VEHICLE`（原版的代码是 IDA 问题）。
   - 标记：`engine-attacks-undamageable`（引擎让它打一个没有武器伤得到的目标：警犬打坦克）、`engine-refuses`、`chosen-not-candidate`、`forced-no-damage`（命令攻击 10 秒、在射程内却没伤到；`forced-out-of-reach`：没走到）、`damage-unexpected`、`auto-unexpected`（自己打起了伤不到的目标）、`weapons-differ`、`dead-before-query`；汇总里还有每个目标的类别（模型的和引擎的）和 `anti-differs`（同一个武器"能不能瞄"数据和引擎不同）。
-  - （R11.2（三））修了 `ForbiddenAntiMask`、目标类别、选目标看伤害块的过滤器以后，9 个目标的类别引擎和模型一致，剩下的差异：激流的鱼雷伤不到水下的阿库拉、激流少了打桥的第二把鱼雷、苏联工程师的手枪（5 对）、基洛夫在兵营上空不投弹、世纪轰炸机不起飞（2 对）、辐射轰炸伤到水下的阿库拉。`GGC_RA3_ANTI_OLD=1 GGC_RA3_REACH_OLD=1` 跑出来的是修之前的结果。
+  - （R11.2（三））修了 `ForbiddenAntiMask`、目标类别、选目标看伤害块的过滤器以后，9 个目标的类别引擎和模型一致，剩下的差异：激流的鱼雷伤不到水下的阿库拉、激流少了打桥的第二把鱼雷、苏联工程师的手枪（5 对）、基洛夫在兵营上空不投弹、世纪轰炸机不起飞（2 对）、辐射轰炸伤到水下的阿库拉。`CSE_RA3_ANTI_OLD=1 CSE_RA3_REACH_OLD=1` 跑出来的是修之前的结果。
   - （R11.2（四））按 IDA 第五轮改了过滤器、"能不能打"、目标类别、无弹体武器的推迟以后：苏联工程师手枪的 5 对没了；"能不能打"没有一对变化。剩下的：激流少了打桥的鱼雷（3 对）、激流的鱼雷伤不到水下的阿库拉、基洛夫不投弹和世纪轰炸机不起飞、辐射轰炸伤到水下的阿库拉。数据一侧的目标类别也跟着改：建筑不加步兵、车辆，空中的车辆或飞机按车辆算，地面上步兵和车辆只取一个。
   - （R11.2（五））武器位按 `WeaponChoiceCriteria` 挑武器、后面武器位的其余武器也导入以后：激流的 `weapons-differ` 没了；光谱塔不再拿连接武器打敌人（武器的 `RadiusDamageAffects`）。
   - （R11.2（六））潜艇按移动方式设在不在水下、范围伤害只打武器能打的类别、鱼雷在水下走以后：激流的鱼雷伤到水下的阿库拉，辐射轰炸不再伤它（差异 4、7）。剩下基洛夫、世纪轰炸机（差异 6）。入侵者打锤子坦克的一条 `engine-refuses` 是时序问题：它在第一次查询前已经打完一梭，伤害在查询后才到。
-- `AdditionalMaps`（R11.1（四））：红警 3 模式开局读完主资源流以后，再读 `data\additionalmaps\` 下的 `mapmetadata_<名字>.manifest`（只有一个点的，按名字排序，后读的同名资源取代先读的），日志里每个写一行 `[ra3] data\additionalmaps\...: N assets in M streams, K replace older ones: <被取代的资源名>`。1.12 原版自己的档案里没有这个目录，只有 mod（或按 mod 做的补丁）带。试法：写一个 `.skudef`，`add-big` 补丁或 mod 的档案，再 `add-config RA3_english_1.12.SkuDef`，用 `-ra3mod <它>` 启动。`GGC_RA3_ADDMAPS_OLD=1`：不读（以前的做法）。
-- 界面里放在 3D 里的剪辑（R11.3（六），用户的问题 29）：每个先画进一张两倍窗口大小的图（`VK8_SetRenderTargetScale`：窗口的一个像素落在图的 2 × 2 个像素上，文字、雷达、影片也一样），再按透视缩小贴到窗口上，等于两倍超采样。`GGC_RA3_LAYER_SS=<1..4>` 换倍数，1 是以前的做法；窗口太大（按这个倍数超过 8192 像素）时自动用小一些的倍数。看效果：`-win -xres 1280 -yres 720 -ra3ui tests/window/frontend`，加不加 `GGC_RA3_LAYER_SS=1` 各拍一张 `fe_menu` 对照。
+- `AdditionalMaps`（R11.1（四））：红警 3 模式开局读完主资源流以后，再读 `data\additionalmaps\` 下的 `mapmetadata_<名字>.manifest`（只有一个点的，按名字排序，后读的同名资源取代先读的），日志里每个写一行 `[ra3] data\additionalmaps\...: N assets in M streams, K replace older ones: <被取代的资源名>`。1.12 原版自己的档案里没有这个目录，只有 mod（或按 mod 做的补丁）带。试法：写一个 `.skudef`，`add-big` 补丁或 mod 的档案，再 `add-config RA3_english_1.12.SkuDef`，用 `-ra3mod <它>` 启动。`CSE_RA3_ADDMAPS_OLD=1`：不读（以前的做法）。
+- 界面里放在 3D 里的剪辑（R11.3（六），用户的问题 29）：每个先画进一张两倍窗口大小的图（`VK8_SetRenderTargetScale`：窗口的一个像素落在图的 2 × 2 个像素上，文字、雷达、影片也一样），再按透视缩小贴到窗口上，等于两倍超采样。`CSE_RA3_LAYER_SS=<1..4>` 换倍数，1 是以前的做法；窗口太大（按这个倍数超过 8192 像素）时自动用小一些的倍数。看效果：`-win -xres 1280 -yres 720 -ra3ui tests/window/frontend`，加不加 `CSE_RA3_LAYER_SS=1` 各拍一张 `fe_menu` 对照。
 - 场景 `cc3_squadtank.txt`（多游戏接入 1.3.7，无窗口）：保持火力的突袭者四驱车被命令攻击民兵小队的一个成员，打死后接着打离自己最近的下一个，直到小队没了。`~/tools/scencrc.sh cc3squadtank`，基线 `crc_base_cc3squadtank.txt`。
 - 场景 `cc3_squadapc.txt`（多游戏接入 1.3.8，无窗口）：步枪小队上下 GDI 装甲运兵车（成员跟着上下，车上按小队算 1 位，第二个小队进不去），下车后站好队形；车里的成员向外开火打掉民兵小队；车被打掉时小队跟着没了。`~/tools/scencrc.sh cc3squadapc`，基线 `crc_base_cc3squadapc.txt`。
-- 场景 `cc3_squadgarrison.txt`（多游戏接入 1.3.9，无窗口）：三个步枪小队进驻中立的公寓楼（成员跟着进，按小队算容量，第四个进不去），从开火点打掉靠近的民兵小队；全部撤出后变回中立、小队站好队形；建筑被毁时小队活着出来。`~/tools/scencrc.sh cc3squadgarrison`，基线 `crc_base_cc3squadgarrison.txt`；加 `GGC_RA3_BONES=1` 写出找到的开火点。
-- 场景 `cc3_squadjump.txt`（多游戏接入 1.3.10，无窗口）：重装机兵小队用跳跃背包：走到 420 以内后小队和 4 个成员一起起跳，各落到队形里的位置；冷却时再下命令什么也不做，冷却完在距离内马上跳。`~/tools/scencrc.sh cc3squadjump`，基线 `crc_base_cc3squadjump.txt`；加 `GGC_RA3_ABILITY=1` 写出每个技能的经过。
-- 场景 `cc3_squadglide.txt`（多游戏接入 1.3.10b，无窗口）：暗影小队起飞（滑翔翼：换成飞行的移动方式组，升到 130，不开火），飞 600，降落到指定地点；落地后站好队形，打掉靠近的 GDI 步枪小队。`~/tools/scencrc.sh cc3squadglide`，基线 `crc_base_cc3squadglide.txt`；加 `GGC_RA3_ABILITY=1` 写出起飞、降落的经过。
+- 场景 `cc3_squadgarrison.txt`（多游戏接入 1.3.9，无窗口）：三个步枪小队进驻中立的公寓楼（成员跟着进，按小队算容量，第四个进不去），从开火点打掉靠近的民兵小队；全部撤出后变回中立、小队站好队形；建筑被毁时小队活着出来。`~/tools/scencrc.sh cc3squadgarrison`，基线 `crc_base_cc3squadgarrison.txt`；加 `CSE_RA3_BONES=1` 写出找到的开火点。
+- 场景 `cc3_squadjump.txt`（多游戏接入 1.3.10，无窗口）：重装机兵小队用跳跃背包：走到 420 以内后小队和 4 个成员一起起跳，各落到队形里的位置；冷却时再下命令什么也不做，冷却完在距离内马上跳。`~/tools/scencrc.sh cc3squadjump`，基线 `crc_base_cc3squadjump.txt`；加 `CSE_RA3_ABILITY=1` 写出每个技能的经过。
+- 场景 `cc3_squadglide.txt`（多游戏接入 1.3.10b，无窗口）：暗影小队起飞（滑翔翼：换成飞行的移动方式组，升到 130，不开火），飞 600，降落到指定地点；落地后站好队形，打掉靠近的 GDI 步枪小队。`~/tools/scencrc.sh cc3squadglide`，基线 `crc_base_cc3squadglide.txt`；加 `CSE_RA3_ABILITY=1` 写出起飞、降落的经过。
 - 场景 `cc3_squadfanatic.txt`（多游戏接入 1.3.11，无窗口）：狂热者小队攻击 400 外保持火力的掠食者坦克，成员和小队一起出发，冲到坦克边自爆，坦克被炸毁，小队随最后一个成员消失。`~/tools/scencrc.sh cc3squadfanatic`，基线 `crc_base_cc3squadfanatic.txt`。
 - 场景 `cc3_stealth.txt`（多游戏接入 1.3.12，无窗口）：Nod 隐形坦克隐形、开火时现形、停下重新隐形，被斗牛犬侦测到，重伤时现形；干扰塔给范围里的 Nod 蝎子车隐形，开出范围后现形。`~/tools/scencrc.sh cc3stealth`，基线 `crc_base_cc3stealth.txt`。1.3.12 起地图建筑和单位多了隐形模块，CC3 / 凯恩之怒场景的基线重录过（旧的 `*_1311.txt`）。
 - 场景 `cc3_capture.txt`（多游戏接入 1.3.13，无窗口）：GDI 工程师占领泰矿储存罐（给 5000，只给一次）、地铁枢纽（地铁站跟着归自己）、敌方发电厂；Nod 破坏者占走储存罐再被占回，都不再给钱。`~/tools/scencrc.sh cc3capture`，基线 `crc_base_cc3capture.txt`。
@@ -545,22 +545,22 @@
 - 场景 `cc3_shield.txt`（多游戏接入 1.3.15，无窗口）：保持火力的掠食者被场景命令用磁轨炮打三脚机甲：没有反应堆升级时扣血；有了升级后 2500 的护盾先挡（护盾时的护甲 50%），打空后剩下的扣血；最后一次挨打后 120 秒护盾充满。场景命令 `expect <单位> shield <比较> <值>`。`~/tools/scencrc.sh cc3shield`，基线 `crc_base_cc3shield.txt`。1.3.15 起 `cc3_scrin` 的基线重录过（旧的 `*_1314.txt`）。设备上的 `scencrc.sh` 无窗口时加 `-noFPSLimit`（不限帧率，CRC 相同，快约 20 倍；`SCEN_SLOW=1` 照旧限速）。
 - 场景 `cc3_transport.txt`（多游戏接入 1.3.16，无窗口）：运输类技能。GDI 步枪小队挖掩体（`CC3_SpecialPowerInfantryDigIn`，指地点：掩体做在那里，小队和成员进去，100 元），另一个小队叫运输机（`CC3_SpecialPowerCallForTransportGDI`：头上做出的 Ox 降下来接上它，500 元），Ox 和载着第三个小队的装甲运兵车用"移动并卸下"（`CC3_SpecialPowerMoveToPositionAndEvacuate`）把人放到地点；Ox 放空后飞离地图、移出游戏，运兵车留着。第一个小队到结束都在掩体里（这样结束以前会卡住，1.3.16 修好）。场景里用 `find <名字> <GameObject> near <单位> 0 0` 拿到技能做出来的东西。`~/tools/scencrc.sh cc3transport`，基线 `crc_base_cc3transport.txt`；`~/tools/sagereplaycheck.sh cc3transport` 录成回放重放。
 - 场景 `cc3_subway.txt`（多游戏接入 1.3.16b，无窗口）：地铁站。工程师占领中立的地铁枢纽，三个站归自己；三个步枪小队从站 1 进（同一个网，成员不算，三个小队就满），第四个小队、装甲运兵车进不去；站 2 `evacuate`，小队和成员从站 2 出来；一个小队在网里时站 3、站 1 被打掉还在网里，最后的站 2 被打掉时活着出来；Nod 破坏者占走枢纽、自己最后的站归了敌方时，里面的小队活着出来；结束时还有小队在站里（要能正常退出）。`~/tools/scencrc.sh cc3subway`，基线 `crc_base_cc3subway.txt`；`~/tools/sagereplaycheck.sh cc3subway`。
-- 场景 `cc3_teleport.txt`（多游戏接入 1.3.17a，无窗口）：升级解锁的技能和传送。Scrin 震荡兵小队的闪烁背包、GDI 火鹰的平流层战机在没有升级时不能用（`expect <单位> notready`）；`upgrade` 给了玩家升级后能用：小队带着成员传送到 500 外、队形整齐、技能冷却；火鹰传送到远处上空；冷却后指 1000 外时先走到 750 以内再传送。`~/tools/scencrc.sh cc3teleport`，基线 `crc_base_cc3teleport.txt`；`~/tools/sagereplaycheck.sh cc3teleport`。诊断用 `GGC_RA3_ABILITY=1` 时日志有 `teleported <从> -> <到>`。
-- 场景 `cc3_mastermind.txt`（多游戏接入 1.3.17b，无窗口）：Scrin 主宰者。传送：选一片地方（自己的搜索者、一个震荡兵小队、一辆敌方掠食者），传到 400 外：自己的坦克和小队（成员在队形里）按原来的相对位置到了，敌方的没动。心灵控制：命令攻击敌方掠食者（武器的 `SpecialPowerNugget`）时走到 200 以内控制它；冷却后用技能控制第二辆，第一辆回到敌方；敌方突击队员控制不了；控制敌方步枪小队的成员时整个小队归自己；主宰者死后小队回到敌方（`expect <单位> owner me|enemy`；`charge` 让技能马上好）。`~/tools/scencrc.sh cc3mastermind`，基线 `crc_base_cc3mastermind.txt`；`~/tools/sagereplaycheck.sh cc3mastermind`。诊断用 `GGC_RA3_ABILITY=1` 时日志有 `[cc3control] ... takes / lets ... go / is not to be taken`。
-- 场景 `cc3_combine.txt`（多游戏接入 1.3.17c1，无窗口）：单位技能。蝎子车的 EMP 爆发（`expect <单位> disabled EMP`）；奥卡的传感器吊舱：指地点只打地上的吊舱（看得见隐形坦克），指单位只打粘性吊舱（`find` 找到吊舱，跟着坦克走）；蜂群并入搜索者（`expect <单位> status COMBINED_ATTACHED`、`condition COMBINED_PARENT`、`weapon ...`），第二群、敌方载具并不进去，放出后复原，载具死了蜂群活着出来，并入后打 150 以内的敌方步兵（`measure`、`expect <单位> shots > 0`）。`~/tools/scencrc.sh cc3combine`，基线 `crc_base_cc3combine.txt`；`~/tools/sagereplaycheck.sh cc3combine`。诊断用 `GGC_RA3_ABILITY=1` 时日志有 `[cc3combine] ... combines with / lets go / not with`。
-- 场景 `cc3_boobytrap.txt`（多游戏接入 1.3.17c2，无窗口）：破坏者的诡雷。分派技能对敌方小队不放（`expect <单位> distance` 不动）；放在平民建筑上（`find t CC3_NODBuildingBoobyTrap`，`expect <建筑> status BOOBY_TRAPPED`），不放第二个；自己的小队进出不炸，敌方小队进驻时炸死里面的人、诡雷消失；桥上的诡雷（地雷）自己的车压过不炸、敌方的车压过就炸；储存罐上的诡雷把来占领的敌方工程师挡在门外并炸掉储存罐。`~/tools/scencrc.sh cc3boobytrap`，基线 `crc_base_cc3boobytrap.txt`；`~/tools/sagereplaycheck.sh cc3boobytrap`。诊断用 `GGC_RA3_ABILITY=1` 时日志有 `[cc3trap]`（谁被挡在门外、哪个诡雷为什么引爆）。
-- 场景 `cc3_tiberium.txt`（多游戏接入 1.4.1，无窗口）：泰矿经济。矿场开局的晶体（`expect <矿场> crystals`、`tiberium`：晶体数、晶体合计的钱）；两座精炼厂带的采矿车自己去采，一车绿矿 1400、蓝矿 2800（`expect <采矿车> cargo`）；30 秒后矿场长出新晶体；精炼厂、储存罐各存 2000（`expect <建筑> stored`），存满后再卸货不加钱；打掉存满的储存罐少 2000、原地出现小矿场，打死车上有泰矿的采矿车原地出现小矿场（`find` 找到矿场）。`report` 写矿场的钱、晶体数和待长的钱（`TIBERIUM n in k crystals, b to grow`），存储建筑存的钱（`STORED`），采矿车的箱数和钱（`BOXES n CARGO m`）。`~/tools/scencrc.sh cc3tiberium`，基线 `crc_base_cc3tiberium.txt`；`~/tools/sagereplaycheck.sh cc3tiberium`。对照用 `GGC_CC3_ECONOMY_OLD=1`（照旧跳过泰矿经济的模块）；诊断用 `GGC_CC3_TIBERIUM=1` 时日志有 `[cc3tiberium]`（矿场放了几个晶体、每次长了几个，存储存了多少、丢了多少）。
+- 场景 `cc3_teleport.txt`（多游戏接入 1.3.17a，无窗口）：升级解锁的技能和传送。Scrin 震荡兵小队的闪烁背包、GDI 火鹰的平流层战机在没有升级时不能用（`expect <单位> notready`）；`upgrade` 给了玩家升级后能用：小队带着成员传送到 500 外、队形整齐、技能冷却；火鹰传送到远处上空；冷却后指 1000 外时先走到 750 以内再传送。`~/tools/scencrc.sh cc3teleport`，基线 `crc_base_cc3teleport.txt`；`~/tools/sagereplaycheck.sh cc3teleport`。诊断用 `CSE_RA3_ABILITY=1` 时日志有 `teleported <从> -> <到>`。
+- 场景 `cc3_mastermind.txt`（多游戏接入 1.3.17b，无窗口）：Scrin 主宰者。传送：选一片地方（自己的搜索者、一个震荡兵小队、一辆敌方掠食者），传到 400 外：自己的坦克和小队（成员在队形里）按原来的相对位置到了，敌方的没动。心灵控制：命令攻击敌方掠食者（武器的 `SpecialPowerNugget`）时走到 200 以内控制它；冷却后用技能控制第二辆，第一辆回到敌方；敌方突击队员控制不了；控制敌方步枪小队的成员时整个小队归自己；主宰者死后小队回到敌方（`expect <单位> owner me|enemy`；`charge` 让技能马上好）。`~/tools/scencrc.sh cc3mastermind`，基线 `crc_base_cc3mastermind.txt`；`~/tools/sagereplaycheck.sh cc3mastermind`。诊断用 `CSE_RA3_ABILITY=1` 时日志有 `[cc3control] ... takes / lets ... go / is not to be taken`。
+- 场景 `cc3_combine.txt`（多游戏接入 1.3.17c1，无窗口）：单位技能。蝎子车的 EMP 爆发（`expect <单位> disabled EMP`）；奥卡的传感器吊舱：指地点只打地上的吊舱（看得见隐形坦克），指单位只打粘性吊舱（`find` 找到吊舱，跟着坦克走）；蜂群并入搜索者（`expect <单位> status COMBINED_ATTACHED`、`condition COMBINED_PARENT`、`weapon ...`），第二群、敌方载具并不进去，放出后复原，载具死了蜂群活着出来，并入后打 150 以内的敌方步兵（`measure`、`expect <单位> shots > 0`）。`~/tools/scencrc.sh cc3combine`，基线 `crc_base_cc3combine.txt`；`~/tools/sagereplaycheck.sh cc3combine`。诊断用 `CSE_RA3_ABILITY=1` 时日志有 `[cc3combine] ... combines with / lets go / not with`。
+- 场景 `cc3_boobytrap.txt`（多游戏接入 1.3.17c2，无窗口）：破坏者的诡雷。分派技能对敌方小队不放（`expect <单位> distance` 不动）；放在平民建筑上（`find t CC3_NODBuildingBoobyTrap`，`expect <建筑> status BOOBY_TRAPPED`），不放第二个；自己的小队进出不炸，敌方小队进驻时炸死里面的人、诡雷消失；桥上的诡雷（地雷）自己的车压过不炸、敌方的车压过就炸；储存罐上的诡雷把来占领的敌方工程师挡在门外并炸掉储存罐。`~/tools/scencrc.sh cc3boobytrap`，基线 `crc_base_cc3boobytrap.txt`；`~/tools/sagereplaycheck.sh cc3boobytrap`。诊断用 `CSE_RA3_ABILITY=1` 时日志有 `[cc3trap]`（谁被挡在门外、哪个诡雷为什么引爆）。
+- 场景 `cc3_tiberium.txt`（多游戏接入 1.4.1，无窗口）：泰矿经济。矿场开局的晶体（`expect <矿场> crystals`、`tiberium`：晶体数、晶体合计的钱）；两座精炼厂带的采矿车自己去采，一车绿矿 1400、蓝矿 2800（`expect <采矿车> cargo`）；30 秒后矿场长出新晶体；精炼厂、储存罐各存 2000（`expect <建筑> stored`），存满后再卸货不加钱；打掉存满的储存罐少 2000、原地出现小矿场，打死车上有泰矿的采矿车原地出现小矿场（`find` 找到矿场）。`report` 写矿场的钱、晶体数和待长的钱（`TIBERIUM n in k crystals, b to grow`），存储建筑存的钱（`STORED`），采矿车的箱数和钱（`BOXES n CARGO m`）。`~/tools/scencrc.sh cc3tiberium`，基线 `crc_base_cc3tiberium.txt`；`~/tools/sagereplaycheck.sh cc3tiberium`。对照用 `CSE_CC3_ECONOMY_OLD=1`（照旧跳过泰矿经济的模块）；诊断用 `CSE_CC3_TIBERIUM=1` 时日志有 `[cc3tiberium]`（矿场放了几个晶体、每次长了几个，存储存了多少、丢了多少）。
 - `dbgcrash.py <报告文件> <程序> [参数...]`（多游戏接入 1.3.5）：在一个最小的调试器下运行程序，第一次访问违例（和任何没人处理的异常）时把那个线程的栈写进报告文件（Windows SDK 的 x64 `dbghelp.dll`，程序旁边的 .pdb）。游戏自己的崩溃报告没写下来的时候用。
 - `stacks.py <Windows 进程号> [次数] [间隔秒]`（多游戏接入 1.3.4 之前）：卡住的进程每个线程的栈和 CPU 时间（Windows 上运行，用 Windows SDK 的 x64 `dbghelp.dll` 和 exe 旁边的 .pdb；没有公开符号的函数显示成它前面那个公开符号的名字）。游戏在后台运行时取它的进程号（MSYS 的 `/proc/<pid>/winpid`），`python stacks.py <进程号> 3 3`。
 - （多游戏接入 1.3.4 之前）没给 `-ra3lang` 时，只有红警 3、起义时刻按注册表里游戏自己的语言读数据（R10.7）；CC3、凯恩之怒、CC4 照旧读最新版本的数据和它的语言（CC3 是 chinese_s 1.9，凯恩之怒 english 1.2）。
-- （多游戏接入 1.1）画面用的模型条件：转弯（`TURN_LEFT` / `TURN_RIGHT`、高速的 `_HIGH_SPEED`）、`ACCELERATE`、`DECELERATE`、`BACKING_UP`、`SELECTED`、`ENGAGED`、`AIM_HIGH`、`FIRING_OR_PREATTACK_A/B/C`、`FIRING_OR_RELOADING_A/B/C` 由 `Drawable::getDrawConditions()` 在逻辑的条件上算出来，只给模型绘制选状态和循环音用；武器发射点、骨骼查询照旧用逻辑的条件，回放 CRC 不受影响。CC3 / 凯恩之怒的 EVA 来自档案里的 `data\ini\eva.ini`（日志 `announcements: 120 (357 sounds by side)`），镜头来自 `data\ini\gamedata.ini`（日志 `game data: camera: height 120..300, pitch 52.5`）；`GGC_RA3_EVA=1` 时日志写出每个要求播放和真正播放的 EVA 事件。
+- （多游戏接入 1.1）画面用的模型条件：转弯（`TURN_LEFT` / `TURN_RIGHT`、高速的 `_HIGH_SPEED`）、`ACCELERATE`、`DECELERATE`、`BACKING_UP`、`SELECTED`、`ENGAGED`、`AIM_HIGH`、`FIRING_OR_PREATTACK_A/B/C`、`FIRING_OR_RELOADING_A/B/C` 由 `Drawable::getDrawConditions()` 在逻辑的条件上算出来，只给模型绘制选状态和循环音用；武器发射点、骨骼查询照旧用逻辑的条件，回放 CRC 不受影响。CC3 / 凯恩之怒的 EVA 来自档案里的 `data\ini\eva.ini`（日志 `announcements: 120 (357 sounds by side)`），镜头来自 `data\ini\gamedata.ini`（日志 `game data: camera: height 120..300, pitch 52.5`）；`CSE_RA3_EVA=1` 时日志写出每个要求播放和真正播放的 EVA 事件。
 - `RA3_IMPORT_ALL=1`（多游戏接入 0.4）：启动时把当前游戏全部 GameObject 交给导入和引擎的 INI，读不进去的写出是哪个、哪一部分，最后一行 `import all: N GameObjects, x imported, y not accepted, z there already`；`=dump` 时把读不进去的定义带行号写出。配合 `-headless -ra3aidump <文件>`（启动完就退出）。
-- 场景 `modelstates.txt`（R3.8）：在 `map_mp_2_feasel1` 上摆出建到一半的电厂、不同血量的守护者坦克、正在展开的建造场，配合 `VK8_DUMP_FRAMES` 截图检查模型状态。设置 `GGC_RA3_STATES=1` 时，日志里会记录每次模型状态和动画状态的切换。
+- 场景 `modelstates.txt`（R3.8）：在 `map_mp_2_feasel1` 上摆出建到一半的电厂、不同血量的守护者坦克、正在展开的建造场，配合 `VK8_DUMP_FRAMES` 截图检查模型状态。设置 `CSE_RA3_STATES=1` 时，日志里会记录每次模型状态和动画状态的切换。
 
 例子（在绝命时刻目录里运行，R2 之前还需要绝命时刻的数据）：
 
 ```
-generalszh.exe -useCwd -win -ra3game C:/personal/56134 -ra3skirmish maps\floodedplains\floodedplains.map ^
+customsageengine.exe -useCwd -win -ra3game C:/personal/56134 -ra3skirmish maps\floodedplains\floodedplains.map ^
     -ra3scenario C:\personal\GeneralsGameCode\tools\ra3\scenarios\guardian.txt
 ```
 
@@ -568,8 +568,8 @@ generalszh.exe -useCwd -win -ra3game C:/personal/56134 -ra3skirmish maps\flooded
 
 - `ra3replay.py summary|commands|json <文件.RA3Replay>`（V0）：读原版录像（1.12）：头、命令、镜头；哈希用 `ra3names.txt` 反查成名字。
 - `ra3orig.py <录像> --ids <编号表> --mapids <地图物体表> -o <命令文件>`（V1）：把一个玩家的命令和镜头写成命令文件。编号表一行 `<编号> made <GameObject> <n>`（他的第 n 个这种对象），从视频里的选择头像和生产顺序认出来（test2 的：`ref/test2_ids.txt`）；地图物体表（`ref/feasel1_mapids.md`）：编号 = 2 + 地图文件里创建物体中的序号（不算 `OPTIMIZED_PROP`、`OPTIMIZED_SOUND`），卡巴纳共和国上验证过。
-- 场景里写 `original: <命令文件>`（`scenarios/orig_test2.txt`）：每个逻辑帧把这一帧的命令作为本地玩家的消息发出（`Common/RA3OriginalReplay.cpp`）；日志 `[ra3original]`：每条命令执行了没有、为什么没有，每 100 秒列出玩家有什么、多少钱。开窗口时镜头照原版摆；`GGC_RA3_ORIG_SHOTS=<n>` 每 n 个逻辑帧存一张 `o<帧>.jpg`（`VK8_DUMP_DIR`），`GGC_RA3_ORIG_CAMLOG=1` 每 10 秒写出两边的镜头，`GGC_RA3_ORIG_CAMERA=0` 不动镜头。
+- 场景里写 `original: <命令文件>`（`scenarios/orig_test2.txt`）：每个逻辑帧把这一帧的命令作为本地玩家的消息发出（`Common/RA3OriginalReplay.cpp`）；日志 `[ra3original]`：每条命令执行了没有、为什么没有，每 100 秒列出玩家有什么、多少钱。开窗口时镜头照原版摆；`CSE_RA3_ORIG_SHOTS=<n>` 每 n 个逻辑帧存一张 `o<帧>.jpg`（`VK8_DUMP_DIR`），`CSE_RA3_ORIG_CAMLOG=1` 每 10 秒写出两边的镜头，`CSE_RA3_ORIG_CAMERA=0` 不动镜头。
 - `v2compose.py --frames <截图目录> --video <原版玩的时候录的视频> --timeline <时间线> --out <目录>`（V2）：原版视频和我们的截图合成左右并排的视频（左原版、右我们），再按时间线第 6 节每个单位的时段切段。在设备的虚拟机里跑（ffmpeg），一次最多 `--budget` 秒，没做完就再跑一次。截图和视频有 EA 的画面，在 `build/` 下，不提交。
 - 一整局（11225 帧）开窗口逐帧截图约 11 分钟（1280×720）。
-- （V3）逐帧截图时加 `GGC_RA3_LOGIC_CLOCK=1`：粒子、模型动画、着色器时间按逻辑帧走（截一张图要 0.06–0.12 秒，按真实时间走的话特效和建筑展开的快慢都不对）。V3 的做法：`GGC_RA3_ORIG_SHOTS=1 GGC_RA3_LOGIC_CLOCK=1`、`-win -xres 1280 -yres 720 -noFPSLimit`，出图后 `v2compose.py`；画面比例用 SIFT 特征对照（OpenCV）查过，和原版视频误差 0.5 % 以内。
-- 物体状态的逐帧记录：`GGC_WATCH=<模板名>,<模板名>`（每次变化写一行 `[watch]`：位置、状态、模型状态），无窗口重放也能用，查"什么时候开火、什么时候停"比看图快。
+- （V3）逐帧截图时加 `CSE_RA3_LOGIC_CLOCK=1`：粒子、模型动画、着色器时间按逻辑帧走（截一张图要 0.06–0.12 秒，按真实时间走的话特效和建筑展开的快慢都不对）。V3 的做法：`CSE_RA3_ORIG_SHOTS=1 CSE_RA3_LOGIC_CLOCK=1`、`-win -xres 1280 -yres 720 -noFPSLimit`，出图后 `v2compose.py`；画面比例用 SIFT 特征对照（OpenCV）查过，和原版视频误差 0.5 % 以内。
+- 物体状态的逐帧记录：`CSE_WATCH=<模板名>,<模板名>`（每次变化写一行 `[watch]`：位置、状态、模型状态），无窗口重放也能用，查"什么时候开火、什么时候停"比看图快。

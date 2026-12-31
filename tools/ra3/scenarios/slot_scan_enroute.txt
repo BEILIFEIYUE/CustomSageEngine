@@ -1,5 +1,5 @@
-# slot_scan_enroute (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; GGC_RA3_SLOT_TURRET_DROP_OLD,
-# GGC_RA3_SLOT_TURRET_SCAN_OLD; R52TB-2 / -4, R52A-22 / -44: a turret with CanAcquireDynamicIfAssignedOutOfRange gives up an assigned
+# slot_scan_enroute (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; CSE_RA3_SLOT_TURRET_DROP_OLD,
+# CSE_RA3_SLOT_TURRET_SCAN_OLD; R52TB-2 / -4, R52A-22 / -44: a turret with CanAcquireDynamicIfAssignedOutOfRange gives up an assigned
 # target beyond its owner's vision and looks for itself on its own timer: a tank sent at a far target shoots what it passes).
 # The Guardian (AlliedAntiVehicleVehicleTech1: one turret, 360, vision 200, cannon 150) "tk" ordered at a power plant 900 east; a
 # conscript-proof target, a Soviet power plant "pn", 90 north of its road at 350: passing it the turret takes it (turrettarget 1 while
@@ -22,12 +22,12 @@ every 3: report tk pf pn
 40: measure tk vs pf
 40: measure tk vs pn
 40: tk attack pf
-46: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD expect tk turrettarget = 0
-46: ifr4old GGC_RA3_SLOT_TURRET_DROP_OLD expect tk turrettarget = 1
+46: ifr4new CSE_RA3_SLOT_TURRET_DROP_OLD expect tk turrettarget = 0
+46: ifr4old CSE_RA3_SLOT_TURRET_DROP_OLD expect tk turrettarget = 1
 90: expect tk moving
-90: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_SLOT_TURRET_SCAN_OLD expect tk turrettarget = 1
-140: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_SLOT_TURRET_SCAN_OLD expect pn healthpct < 80
-140: ifr4old GGC_RA3_SLOT_TURRET_DROP_OLD expect pn healthpct = 100
+90: ifr4new CSE_RA3_SLOT_TURRET_DROP_OLD ifr4new CSE_RA3_SLOT_TURRET_SCAN_OLD expect tk turrettarget = 1
+140: ifr4new CSE_RA3_SLOT_TURRET_DROP_OLD ifr4new CSE_RA3_SLOT_TURRET_SCAN_OLD expect pn healthpct < 80
+140: ifr4old CSE_RA3_SLOT_TURRET_DROP_OLD expect pn healthpct = 100
 300: expect tk turrettarget = 1
 300: expect pf healthpct < 100
 300: measure tk report

@@ -26,7 +26,7 @@
 
 /** Red Alert 3's and Uprising's things, objects and drawables, use this in place of Thing's own (Thing::setPlacing). To a place with another
 	* height only is to a place like any other: 1.12 has no way of its own for it (all go to 7E3D00), and the heights are asked again there.
-	* GGC_RA3_PLACING_OLD=1: Thing's own */
+	* CSE_RA3_PLACING_OLD=1: Thing's own */
 class RA3Placing : public ThingPlacing
 {
 public:

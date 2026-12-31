@@ -11,7 +11,7 @@
 
 faction: Allies Soviet
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips
 0: anchor at 700 950
 
 # 1. Harbinger Gunship (Mode 16 GunshipJetAIStateMachine)
@@ -47,22 +47,22 @@ timebase: 15
 12: run1 move at 2550 900
 
 14: report hb1 mir1 jm1 wf1
-14: ifr4new GGC_RAU_AI_FSM_OLD expect hb1 fsm 16:10
+14: ifr4new CSE_RAU_AI_FSM_OLD expect hb1 fsm 16:10
 14: expect mir1 fsm 12:10
-14: ifr4new GGC_RAU_AI_FSM_OLD expect jm1 fsm 10:95
-14: ifr4old GGC_RAU_AI_FSM_OLD expect jm1 fsm 10:0
+14: ifr4new CSE_RAU_AI_FSM_OLD expect jm1 fsm 10:95
+14: ifr4old CSE_RAU_AI_FSM_OLD expect jm1 fsm 10:0
 
 25: report des1 inf1 veh1
-25: ifr4new GGC_RAU_AI_FSM_OLD expect des1 fsm 7:93>10
-25: ifr4new GGC_RAU_AI_FSM_OLD expect veh1 health = 480
+25: ifr4new CSE_RAU_AI_FSM_OLD expect des1 fsm 7:93>10
+25: ifr4new CSE_RAU_AI_FSM_OLD expect veh1 health = 480
 
 45: report des1 inf1 veh1 hb1 pp1 mir1 ht1 wf1 run1
-45: ifr4new GGC_RAU_AI_FSM_OLD expect inf1 dead
-45: ifr4old GGC_RAU_AI_FSM_OLD expect veh1 health < 480
+45: ifr4new CSE_RAU_AI_FSM_OLD expect inf1 dead
+45: ifr4old CSE_RAU_AI_FSM_OLD expect veh1 health < 480
 
 # By frame 95, run1 has driven out of Wave-Force range; with CanChaseAttack=false, wf1 stays near x=1800 instead of chasing
 95: report wf1 run1
-95: ifr4new GGC_RAU_AI_FSM_OLD expect wf1 near at 1800 900 25
+95: ifr4new CSE_RAU_AI_FSM_OLD expect wf1 near at 1800 900 25
 
 120: report hb1 pp1 mir1 ht1 des1 veh1
 120: expect pp1 health < 900

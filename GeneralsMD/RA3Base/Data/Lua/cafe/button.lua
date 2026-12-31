@@ -1,4 +1,4 @@
--- cafe/button.lua -- OpenCNC (R7.6): Red Alert 3's standard button (std_MouseButton, a Cafe2 component) as the screens
+-- cafe/button.lua -- CustomSageEngine (R7.6): Red Alert 3's standard button (std_MouseButton, a Cafe2 component) as the screens
 -- place it: a "std_MousebuttonSymbol" holding "visualReferenceMC", the designer's box. Its class (not run here) put the
 -- button's content in it, "buttonContentSymbol", with the label its m_label names (a string key, "$GUI:...").
 --

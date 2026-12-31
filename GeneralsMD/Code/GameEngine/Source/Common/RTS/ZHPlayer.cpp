@@ -326,7 +326,7 @@ void ZHPlayer::update()
 {
 	if (m_ai)
 		m_ai->update();
-	if (m_skirmishAI)	// OpenCNC (859D50: after the engine's)
+	if (m_skirmishAI)	// CustomSageEngine (859D50: after the engine's)
 		m_skirmishAI->update();
 
 	// Allow the teams this player owns to update themselves.
@@ -353,7 +353,7 @@ void ZHPlayer::update()
 	getAcademyStats()->update();
 
 	//Kris: August 25, 2003 (DAY OF CODE LOCK -- NO NEW FEATURES, REALLY!)
-	// OpenCNC: not for the neutral player.  In the update in which a new game is started, the player
+	// CustomSageEngine: not for the neutral player.  In the update in which a new game is started, the player
 	// list holds only the neutral player, which is then the local player; the message it posted was
 	// recorded with frame 0 and so played back before the game start instead of after it, putting
 	// the AI group IDs of frame 0 out of step with the recorded game (replays of 12-player games
@@ -534,7 +534,7 @@ void ZHPlayer::initFromDict(const Dict* d)
 			m_playerName = qualTemplatePlayerName;
 			AsciiString qualifier;
 			qualifier.format("%d", m_mpStartIndex);
-			// OpenCNC: a Red Alert 3 skirmish side has no scripts (there is no SkirmishScripts.scb)
+			// CustomSageEngine: a Red Alert 3 skirmish side has no scripts (there is no SkirmishScripts.scb)
 			ScriptList *sideScripts = TheSidesList->getSkirmishSideInfo(skirmishNdx)->getScriptList();
 			ScriptList *scripts = sideScripts ? sideScripts->duplicateAndQualify(
 						qualifier, qualTemplatePlayerName, pname) : nullptr;
@@ -1058,7 +1058,7 @@ void ZHPlayer::onUnitCreated( Object *factory, Object *unit )
 	// ai notification callback
 	if( m_ai )
 		m_ai->onUnitProduced( factory, unit );
-	if( m_skirmishAI )	// OpenCNC (84D460: after the engine's)
+	if( m_skirmishAI )	// CustomSageEngine (84D460: after the engine's)
 		m_skirmishAI->onUnitProduced( factory, unit );
 }
 
@@ -3093,7 +3093,7 @@ void ZHPlayer::xfer( Xfer *xfer )
 		throw SC_INVALID_DATA;
 
 	}
-	// OpenCNC: with the game's own skirmish AI, that one's state is what is saved here (the format as it was)
+	// CustomSageEngine: with the game's own skirmish AI, that one's state is what is saved here (the format as it was)
 	if( m_skirmishAI )
 		xfer->xferSnapshot( m_skirmishAI );
 	else if( m_ai )

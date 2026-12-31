@@ -69,7 +69,7 @@ void RA3FXParticleDrawTrail::renderRibbonBatch(const RA3FXParticleSystem *const 
 	vertices.clear();
 	indices.clear();
 
-	static const bool old = getenv("GGC_RA3_TRAIL_OLD") && getenv("GGC_RA3_TRAIL_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_TRAIL_OLD") && getenv("CSE_RA3_TRAIL_OLD")[0] == '1';
 	const int segments = old ? (int)std::min(24.0f, std::max(2.0f, ceilf(trailLife)))
 	                         : (int)std::min(128.0f, std::max(1.0f, floorf(trailLife) - 1.0f));
 	const float step = old ? trailLife / segments : 1.0f;
@@ -168,7 +168,7 @@ void RA3FXParticleDrawTrail::renderRibbonBatch(const RA3FXParticleSystem *const 
 			}
 
 			static std::set<const RA3FXParticleSystemTemplate *> logged;
-			if (getenv("GGC_RA3_PARTICLES") && logged.insert(&t).second)
+			if (getenv("CSE_RA3_PARTICLES") && logged.insert(&t).second)
 			{
 				float length = 0.0f;
 				for (int k = 0; k + 1 < n; ++k)

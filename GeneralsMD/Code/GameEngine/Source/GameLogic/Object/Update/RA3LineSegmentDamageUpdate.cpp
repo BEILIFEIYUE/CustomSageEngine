@@ -44,19 +44,19 @@
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
 #include <cmath>
-#include <cstdio>	// OpenCNC (rules 4, E203 12-07, 8c BOMBARD_DRAW) its [drawenter] log
+#include <cstdio>	// CustomSageEngine (rules 4, E203 12-07, 8c BOMBARD_DRAW) its [drawenter] log
 #include <set>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 #include "GameLogic/RA3Orders.h"	// (S2) commands to units go through here
-#include "Common/GlobalData.h"	// OpenCNC (rules 4, E146 12-04) the curve's switch
+#include "Common/GlobalData.h"	// CustomSageEngine (rules 4, E146 12-04) the curve's switch
 #include "GameLogic/RA3Pathfinder.h"
-#include "GameLogic/RA3ShapeTest.h"	// OpenCNC (rules 4, E212 12-08, 9-5) the chooser's SPHERE
-#include "Common/StateMachine.h"	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
+#include "GameLogic/RA3ShapeTest.h"	// CustomSageEngine (rules 4, E212 12-08, 9-5) the chooser's SPHERE
+#include "Common/StateMachine.h"	// CustomSageEngine (rules 4, E224 12-11, L1 SQUEEZE_KILL) the victim's machine reset when it is let go
 #include "Common/ThingFactory.h"	// (E224) the arm objects
 #include "GameLogic/Locomotor.h"	// (E224) the pull's speed factor
 #include <algorithm>	// (E224) the waiting list's sort
-#include "Common/Player.h"	// OpenCNC (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
-#include "Common/GameState.h"	// OpenCNC (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
+#include "Common/Player.h"	// CustomSageEngine (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the player's store
+#include "Common/GameState.h"	// CustomSageEngine (rules 4, E257 12-14, STORE_CONSUME) no store taken while a save is loaded
 #include "GameLogic/Module/RA3AttachUpdate.h"	// (E257, SUCK_DESTROY) what is attached to a lifted object goes with it
 
 namespace
@@ -123,15 +123,15 @@ RA3LineSegmentDamageUpdate::~RA3LineSegmentDamageUpdate()
 //-------------------------------------------------------------------------------------------------
 Bool RA3LineSegmentDamageUpdate::hasTracks()
 {
-	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TRAIL_DAMAGE_OLD"));
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_TRAIL_DAMAGE_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (C4E844: 6EAA50, E2) under none; dying slowly is no disabling. GGC_RA3_SHOT_MASKS_OLD=1: under all
+/// (C4E844: 6EAA50, E2) under none; dying slowly is no disabling. CSE_RA3_SHOT_MASKS_OLD=1: under all
 //-------------------------------------------------------------------------------------------------
 DisabledMaskType RA3LineSegmentDamageUpdate::getDisabledTypesToProcess() const
 {
-	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_MASKS_OLD")) ? DISABLEDMASK_NONE : DISABLEDMASK_ALL;
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SHOT_MASKS_OLD")) ? DISABLEDMASK_NONE : DISABLEDMASK_ALL;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -315,7 +315,7 @@ void RA3LineSegmentDamageUpdate::hurtOnTrail()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 7DF530 (E1, E2): each DamageInterval, the rest of a frame cut off; dead or not. GGC_RA3_TRAIL_DAMAGE_OLD=1: as RA3LineSegmentDamageUpdateOld.inl has it
+/// 7DF530 (E1, E2): each DamageInterval, the rest of a frame cut off; dead or not. CSE_RA3_TRAIL_DAMAGE_OLD=1: as RA3LineSegmentDamageUpdateOld.inl has it
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3LineSegmentDamageUpdate::update()
 {

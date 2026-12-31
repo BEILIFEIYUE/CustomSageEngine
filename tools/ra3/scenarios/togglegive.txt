@@ -1,10 +1,10 @@
-# S-A4 = SM-08 (2) (the coordinator 11-19; rules 4: GGC_RA3_TOGGLE_GIVEBACK_OLD): a toggle or an instant ability with
+# S-A4 = SM-08 (2) (the coordinator 11-19; rules 4: CSE_RA3_TOGGLE_GIVEBACK_OLD): a toggle or an instant ability with
 # RECONSTITUTE_STORED_COMMAND used while its unit moves or attacks gives the command before it back in the switch's frame
 # (t33cE, E3: 7DA0D9 in segments 3 / 4 of that frame, 31 times: the Tank Bounty Hunter's dig, the Tengu's and the
 # Striker-VX's transformation, the Imperial Warrior's Bonzai, the Tsunami's armour); the Sea-wing, whose states have AI modules
 # of their own (AIUpdateModuleId), hands it to the new module there and then, in the message's segment (7AF220, its source
 # kept, 13 times). Logic frames (timebase 15). Calibrated by sa4_smoke (HEAD 0a52db066: the [ra3stored] log,
-# GGC_RA3_STORED_LOG=1): before (=1, or rules 3) the command came back a frame after the switch (42 -> 43, 72 -> 73).
+# CSE_RA3_STORED_LOG=1): before (=1, or rules 3) the command came back a frame after the switch (42 -> 43, 72 -> 73).
 # A. tb1 walks, digs in on the way (stops there), comes out: walks on (given back the frame it comes out: 13.3 by 75; a
 #    frame later, before: 10.0; rules 3's mover 6.7). tb2 goes to attack a Sickle, digs in on the way, comes out: goes on.
 # B. tg1 walks, transforms on the way (to the jet): goes on to the same place. tg2 goes to attack a Conscript, transforms on
@@ -13,7 +13,7 @@
 #    AI module at the switch (rules 4, FIRSTMODULE: 7AF220), which takes it up first (1002 from -35, 52 frames: t33c E 1289
 #    cf5435 -> cf5487, +52, E3) and then on to the same place; before (=1, or rules 3: the jet's AI module only) it took off
 #    at the move already and its command was handed over at the switch. sw2, in the air (its 15 s cooldown waited), goes to
-#    attack a Naginata and lands on the water on the way. (The user 12-06: C's lines 35 / 65 / 90 / 95 by GGC_RA3_AI_FIRSTMODULE_OLD,
+#    attack a Naginata and lands on the water on the way. (The user 12-06: C's lines 35 / 65 / 90 / 95 by CSE_RA3_AI_FIRSTMODULE_OLD,
 #    E168 claude_docs/pkg_sw_1206.md 6; the 65 line red under =1, as before: its 1002 42 -> 73.)
 # D. iw (an Imperial Warrior) walks and draws its sword (Bonzai) on the way; ts (a Tsunami) goes to attack a Sickle and puts
 #    its armour on on the way: each goes on in the frame its ability ends (43: the scenario's order runs at the end of 42,
@@ -62,26 +62,26 @@ every 5: report tb1 tb2 tg1 tg2 sw1 sw2 iw ts
 41: measure iw
 41: measure ts
 43: expect tg1 moving
-43: ifr4new GGC_RA3_TOGGLE_GIVEBACK_OLD expect iw moving
-43: ifr4new GGC_RA3_TOGGLE_GIVEBACK_OLD expect ts moving
-45: ifr4old GGC_RA3_TOGGLE_GIVEBACK_OLD expect iw moving
-45: ifr4old GGC_RA3_TOGGLE_GIVEBACK_OLD expect ts moving
+43: ifr4new CSE_RA3_TOGGLE_GIVEBACK_OLD expect iw moving
+43: ifr4new CSE_RA3_TOGGLE_GIVEBACK_OLD expect ts moving
+45: ifr4old CSE_RA3_TOGGLE_GIVEBACK_OLD expect iw moving
+45: ifr4old CSE_RA3_TOGGLE_GIVEBACK_OLD expect ts moving
 50: expect sw1 airborne
 55: expect tb1 still
 55: expect tb1 status IN_SPIDER_HOLE
 55: expect tb2 status IN_SPIDER_HOLE
-35: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw1 grounded
-35: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw1 status SUBMERGED
-65: ifr4old GGC_RA3_AI_FIRSTMODULE_OLD expect sw1 moving
-90: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw1 still
-95: ifr4new GGC_RA3_AI_FIRSTMODULE_OLD expect sw1 moving
+35: ifr4new CSE_RA3_AI_FIRSTMODULE_OLD expect sw1 grounded
+35: ifr4new CSE_RA3_AI_FIRSTMODULE_OLD expect sw1 status SUBMERGED
+65: ifr4old CSE_RA3_AI_FIRSTMODULE_OLD expect sw1 moving
+90: ifr4new CSE_RA3_AI_FIRSTMODULE_OLD expect sw1 still
+95: ifr4new CSE_RA3_AI_FIRSTMODULE_OLD expect sw1 moving
 # out of the holes: on at once
 70: measure tb1
 70: tb1 ability RA3_SpecialPower_ToggleSpiderHole
 70: tb2 ability RA3_SpecialPower_ToggleSpiderHole
 73: expect tb1 moving
-75: ifr4new GGC_RA3_TOGGLE_GIVEBACK_OLD expect tb1 moved > 12
-75: ifr4old GGC_RA3_TOGGLE_GIVEBACK_OLD expect tb1 moved > 6
+75: ifr4new CSE_RA3_TOGGLE_GIVEBACK_OLD expect tb1 moved > 12
+75: ifr4old CSE_RA3_TOGGLE_GIVEBACK_OLD expect tb1 moved > 6
 # sw2 in the air: to attack the Naginata, back to the water on the way (its transformation ready again: 15 s from 10)
 240: sw2 attack e3
 260: sw2 ability RA3_SpecialPower_JAAS_Transform

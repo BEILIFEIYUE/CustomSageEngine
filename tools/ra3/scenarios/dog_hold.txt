@@ -4,7 +4,7 @@
 # is over: the attack dog's maul (AlliedScoutInfantryMaul: FiringDuration 0.5 s = 8 frames, the leap; ClipReloadTime 1.5 s =
 # 23 frames) and the terror drone's leap (SovietScoutVehicleAntiInfantryWeapon: 8 + 8). It stands meanwhile; a command given
 # then is kept and run at the end (787500 / 6EFEA0, 7D9F10). Status 15 IS_RELOADING_WEAPON is on for the reload (ours: only
-# for these weapons, STAND-IN). Before (GGC_RA3_HOLD_RELOAD_OLD=1, the HEAD): the dog's move is kept only by the 77 of its
+# for these weapons, STAND-IN). Before (CSE_RA3_HOLD_RELOAD_OLD=1, the HEAD): the dog's move is kept only by the 77 of its
 # AlliedScoutInfantryMaulOwnerAttributeModifier (0.5 s from the bite, t 34 .. 41) and runs at t 43; the drone's move, kept
 # by the 77 of its SovietScoutVehicleAntiInfantryOwnerAttributeModifier, comes back while it leaps again at t 42 and is lost.
 # Frames of the calibration (E74 cal 1 / 2, e74ap2c1 / c2; logic frames, timebase 15): the dog leaps at t 29, frozen
@@ -30,25 +30,25 @@ every 15: report dg v1 td w1
 10: td attack w1
 # the dog
 35: expect dg nostatus IS_RELOADING_WEAPON
-38: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect dg status IS_RELOADING_WEAPON
-38: ifr4old GGC_RA3_HOLD_RELOAD_OLD expect dg nostatus IS_RELOADING_WEAPON
+38: ifr4new CSE_RA3_HOLD_RELOAD_OLD expect dg status IS_RELOADING_WEAPON
+38: ifr4old CSE_RA3_HOLD_RELOAD_OLD expect dg nostatus IS_RELOADING_WEAPON
 40: measure dg
 40: dg move near dg -200 0
-57: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect dg moved < 1
-57: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect dg status IS_RELOADING_WEAPON
-57: ifr4old GGC_RA3_HOLD_RELOAD_OLD expect dg moved > 20
+57: ifr4new CSE_RA3_HOLD_RELOAD_OLD expect dg moved < 1
+57: ifr4new CSE_RA3_HOLD_RELOAD_OLD expect dg status IS_RELOADING_WEAPON
+57: ifr4old CSE_RA3_HOLD_RELOAD_OLD expect dg moved > 20
 62: expect dg nostatus IS_RELOADING_WEAPON
 75: expect dg moved > 5
 150: expect dg displacement > 150
 # the terror drone
 32: expect td nostatus IS_RELOADING_WEAPON
-36: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect td status IS_RELOADING_WEAPON
+36: ifr4new CSE_RA3_HOLD_RELOAD_OLD expect td status IS_RELOADING_WEAPON
 36: measure td
 36: td move near td -200 0
-41: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect td moved < 1
+41: ifr4new CSE_RA3_HOLD_RELOAD_OLD expect td moved < 1
 44: expect td nostatus IS_RELOADING_WEAPON
-50: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect td moved > 5
-150: ifr4new GGC_RA3_HOLD_RELOAD_OLD expect td displacement > 150
+50: ifr4new CSE_RA3_HOLD_RELOAD_OLD expect td moved > 5
+150: ifr4new CSE_RA3_HOLD_RELOAD_OLD expect td displacement > 150
 # (174) (the move was not lost before HOLD_RELOAD either: the pocket kept it there)
-150: ifr4old GGC_RA3_HOLD_RELOAD_OLD expect td displacement > 150
+150: ifr4old CSE_RA3_HOLD_RELOAD_OLD expect td displacement > 150
 151: quit

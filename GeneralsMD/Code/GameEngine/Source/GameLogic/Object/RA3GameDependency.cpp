@@ -71,10 +71,10 @@ const char *mapSageModelConditionToEngine(const char *sageName)
 	return sageName;
 }
 
-/// GGC_RA3_DEP_FILTER_SCAN_OLD=1: anything of the player's the filter takes, but nothing without power
+/// CSE_RA3_DEP_FILTER_SCAN_OLD=1: anything of the player's the filter takes, but nothing without power
 Bool filterScanOn()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DEP_FILTER_SCAN_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DEP_FILTER_SCAN_OLD"));
 }
 
 /// (547260) by name; without it
@@ -346,14 +346,14 @@ void RA3GameDependency::initFromTokenObject(const Sage::TokenObject &dep, Sage::
 //-------------------------------------------------------------------------------------------------
 Bool RA3GameDependency::ra3DepFullOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEP_FORBIDMC_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_DEP_FORBIDMC_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3GameDependency::ra3DepObjFilterOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEP_OBJFILTER_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_DEP_OBJFILTER_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -454,9 +454,9 @@ Bool RA3GameDependency::evaluateConditions(const Object *obj) const
 	const Drawable *draw = obj != nullptr ? obj->getDrawable() : nullptr;
 	if (m_hasForbiddenModelConditions && draw != nullptr && draw->getModelConditionFlags().anyIntersectionWith(m_forbiddenModelConditions))
 		return FALSE;
-	// (758F70, 775270, E1: a building that unpacks shows STRUCTURE_UNPACKING, and nothing else.) GGC_RA3_DEP_UNPACKING_OLD=1: UNPACKING is looked for,
+	// (758F70, 775270, E1: a building that unpacks shows STRUCTURE_UNPACKING, and nothing else.) CSE_RA3_DEP_UNPACKING_OLD=1: UNPACKING is looked for,
 	// which it never shows
-	if (m_forbidsUnpacking && draw != nullptr && draw->getModelConditionFlags().test(RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DEP_UNPACKING_OLD"))
+	if (m_forbidsUnpacking && draw != nullptr && draw->getModelConditionFlags().test(RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DEP_UNPACKING_OLD"))
 		? MODELCONDITION_STRUCTURE_UNPACKING : MODELCONDITION_UNPACKING))
 		return FALSE;
 	if (m_impossibleRequiredModelCondition)		// (only such that our engine does not know)
@@ -490,7 +490,7 @@ Int RA3GameDependency::evaluate(const Object *contextObj, const Player *explicit
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC: what of it is asked of the player alone (the object that would do it is not known yet)
+/// CustomSageEngine: what of it is asked of the player alone (the object that would do it is not known yet)
 Bool RA3GameDependency::evaluateForPlayer(const Player *player) const
 {
 	return isEmpty() || (player != nullptr && !(ra3DepFullOn() && hasForbiddenUpgrade(player, nullptr, OF_PLAYER)) &&
@@ -498,7 +498,7 @@ Bool RA3GameDependency::evaluateForPlayer(const Player *player) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC: ... and of the object alone
+/// CustomSageEngine: ... and of the object alone
 Bool RA3GameDependency::evaluateForProducer(const Object *producer) const
 {
 	if (neededUpgradeCode(nullptr, producer, OF_OBJECT) != DEP_OK)
@@ -507,7 +507,7 @@ Bool RA3GameDependency::evaluateForProducer(const Object *producer) const
 }
 
 //-------------------------------------------------------------------------------------------------
-// before GGC_RA3_DEP_FILTER_SCAN_OLD
+// before CSE_RA3_DEP_FILTER_SCAN_OLD
 //-------------------------------------------------------------------------------------------------
 namespace
 {

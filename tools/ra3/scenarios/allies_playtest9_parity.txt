@@ -1,13 +1,13 @@
 # allies_playtest9_parity: Allied Playtest-9 retail parity verification (rules 4, map_mp_2_feasel1).
-# Covers all 9 Allied gameplay/UI/audio/rendering fixes and their 8 GGC_RA3_*_OLD switches in d and o modes:
-#  1. GGC_RA3_DRONE_HOVER_MOVER_OLD (0x79CFA0 + 0x7A9D30): RepairDrone smooth RA3Mover hover & 3.0/frame Z tracking.
-#  2. GGC_RA3_WINGS_NO_END_BRAKE_OLD (0x812610 + 0x815B10): Allied winged aircraft enter circling at cruise speed (no 0 brake).
-#  3. GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD (0x7F5850 + 0x699DC0 + 0x76F3B0): Infantry on/behind AlliedAirfield route onto pad & board Century Bomber.
-#  4. GGC_RA3_FORCE_ATTACK_FRIEND_OLD (0x6FB7D0 + 0x713950 + 0x78CDE0 + 0x790D80): Force-attack damages friendly units & structures; normal attack does not.
-#  5. GGC_RA3_BUILD_CLOUD_BOX_ADD_OLD (0xAAB2E0 + 0xA89DD0): 45-degree 40x40 square buildable grid range & additive decal cloud.
-#  6. GGC_RA3_TRACER_TARGET_LOSS_OLD (0xADF480): TracerModelDraw mid-burst target death / loss clean cutoff.
-#  7. GGC_RA3_PATHMUSIC_DECODE_OLD (0xB86A50 + 0xB85AB0 + 0xB86DD0): SetPlayerAllied + Base 1-based sample decode (0..731).
-#  8. GGC_RA3_TACTICAL_CURSOR_CHAIN_OLD: ChronoSwap 0-selection object/ground/structure cursor chain, AttackMove mode/button/hotkey, bottom-left messageSurface.
+# Covers all 9 Allied gameplay/UI/audio/rendering fixes and their 8 CSE_RA3_*_OLD switches in d and o modes:
+#  1. CSE_RA3_DRONE_HOVER_MOVER_OLD (0x79CFA0 + 0x7A9D30): RepairDrone smooth RA3Mover hover & 3.0/frame Z tracking.
+#  2. CSE_RA3_WINGS_NO_END_BRAKE_OLD (0x812610 + 0x815B10): Allied winged aircraft enter circling at cruise speed (no 0 brake).
+#  3. CSE_RA3_ENTER_AIRFIELD_ROUTE_OLD (0x7F5850 + 0x699DC0 + 0x76F3B0): Infantry on/behind AlliedAirfield route onto pad & board Century Bomber.
+#  4. CSE_RA3_FORCE_ATTACK_FRIEND_OLD (0x6FB7D0 + 0x713950 + 0x78CDE0 + 0x790D80): Force-attack damages friendly units & structures; normal attack does not.
+#  5. CSE_RA3_BUILD_CLOUD_BOX_ADD_OLD (0xAAB2E0 + 0xA89DD0): 45-degree 40x40 square buildable grid range & additive decal cloud.
+#  6. CSE_RA3_TRACER_TARGET_LOSS_OLD (0xADF480): TracerModelDraw mid-burst target death / loss clean cutoff.
+#  7. CSE_RA3_PATHMUSIC_DECODE_OLD (0xB86A50 + 0xB85AB0 + 0xB86DD0): SetPlayerAllied + Base 1-based sample decode (0..731).
+#  8. CSE_RA3_TACTICAL_CURSOR_CHAIN_OLD: ChronoSwap 0-selection object/ground/structure cursor chain, AttackMove mode/button/hotkey, bottom-left messageSurface.
 # Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
 
 timebase: 15
@@ -15,7 +15,7 @@ messages: on
 faction: Allies Soviet
 0: anchor at 1520 1980
 0: money 100000
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips
 
 # --- UI / ChronoSwap / AttackMove / Square Build Range / PathMusic / messageSurface (driven by Lua) ---
 0: spawn cy1 me AlliedConstructionYard at 1520 1980 facing 315
@@ -67,8 +67,8 @@ faction: Allies Soviet
 3: protocol PlayerTech_Allied_ChronoSwap
 
 # Bug #6: Allied dynamic music startup
-10: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic faction_event SetPlayerAllied
-10: ifr4new GGC_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state BaseBuilding
+10: ifr4new CSE_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic faction_event SetPlayerAllied
+10: ifr4new CSE_RA3_PATH_MUSIC_DYNAMIC_OLD expect pathmusic state BaseBuilding
 
 # Bug #4: Force-attack friendlies vs normal attack negative control
 60: fa_tank forceattack fa_ally_tank
@@ -93,18 +93,18 @@ faction: Allies Soviet
 142: measure vi1 report
 # (12-26) 120 was our own run's: it was still on its way there. It is there sooner now and circles: at half its Speed of 180 (CirclingSpeed 50%, 743CB0,
 # 7D02D0, E1; Locomotor.xml), 90 = 6 a frame, not braked to a stand: asked of every frame from its arrival to well into its circle. Before (=1): 1.5 a frame
-every 1: within 131 165 ifr4new GGC_RA3_WINGS_NO_END_BRAKE_OLD expect vi1 framestep > 4.5
-140: ifr4old GGC_RA3_WINGS_NO_END_BRAKE_OLD expect vi1 framestep < 3
+every 1: within 131 165 ifr4new CSE_RA3_WINGS_NO_END_BRAKE_OLD expect vi1 framestep > 4.5
+140: ifr4old CSE_RA3_WINGS_NO_END_BRAKE_OLD expect vi1 framestep < 3
 
-165: ifr4new GGC_RA3_FORCE_ATTACK_FRIEND_OLD expect vi_tr dead
+165: ifr4new CSE_RA3_FORCE_ATTACK_FRIEND_OLD expect vi_tr dead
 165: expect ap_tr alive
 
 # Verify Bug #4 results at t=200
-200: ifr4new GGC_RA3_FORCE_ATTACK_FRIEND_OLD expect fa_ally_tank health < 400
-200: ifr4new GGC_RA3_FRIEND_WEAPON_TARGET_OLD ifr4old GGC_RA3_FORCE_ATTACK_FRIEND_OLD expect fa_ally_tank health = 480
+200: ifr4new CSE_RA3_FORCE_ATTACK_FRIEND_OLD expect fa_ally_tank health < 400
+200: ifr4new CSE_RA3_FRIEND_WEAPON_TARGET_OLD ifr4old CSE_RA3_FORCE_ATTACK_FRIEND_OLD expect fa_ally_tank health = 480
 200: expect fa_ally_pk dead
-200: ifr4new GGC_RA3_FORCE_ATTACK_FRIEND_OLD expect fwf1 health < 900
-200: ifr4new GGC_RA3_FRIEND_WEAPON_TARGET_OLD ifr4old GGC_RA3_FORCE_ATTACK_FRIEND_OLD expect fwf1 health = 1000
+200: ifr4new CSE_RA3_FORCE_ATTACK_FRIEND_OLD expect fwf1 health < 900
+200: ifr4new CSE_RA3_FRIEND_WEAPON_TARGET_OLD ifr4old CSE_RA3_FORCE_ATTACK_FRIEND_OLD expect fwf1 health = 1000
 200: expect na_ally health = 480
 201: fa_tank stop
 201: fa_pk stop
@@ -129,10 +129,10 @@ every 1: within 131 165 ifr4new GGC_RA3_WINGS_NO_END_BRAKE_OLD expect vi1 frames
 420: bk5 enter cb1
 # (12-26) 505 was our own run's too. 54 ignores the aircraft alone (7F6E70, E1; 7F5850, with its airfield, is 15's: 8022B0) and its walk picks a place to stand
 # as any other, so they walk round first and are all in by 560
-505: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD ifr4old GGC_RA3_ENTER_PARKED_OLD expect cb1 passengers = 5
-505: ifr4old GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb1 passengers < 5
-560: ifr4old GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb1 passengers < 5
-560: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb1 passengers = 5
+505: ifr4new CSE_RA3_ENTER_AIRFIELD_ROUTE_OLD ifr4old CSE_RA3_ENTER_PARKED_OLD expect cb1 passengers = 5
+505: ifr4old CSE_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb1 passengers < 5
+560: ifr4old CSE_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb1 passengers < 5
+560: ifr4new CSE_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb1 passengers = 5
 560: expect cb1 status PARKED_AT_AIRFIELD
 
 # Verify Bug #8 AttackMove moved am1 east

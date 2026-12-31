@@ -57,7 +57,7 @@ public:
 	/// (7CCCB0) it falls, from so many frames on, as fast on as it goes now: dead for all from now on, killed where it lands
 	void startFall( UnsignedInt delay );
 	Bool isFalling() const { return m_falling; }
-	/// GGC_RA3_FREEFALL_MODULE_OLD=1: the bridge moves what falls from it (RA3BridgeBuilderBehavior::updateAll), after all the updates
+	/// CSE_RA3_FREEFALL_MODULE_OLD=1: the bridge moves what falls from it (RA3BridgeBuilderBehavior::updateAll), after all the updates
 	static Bool fallsItself();
 
 	virtual UpdateSleepTime update() override;

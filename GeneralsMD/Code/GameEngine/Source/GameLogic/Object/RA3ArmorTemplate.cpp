@@ -191,7 +191,7 @@ void RA3ArmorTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game game)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (6FA100, E1) the first entry of the type, else Default. GGC_RA3_ARMOR_FIRSTMATCH_OLD=1: the last one */
+/** (6FA100, E1) the first entry of the type, else Default. CSE_RA3_ARMOR_FIRSTMATCH_OLD=1: the last one */
 Real RA3ArmorTemplate::coefficientForRA3Type(Int ra3DamageType, Bool firstMatch, Bool raw) const
 {
 	const Entry *found = nullptr;
@@ -209,27 +209,27 @@ Real RA3ArmorTemplate::coefficientForRA3Type(Int ra3DamageType, Bool firstMatch,
 
 //-------------------------------------------------------------------------------------------------
 /** (75BF70, E1) UNRESISTABLE: all of it; else times the entry. (DamageScalar comes before it there, with the direction; no data has one.)
-	* GGC_RA3_ARMOR_RAWPCT_OLD=1: the percent as it is written */
+	* CSE_RA3_ARMOR_RAWPCT_OLD=1: the percent as it is written */
 Real RA3ArmorTemplate::adjustRA3Damage(Int ra3DamageType, Real damage) const
 {
 	if (ra3DamageType == (Int)RA3_DAMAGE_UNRESISTABLE)
 		return damage;
 	const Bool raw = rawOn();
-	const Real left = damage * coefficientForRA3Type(ra3DamageType, ra3ArmorPart(GGC_LOGIC_ENV("GGC_RA3_ARMOR_FIRSTMATCH_OLD")), raw) *
+	const Real left = damage * coefficientForRA3Type(ra3DamageType, ra3ArmorPart(CSE_LOGIC_ENV("CSE_RA3_ARMOR_FIRSTMATCH_OLD")), raw) *
 		(raw && sidesOn() ? m_rawScalars[WHOLE] : m_damageScalar);
 	return left < 0.0f && !sidesOn() ? 0.0f : left;
 }
 
-/// GGC_RA3_ARMOR_SIDE_OLD=1: the sides' and the whole's percent as they are written, just 135 degrees is the rear, the front already from a
+/// CSE_RA3_ARMOR_SIDE_OLD=1: the sides' and the whole's percent as they are written, just 135 degrees is the rear, the front already from a
 /// thousandth away, nothing below 0
 Bool RA3ArmorTemplate::sidesOn()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ARMOR_SIDE_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_ARMOR_SIDE_OLD"));
 }
 
 Bool RA3ArmorTemplate::rawOn()
 {
-	return ra3ArmorPart(GGC_LOGIC_ENV("GGC_RA3_ARMOR_RAWPCT_OLD"));
+	return ra3ArmorPart(CSE_LOGIC_ENV("CSE_RA3_ARMOR_RAWPCT_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------

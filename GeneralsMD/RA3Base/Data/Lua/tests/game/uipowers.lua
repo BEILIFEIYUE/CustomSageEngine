@@ -1,4 +1,4 @@
--- tests/game/uipowers.lua -- OpenCNC (E121 11-30, the interface package BTN-3 / BTN-2; r43_result_A-cont 8-2 / 8-3, R43A-13 /
+-- tests/game/uipowers.lua -- CustomSageEngine (E121 11-30, the interface package BTN-3 / BTN-2; r43_result_A-cont 8-2 / 8-3, R43A-13 /
 -- R43A-14): the power bar (hud/powers.lua) aims by the power's TargetType and picks the Surveillance Sweep's two points, as the
 -- scenario tools/ra3/scenarios/ui_powers.txt sets it up (without graphics; the picks given by aim.at as the clicks would give
 -- them):

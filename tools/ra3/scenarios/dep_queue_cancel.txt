@@ -3,7 +3,7 @@
 # GameDependency) are no longer met is cancelled, what was paid for it given back (STAND-IN: 7993D0's refund as ours), and an
 # object upgrade the building may no longer research likewise (799250: its money back). Here: an Apocalypse tank queued at
 # a war factory when the Battle Lab it needs is destroyed (A), Advanced Clearance queued at the Allied yard when its only
-# refinery is destroyed (B) (the money at least what it was: a miner may have brought some meanwhile). GGC_RA3_DEP_QUEUE_CANCEL_OLD=1 (the package's o run): as before, both made (ifr4old lines).
+# refinery is destroyed (B) (the money at least what it was: a miner may have brought some meanwhile). CSE_RA3_DEP_QUEUE_CANCEL_OLD=1 (the package's o run): as before, both made (ifr4old lines).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's
 # bay: anchor); without graphics: -headless -noFPSLimit.
 
@@ -29,14 +29,14 @@ every 30: report wf bl ay rf
 30: bl kill
 30: rf kill
 100: report bl rf
-200: ifr4new GGC_RA3_DEP_QUEUE_CANCEL_OLD expect wf queue = 0
-200: ifr4new GGC_RA3_DEP_QUEUE_CANCEL_OLD expect ay queue = 0
-200: ifr4new GGC_RA3_DEP_QUEUE_CANCEL_OLD expect money >= 20000
-200: ifr4old GGC_RA3_DEP_QUEUE_CANCEL_OLD expect wf queue = 1
-200: ifr4old GGC_RA3_DEP_QUEUE_CANCEL_OLD expect ay queue = 1
-200: ifr4old GGC_RA3_DEP_QUEUE_CANCEL_OLD expect money < 19000
-340: ifr4new GGC_RA3_DEP_QUEUE_CANCEL_OLD expect objects SovietAntiVehicleVehicleTech3 = 0
-340: ifr4new GGC_RA3_DEP_QUEUE_CANCEL_OLD expect ay notupgraded RA3_Upgrade_AlliedTech2
-340: ifr4old GGC_RA3_DEP_QUEUE_CANCEL_OLD expect objects SovietAntiVehicleVehicleTech3 = 1
-340: ifr4old GGC_RA3_DEP_QUEUE_CANCEL_OLD expect ay upgraded RA3_Upgrade_AlliedTech2
+200: ifr4new CSE_RA3_DEP_QUEUE_CANCEL_OLD expect wf queue = 0
+200: ifr4new CSE_RA3_DEP_QUEUE_CANCEL_OLD expect ay queue = 0
+200: ifr4new CSE_RA3_DEP_QUEUE_CANCEL_OLD expect money >= 20000
+200: ifr4old CSE_RA3_DEP_QUEUE_CANCEL_OLD expect wf queue = 1
+200: ifr4old CSE_RA3_DEP_QUEUE_CANCEL_OLD expect ay queue = 1
+200: ifr4old CSE_RA3_DEP_QUEUE_CANCEL_OLD expect money < 19000
+340: ifr4new CSE_RA3_DEP_QUEUE_CANCEL_OLD expect objects SovietAntiVehicleVehicleTech3 = 0
+340: ifr4new CSE_RA3_DEP_QUEUE_CANCEL_OLD expect ay notupgraded RA3_Upgrade_AlliedTech2
+340: ifr4old CSE_RA3_DEP_QUEUE_CANCEL_OLD expect objects SovietAntiVehicleVehicleTech3 = 1
+340: ifr4old CSE_RA3_DEP_QUEUE_CANCEL_OLD expect ay upgraded RA3_Upgrade_AlliedTech2
 345: quit

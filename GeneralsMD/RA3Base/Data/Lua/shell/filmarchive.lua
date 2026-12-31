@@ -1,4 +1,4 @@
--- shell/filmarchive.lua -- OpenCNC: Video Archive / 电影档案 (feg_m_filmArchiveTheatre), controller of
+-- shell/filmarchive.lua -- CustomSageEngine: Video Archive / 电影档案 (feg_m_filmArchiveTheatre), controller of
 -- "feg_m_filmarchivetheatre".
 --
 -- Screen structure & behaviour (matching feg_m_filmArchiveTheatre):

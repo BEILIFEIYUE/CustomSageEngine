@@ -1,4 +1,4 @@
-# disable_expiry_emp (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY; diag/e271/dl/s_e271.py; GGC_RA3_DISABLE_EXPIRY_OLD;
+# disable_expiry_emp (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY; diag/e271/dl/s_e271.py; CSE_RA3_DISABLE_EXPIRY_OLD;
 # R52-37 = R52B-11, dxp52: 745E10, called by Object_onFrame 78E560 at segment 1's end, before the frame's module updates, E2; t52a: the
 # carrier's EMP on the Guardian 1112, 7AE860(type 2, till 48108) at 47958 = 150 frames, off in 48108, E3). A disabled type whose frame F
 # has come goes off before F's updates: the unit acts in F. Before (=1, the HEAD): only at F's end, it acts from F + 1.
@@ -40,10 +40,10 @@ every 1: within 101 169 expect g3 attacking none
 170: expect g1 enabled EMP
 170: expect g3 enabled EMP
 170: expect g4 enabled EMP
-170: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD expect g1 remembered move
-170: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD expect g1 remembered idle
-170: ifr4new GGC_RA3_DISABLE_EXPIRY_OLD expect g3 attacking e1
-170: ifr4old GGC_RA3_DISABLE_EXPIRY_OLD expect g3 attacking none
+170: ifr4new CSE_RA3_DISABLE_EXPIRY_OLD expect g1 remembered move
+170: ifr4old CSE_RA3_DISABLE_EXPIRY_OLD expect g1 remembered idle
+170: ifr4new CSE_RA3_DISABLE_EXPIRY_OLD expect g3 attacking e1
+170: ifr4old CSE_RA3_DISABLE_EXPIRY_OLD expect g3 attacking none
 171: expect g1 remembered move
 171: expect g3 attacking e1
 240: expect g1 distance at 1070 1980 > 100

@@ -1,6 +1,6 @@
-// OpenCNC (M1, the four-line plan): the one entry for the transcendental functions the game logic uses.
+// CustomSageEngine (M1, the four-line plan): the one entry for the transcendental functions the game logic uses.
 //
-// Two modes, chosen once per game (GameLogic::startNewGame, from the game's rules version: OpenCNCRules
+// Two modes, chosen once per game (GameLogic::startNewGame, from the game's rules version: CustomSageRules
 // FEATURE_DET_MATH):
 //   - the C runtime (the default, and what every game so far used): exactly the calls the code made before;
 //   - CORE-MATH (Dependencies/core-math): correctly rounded results, the same bits on every CPU and with every version

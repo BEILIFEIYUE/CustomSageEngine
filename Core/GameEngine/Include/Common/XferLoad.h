@@ -63,7 +63,7 @@ protected:
 
 	FILE * m_fileFP;																					///< pointer to file
 	static Bool checksBlocks();
-	std::vector<long> m_blockEnds;		///< GGC_SAVE_CHECK=1: where the blocks being read end
+	std::vector<long> m_blockEnds;		///< CSE_SAVE_CHECK=1: where the blocks being read end
 	const char *m_lastRead = "";
 
 };

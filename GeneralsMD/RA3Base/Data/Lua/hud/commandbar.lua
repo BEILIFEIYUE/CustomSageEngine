@@ -1,4 +1,4 @@
--- hud/commandbar.lua -- OpenCNC (R7.6): the build bar of the in-game interface, TacticalHUDMainCommandBar, which
+-- hud/commandbar.lua -- CustomSageEngine (R7.6): the build bar of the in-game interface, TacticalHUDMainCommandBar, which
 -- hud/tactical.lua loads into upperSidebarLayer.upperSidebar.mainCommandBar.
 --
 -- The movies it is made of, and what their own scripts did (the engine does not run them; it is done here):
@@ -139,7 +139,7 @@ end
 
 -- --- the tabs --------------------------------------------------------------------------------------
 
--- OpenCNC (E225 12-11, UI-1: the playtest 12-09 issue 7, Q7; UI6-12) the tabs' and the sub-tabs' boxes: the data's MouseOverHelp
+-- CustomSageEngine (E225 12-11, UI-1: the playtest 12-09 issue 7, Q7; UI6-12) the tabs' and the sub-tabs' boxes: the data's MouseOverHelp
 -- (Data/UI/Mouse/Settings.xml: UIMouseTacticalSelectionRefinementTab, UIMouseTacticalBuildQueueTypeTab (by queue),
 -- UIMouseTacticalBuildQueueTab (the sub-tabs, by queue); E2), a tab's hot key (UIMouseHUDElementHotKeyGate: the tabs' SideBar..Page,
 -- E2; Q7 "(E)", E3); the box at the bar's tabHelpSite / the page's subTabHelpSite (top right, E2)
@@ -207,7 +207,7 @@ local function buildDisabledByTutorial(name)
 end
 
 local function contextTabAlwaysOn()
-  return not (game.ruleSwitch and not game.ruleSwitch("GGC_RA3_CONTEXT_TAB_ALWAYS_OLD"))
+  return not (game.ruleSwitch and not game.ruleSwitch("CSE_RA3_CONTEXT_TAB_ALWAYS_OLD"))
 end
 
 local function tabSelectable(k)
@@ -215,7 +215,7 @@ local function tabSelectable(k)
     return false
   end
   if k == 0 then
-    -- OpenCNC (Soviet Playtest-20 S11: retail 0x00AF1860 / 0x00AE56B0 CommandBar::UpdateContextTab):
+    -- CustomSageEngine (Soviet Playtest-20 S11: retail 0x00AF1860 / 0x00AE56B0 CommandBar::UpdateContextTab):
     -- Tab 0 (SelectionRefinementTab / Functional Tab) is NEVER disabled even when nothing is selected;
     -- it starts at "_selected" (showing an empty SelectionRefinementPage) and goes to "_up" (clickable)
     -- when the player switches to another build tab!
@@ -328,10 +328,10 @@ local function queuesOf(id, template)
         s.primary[template] = s.primary[template] or c.queue
       end
     end
-    -- OpenCNC (E262 12-14: the tester's report 1; the data, E2: the Soviet and the Japanese construction yards' and the Soviet crane's
+    -- CustomSageEngine (E262 12-14: the tester's report 1; the data, E2: the Soviet and the Japanese construction yards' and the Soviet crane's
     -- command sets begin with the wall piece, an OTHER_STRUCTURE, the Allied ones with the power plant) what builds main structures:
     -- theirs is its page (the original's yard selected shows the main structures: the user's issue 28 and the tester, E3). STAND-IN:
-    -- a crane as a yard (the original's E0). game.barYardMain() false (GGC_RA3_BAR_FOLLOW_MAIN_OLD=1): its first command's queue, as
+    -- a crane as a yard (the original's E0). game.barYardMain() false (CSE_RA3_BAR_FOLLOW_MAIN_OLD=1): its first command's queue, as
     -- before
     if q.MAIN_STRUCTURE and game.barYardMain and game.barYardMain() then
       s.primary[template] = "MAIN_STRUCTURE"
@@ -511,7 +511,7 @@ local function setProducers(page, ids)
   selectProducer(page, wanted[page.current] and page.current or ids[1])
 end
 
--- OpenCNC (E121 11-30, the interface package; r41_result_C-cont2 package D, R41C-3 / KQ-1: AA9A90 / AA3ED0 / 6D4C40 / 6D4C50, E1)
+-- CustomSageEngine (E121 11-30, the interface package; r41_result_C-cont2 package D, R41C-3 / KQ-1: AA9A90 / AA3ED0 / 6D4C40 / 6D4C50, E1)
 -- the sub-pages in the order the producers were registered: each page a counter, a producer numbered the first time it is seen
 -- (being built or sold too: not shown then, as before; R41C-12) and keeping it; a construction yard and its MCV keep their
 -- numbers (the original's ProductionUpdateInfo: a yard packed and unpacked comes back where it was; ours by the objects'
@@ -623,7 +623,7 @@ local function findProducers()
             s.carry[id][k] = n
             s.live[id] = true
           end
-          local gateUnpack = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UNPACK_PROD_GATE_OLD")
+          local gateUnpack = not game.ruleSwitch or game.ruleSwitch("CSE_RA3_UNPACK_PROD_GATE_OLD")
           if not o.underConstruction and not o.selling and not (gateUnpack and o.unpacking) then
             table.insert(found[k], id)
           end
@@ -711,7 +711,7 @@ local function rollover(slot, over)
   end
 end
 
--- OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md, PT6-C1) a button's tooltip (hud/helpbox.lua): a
+-- CustomSageEngine (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md, PT6-C1) a button's tooltip (hud/helpbox.lua): a
 -- building's or a unit's (what it needs when the player has not got it, else its cost, red when the money is short, and its
 -- time: the screenshots 03 / 04 / 05), an upgrade's (its button's texts, its cost and time); the box's top right at the list's
 -- buttonHelpSite, level with the button's top (04 / 05)
@@ -815,10 +815,10 @@ local function showButton(slot, cmd, m)
   slot.cmd, slot.making = cmd, m
   local tutBlocked = buildDisabledByTutorial(cmd.name)
   local enabled = not tutBlocked and (cmd.available or m ~= nil)
-  -- OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 13, Q13 / Q14 E3) a building being built: grey (its disabledImage) under
+  -- CustomSageEngine (E227 12-11, UI-2: the playtest 12-09 issue 13, Q13 / Q14 E3) a building being built: grey (its disabledImage) under
   -- its clock, as the original's (Q13: the part the clock has not reached grey; the yard's other buttons grey too); held, or built
   -- and waiting: as before (Q14: held, in colour). Grey, it still takes the clicks (clickDisabled); only when RA3Apt honours that
-  -- (b.clickDisabled reads true; GGC_RA3_APT_CLICK_DISABLED_OLD=1: as before)
+  -- (b.clickDisabled reads true; CSE_RA3_APT_CLICK_DISABLED_OLD=1: as before)
   if m and m.building and not m.ready and not m.held and b.clickDisabled then
     enabled = false
   end
@@ -881,7 +881,7 @@ local function making(id)
       out[e.name] = { count = 1, progress = e.progress, held = e.held, ready = e.ready, building = true }
     end
   end
-  local eggUiOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_EGG_QUEUE_UI_OLD")
+  local eggUiOn = not game.ruleSwitch or game.ruleSwitch("CSE_RA3_EGG_QUEUE_UI_OLD")
   for i, e in ipairs(game.queue(id)) do
     local m = out[e.name]
     if not m then
@@ -897,7 +897,7 @@ local function making(id)
     if i == 1 then
       m.progress, m.held, m.first = e.progress, e.held, true
     end
-    -- OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 44) rules 4 (game.holdByType: ProductionUpdate makes the first entry not
+    -- CustomSageEngine (E227 12-11, UI-2: the playtest 12-09 issue 44) rules 4 (game.holdByType: ProductionUpdate makes the first entry not
     -- on hold, 6F4BA0, E2): a type's clock is its first entry not on hold (another type held ahead of it: its own, not the head's)
     if holdByType and not e.held and not m.going then
       m.going = true
@@ -907,7 +907,7 @@ local function making(id)
   return out
 end
 
--- OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 8, Q8 / Q8(2) E3) the selection's page (tab 0, the movie
+-- CustomSageEngine (E227 12-11, UI-2: the playtest 12-09 issue 8, Q8 / Q8(2) E3) the selection's page (tab 0, the movie
 -- TacticalHUDSelectionRefinementPage: its commandList a TacticalHUDCommandListBox, 52 wide, as its OnContentLoaded sets it, E2):
 -- one object of the local player's selected alone: a StandardCommandButton with its picture (its template's ButtonImage) and its
 -- health bar (SetHealthBarValue: frame health * 100 + 1, E2); Q8: the construction yard alone, its picture and a full bar. Several
@@ -932,7 +932,7 @@ local function chosenNow()
   --   and NO subgroup selectedOverlay highlight.
   -- - When `#groups > 1`: calls 0x00ACCCA0 -> 0x00AC8AF0 -> 0x00B1E890, grouping by subgroup sorted by SubGroupPriority (+380)
   --   with quantity badges shown (0x00AE2B40 + 0x00AE1C30).
-  local singleTypeExpandOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_REFINEMENT_SINGLE_TYPE_EXPAND_OLD")
+  local singleTypeExpandOn = not game.ruleSwitch or game.ruleSwitch("CSE_RA3_REFINEMENT_SINGLE_TYPE_EXPAND_OLD")
   local groups, byKey, owned = {}, {}, {}
   for idx, id in ipairs(sel) do
     local o = game.object(id)
@@ -976,7 +976,7 @@ local function chosenNow()
     end
     return units
   end
-  if not game.ruleSwitch or game.ruleSwitch("GGC_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD") then
+  if not game.ruleSwitch or game.ruleSwitch("CSE_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD") then
     table.sort(groups, function(a, b)
       if a.priority ~= b.priority then
         return a.priority < b.priority
@@ -1214,7 +1214,7 @@ local function refreshChosen(page)
         field.text = text
       end
     end
-    local subHighlightOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD")
+    local subHighlightOn = not game.ruleSwitch or game.ruleSwitch("CSE_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD")
     if subHighlightOn and not selectionMod then
       selectionMod = require("hud.selection")
     end
@@ -1359,7 +1359,7 @@ end
 -- (R7.8) what is being placed, under the mouse: see-through, red where it cannot be put down (p.ghost: where, and
 -- whether it can). (R10.12) On Red Alert 3's grid (game.snap: its footprint over whole cells), the grid shown around it
 -- (game.grid: p.ghost.grid, how many cells, how many of them may not be built on)
--- OpenCNC (E121 11-30, BTN-1) whether what is being placed may go there, and putting it down: a yard's building (game.canPlace,
+-- CustomSageEngine (E121 11-30, BTN-1) whether what is being placed may go there, and putting it down: a yard's building (game.canPlace,
 -- game.place), a unit's Unpack / AssembleStructure (game.canUnpack, game.power at the place with the angle: the original's 512)
 local function canPut(p, x, y, a)
   if p.unit then
@@ -1393,11 +1393,11 @@ end
 -- (rules 4, base package 1, BASE1-6; the original's B129E0) the building held down and dragged turns toward the mouse's ground
 -- point (game.snapRotate: 45 + 90 n degrees, its place on the grid again, a hint within reach takes it), once the mouse has gone
 -- DRAG_PIXELS from where it was pressed (STAND-IN: the original's own start of a drag not read); none when game.dragRotate() is
--- false (GGC_RA3_PLACE_DRAGROT_OLD=1)
+-- false (CSE_RA3_PLACE_DRAGROT_OLD=1)
 local DRAG_PIXELS = 6
 
 -- (rules 4, terrain package, BASE1-6: the user's decision of 11-27 23:51; IDA round 40 R40D-14, E2: B129E0 has no distance
--- gate) whether a move of dx, dy pixels from the press turns it (game.dragStarts: any move; GGC_RA3_DRAG_START_OLD=1:
+-- gate) whether a move of dx, dy pixels from the press turns it (game.dragStarts: any move; CSE_RA3_DRAG_START_OLD=1:
 -- DRAG_PIXELS or more, as before), and whether the release turns it once more before the command (the original's B0F0B0)
 local function dragStarts(dx, dy)
   if game.dragStarts then
@@ -1425,7 +1425,7 @@ local function dragTurn(p, x, y)
   p.ghost = { x = gx, y = gy, ok = ok, grid = game.grid(p.yard or p.unit, p.name, gx, gy, ga, ok) }
 end
 
--- OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 49; the user 12-11: "what is missing is drawing a line to put walls down") a
+-- CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 49; the user 12-11: "what is missing is drawing a line to put walls down") a
 -- wall piece (game.template's wallLine): pressed, dragged, released: its pieces along the line drawn while it is dragged
 -- (game.wallGhost: see-through, red where one would not stand), the line given to the yard at the release (game.placeWall: the
 -- logic's placeLine, from the pressed point on the grid to the released point; a release where it was pressed: one piece). Not
@@ -1579,11 +1579,11 @@ function bar.place(yard, name)
   -- (R10.12) turned as it stands when it is put down (PlacementViewAngle: along the grid)
   local t = game.template(name)
   s.placing = { yard = yard, name = name, angle = t and t.placementAngle or 0 }
-  -- (E229 12-11, UI-3: issue 49) a wall piece: drawn as a line (wallInput; game.template's wallLine, false under GGC_RA3_WALL_DRAG_OLD=1)
+  -- (E229 12-11, UI-3: issue 49) a wall piece: drawn as a line (wallInput; game.template's wallLine, false under CSE_RA3_WALL_DRAG_OLD=1)
   s.placing.wall = t and t.wallLine or nil
   -- (rules 4, base package 1 / M-43; the original's AA31C0) while placing, the placement hints (the ore mines' refinery
   -- spots, see-through, facing the mine); game.snap snaps a refinery to one within its SnappingDistance (none under
-  -- GGC_RA3_ASSIST_PLACE_OLD=1)
+  -- CSE_RA3_ASSIST_PLACE_OLD=1)
   if game.placementHints then
     game.placementHints(name)
   end
@@ -1593,7 +1593,7 @@ function bar.place(yard, name)
   end
 end
 
--- OpenCNC (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12: AD7020 / AD7130 -> the placing handler
+-- CustomSageEngine (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12: AD7020 / AD7130 -> the placing handler
 -- B14760 / B147C0, the assisted placement's; E1) a unit's Unpack / AssembleStructure ability places its building as a yard's
 -- building is placed (the ghost, the grid, game.snap's 30 grid and 45 + 90 n degrees, a drag turning it): whether it may stand
 -- there by game.canUnpack (the unit the builder; where its player does not see, all but the shroud fine), put down:
@@ -1646,7 +1646,7 @@ function bar.click(slot, right)
   -- (E227 12-11, UI-2: issue 13) a grey button's click (clickDisabled): only for what it is making (a building being built: held,
   -- cancelled); nothing else (the original's engine on a grey one's OnClicked: E0)
   if not slot.button.enabled and not m then
-    if not right and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_STORE_FLASH_OLD")) then
+    if not right and (not game.ruleSwitch or game.ruleSwitch("CSE_RA3_STORE_FLASH_OLD")) then
       ui.sound("GuiFixedButtonClick")
     end
     return
@@ -1694,9 +1694,9 @@ function bar.click(slot, right)
       game.hold(id, cmd.name, false)
     elseif not m then
       game.build(id, cmd.name)
-      -- OpenCNC (Allied Playtest-17 #1, GGC_RA3_INSTANT_BUILD_PLACE_OLD: 0x723F50 / 0x70F440, E1 + E2)
+      -- CustomSageEngine (Allied Playtest-17 #1, CSE_RA3_INSTANT_BUILD_PLACE_OLD: 0x723F50 / 0x70F440, E1 + E2)
       -- BuildTime <= 0 buildings (WallPiece, Soviet structures) enter placement mode on 1 click.
-      if game.ruleSwitch and game.ruleSwitch("GGC_RA3_INSTANT_BUILD_PLACE_OLD") then
+      if game.ruleSwitch and game.ruleSwitch("CSE_RA3_INSTANT_BUILD_PLACE_OLD") then
         local t = game.template(cmd.name)
         if t and (t.buildTime or 1) <= 0 then
           bar.place(id, cmd.name)
@@ -1711,7 +1711,7 @@ function bar.click(slot, right)
     -- BuildButton::onRightClick (0x00AB7310 -> 0x00ABBA00 -> 0x00AB7570 -> 0x006DA780):
     -- Holding Shift queues up to QuantityModifier (5) units on Left-click (unless on hold, where 0x00ABBB10 unholds only,
     -- or KINDOF_STRUCTURE, where 0x00ABBB10 forces single count) and cancels up to 5 queued units on Right-click.
-    local shiftFiveOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_SHIFT_PRODUCE_FIVE_OLD")
+    local shiftFiveOn = not game.ruleSwitch or game.ruleSwitch("CSE_RA3_SHIFT_PRODUCE_FIVE_OLD")
     local shiftHeld = shiftFiveOn and ui.input and ui.input.shift == true
     local batchCount = shiftHeld and 5 or 1
     -- (rules 4, E90 11-29, R42C-9b; the original's 6DA800 / 6DA780 / 757C10) a unit by its type, the game deciding: right
@@ -1775,7 +1775,7 @@ function bar.attach(stage, skin)
       end
     end
     page.tab = s.tabs and s.tabs:child(tostring(k))
-    -- OpenCNC (E225 12-11, UI-1: issue 7, Q7) the tab's box (the selected or empty one too: disabled, its enter and leave still)
+    -- CustomSageEngine (E225 12-11, UI-1: issue 7, Q7) the tab's box (the selected or empty one too: disabled, its enter and leave still)
     if page.tab then
       local tab = page.tab
       tab.hoverDisabled = true

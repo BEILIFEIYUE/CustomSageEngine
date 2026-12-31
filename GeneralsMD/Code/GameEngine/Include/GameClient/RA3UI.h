@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3UI.h -- OpenCNC (Red Alert 3, R7.4): Red Alert 3's interface as Lua scripts see it.
+// RA3UI.h -- CustomSageEngine (Red Alert 3, R7.4): Red Alert 3's interface as Lua scripts see it.
 //
 // RA3UI binds a Lua state (GameClient/RA3Lua.h) to an interface player (GameClient/RA3Apt.h): the native module `apt`
 // (screens, objects, the mouse, events, strings, sounds), on which the scripts' own module `ui` (Data\Lua\ui.lua) is

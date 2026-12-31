@@ -186,10 +186,10 @@ Bool RA3EmotionTrackerUpdate::ra3IsEmotionPreventingPlayerCommands(const Object 
 	return mod && mod->m_activeIdx >= 0 && mod->m_preventPlayerCmds;
 }
 
-/// GGC_RA3_TEMP_EMOTION_OLD=1: it goes on to its end, as before
+/// CSE_RA3_TEMP_EMOTION_OLD=1: it goes on to its end, as before
 void RA3EmotionTrackerUpdate::ra3TemporaryStateCut(const Object *obj)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEMP_EMOTION_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TEMP_EMOTION_OLD");
 	RA3EmotionTrackerUpdate *mod = !(old != nullptr && old[0] == '1') && RA3GlobalSettings1C::emotionTrackerOn() ? findEmotionModule(obj) : nullptr;
 	if (mod == nullptr || mod->m_activeIdx < 0)
 		return;
@@ -218,7 +218,7 @@ UpdateSleepTime RA3EmotionTrackerUpdate::update()
 
 Int RA3EmotionTrackerUpdate::getUpdatePhaseSlot() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_EMOTION_PHASE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_EMOTION_PHASE_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? 0 : UpdateModule::getUpdatePhaseSlot();
 }
 

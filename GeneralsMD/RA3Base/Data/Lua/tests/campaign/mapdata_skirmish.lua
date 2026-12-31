@@ -1,5 +1,5 @@
 -- tests/campaign/mapdata_skirmish.lua -- a campaign mission (CAMPAIGN_MISSION, 0: none), then a skirmish in the same session:
--- the skirmish must have the game's own units again, not the mission's. With GGC_RA3_MAP_DATA_LOG=1 the log has the values
+-- the skirmish must have the game's own units again, not the mission's. With CSE_RA3_MAP_DATA_LOG=1 the log has the values
 -- ("[ra3mapdata] object ...") after each load: the skirmish's are to be the same with a mission before it and without.
 local ui = require("ui")
 require("main")

@@ -27,19 +27,19 @@ timebase: 15
 8: gr2 attack ev2
 
 25: report gr1 ev1 gr2 ev2
-26: ifr4new GGC_RAU_GRINDER_COLLIDE_OLD expect ev1 health < 550
-26: ifr4new GGC_RAU_GRINDER_COLLIDE_OLD expect ev1 disabled PARALYZED
+26: ifr4new CSE_RAU_GRINDER_COLLIDE_OLD expect ev1 health < 550
+26: ifr4new CSE_RAU_GRINDER_COLLIDE_OLD expect ev1 disabled PARALYZED
 # Trigger Nitrous Boost while gr1 is actively grinding (TEMPORARILY_BUSY)
 27: gr1 ability RA3_SpecialPower_TriggerNitrousBoost
 # Apply HELD disable to gr2 while attacking to verify ActiveWhenDisabledBy covers HELD + TEMPORARILY_BUSY
 27: gr2 disable HELD 30
 29: report gr1 ev1 gr2 ev2
-29: ifr4new GGC_RAU_GRINDER_COLLIDE_OLD expect gr1 modified AttributeModifier_SovietGrinderTriggerNitrousBoost
+29: ifr4new CSE_RAU_GRINDER_COLLIDE_OLD expect gr1 modified AttributeModifier_SovietGrinderTriggerNitrousBoost
 29: expect gr2 disabled HELD
 
 50: report gr1 ev1 gr2 ev2
-50: ifr4new GGC_RAU_TURRET_ARC_FORCE_OLD expect ev2 health < 400
+50: ifr4new CSE_RAU_TURRET_ARC_FORCE_OLD expect ev2 health < 400
 175: report gr1 ev1 gr2 ev2
-175: ifr4new GGC_RAU_GRINDER_COLLIDE_OLD expect ev1 dead
-175: ifr4new GGC_RAU_TURRET_ARC_FORCE_OLD expect ev2 dead
+175: ifr4new CSE_RAU_GRINDER_COLLIDE_OLD expect ev1 dead
+175: ifr4new CSE_RAU_TURRET_ARC_FORCE_OLD expect ev2 dead
 180: quit

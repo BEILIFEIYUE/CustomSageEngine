@@ -72,13 +72,13 @@ static Bool isSet( const char *value )
 	return value != nullptr && value[0] == '1';
 }
 
-static Bool oldQueries() { return isSet( GGC_LOGIC_ENV("GGC_RA3_PART_QUERY_OLD") ); }
-static Bool oldProps() { return !Sage::isRedAlert3Family() || isSet( GGC_LOGIC_ENV("GGC_RA3_PART_PROPS_OLD") ); }
-static Bool oldSight() { return isSet( GGC_LOGIC_ENV("GGC_RA3_PART_SIGHT_OLD") ); }
-static Bool oldShapes() { return isSet( GGC_LOGIC_ENV("GGC_RA3_PART_GEOM_OLD") ); }
-static Bool oldContacts() { return isSet( GGC_LOGIC_ENV("GGC_RA3_PART_CONTACT_OLD") ); }
-static Bool oldCover() { return !Sage::isRedAlert3Family() || isSet( GGC_LOGIC_ENV("GGC_RA3_CELL_COVER_OLD") ); }
-static Bool oldLineOfSight() { return isSet( GGC_LOGIC_ENV("GGC_RA3_PART_LOS_OLD") ); }
+static Bool oldQueries() { return isSet( CSE_LOGIC_ENV("CSE_RA3_PART_QUERY_OLD") ); }
+static Bool oldProps() { return !Sage::isRedAlert3Family() || isSet( CSE_LOGIC_ENV("CSE_RA3_PART_PROPS_OLD") ); }
+static Bool oldSight() { return isSet( CSE_LOGIC_ENV("CSE_RA3_PART_SIGHT_OLD") ); }
+static Bool oldShapes() { return isSet( CSE_LOGIC_ENV("CSE_RA3_PART_GEOM_OLD") ); }
+static Bool oldContacts() { return isSet( CSE_LOGIC_ENV("CSE_RA3_PART_CONTACT_OLD") ); }
+static Bool oldCover() { return !Sage::isRedAlert3Family() || isSet( CSE_LOGIC_ENV("CSE_RA3_CELL_COVER_OLD") ); }
+static Bool oldLineOfSight() { return isSet( CSE_LOGIC_ENV("CSE_RA3_PART_LOS_OLD") ); }
 
 //-------------------------------------------------------------------------------------------------
 RA3PartitionManager::~RA3PartitionManager()
@@ -94,7 +94,7 @@ RA3PartitionManager::~RA3PartitionManager()
 //-------------------------------------------------------------------------------------------------
 Bool RA3PartitionManager::hasNeverSeenStatus()
 {
-	return Sage::isRedAlert3Family() && !isSet( GGC_LOGIC_ENV("GGC_RA3_SHROUD_UNSEEN_OLD") );
+	return Sage::isRedAlert3Family() && !isSet( CSE_LOGIC_ENV("CSE_RA3_SHROUD_UNSEEN_OLD") );
 }
 
 /// (993F50 -> D074A4, 98FEF0, E2) W3DDeviceSettings' DefaultShroudStatus: 0 FOGGED (the game's data, and the schema's without one), 1 CLEAR, 3 SHROUDED
@@ -140,8 +140,8 @@ void RA3PartitionManager::noteMapArea()
 	m_tree.setRegion( area );
 
 	// (992920, 991630, E1) a cell whose middle is not in that area is black to all, whoever looks (98FEF0, 9903B0: a cell's +50); then the local
-	// player's shroud anew (992120). GGC_RA3_BORDER_SHROUD_OLD=1: the cells know nothing of it
-	if( !Sage::isRedAlert3Family() || isSet( GGC_LOGIC_ENV("GGC_RA3_BORDER_SHROUD_OLD") ) )
+	// player's shroud anew (992120). CSE_RA3_BORDER_SHROUD_OLD=1: the cells know nothing of it
+	if( !Sage::isRedAlert3Family() || isSet( CSE_LOGIC_ENV("CSE_RA3_BORDER_SHROUD_OLD") ) )
 		return;
 	Bool changed = FALSE;
 	for( Int i = 0; i < m_totalCellCount; ++i )
@@ -179,8 +179,8 @@ void RA3PartitionManager::updateContacts()
 	m_tree.update();
 	m_contacts.update();
 	// (7C8940: a ram hears of its contacts as anything else does.) Its own pair looked at once more was for the contacts by cells.
-	// GGC_RA3_RAM_SWEEP_OLD=1: after these too
-	if( oldContacts() || Sage::tiberiumGame() || isSet( GGC_LOGIC_ENV("GGC_RA3_RAM_SWEEP_OLD") ) )
+	// CSE_RA3_RAM_SWEEP_OLD=1: after these too
+	if( oldContacts() || Sage::tiberiumGame() || isSet( CSE_LOGIC_ENV("CSE_RA3_RAM_SWEEP_OLD") ) )
 		RA3MovementSpecialPower::ra3SweepRams();
 	m_contactsDone = TRUE;
 }
@@ -244,7 +244,7 @@ void RA3PartitionManager::onMoved( PartitionData *data )
 
 Bool RA3PartitionManager::findsNewborn()
 {
-	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !isSet( GGC_LOGIC_ENV("GGC_RA3_PART_BIRTH_OLD") );
+	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !isSet( CSE_LOGIC_ENV("CSE_RA3_PART_BIRTH_OLD") );
 }
 
 void RA3PartitionManager::madeAt( Object *obj, const Coord3D &at )
@@ -257,7 +257,7 @@ void RA3PartitionManager::madeAt( Object *obj, const Coord3D &at )
 
 Bool RA3PartitionManager::touchesNothing( Object *obj )
 {
-	if( Sage::tiberiumGame() || isSet( GGC_LOGIC_ENV("GGC_RA3_TOUCH_NOTHING_OLD") ) )
+	if( Sage::tiberiumGame() || isSet( CSE_LOGIC_ENV("CSE_RA3_TOUCH_NOTHING_OLD") ) )
 		return FALSE;
 	PartitionData *data = obj->friend_getPartitionData();
 	Entry *entry = data != nullptr ? static_cast<Entry *>( data->friend_getIndexEntry() ) : nullptr;
@@ -271,7 +271,7 @@ Bool RA3PartitionManager::touchesNothing( Object *obj )
 
 /// (7AF1F0, E1) it is another player's: it is taken out and put in anew at once, so it is the first of all, whatever its tree is. The same player's whose
 /// tree is another one (its team has relations of its own now) goes over with an update (994E50) and keeps its place among all.
-/// GGC_RA3_TREE_OWNER_OLD=1: so does another player's
+/// CSE_RA3_TREE_OWNER_OLD=1: so does another player's
 void RA3PartitionManager::onOwnerMayChange( PartitionData *data )
 {
 	Entry *entry = static_cast<Entry *>( data->friend_getIndexEntry() );
@@ -281,7 +281,7 @@ void RA3PartitionManager::onOwnerMayChange( PartitionData *data )
 	const Player *player = obj->getControllingPlayer();
 	const Bool changed = player != entry->player;
 	entry->player = player;
-	if( !changed || !Sage::isRedAlert3Family() || isSet( GGC_LOGIC_ENV("GGC_RA3_TREE_OWNER_OLD") ) )
+	if( !changed || !Sage::isRedAlert3Family() || isSet( CSE_LOGIC_ENV("CSE_RA3_TREE_OWNER_OLD") ) )
 	{
 		if( entry->node->tree != RA3PartitionTree::treeOf( obj ) )
 			m_tree.noteMoved( entry->node );
@@ -588,7 +588,7 @@ Real RA3PartitionManager::getEyeHeight( const Object *obj ) const
 /** 992160 / 992410 with one radius, 9917E0, 98FFD0 (E1): the radius in whole cells, up; each row out to where the circle was when it left
 	* the row; at one cell the middle row is wider, a cross and not Zero Hour's three cells in a column. 9907D0 (E1): a cell the eyes are not
 	* over is left out, by its middle's ground less that of the cell the looker is in (0 off the map). CIRCLE_SIGHT: Zero Hour's circle, a
-	* look of GGC_RA3_PART_SIGHT_OLD or of a game saved before there were eye heights */
+	* look of CSE_RA3_PART_SIGHT_OLD or of a game saved before there were eye heights */
 //-------------------------------------------------------------------------------------------------
 /// (990830, 991C60) the rows of a circle that reaches so many cells out: how far the row goes to each side, and which it is, counted from the middle
 template< class Row >
@@ -699,8 +699,8 @@ void RA3PartitionManager::lookAround( Real centerX, Real centerY, Real radius, P
 	}
 	Int atX, atY;
 	worldToCell( centerX, centerY, &atX, &atY );
-	// (993010, 992960, E1) toward 0: from less than a cell off the map's low edges it looks out of the first cell. GGC_RA3_LOOK_CELL_OLD=1: from the one before
-	if( Sage::isRedAlert3Family() && !isSet( GGC_LOGIC_ENV("GGC_RA3_LOOK_CELL_OLD") ) )
+	// (993010, 992960, E1) toward 0: from less than a cell off the map's low edges it looks out of the first cell. CSE_RA3_LOOK_CELL_OLD=1: from the one before
+	if( Sage::isRedAlert3Family() && !isSet( CSE_LOGIC_ENV("CSE_RA3_LOOK_CELL_OLD") ) )
 	{
 		atX = (Int)((centerX - m_worldExtents.lo.x) * m_cellSizeInv);
 		atY = (Int)((centerY - m_worldExtents.lo.y) * m_cellSizeInv);
@@ -727,7 +727,7 @@ void RA3PartitionManager::lookAround( Real centerX, Real centerY, Real radius, P
 }
 
 //-------------------------------------------------------------------------------------------------
-/// a look without eyes (a script's, a shot's): over everything, or with GGC_RA3_PART_SIGHT_OLD a circle
+/// a look without eyes (a script's, a shot's): over everything, or with CSE_RA3_PART_SIGHT_OLD a circle
 static Real sightOf( Real eyeHeight )
 {
 	return eyeHeight == PartitionManager::UNLIMITED_EYE_HEIGHT && oldSight() ? SightingInfo::CIRCLE_SIGHT : eyeHeight;
@@ -757,7 +757,7 @@ void RA3PartitionManager::undoSight( const SightingInfo &sight )
 //-------------------------------------------------------------------------------------------------
 Bool PartitionFilterRA3AutoAcquire::appliesTo(const Object *shooter)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AUTOACQ_KIND_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AUTOACQ_KIND_OLD");
 	return shooter != nullptr && RA3GameObjectTemplate::of(shooter->getTemplate()).hasKindOf() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -821,15 +821,15 @@ PartitionFilter *RA3PartitionManager::newAutoAcquireFilter( const Object *shoote
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4; IDA round 28 A 6.6, e4_r28): Red Alert 3's contact manager reports the pair from farther off
+/// CustomSageEngine (rules 4; IDA round 28 A 6.6, e4_r28): Red Alert 3's contact manager reports the pair from farther off
 /// (RA3Push::contactBound: the shapes swept along their steps); their shapes apart, only their physics' onCollide
-/// (the push's response, RA3Push::onCollide), each way. GGC_RA3_CONTACT_BOUND_OLD=1: not
+/// (the push's response, RA3Push::onCollide), each way. CSE_RA3_CONTACT_BOUND_OLD=1: not
 Bool RA3PartitionManager::isNearContact( Object *a, Object *b ) const
 {
 	return RA3Push::contactBound( a, b );
 }
 
-/// (GGC_RA3_PART_CONTACT_OLD=1 only: the contacts by cells. RA3ContactManager's are its own)
+/// (CSE_RA3_PART_CONTACT_OLD=1 only: the contacts by cells. RA3ContactManager's are its own)
 void RA3PartitionManager::onNearContact( Object *ra, Object *rb ) const
 {
 	Coord3D loc = *ra->getPosition(), nrm = *rb->getPosition();
@@ -855,7 +855,7 @@ void RA3PartitionManager::onNearContact( Object *ra, Object *rb ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E258 12-14, RAM_COLLIDE_FIRE: R51-68, 7C8940 the MovementSpecialPower's collide interface, E2) a ram's
+/// CustomSageEngine (rules 4, E258 12-14, RAM_COLLIDE_FIRE: R51-68, 7C8940 the MovementSpecialPower's collide interface, E2) a ram's
 /// contact, each way (nothing unless a ram is armed: RA3MovementAbilityUpdate::ra3OnContact)
 void RA3PartitionManager::onContact( Object *a, Object *b ) const
 {
@@ -864,8 +864,8 @@ void RA3PartitionManager::onContact( Object *a, Object *b ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: RAM_CONTACT_PAIR; R52A-7, D0_result 3-B) the armed rams' own pairs the
-/// cells did not bring into the list (nothing while no ram is armed, or with GGC_RA3_RAM_CONTACT_PAIR_OLD=1)
+/// CustomSageEngine (rules 4, E269 12-16, the fifth cycle's no. 5: RAM_CONTACT_PAIR; R52A-7, D0_result 3-B) the armed rams' own pairs the
+/// cells did not bring into the list (nothing while no ram is armed, or with CSE_RA3_RAM_CONTACT_PAIR_OLD=1)
 void RA3PartitionManager::afterContacts() const
 {
 	if( !m_contactsDone )
@@ -873,19 +873,19 @@ void RA3PartitionManager::afterContacts() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E88 11-29, R41C-5; 8642C0's filter (refuses KindOf 105), E2; 72E6C0, E1) findPositionAround's object test does
-/// not see an object of IGNORED_IN_FINDPOSITIONAROUND (105: the Nanoswarm Hive's dome). GGC_RA3_FINDPOS_IGNORE_OLD=1: it does,
+/// CustomSageEngine (rules 4, E88 11-29, R41C-5; 8642C0's filter (refuses KindOf 105), E2; 72E6C0, E1) findPositionAround's object test does
+/// not see an object of IGNORED_IN_FINDPOSITIONAROUND (105: the Nanoswarm Hive's dome). CSE_RA3_FINDPOS_IGNORE_OLD=1: it does,
 /// as before
 Bool RA3PartitionManager::isNoBlocker( const Object *obj )
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_FINDPOS_IGNORE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_FINDPOS_IGNORE_OLD");
 	return !(v != nullptr && v[0] == '1') && RA3Pathfinder::ra3Rules4Game() && RA3GameObjectTemplate::of(obj->getTemplate()).hasKindOfBit( 105 );
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, the dock package) its last rules-4 user, the dock's line, takes its bones now: noted once if a
+/// CustomSageEngine (rules 4, the dock package) its last rules-4 user, the dock's line, takes its bones now: noted once if a
 /// rules-4 game still gets here (a contact weapon's spot, after isPathAvailable; Generals' dozers)
-/// (GZ5 B, rules 4) by 6AF940, as the original asks last (8649FE); GGC_RA3_GZ_QUICK2_OLD=1: Generals' zones' quick path, noted once
+/// (GZ5 B, rules 4) by 6AF940, as the original asks last (8649FE); CSE_RA3_GZ_QUICK2_OLD=1: Generals' zones' quick path, noted once
 Bool RA3PartitionManager::mayReach( const Object *obj, const AIUpdateInterface *ai, const Coord3D &pos ) const
 {
 	if( !RA3Pathfinder::ra3GZQuick2New() )
@@ -942,13 +942,13 @@ Bool RA3PartitionManager::groundWillDo( const Coord3D &pos, Int layer, const Fin
 
 	const Bool clearOnly = BitIsSet( options.flags, FPF_CLEAR_CELLS_ONLY );
 	const RA3Pathfinder *grid = RA3Pathfinder::get();
-	if( grid != nullptr && grid->ra3Spot20Cells() && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_FINDPOS_CELL20_OLD") ) )
+	if( grid != nullptr && grid->ra3Spot20Cells() && RA3Pathfinder::ra3Search23( CSE_LOGIC_ENV("CSE_RA3_FINDPOS_CELL20_OLD") ) )
 	{
 		const Int type = grid->ra3TypeAt( layer, pos );
 		if( type < 0 || type == 5 || ( clearOnly && type != 0 ) )
 			return FALSE;
 	}
-	else	// (GGC_RA3_FINDPOS_CELL20_OLD=1) by our cells of 10, as before
+	else	// (CSE_RA3_FINDPOS_CELL20_OLD=1) by our cells of 10, as before
 	{
 		const PathfindCell *cell = TheAI->pathfinder()->getCell( (PathfindLayerEnum)layer, REAL_TO_INT_FLOOR( pos.x / PATHFIND_CELL_SIZE ),
 			REAL_TO_INT_FLOOR( pos.y / PATHFIND_CELL_SIZE ) );

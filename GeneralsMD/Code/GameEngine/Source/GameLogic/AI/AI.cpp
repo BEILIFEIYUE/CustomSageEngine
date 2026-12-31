@@ -29,7 +29,7 @@
 #include <memory>
 
 #include "Common/CRCDebug.h"
-#include "Common/LogicSwitch.h"	// (AI timing package) GGC_LOGIC_ENV
+#include "Common/LogicSwitch.h"	// (AI timing package) CSE_LOGIC_ENV
 #include "Common/GameState.h"
 #include "Common/PerfStats.h"
 #include "Common/PerfTimer.h"
@@ -366,7 +366,7 @@ void AI::reset()
  */
 void AI::update()
 {
-	const Bool playersFirst = GameLogicExtension::current().updatesPlayersBeforePaths();	// OpenCNC
+	const Bool playersFirst = GameLogicExtension::current().updatesPlayersBeforePaths();	// CustomSageEngine
 	if (playersFirst)
 	{
 		PerfStats::Scope perf(PerfStats::PLAYERS);
@@ -475,9 +475,9 @@ AIGroupPtr AI::createGroup()
 	group.Assign_No_Add_Ref(newInstance(AIGroup));
 #endif
 
-	// OpenCNC: GGC_AIGROUP_TRACE=1 prints every group created, with its callers (offsets in the exe,
+	// CustomSageEngine: CSE_AIGROUP_TRACE=1 prints every group created, with its callers (offsets in the exe,
 	// for llvm-symbolizer), to find a group created in one run of a game and not in another
-	static const Bool s_trace = getenv("GGC_AIGROUP_TRACE") != nullptr;
+	static const Bool s_trace = getenv("CSE_AIGROUP_TRACE") != nullptr;
 	if (s_trace)
 	{
 		void *frames[6] = {};
@@ -656,7 +656,7 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 
 	// never target buildings (unless they can attack)
 	PartitionFilterRejectBuildings filterBldgs(me);
-	const std::unique_ptr<PartitionFilter> filterAcquire(ThePartitionManager->newAutoAcquireFilter(me));	// OpenCNC: a game's own rule for it
+	const std::unique_ptr<PartitionFilter> filterAcquire(ThePartitionManager->newAutoAcquireFilter(me));	// CustomSageEngine: a game's own rule for it
 
 	// and only stuff that isn't stealthed (and not detected)
 	// (note that stealthed allies aren't hidden from us, but we're only looking for enemies here)
@@ -726,7 +726,7 @@ Object *AI::findClosestEnemy( const Object *me, Real range, UnsignedInt qualifie
 	if (info == nullptr || info == TheScriptEngine->getDefaultAttackInfo())
 	{
 		Object *chosen = nullptr;
-		if( GameLogicExtension::current().chooseEnemy( me, range, filters, chosen ) )	// OpenCNC
+		if( GameLogicExtension::current().chooseEnemy( me, range, filters, chosen ) )	// CustomSageEngine
 			return chosen;
 		// No additional attack info, so just return the closest one.
 		Object* o = ThePartitionManager->getClosestObject( me, range, FROM_BOUNDINGSPHERE_2D, filters );
@@ -1052,8 +1052,8 @@ void TAiData::loadPostProcess()
 void AI::crc( Xfer *xfer )
 {
 
-	// OpenCNC: GGC_CRC_SECTIONS=1 prints the CRC after each part (see GameLogic::getCRC)
-	static const Bool s_print = getenv("GGC_CRC_SECTIONS") != nullptr;
+	// CustomSageEngine: CSE_CRC_SECTIONS=1 prints the CRC after each part (see GameLogic::getCRC)
+	static const Bool s_print = getenv("CSE_CRC_SECTIONS") != nullptr;
 	const Bool print = s_print && xfer->getXferMode() == XFER_CRC && TheGameLogic->isInGameLogicUpdate();
 
 	xfer->xferSnapshot( m_pathfinder );

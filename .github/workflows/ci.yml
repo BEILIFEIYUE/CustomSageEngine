@@ -1,6 +1,6 @@
 name: CI
 
-# Builds OpenCNC (Zero Hour x64) with xmake on Windows and checks that every
+# Builds CustomSageEngine (Zero Hour x64) with xmake on Windows and checks that every
 # produced binary is a 64-bit image. The Vulkan smoke test needs a GPU, which
 # hosted runners do not have, so it is not run here.
 #
@@ -62,14 +62,14 @@ jobs:
 
       - name: Memory pool tests
         shell: bash
-        run: ./build/xmake/Core/ggc_memory_test.exe
+        run: ./build/xmake/Core/cse_memory_test.exe
 
       - name: Upload binaries
         if: github.event_name == 'workflow_dispatch' && inputs.upload_binaries
         continue-on-error: true # a full artifact storage quota must not fail a good build
         uses: actions/upload-artifact@v4
         with:
-          name: opencnc-win64
+          name: customsageengine-win64
           path: |
             build/xmake/GeneralsMD/*.exe
             build/xmake/GeneralsMD/*.dll

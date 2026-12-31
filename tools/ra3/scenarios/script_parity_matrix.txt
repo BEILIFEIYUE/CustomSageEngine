@@ -1,9 +1,9 @@
 # script_parity_matrix: positive and negative matrix for Red Alert 3 1.12 map-script parity switches:
-# - GGC_RA3_SCRIPT_COND_PARITY_OLD: SKIRMISH_PLAYER_FACTION strips "PlayerTemplate:" prefix (0x588910).
-# - GGC_RA3_SCRIPT_NAME_REF_OLD: duplicate script names resolve oldest-first (0x5954C0 / 0x595280).
-# - GGC_RA3_SCRIPT_STATUS_MODELCOND_OLD: Indestructible panel flag recurses into passengers (0x5731E0); UNSELECTABLE status bit (0x599220);
+# - CSE_RA3_SCRIPT_COND_PARITY_OLD: SKIRMISH_PLAYER_FACTION strips "PlayerTemplate:" prefix (0x588910).
+# - CSE_RA3_SCRIPT_NAME_REF_OLD: duplicate script names resolve oldest-first (0x5954C0 / 0x595280).
+# - CSE_RA3_SCRIPT_STATUS_MODELCOND_OLD: Indestructible panel flag recurses into passengers (0x5731E0); UNSELECTABLE status bit (0x599220);
 #   TEAM_SET_MODELCONDITION_FOR_DURATION < 1s expires via timed wake instead of becoming permanent (0x57BD80 -> 0x7454D0).
-# - GGC_RA3_SCRIPT_OP_PARITY_OLD: UNIT_GAIN_LEVEL direct rank advance + max rank cap (0x57D6D0 / 0x7437E0);
+# - CSE_RA3_SCRIPT_OP_PARITY_OLD: UNIT_GAIN_LEVEL direct rank advance + max rank cap (0x57D6D0 / 0x7437E0);
 #   REGISTER_OBJECT_VS_OBJECT_KILL_RECORDING records 0-mask rule with count 0 vs -1 for unregistered pairs (0x59AB90 / 0x592830).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -26,8 +26,8 @@ faction: Allies Soviet
 3: campaign5 act UNIT_SET_TEAM Unit_Foe @enemyteam
 
 # 1) SKIRMISH_PLAYER_FACTION with PlayerTemplate: prefix (positive + negative control)
-4: ifr4new GGC_RA3_SCRIPT_COND_PARITY_OLD expect campaign5 cond SKIRMISH_PLAYER_FACTION @me PlayerTemplate:Allies = 1
-4: ifr4old GGC_RA3_SCRIPT_COND_PARITY_OLD expect campaign5 cond SKIRMISH_PLAYER_FACTION @me PlayerTemplate:Allies = 0
+4: ifr4new CSE_RA3_SCRIPT_COND_PARITY_OLD expect campaign5 cond SKIRMISH_PLAYER_FACTION @me PlayerTemplate:Allies = 1
+4: ifr4old CSE_RA3_SCRIPT_COND_PARITY_OLD expect campaign5 cond SKIRMISH_PLAYER_FACTION @me PlayerTemplate:Allies = 0
 4: expect campaign5 cond SKIRMISH_PLAYER_FACTION @me PlayerTemplate:Soviet = 0
 
 # 2) ReplaceSelf (0x7D8FA0) transfers own script name Unit_Egg, but does NOT rebind separate SET_UNIT_REFERENCE Alias_Egg
@@ -35,16 +35,16 @@ faction: Allies Soviet
 5: expect campaign5 cond NAMED_NOT_DESTROYED Alias_Egg = 1
 6: egg ability RA3_SpecialPower_UnpackReplaceSelf at 1460 1860
 45: expect campaign5 cond NAMED_NOT_DESTROYED Unit_Egg = 1
-45: ifr4new GGC_RA3_SCRIPT_NAME_REF_OLD expect campaign5 cond NAMED_NOT_DESTROYED Alias_Egg = 0
-45: ifr4old GGC_RA3_SCRIPT_NAME_REF_OLD expect campaign5 cond NAMED_NOT_DESTROYED Alias_Egg = 1
+45: ifr4new CSE_RA3_SCRIPT_NAME_REF_OLD expect campaign5 cond NAMED_NOT_DESTROYED Alias_Egg = 0
+45: ifr4old CSE_RA3_SCRIPT_NAME_REF_OLD expect campaign5 cond NAMED_NOT_DESTROYED Alias_Egg = 1
 
 # 3) Indestructible panel flag recurses into transport passengers (0x5731E0)
 5: pk enter apc
 30: campaign5 act UNIT_AFFECT_OBJECT_PANEL_FLAGS Unit_Apc Indestructible 1
 31: campaign5 act EXIT_SPECIFIC_BUILDING Unit_Pk
 55: pk damage 50 GUN NORMAL
-56: ifr4new GGC_RA3_SCRIPT_STATUS_MODELCOND_OLD expect pk healthpct = 100
-56: ifr4old GGC_RA3_SCRIPT_STATUS_MODELCOND_OLD expect pk healthpct < 100
+56: ifr4new CSE_RA3_SCRIPT_STATUS_MODELCOND_OLD expect pk healthpct = 100
+56: ifr4old CSE_RA3_SCRIPT_STATUS_MODELCOND_OLD expect pk healthpct < 100
 
 # 4) TEAM_SET_MODELCONDITION_FOR_DURATION < 1s expires instead of sticking permanently + UNIT timed control + UNSELECTABLE bit
 60: campaign5 act UNIT_CHANGE_OBJECT_STATUS Unit_Tank UNSELECTABLE 1
@@ -52,8 +52,8 @@ faction: Allies Soviet
 60: campaign5 act UNIT_SET_MODELCONDITION_FOR_DURATION Unit_Tank USER_2 1.0
 62: expect campaign5 cond UNIT_HAS_OBJECT_STATUS Unit_Tank UNSELECTABLE = 1
 62: expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Tank USER_2 = 1
-63: ifr4new GGC_RA3_SCRIPT_STATUS_MODELCOND_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Foe USER_1 = 0
-63: ifr4old GGC_RA3_SCRIPT_STATUS_MODELCOND_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Foe USER_1 = 1
+63: ifr4new CSE_RA3_SCRIPT_STATUS_MODELCOND_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Foe USER_1 = 0
+63: ifr4old CSE_RA3_SCRIPT_STATUS_MODELCOND_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Foe USER_1 = 1
 80: expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Tank USER_2 = 0
 
 # 5) UNIT_GAIN_LEVEL direct rank advance + max rank cap (0x57D6D0 / 0x7437E0)
@@ -71,8 +71,8 @@ faction: Allies Soviet
 78: campaign5 act SET_COUNTER C_Unreg 9
 79: campaign5 act STORE_OBJECT_KILL_COUNT_TO_COUNTER AlliedAntiVehicleVehicleTech1 NoSuchPlayer_XYZ SovietAntiInfantryInfantry @enemy C_ZeroRule
 79: campaign5 act STORE_OBJECT_KILL_COUNT_TO_COUNTER AlliedAntiVehicleVehicleTech1 @me AlliedAntiVehicleVehicleTech1 @enemy C_Unreg
-80: ifr4new GGC_RA3_SCRIPT_OP_PARITY_OLD expect campaign5 cond COUNTER C_ZeroRule 2 0 = 1
-80: ifr4old GGC_RA3_SCRIPT_OP_PARITY_OLD expect campaign5 cond COUNTER C_ZeroRule 2 -1 = 1
+80: ifr4new CSE_RA3_SCRIPT_OP_PARITY_OLD expect campaign5 cond COUNTER C_ZeroRule 2 0 = 1
+80: ifr4old CSE_RA3_SCRIPT_OP_PARITY_OLD expect campaign5 cond COUNTER C_ZeroRule 2 -1 = 1
 80: expect campaign5 cond COUNTER C_Unreg 2 -1 = 1
 
 85: quit

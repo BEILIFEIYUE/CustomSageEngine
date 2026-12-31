@@ -41,8 +41,8 @@ void parseSphereFilter(INI *ini, void *, void *store, const void *)
 
 Bool rauBeamSphereOn()
 {
-	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-	const char *beamOld = GGC_LOGIC_ENV("GGC_RAU_BEAM_ABILITY_OLD");
+	const char *compatOld = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
+	const char *beamOld = CSE_LOGIC_ENV("CSE_RAU_BEAM_ABILITY_OLD");
 	return !(compatOld && compatOld[0] == '1') && !(beamOld && beamOld[0] == '1');
 }
 }

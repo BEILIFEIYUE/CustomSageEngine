@@ -2,7 +2,7 @@
 # ability goes on and, leaving it for a new command of the player's, cancels the ability (unless MUST_FINISH_ABILITY or
 # a BUSY_DURING_* stage), without packing first. Natasha sent to snipe the pilot of a Guardian tank 700 away (she walks
 # into range first): n1 is given a move 20 frames later (the snipe called off: the tank keeps its pilot, she goes where
-# she was sent); n2 is left alone (the tank unmanned, neutral). GGC_RA3_ABILITY_FSM_OLD=1: the move does not call it
+# she was sent); n2 is left alone (the tank unmanned, neutral). CSE_RA3_ABILITY_FSM_OLD=1: the move does not call it
 # off (she walks off and comes back for it). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 0: anchor at 1520 1980

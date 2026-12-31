@@ -46,7 +46,7 @@ void RA3StancesBehaviorModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 RA3StancesBehavior::RA3StancesBehavior( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData )
 {
-	// OpenCNC (rules 4, E47 11-24, STRUCT_STANCE: ra3PlacedFrame) a structure's first update in the frame it is made (77D260)
+	// CustomSageEngine (rules 4, E47 11-24, STRUCT_STANCE: ra3PlacedFrame) a structure's first update in the frame it is made (77D260)
 	setWakeFrame(getObject(), ra3PlacedFrame(getObject()) ? (UpdateSleepTime)0 : UPDATE_SLEEP_FOREVER);
 	m_stance = initialStance();
 }
@@ -67,7 +67,7 @@ RA3StancesBehavior *RA3StancesBehavior::of(const Object *obj)
 /// (71D3DA, 77D260, 7F23C0; Uprising's 730B6A, 78E560, 7FFA00 are the same, E2)
 Bool RA3StancesBehavior::hasStance(const Object *obj)
 {
-	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STANCE_UNTOLD_OLD")))
+	if (!RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_STANCE_UNTOLD_OLD")))
 		return TRUE;
 	const RA3StancesBehavior *module = of(obj);
 	return module != nullptr && !module->m_waits;
@@ -87,7 +87,7 @@ Bool RA3StancesBehavior::allows(Int stance) const
 Int RA3StancesBehavior::initialStance() const
 {
 	const std::vector<AsciiString> &list = getRA3StancesBehaviorModuleData()->m_stances;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRUCT_STANCE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_STRUCT_STANCE_OLD");
 	if (RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') && !list.empty())
 	{
 		// (77D260 E2) a template of all four stances starts on GUARD, any other on the first it lists
@@ -122,7 +122,7 @@ Int RA3StancesBehavior::currentStance() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E47 11-24, T22A-1; t38t, E3: the multigunner turret 982 and the spectrum tower 990 put down: in that
+/** CustomSageEngine (rules 4, E47 11-24, T22A-1; t38t, E3: the multigunner turret 982 and the spectrum tower 990 put down: in that
 	frame, the place command's, StancesBehavior's first update 77D260 (the module loop 4F87E4) sets HOLD_POSITION, 7640F0(2),
 	and the root goes 0 -> 94 (60168A) at once; ours took it at the AI's first update, a frame later (e47gb3c: a player's
 	placement, [fsm] init f9, 94 f10). 7640F0 sends cmd 5 through 787500 (R35-02 (1), E1; ra3OrderStance's idle): a
@@ -130,11 +130,11 @@ Int RA3StancesBehavior::currentStance() const
 	root its machine has (ra3StanceRootNative: mode 5's 94 / 95; mode 6 none: the airfield, the naval yard stay in 0 as
 	978 / 991), gives it that idle through the filter: 0 entered again, its stance condition (structStanceIs) holds, 94.
 	Units: nothing (their 771F65 / the AI's first update, round 26). The root goes 0 -> none -> 0 -> 94 in the original too (command 5,
-	721AD0: its vt+56, then its vt+32 with 0; E1). GGC_RA3_STRUCT_STANCE_OLD=1 (or not rules 4): never woken, as before */
+	721AD0: its vt+56, then its vt+32 with 0; E1). CSE_RA3_STRUCT_STANCE_OLD=1 (or not rules 4): never woken, as before */
 //-------------------------------------------------------------------------------------------------
 Bool RA3StancesBehavior::ra3PlacedFrame(const Object *obj)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRUCT_STANCE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_STRUCT_STANCE_OLD");
 	return obj != nullptr && obj->isKindOf(KINDOF_STRUCTURE) && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -144,7 +144,7 @@ UpdateSleepTime RA3StancesBehavior::update()
 	RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
 	if (ai != nullptr && ra3PlacedFrame(obj) && !obj->isEffectivelyDead() && ai->getAIStateType() == AI_IDLE && ai->ra3StanceRootNative())
 	{
-		RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_STANCE_OLD" ) );
+		RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "CSE_RA3_DUPCMD_MOD_STANCE_OLD" ) );
 		ai->aiIdle(CMD_FROM_AI);
 	}
 	return UPDATE_SLEEP_FOREVER;

@@ -71,7 +71,7 @@ void EnableAcceptControls(Bool Enabled, GameInfo *myGame, GameWindow *comboPlaye
 	if(slotNum == -1 || slotNum >= MAX_SLOTS )
 		slotNum = myGame->getLocalSlotNum();
 
-	// OpenCNC: getConstSlot() is null for a bad slot number (e.g. no local slot).
+	// CustomSageEngine: getConstSlot() is null for a bad slot number (e.g. no local slot).
 	const GameSlot *controlSlot = myGame->getConstSlot(slotNum);
 	if (controlSlot == nullptr)
 		return;
@@ -169,7 +169,7 @@ void ShowUnderlyingGUIElements( Bool show, const char *layoutFilename, const cha
 	text = perPlayerGadgetsToHide;
 	while (*text)
 	{
-		// OpenCNC: all rows (a layout without the rows of slots 9-16 has no windows for them).  A
+		// CustomSageEngine: all rows (a layout without the rows of slots 9-16 has no windows for them).  A
 		// screen that shows 8 rows at a time hides the other page again (ShowSlotPage).
 		for (player = 0; player < MAX_SLOTS; ++player)
 		{
@@ -190,7 +190,7 @@ void ShowUnderlyingGUIElements( Bool show, const char *layoutFilename, const cha
 
 void PopulateColorComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myGame, Bool isObserver)
 {
-	// OpenCNC: slots without a row in the layout have no combo box (GadgetComboBoxGetLength needs one).
+	// CustomSageEngine: slots without a row in the layout have no combo box (GadgetComboBoxGetLength needs one).
 	if (comboBox < 0 || comboBox >= MAX_SLOTS || comboArray[comboBox] == nullptr)
 		return;
 
@@ -244,7 +244,7 @@ void PopulateColorComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myG
 
 void PopulatePlayerTemplateComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myGame, Bool allowObservers)
 {
-	// OpenCNC: slots without a row in the layout have no combo box.
+	// CustomSageEngine: slots without a row in the layout have no combo box.
 	if (comboBox < 0 || comboBox >= MAX_SLOTS || comboArray[comboBox] == nullptr)
 		return;
 
@@ -308,7 +308,7 @@ void PopulatePlayerTemplateComboBox(Int comboBox, GameWindow *comboArray[], Game
 
 void PopulateTeamComboBox(Int comboBox, GameWindow *comboArray[], GameInfo *myGame, Bool isObserver)
 {
-	// OpenCNC: slots without a row in the layout have no combo box.
+	// CustomSageEngine: slots without a row in the layout have no combo box.
 	if (comboBox < 0 || comboBox >= MAX_SLOTS || comboArray[comboBox] == nullptr)
 		return;
 
@@ -401,7 +401,7 @@ void UpdateSlotList( GameInfo *myGame, GameWindow *comboPlayer[],
 
 	if (myGame)
 	{
-		// OpenCNC: all slots (the local one may lack a row); the windows of slots without a row are
+		// CustomSageEngine: all slots (the local one may lack a row); the windows of slots without a row are
 		// null and skipped.
 		for( int i =0; i < MAX_SLOTS; i++ )
 		{

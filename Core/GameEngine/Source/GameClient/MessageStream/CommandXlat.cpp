@@ -79,8 +79,8 @@
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PartitionManager.h"
-#include "GameLogic/AI.h"			// OpenCNC (P-F PF-10)
-#include "GameLogic/AIPathfind.h"	// OpenCNC (P-F PF-10)
+#include "GameLogic/AI.h"			// CustomSageEngine (P-F PF-10)
+#include "GameLogic/AIPathfind.h"	// CustomSageEngine (P-F PF-10)
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/GhostObject.h"
@@ -1031,7 +1031,7 @@ static Bool ra3HasSelectedTeam( Bool teamExists )
 {
 	if (teamExists)
 		return TRUE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TACTICAL_CMD_MODES_OLD");
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && !(old != nullptr && old[0] == '1')
 		&& TheInGameUI != nullptr && TheInGameUI->getSelectCount() > 0;
 }
@@ -2431,7 +2431,7 @@ GameMessage::Type CommandTranslator::handleInvalidShotCommand( const Coord3D *po
 	return msgType;
 }
 
-// OpenCNC (P-F PF-10, the scenario tool): the default move on the ground for the current selection, the team taken as there
+// CustomSageEngine (P-F PF-10, the scenario tool): the default move on the ground for the current selection, the team taken as there
 GameMessage::Type CommandTranslator::scenarioMoveOrder( const Coord3D *pos, CommandEvaluateType type )
 {
 	const Bool had = m_teamExists;
@@ -2441,7 +2441,7 @@ GameMessage::Type CommandTranslator::scenarioMoveOrder( const Coord3D *pos, Comm
 	return t;
 }
 
-// OpenCNC (E272 12-18, the scenario tool): a right-click context order on draw/pos for the current selection
+// CustomSageEngine (E272 12-18, the scenario tool): a right-click context order on draw/pos for the current selection
 GameMessage::Type CommandTranslator::scenarioContextOrder( Drawable *draw, const Coord3D *pos, CommandEvaluateType type )
 {
 	const Bool had = m_teamExists;
@@ -4211,8 +4211,8 @@ GameMessageDisposition CommandTranslator::translateGameMessage(const GameMessage
 		{
 			if (CommandXlatExtension::get().ignoresWorldClicks())
 				break;
-			// OpenCNC (R10.1): GGC_CLICK_LOG=1: each right click as the orders see it
-			static const Bool s_clickLog = getenv("GGC_CLICK_LOG") != nullptr;
+			// CustomSageEngine (R10.1): CSE_CLICK_LOG=1: each right click as the orders see it
+			static const Bool s_clickLog = getenv("CSE_CLICK_LOG") != nullptr;
 			if (s_clickLog)
 				fprintf(stderr, "[click] right at %d,%d: %ums, moved %d,%d; alternate mouse %d, a click %d; region %dx%d; %d selected\n",
 				        msg->getArgument(0)->pixel.x, msg->getArgument(0)->pixel.y, m_rightMouseUpTimeMs - m_rightMouseDownTimeMs,

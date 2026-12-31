@@ -27,7 +27,7 @@ class RA3ObjectCreationList;
 class ThingTemplate;
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E82 11-29, MT-9 / R41B-16; GGC_RA3_DUMP_ORE_OLD; claude_docs/oredump_1129.md) Red Alert 3's
+/** CustomSageEngine (rules 4, E82 11-29, MT-9 / R41B-16; CSE_RA3_DUMP_ORE_OLD; claude_docs/oredump_1129.md) Red Alert 3's
 	* MonitorConditionUpdate (757220 / 723E30 / 71C8D0, E1: mine39.c; t22d-2 992 f1783 / f1790, E3), what the data uses of it
 	* (the Japanese miners only, JapanMiner.xml 835-841: ModelConditionFlags CARRYING WEAPONSTATE_ONE, ActionsOnTriggered
 	* DUMP_ORE, OCL_DroppedOrePile, PreDelay 0.5 s, PostDelay 5 s). A sleeping update. Not triggered: all of its
@@ -37,7 +37,7 @@ class ThingTemplate;
 	* the logic: a load (71C8D0 puts the original's on by load > 0); the other conditions from its drawable, where this engine keeps an object's
 	* own model conditions (every object has one, without graphics too). Not rules 4: no update (getUpdate
 	* gives nullptr once the object is made, before GameLogic::registerObject: never in the update heap or arrays);
-	* GGC_RA3_DUMP_ORE_OLD=1: not imported at all (as before)
+	* CSE_RA3_DUMP_ORE_OLD=1: not imported at all (as before)
 	*
 	*   Behavior = RA3MonitorConditionUpdate ModuleTag_RA3MonitorCondition1
 	*     ModelConditionFlags = CARRYING WEAPONSTATE_ONE
@@ -79,6 +79,6 @@ public:
 
 private:
 	Bool conditionsOn();
-	Bool m_off;			///< (set as the object is made) not rules 4, or GGC_RA3_DUMP_ORE_OLD=1: no update
+	Bool m_off;			///< (set as the object is made) not rules 4, or CSE_RA3_DUMP_ORE_OLD=1: no update
 	Bool m_triggered;	///< asleep its PreDelay: its actions when it wakes
 };

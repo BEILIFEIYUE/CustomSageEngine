@@ -113,16 +113,16 @@ Bool isNew(const char *oldSwitch)
 
 Bool always() { return TRUE; }
 /// several players for one name in what follows: each of them counts, or has it done to him
-Bool severalOn() { return isNew(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SEVERAL_OLD")); }
+Bool severalOn() { return isNew(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_SEVERAL_OLD")); }
 /// the script events by their numbers, WAYPOINT_MODE_ENTERED from an order and not from the key
-Bool eventsOn() { return isNew(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_EVENT_OLD")); }
-Bool faceOn() { return isNew(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_FACE_OLD")); }
-Bool victoryOn() { return isNew(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_VICTORY_OLD")); }
-Bool beaconOn() { return RA3AI::coopPartnerOn() && isNew(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_BEACON_OLD")); }
+Bool eventsOn() { return isNew(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_EVENT_OLD")); }
+Bool faceOn() { return isNew(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_FACE_OLD")); }
+Bool victoryOn() { return isNew(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_VICTORY_OLD")); }
+Bool beaconOn() { return RA3AI::coopPartnerOn() && isNew(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_BEACON_OLD")); }
 /// what is only seen or heard: behind buildings, the music's volume, the camera's lock and its turn
-Bool looksOn() { return isNew(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_LOOK_OLD")); }
+Bool looksOn() { return isNew(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_LOOK_OLD")); }
 /// LOCK_CAMERA; =1: nothing is done, as before
-Bool lockCameraOn() { return isNew(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_LOCK_CAMERA_OLD")); }
+Bool lockCameraOn() { return isNew(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_LOCK_CAMERA_OLD")); }
 Bool computersOn() { return RA3AI::campaignSkirmishAINew(); }
 
 // ---------------------------------------------------------------------------
@@ -172,13 +172,13 @@ Bool condHasPower(const RA3ScriptCondition *c)
 Bool condParityMoreOn()
 {
 	return TheGlobalData && TheGlobalData->m_ra3Only && (RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumCampaignMissionsOn())
-		&& isNew(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_COND_PARITY_OLD"));
+		&& isNew(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_COND_PARITY_OLD"));
 }
 
 Bool opParityMoreOn()
 {
 	return TheGlobalData && TheGlobalData->m_ra3Only && (RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumCampaignMissionsOn())
-		&& isNew(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_OP_PARITY_OLD"));
+		&& isNew(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_OP_PARITY_OLD"));
 }
 
 /// 0x588910: one of them plays that faction: the template itself is compared (his +36, +40)
@@ -657,7 +657,7 @@ const std::unordered_map<std::string, MoreCondition> &conditions()
 	return s_conditions;
 }
 
-/// these are SAGE 2.0's; GGC_RA3_SCRIPT_OPS_OLD=1, GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD=1: none of them
+/// these are SAGE 2.0's; CSE_RA3_SCRIPT_OPS_OLD=1, CSE_RA3_CAMPAIGN_SCRIPTS_P5_OLD=1: none of them
 Bool moreOn() { return (Sage::isRedAlert3Family() || Sage::tiberiumCampaignMissionsOn()) && Lent::checked() && campaignScriptsP5On(); }
 
 }	// namespace

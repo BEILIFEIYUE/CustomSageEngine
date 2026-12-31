@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3Apt.h -- OpenCNC (Red Alert 3, R7.3, R7.4, R7.6): Red Alert 3's interface movies, played and drawn.
+// RA3Apt.h -- CustomSageEngine (Red Alert 3, R7.3, R7.4, R7.6): Red Alert 3's interface movies, played and drawn.
 //
 // A screen (Common/SageApt.h) shown here is played as Flash plays a movie: each movie clip placed on a timeline gets a
 // timeline of its own (RA3AptClip) that runs at the movie's frame rate; a frame's placements and removals change its
@@ -113,10 +113,10 @@ public:
 	/// (R10.12) the textured triangles drawn from now on in shades of grey (their brightness), on false in their colours
 	/// again: the game's images in a RenderImageDisabled clip (a command button that cannot be used)
 	virtual void grayscale(bool on) {}
-	/// OpenCNC (E182 12-07, the interface package: the tooltip's blocks sized to their text) the size (window pixels) of what the
+	/// CustomSageEngine (E182 12-07, the interface package: the tooltip's blocks sized to their text) the size (window pixels) of what the
 	/// last call of text drew, its lines wrapped; false: not known
 	virtual bool lastTextSize(float &width, float &height) const { return false; }
-	/// OpenCNC (Playtest-6 #6) the space (window pixels) between the lines of the next call of text()'s wrapped text (Flash's
+	/// CustomSageEngine (Playtest-6 #6) the space (window pixels) between the lines of the next call of text()'s wrapped text (Flash's
 	/// EditText leading); 0: none
 	virtual void textLeading(float pixels) {}
 	/// CC3 1.9 W3DAptDisplayString (0x00793586 / 0x007812C8): vertically center the next call of text() inside [y0..y1]
@@ -208,20 +208,20 @@ struct RA3AptObject
 	float fontHeight = 0;						///< (R7.7) ... and its height (0: its own)
 	bool noGutter = false;						///< an edit text drawn without Flash's 2-unit gutter (dynamic unscaled labels)
 	int8_t vcenter = -1;						///< an edit text's vertical centering override (-1: automatic, 0: top, 1: center)
-	/// OpenCNC (E182 12-07, the interface package) an edit text: how tall its text came out when last drawn (its lines wrapped, the
+	/// CustomSageEngine (E182 12-07, the interface package) an edit text: how tall its text came out when last drawn (its lines wrapped, the
 	/// gutter's 2 above and below with it), in its own units; -1: not drawn yet (hud/helpbox.lua sizes its blocks by it)
 	mutable float textHeight = -1;
-	/// OpenCNC (E225 12-11, UI-1) an edit text: how wide its text came out when last drawn, in its own units (no gutter); -1: not
+	/// CustomSageEngine (E225 12-11, UI-1) an edit text: how wide its text came out when last drawn, in its own units (no gutter); -1: not
 	/// drawn yet (hud/helpbox.lua puts a title's hot key after it, as the help box's CommandHelpTitle does)
 	mutable float textWidth = -1;
-	/// OpenCNC (E225 12-11, UI-1: UI6-16, the playtest 12-09 issues 9 / 12) a script's: while disabled it still gets the mouse's
+	/// CustomSageEngine (E225 12-11, UI-1: UI6-16, the playtest 12-09 issues 9 / 12) a script's: while disabled it still gets the mouse's
 	/// enter and leave (not its press, click or right click; its look stays the script's): the original's help box over a grey
-	/// button (Q9, Q12, E3). GGC_RA3_APT_HOVER_DISABLED_OLD=1: not used (a disabled object gets no mouse, as before)
+	/// button (Q9, Q12, E3). CSE_RA3_APT_HOVER_DISABLED_OLD=1: not used (a disabled object gets no mouse, as before)
 	bool hoverDisabled = false;
-	/// OpenCNC (E227 12-11, UI-2: the playtest 12-09 issues 13 / 18) a script's: while disabled it still gets the mouse's press,
+	/// CustomSageEngine (E227 12-11, UI-2: the playtest 12-09 issues 13 / 18) a script's: while disabled it still gets the mouse's press,
 	/// click and right click (and its enter and leave), its look staying the script's: the original's StandardCommandButton and
 	/// UnitSecondaryAbilityCommandButton send OnClicked whether enabled or not (their buttons' code, E2): a building being built
-	/// is grey and still right clicked to hold it (Q13 / Q14). GGC_RA3_APT_CLICK_DISABLED_OLD=1: not used (clickDisabledOn false)
+	/// is grey and still right clicked to hold it (Q13 / Q14). CSE_RA3_APT_CLICK_DISABLED_OLD=1: not used (clickDisabledOn false)
 	bool clickDisabled = false;
 	static bool clickDisabledOn();
 	/// (R7.7) a line a script drew over what an object shows (a graph's: drawLine)
@@ -415,7 +415,7 @@ public:
 
 	const std::string &lastError() const { return m_lastError; }
 
-	/// OpenCNC (E264 12-15: the user's report, the build bar's tabs in the Allies' pictures) the faction ("Allies", "Soviet",
+	/// CustomSageEngine (E264 12-15: the user's report, the build bar's tabs in the Allies' pictures) the faction ("Allies", "Soviet",
 	/// "Japan"; "": none) whose frame a clip with the factions' frames goes to when it is made (RA3AptClip's constructor)
 	void setSkin(const std::string &faction) { m_skin = faction; }
 	const std::string &skin() const { return m_skin; }

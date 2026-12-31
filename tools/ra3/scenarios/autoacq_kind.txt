@@ -13,7 +13,7 @@
 # E a player's Guardian (GUARD) by an enemy bunker with a Conscript in it (HOLD_FIRE): not attacked (before: attacked,
 #   Generals' "a garrisoned building that can attack");
 # F a player's Guardian on AGGRESSIVE by an enemy oil derrick (a tech building: 128, no 230): not attacked (as before).
-# GGC_RA3_AUTOACQ_KIND_OLD=1 (the package's o run): as before (the ifr4old lines; B: the Hammer's 10 shells from 180 leave
+# CSE_RA3_AUTOACQ_KIND_OLD=1 (the package's o run): as before (the ifr4old lines; B: the Hammer's 10 shells from 180 leave
 # the plant whole, HEAD's too, not this package's: its shots only). Logic frames (timebase 15).
 # (E72 cal 3, build/e72/aqc3.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
@@ -49,20 +49,20 @@ timebase: 15
 71: measure te vs be
 150: expect ta shots = 0
 150: expect pa healthpct = 100
-150: ifr4new GGC_RA3_AUTOACQ_KIND_OLD expect tb shots = 0
-150: ifr4new GGC_RA3_AUTOACQ_KIND_OLD expect pb healthpct = 100
-150: ifr4old GGC_RA3_AUTOACQ_KIND_OLD expect tb shots > 0
-150: ifr4new GGC_RA3_AUTOACQ_KIND_OLD expect tc shots > 0
-150: ifr4new GGC_RA3_AUTOACQ_KIND_OLD expect pc healthpct < 100
-150: ifr4old GGC_RA3_AUTOACQ_KIND_OLD expect tc shots = 0
-150: ifr4old GGC_RA3_AUTOACQ_KIND_OLD expect pc healthpct = 100
+150: ifr4new CSE_RA3_AUTOACQ_KIND_OLD expect tb shots = 0
+150: ifr4new CSE_RA3_AUTOACQ_KIND_OLD expect pb healthpct = 100
+150: ifr4old CSE_RA3_AUTOACQ_KIND_OLD expect tb shots > 0
+150: ifr4new CSE_RA3_AUTOACQ_KIND_OLD expect tc shots > 0
+150: ifr4new CSE_RA3_AUTOACQ_KIND_OLD expect pc healthpct < 100
+150: ifr4old CSE_RA3_AUTOACQ_KIND_OLD expect tc shots = 0
+150: ifr4old CSE_RA3_AUTOACQ_KIND_OLD expect pc healthpct = 100
 150: expect tc stance AGGRESSIVE
 150: expect td shots > 0
 150: expect dd healthpct < 100
-150: ifr4new GGC_RA3_AUTOACQ_KIND_OLD expect te shots = 0
-150: ifr4new GGC_RA3_AUTOACQ_KIND_OLD expect be healthpct = 100
-150: ifr4old GGC_RA3_AUTOACQ_KIND_OLD expect te shots > 0
-150: ifr4old GGC_RA3_AUTOACQ_KIND_OLD expect be healthpct < 100
+150: ifr4new CSE_RA3_AUTOACQ_KIND_OLD expect te shots = 0
+150: ifr4new CSE_RA3_AUTOACQ_KIND_OLD expect be healthpct = 100
+150: ifr4old CSE_RA3_AUTOACQ_KIND_OLD expect te shots > 0
+150: ifr4old CSE_RA3_AUTOACQ_KIND_OLD expect be healthpct < 100
 150: expect tf shots = 0
 150: expect of healthpct = 100
 150: expect of owner enemy

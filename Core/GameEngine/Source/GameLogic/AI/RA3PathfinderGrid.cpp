@@ -85,12 +85,12 @@ void RA3Pathfinder::askedCells10( const char *what ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-Bool RA3Pathfinder::ra3IdleClaimOn() { return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_IDLE_CLAIM_OLD") ); }
-Bool RA3Pathfinder::ra3MoveEndClaimOn() { return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_MOVEEND_CLAIM_OLD") ); }
-Bool RA3Pathfinder::ra3WayPathSnapOn() { return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_WAYPATH_SNAP_OLD") ); }
-Bool RA3Pathfinder::ra3AirAttackSpotOn() { return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_AIR_ATTACK_SPOT_OLD") ); }
-Bool RA3Pathfinder::ra3ExitTerrainOn() { return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_EXIT_TERRAIN_OLD") ); }
-Bool RA3Pathfinder::ra3NavBridgeReachOn() { return asRedAlert3( GGC_LOGIC_ENV("GGC_RA3_NAVBRIDGE_REACH_OLD") ); }
+Bool RA3Pathfinder::ra3IdleClaimOn() { return asRedAlert3( CSE_LOGIC_ENV("CSE_RA3_IDLE_CLAIM_OLD") ); }
+Bool RA3Pathfinder::ra3MoveEndClaimOn() { return asRedAlert3( CSE_LOGIC_ENV("CSE_RA3_MOVEEND_CLAIM_OLD") ); }
+Bool RA3Pathfinder::ra3WayPathSnapOn() { return asRedAlert3( CSE_LOGIC_ENV("CSE_RA3_WAYPATH_SNAP_OLD") ); }
+Bool RA3Pathfinder::ra3AirAttackSpotOn() { return asRedAlert3( CSE_LOGIC_ENV("CSE_RA3_AIR_ATTACK_SPOT_OLD") ); }
+Bool RA3Pathfinder::ra3ExitTerrainOn() { return asRedAlert3( CSE_LOGIC_ENV("CSE_RA3_EXIT_TERRAIN_OLD") ); }
+Bool RA3Pathfinder::ra3NavBridgeReachOn() { return asRedAlert3( CSE_LOGIC_ENV("CSE_RA3_NAVBRIDGE_REACH_OLD") ); }
 
 //-------------------------------------------------------------------------------------------------
 /// 6FB400 (E1): 6B1B40 with the unit's own place and layer. Not one still at 0 0 0: it is being made (7F8DC0 asks the same)
@@ -107,10 +107,10 @@ void RA3Pathfinder::ra3ClaimOwnPlace( Object *obj )
 	* on the ground's layer (+1108 is 1). Ours is put there after its AI has begun, so its maker says it here: the map's objects (616390), a factory's
 	* (73E390), those of an object creation list (7C0650: the place it is all about, not where its Offset puts it), of a SpawnBehavior (77CC40) and of
 	* 5978B0. Not a script's of 597690 or 58D8E0: 1.12 gives those none. Mode 0's AIs do it at their first update (7F8DC0). While the map loads its
-	* cells are not there yet: newMap. GGC_RA3_GOAL_CHAIN_OLD=1: not (who stands there counts without it) */
+	* cells are not there yet: newMap. CSE_RA3_GOAL_CHAIN_OLD=1: not (who stands there counts without it) */
 void RA3Pathfinder::ra3ClaimBirthPlace( Object *obj, const Coord3D &at )
 {
-	if (obj == nullptr || !m_isMapReady || !claimsOn() || !ra3Search23( GGC_LOGIC_ENV("GGC_RA3_GOAL_CHAIN_OLD") ))
+	if (obj == nullptr || !m_isMapReady || !claimsOn() || !ra3Search23( CSE_LOGIC_ENV("CSE_RA3_GOAL_CHAIN_OLD") ))
 		return;
 	AIUpdateInterface *ai = obj->getAI();
 	const SageMachine *root = ai != nullptr ? dynamic_cast<const SageMachine *>( ai->getRootStateMachine() ) : nullptr;
@@ -136,7 +136,7 @@ Bool RA3Pathfinder::goalPosition( Object *obj, Coord3D *pos )
 }
 
 /// 6ACF10 (E1): the point's cell, else one of the 3 x 3 round it (x outer, y inner), else for a one-cell unit the first of them that is nobody
-/// else's place to go to, else the first where nobody else stands on his. Whatever unit it is. GGC_RA3_SNAP_ANYUNIT_OLD=1: one the 20-unit search does
+/// else's place to go to, else the first where nobody else stands on his. Whatever unit it is. CSE_RA3_SNAP_ANYUNIT_OLD=1: one the 20-unit search does
 /// not serve on a cell of 10, as before
 void RA3Pathfinder::adjustGoalRA3v23( Object *obj, Coord3D *dest )
 {
@@ -150,7 +150,7 @@ void RA3Pathfinder::snapClosestGoalPosition( Object *obj, Coord3D *pos )
 }
 
 /// 691120 -> 690F20 (E1): the nearest free cell round the point, with no weapon to bring to bear (no group's place in it).
-/// GGC_RA3_ADJUST_SHELL_OLD=1: a projectile is let through as it is, as before
+/// CSE_RA3_ADJUST_SHELL_OLD=1: a projectile is let through as it is, as before
 Bool RA3Pathfinder::adjustDestination( Object *obj, const PathfindLocoProps& locomotorSet, Coord3D *dest, const Coord3D *groupDest )
 {
 	PerfStats::PathScope perfScope( PerfStats::PP_ADJUST );	// (-perfReport: reads only)
@@ -191,7 +191,7 @@ void RA3Pathfinder::removePos( Object *obj )
 
 Bool RA3Pathfinder::isAttackViewBlockedByObstacle(const Object* attacker, const Coord3D& attackerPos, const Object* victim, const Coord3D& victimPos)
 {
-	if (asOriginal( GGC_LOGIC_ENV("GGC_RA3_UNIT_VIEW_OLD") ))
+	if (asOriginal( CSE_LOGIC_ENV("CSE_RA3_UNIT_VIEW_OLD") ))
 		return RA3AI::unitViewBlocked( attacker, attackerPos, victim, victimPos );
 	return oldViewBlocked( attacker, attackerPos, victim, victimPos );
 }
@@ -402,7 +402,7 @@ static const Object *tallBuildingBy( const Coord3D &at, Real range )
 {
 	PartitionFilterAcceptByKindOf goneRound( MAKE_KINDOF_MASK(KINDOF_AIRCRAFT_PATH_AROUND), KINDOFMASK_NONE );
 	PartitionFilter *filters[] = { &goneRound, nullptr };
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TALL_NEAREST_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TALL_NEAREST_OLD");
 	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
 		return ThePartitionManager->getClosestObject( &at, range, FROM_BOUNDINGSPHERE_2D, filters );
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( &at, range, FROM_BOUNDINGSPHERE_2D, filters );
@@ -437,7 +437,7 @@ static void clearOfTallBuildings( const Coord3D &from, const Coord3D &to, Real r
 
 /** 6A56E0 (E1): straight there, round the tall buildings between. One on wings circles where it goes: not where a building is within 100. ahead: a
 	first point that far before its nose. With DO_NOT_AVOID_TALLBUILDING (197): straight. The leg to the first of three points round a building
-	is looked at again, and so on, 21 looks in all. GGC_RA3_AIRPATH_STEPS_OLD=1: the same way in Zero Hour's steps, as before (SageOldCells) */
+	is looked at again, and so on, 21 looks in all. CSE_RA3_AIRPATH_STEPS_OLD=1: the same way in Zero Hour's steps, as before (SageOldCells) */
 Path *RA3Pathfinder::ra3AircraftPath( const Object *obj, const Coord3D *to, Real ahead )
 {
 	const AIUpdateInterface *ai = obj->getAI();

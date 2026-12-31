@@ -82,4 +82,4 @@ __pycache__/
 /vc140.pdb
 
 # Per-machine game location; runtime output remains under build/.
-/OpenCNC.local.json
+/CustomSageEngine.local.json

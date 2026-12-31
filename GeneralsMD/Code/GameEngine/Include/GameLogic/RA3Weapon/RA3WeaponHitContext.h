@@ -57,13 +57,13 @@ struct RA3WeaponHitContext
 	Int warheadDepth = 0;
 };
 
-/** (OpenCNC, Red Alert 3, R11.2 (8); IDA round 6, 6.2: the original's 0x7B0420, 0x75A5D0) a projectile's end, while a
+/** (CustomSageEngine, Red Alert 3, R11.2 (8); IDA round 6, 6.2: the original's 0x7B0420, 0x75A5D0) a projectile's end, while a
 	* projectile (one launched: DumbProjectileBehavior; or its shooter itself: RA3SelfProjectileUpdate) goes off. The
 	* warheads of the weapon it carries (its Warhead effects) land by Red Alert 3's rule: one with HitStoredTarget (when
 	* its HitStoredObjectFilter, if it has one, takes it) on the object the shot was fired at, still there (the dog's
 	* bite, the molotov on a building, the depth charge on a submarine); the others where the projectile is, on no object
 	* (the original keeps the target there when it is a bridge: not yet, there are no bridges). Red Alert 3 and Uprising;
-	* GGC_RA3_HITSTORED_OLD=1: as before (a launched projectile's where it is, its shooter's on its target). */
+	* CSE_RA3_HITSTORED_OLD=1: as before (a launched projectile's where it is, its shooter's on its target). */
 class RA3ProjectileEnd
 {
 public:
@@ -72,12 +72,12 @@ public:
 	~RA3ProjectileEnd() { s_current = m_outer; }
 	/// the one going off (the innermost), or nullptr
 	static const RA3ProjectileEnd *current() { return s_current; }
-	/// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM; R52A-1 / -4: 7192F0 = the template's KindOf one of 23
+	/// CustomSageEngine (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM; R52A-1 / -4: 7192F0 = the template's KindOf one of 23
 	/// BRIDGE, 219 BRIDGE_SEGMENT, 256 BRIDGE_ENDCAP, 257 BRIDGE_GATEHOUSE, E2) victim is a bridge's part and the switch's new way holds
-	/// (a Red Alert 3 game of rules 4, GGC_RA3_BRIDGE_PART_VICTIM_OLD not 1): the projectile's end takes it as its warheads' direct
+	/// (a Red Alert 3 game of rules 4, CSE_RA3_BRIDGE_PART_VICTIM_OLD not 1): the projectile's end takes it as its warheads' direct
 	/// victim (7ABDAD-7ABDB8, 7B0809-7B0814), and a shot fired at it is direct however scattered (75A7B2-75A7D9)
 	static Bool ra3BridgePartDirect( const Object *victim );
-	/// GGC_RA3_EFFECTS=2: each projectile that goes off, why and on what
+	/// CSE_RA3_EFFECTS=2: each projectile that goes off, why and on what
 	static Bool logOn();
 	static void log( const Object *projectile, const char *why, const Object *other );
 	ObjectID m_storedTarget;	///< what the shot was fired at, or INVALID_ID
@@ -88,7 +88,7 @@ public:
 	/// point with no victim (7A0C90), and their warheads' RadiusAffectsBridges is false, so the radius damage spares the
 	/// bridge's parts (483DC0 +151). DamageInfo: +28 DamageType, +32 DamageFXType, +52 DeathType; +12..+24 not named
 	Bool m_direct;
-	/// OpenCNC (rules 4, E178 12-06, R44C-7: 75B330 writes the damage's +12 (the projectile going off) and +132 (it has HIT_SHIELD_SPHERE,
+	/// CustomSageEngine (rules 4, E178 12-06, R44C-7: 75B330 writes the damage's +12 (the projectile going off) and +132 (it has HIT_SHIELD_SPHERE,
 	/// 175: a shield caught it), E1) for 73EAE0 (RA3ShieldSphereUpdate::ra3Protect); set by DumbProjectileBehavior::detonate
 	ObjectID m_ra3Shot = INVALID_ID;
 	Bool m_ra3ShotHitShield = FALSE;
@@ -109,12 +109,12 @@ private:
 	static Bool s_restLost;
 };
 
-/** OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: SHOCK_TARGET_GATE; R52TC-4: 714170 asks each effect whether it takes the
+/** CustomSageEngine (rules 4, E269 12-16, the fifth cycle's no. 5: SHOCK_TARGET_GATE; R52TC-4: 714170 asks each effect whether it takes the
 	* request's direct target first (7141CC) and skips the whole effect when it does not (7141D0), E2; t52d 1330 / 1629 / 1857: the King
 	* Oni's ram at a Hammer, an Apocalypse and another vehicle ran 790D80 and never 7BEEF0, E3) while one lives, a straight shot at an
 	* object runs its effects (RA3Weapon::ra3FireStraight from the ram's first contact: 790F30 -> 790D80): RA3WeaponTemplate::applyEffects
 	* does not run a nugget of that weapon (depth 0) whose sayAbout refuses the target. Only this path: whether 714170 serves every
-	* request with a victim is not read (E269-D7). GGC_RA3_SHOCK_TARGET_GATE_OLD=1, or not rules 4: every effect runs, as before */
+	* request with a victim is not read (E269-D7). CSE_RA3_SHOCK_TARGET_GATE_OLD=1, or not rules 4: every effect runs, as before */
 class RA3StraightShot
 {
 public:
@@ -128,7 +128,7 @@ private:
 };
 /** DRAWN_HITS (742640 on the weapon's +60, E1 + E2): while one lives, that weapon template's shot is of a weapon a black hole armor draws: its effects do not ask
 	* what class of target it is (AntiMask), so the flak guns that fire at a plane beside an Assault Destroyer hit the ship. A warhead is a new
-	* weapon (79F930), which no armor draws: it asks. GGC_RA3_DRAWN_HITS_OLD=1: all ask, so such a shot did nothing */
+	* weapon (79F930), which no armor draws: it asks. CSE_RA3_DRAWN_HITS_OLD=1: all ask, so such a shot did nothing */
 class RA3DrawnShot
 {
 public:
@@ -136,7 +136,7 @@ public:
 	~RA3DrawnShot() { s_weapon = m_outer; }
 	static Bool isOf( const RA3WeaponTemplate *weapon );
 	/// DRAWN_WARHEAD (79C3D0, E1 + E2) while such a weapon asks whom it may fire at, its warhead's AntiMask is not asked either.
-	/// GGC_RA3_DRAWN_WARHEAD_OLD=1: it is, so a missile for planes alone never left for the armor that drew it
+	/// CSE_RA3_DRAWN_WARHEAD_OLD=1: it is, so a missile for planes alone never left for the armor that drew it
 	class Asks
 	{
 	public:
@@ -151,7 +151,7 @@ private:
 	const RA3WeaponTemplate *m_outer;
 	static const RA3WeaponTemplate *s_weapon;
 };
-/// OpenCNC (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, 79ECB0 record +0x10 -> +0x147 ShouldPlayTargetDeadEvaEvent, E2) the weapon
+/// CustomSageEngine (rules 4, E272 12-18, DEATH_EVA: R52-39 = R52B-6, 79ECB0 record +0x10 -> +0x147 ShouldPlayTargetDeadEvaEvent, E2) the weapon
 /// template dealing the current attemptDamage call, so Object::onDie can suppress "Unit lost" for weapons with RA3PlayTargetDeadEva = No
 class RA3DamageWeaponScope
 {

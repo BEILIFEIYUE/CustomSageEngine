@@ -6,7 +6,7 @@
 # AI vt+608, AI+548 = 2; 812C80 / 8009F0 keep it) and 73F160 sends nothing within 20 (XY) of the master.
 # Ours (S-E2): the tank's ObjectCreationUpgrade makes the drone with no take-off of its own (flight on at once), so it is
 # made at its take-off's top and hovers there (JetAIUpdate ra3BornHover; STAND-IN: the climb is not played).
-# GGC_RA3_W_HOVER_OLD=1: it circles at once (the distance and height lines fail; the circle is about 57 from the tank).
+# CSE_RA3_W_HOVER_OLD=1: it circles at once (the distance and height lines fail; the circle is about 57 from the tank).
 # Rules 4 only (the native aircraft on the winged mover, S-E1).
 # Times are the scenario's half frames (30 a second: a line at t runs in frame t / 2): 155 is frame 78, 5 s after the
 # drone is made, well inside the original's 2 minutes of hover.

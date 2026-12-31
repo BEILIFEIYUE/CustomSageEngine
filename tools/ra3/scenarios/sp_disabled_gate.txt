@@ -1,4 +1,4 @@
-# sp_disabled_gate (rules 4, E256 12-14, the fourth cycle's no. 6 SP_DISABLED_GATE; diag/e256/dl/s_e256.py; GGC_RA3_SP_DISABLED_GATE_OLD;
+# sp_disabled_gate (rules 4, E256 12-14, the fourth cycle's no. 6 SP_DISABLED_GATE; diag/e256/dl/s_e256.py; CSE_RA3_SP_DISABLED_GATE_OLD;
 # R51-16 = R51B-52 / -54, r51_result_B-cont 16: 510 -> 81D5E0 -> 7176C0 asks the power interface's vt+0x9C, 70AB10: no disabled bit ->
 # through; else through only when one bit is one the power ignores (DisabledTypesToIgnore +0x54, HELD by default), one bit in common
 # enough (the original's quirk); refused: no 85, nothing kept, E2; the frozen time is the original's TEMPORARILY_BUSY (type 8, ignored by
@@ -12,8 +12,8 @@
 #     switched at the first AI update after the EMP (about 52); =1 (isBlockedByDisabled: EMP) refused, never switched.
 #  h3 EMP 30 from 20, the beam pressed at 25: refused both ways (toggle_keep's h4).
 #  h4 busy 30 from 20 (77) and frozen 30: 81D5E0's 77 first: kept both ways, switched at the busy time's end (toggle_keep's h1).
-# The frames (e256sk2: h1 given at logic 52 in g, so 51; h2 at 60, after the EMP's end at logic 52) are the calibration's (GGC_RA3_STORED_LOG=1: [ra3stored] "dropped (frozen:
-# the gate, 70AB10)" for h1 in d; "toggle ... kept" for h2 in d; GGC_RA3_TOGGLE_LOG=1).
+# The frames (e256sk2: h1 given at logic 52 in g, so 51; h2 at 60, after the EMP's end at logic 52) are the calibration's (CSE_RA3_STORED_LOG=1: [ra3stored] "dropped (frozen:
+# the gate, 70AB10)" for h1 in d; "toggle ... kept" for h2 in d; CSE_RA3_TOGGLE_LOG=1).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 # (12-26, 186) the presses are orders, as in the game: for 77 and 93 the order waits at the head of its unit's own list (81D5E0, E1), the ability itself for
 # nothing (73F6E0, 7EE300, E1). Without "messages" they came past that list.
@@ -45,23 +45,23 @@ every 10: report h1 h2 h3 h4
 25: h3 ability RA3_SpecialPower_ToggleLeechBeam
 25: h4 ability RA3_SpecialPower_ToggleLeechBeam
 # h1: the frozen press dropped (new) / kept and switched at the thaw or at once (=1)
-40: ifr4new GGC_RA3_SP_DISABLED_GATE_OLD expect h1 status GENERIC_TOGGLE_STATE
-80: ifr4new GGC_RA3_SP_DISABLED_GATE_OLD expect h1 status GENERIC_TOGGLE_STATE
-80: ifr4old GGC_RA3_SP_DISABLED_GATE_OLD expect h1 nostatus GENERIC_TOGGLE_STATE
-51: ifr4old GGC_RA3_SP_DISABLED_GATE_OLD ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h1 nostatus GENERIC_TOGGLE_STATE
+40: ifr4new CSE_RA3_SP_DISABLED_GATE_OLD expect h1 status GENERIC_TOGGLE_STATE
+80: ifr4new CSE_RA3_SP_DISABLED_GATE_OLD expect h1 status GENERIC_TOGGLE_STATE
+80: ifr4old CSE_RA3_SP_DISABLED_GATE_OLD expect h1 nostatus GENERIC_TOGGLE_STATE
+51: ifr4old CSE_RA3_SP_DISABLED_GATE_OLD ifr4new CSE_RA3_DISABLED_TOGGLE_KEEP_OLD expect h1 nostatus GENERIC_TOGGLE_STATE
 # h2: HELD with EMP through the gate (new, the quirk) / refused (=1)
 # (through the gate it begins at once: only the 85 to its unit is kept, 787500, and its states ask nothing of that: 7EE300, 7EE2A0, E1)
-40: ifr4new GGC_RA3_ABILITY_HELD_OLD ifr4new GGC_RA3_SP_DISABLED_GATE_OLD expect h2 nostatus GENERIC_TOGGLE_STATE
-40: ifr4old GGC_RA3_ABILITY_HELD_OLD expect h2 status GENERIC_TOGGLE_STATE
-80: ifr4new GGC_RA3_SP_DISABLED_GATE_OLD ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h2 nostatus GENERIC_TOGGLE_STATE
-# (174) its =1, refused, wants GGC_RA3_SP_FIRE_OLD=1 too: since that one a power is fired as 1.12 has it, and asks the original's gate (70AB10) whatever this switch is
-80: ifr4old GGC_RA3_SP_DISABLED_GATE_OLD ifr4old GGC_RA3_SP_FIRE_OLD expect h2 status GENERIC_TOGGLE_STATE
-80: ifr4old GGC_RA3_SP_DISABLED_GATE_OLD ifr4new GGC_RA3_SP_FIRE_OLD ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h2 nostatus GENERIC_TOGGLE_STATE
-60: ifr4new GGC_RA3_SP_DISABLED_GATE_OLD ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h2 nostatus GENERIC_TOGGLE_STATE
+40: ifr4new CSE_RA3_ABILITY_HELD_OLD ifr4new CSE_RA3_SP_DISABLED_GATE_OLD expect h2 nostatus GENERIC_TOGGLE_STATE
+40: ifr4old CSE_RA3_ABILITY_HELD_OLD expect h2 status GENERIC_TOGGLE_STATE
+80: ifr4new CSE_RA3_SP_DISABLED_GATE_OLD ifr4new CSE_RA3_DISABLED_TOGGLE_KEEP_OLD expect h2 nostatus GENERIC_TOGGLE_STATE
+# (174) its =1, refused, wants CSE_RA3_SP_FIRE_OLD=1 too: since that one a power is fired as 1.12 has it, and asks the original's gate (70AB10) whatever this switch is
+80: ifr4old CSE_RA3_SP_DISABLED_GATE_OLD ifr4old CSE_RA3_SP_FIRE_OLD expect h2 status GENERIC_TOGGLE_STATE
+80: ifr4old CSE_RA3_SP_DISABLED_GATE_OLD ifr4new CSE_RA3_SP_FIRE_OLD ifr4new CSE_RA3_DISABLED_TOGGLE_KEEP_OLD expect h2 nostatus GENERIC_TOGGLE_STATE
+60: ifr4new CSE_RA3_SP_DISABLED_GATE_OLD ifr4new CSE_RA3_DISABLED_TOGGLE_KEEP_OLD expect h2 nostatus GENERIC_TOGGLE_STATE
 # h3: EMP alone, refused both ways
 80: expect h3 enabled
 80: expect h3 status GENERIC_TOGGLE_STATE
 # h4: 77 first, kept both ways (DISABLED_TOGGLE_KEEP's)
-40: ifr4new GGC_RA3_DISABLED_TOGGLE_KEEP_OLD expect h4 status GENERIC_TOGGLE_STATE
+40: ifr4new CSE_RA3_DISABLED_TOGGLE_KEEP_OLD expect h4 status GENERIC_TOGGLE_STATE
 80: expect h4 nostatus GENERIC_TOGGLE_STATE
 100: quit

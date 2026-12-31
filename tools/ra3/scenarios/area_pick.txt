@@ -4,8 +4,8 @@
 #    both are within the second 80: low, 180 off, on the near side of 2125; high, 150 off, beyond it.
 #    Without priorities: the nearer.
 # 2. 746E80: a computer's unit takes any building there, NOT_AUTOACQUIRABLE or not. 3. A man's takes no unarmed one.
-# 4. 7F75B0: one only its team is an enemy of, not his player, is not found (GGC_RA3_PICK_PLAYER_OLD=1: it is).
-# GGC_RA3_AREA_PICK_OLD=1: the nearer of two alike; the computer's unit leaves the power plant alone.
+# 4. 7F75B0: one only its team is an enemy of, not his player, is not found (CSE_RA3_PICK_PLAYER_OLD=1: it is).
+# CSE_RA3_AREA_PICK_OLD=1: the nearer of two alike; the computer's unit leaves the power plant alone.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -33,12 +33,12 @@ faction: Allies Soviet
 4: campaign5 act TEAM_SET_OVERRIDE_RELATION_TO_PLAYER Player_1/teamPlayer_1 PlyrCivilian Enemy
 4: campaign5 act SET_DEFAULT_ATTACK_PRIORITY Alike 10
 # (asked as state 31 would: no armed object of the game's data has a root for that state)
-10: ifr4new GGC_RA3_AREA_PICK_OLD expect t takesin Two low Alike
-10: ifr4old GGC_RA3_AREA_PICK_OLD expect t takesin Two high Alike
+10: ifr4new CSE_RA3_AREA_PICK_OLD expect t takesin Two low Alike
+10: ifr4old CSE_RA3_AREA_PICK_OLD expect t takesin Two high Alike
 10: expect t takesin Two high
-10: ifr4new GGC_RA3_AREA_PICK_OLD expect c takesin Plant plant
-10: ifr4old GGC_RA3_AREA_PICK_OLD expect c takesin Plant none
+10: ifr4new CSE_RA3_AREA_PICK_OLD expect c takesin Plant plant
+10: ifr4old CSE_RA3_AREA_PICK_OLD expect c takesin Plant none
 10: expect m takesin Theirs none
-10: ifr4new GGC_RA3_AREA_PICK_OLD ifr4new GGC_RA3_PICK_PLAYER_OLD expect t takesin Civil none
-10: ifr4new GGC_RA3_AREA_PICK_OLD ifr4old GGC_RA3_PICK_PLAYER_OLD expect t takesin Civil civ
+10: ifr4new CSE_RA3_AREA_PICK_OLD ifr4new CSE_RA3_PICK_PLAYER_OLD expect t takesin Civil none
+10: ifr4new CSE_RA3_AREA_PICK_OLD ifr4old CSE_RA3_PICK_PLAYER_OLD expect t takesin Civil civ
 11: quit

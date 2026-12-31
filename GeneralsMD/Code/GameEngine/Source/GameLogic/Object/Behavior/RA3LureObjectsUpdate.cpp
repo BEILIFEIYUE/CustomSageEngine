@@ -116,10 +116,10 @@ Coord3D RA3LureObjectsUpdate::guardOffset(size_t slot) const
 	return none;
 }
 
-/// GGC_RAU_LURE_HOME_OLD=1: an ability goes on, and those in him stay
+/// CSE_RAU_LURE_HOME_OLD=1: an ability goes on, and those in him stay
 static Bool lureHomeOld()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RAU_LURE_HOME_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RAU_LURE_HOME_OLD");
 	return old != nullptr && old[0] == '1';
 }
 
@@ -179,7 +179,7 @@ void RA3LureObjectsUpdate::releaseEntry(size_t index)
 
 Bool RA3LureObjectsUpdate::isLured(const Object *unit)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DEFECTOR_HOME_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_DEFECTOR_HOME_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && RA3WeaponStatuses::isOn(unit, "TEMPORARILY_DEFECTED");
 }
 

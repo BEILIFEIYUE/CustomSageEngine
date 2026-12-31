@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// SageXmlView.cpp -- OpenCNC (R8.1): Red Alert 3's "Xml"-group assets by field name. See SageXmlView.h.
+// SageXmlView.cpp -- CustomSageEngine (R8.1): Red Alert 3's "Xml"-group assets by field name. See SageXmlView.h.
 
 #include "Common/SageXmlView.h"
 

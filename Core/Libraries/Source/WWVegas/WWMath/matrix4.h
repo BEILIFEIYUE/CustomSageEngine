@@ -62,7 +62,7 @@
 #include "vector4.h"
 #include "matrix3d.h"
 #include "matrix3.h"
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
 
 class Matrix4x4

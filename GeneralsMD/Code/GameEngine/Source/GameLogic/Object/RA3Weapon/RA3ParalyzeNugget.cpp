@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3ParalyzeNugget.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 
@@ -93,7 +93,7 @@ UnsignedInt RA3ParalyzeNugget::duration() const
 }
 
 /** 79C380 (E1): EMP not on what has KindOf RESIST_EMP (walls, bridges, beacons), UNMANNED not on what is it already.
-	* GGC_RA3_NUGGET_LAND_OLD=1: any */
+	* CSE_RA3_NUGGET_LAND_OLD=1: any */
 Bool RA3ParalyzeNugget::legalAgainst(const Object *, const Object *victim, Int, Bool) const
 {
 	if (!landsOwn())
@@ -107,11 +107,11 @@ Bool RA3ParalyzeNugget::legalAgainst(const Object *, const Object *victim, Int, 
 }
 
 /** 716E90 (E1): those inside are told to get out, its toggle is back in its first state, its speed is gone; and it is nobody's (7AE230). It gets no
-	* order: what it was told stays, its AI does not run any more. GGC_RA3_UNMANNED_STOP_OLD=1: it is told to stop, and nothing else */
+	* order: what it was told stays, its AI does not run any more. CSE_RA3_UNMANNED_STOP_OLD=1: it is told to stop, and nothing else */
 static void leaveUnmanned(Object *victim)
 {
 	AIUpdateInterface *ai = victim->getAI();
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNMANNED_STOP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UNMANNED_STOP_OLD");
 	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
 	{
 		if (ai != nullptr)
@@ -225,8 +225,8 @@ void RA3ParalyzeNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 			victim->clearDisabled((DisabledType)m_remove);
 		if (m_type == kTypeTemporarilyBusy)
 		{
-			const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-			const char *busyOld = GGC_LOGIC_ENV("GGC_RAU_PARALYZE_BUSY_OLD");
+			const char *compatOld = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
+			const char *busyOld = CSE_LOGIC_ENV("CSE_RAU_PARALYZE_BUSY_OLD");
 			if (!(compatOld && compatOld[0] == '1') && !(busyOld && busyOld[0] == '1') && duration() > 0)
 			{
 				const UnsignedInt until = TheGameLogic->getFrame() + duration();
@@ -255,8 +255,8 @@ void RA3ParalyzeNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 		}
 		if (m_type < 0 || m_duration == 0)
 			return;
-		// OpenCNC (rules 4, E92 11-30, AM-12; R42B-22: 7CFA60, E1) an EMP does nothing (no disable, no FX) to one whose
-		// RESIST_EMP fold is over 0 (the Nanoswarm Hive's 100 %). GGC_RA3_ATTRMOD_RESIST_EMP_OLD=1: disabled, as before
+		// CustomSageEngine (rules 4, E92 11-30, AM-12; R42B-22: 7CFA60, E1) an EMP does nothing (no disable, no FX) to one whose
+		// RESIST_EMP fold is over 0 (the Nanoswarm Hive's 100 %). CSE_RA3_ATTRMOD_RESIST_EMP_OLD=1: disabled, as before
 		if (m_type == DISABLED_EMP && SageAttributeModifierPool::resistEmpOn())
 			if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(victim))
 			{
@@ -264,7 +264,7 @@ void RA3ParalyzeNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 				if (pool->fold(SageAttributeModifierPool::RESIST_EMP, fold) && fold > 0.0f)
 					return;
 			}
-		// OpenCNC (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; NUG-2, 7CFA60 E1) trunc(15 x DurationSeconds) frames (ra3Duration)
+		// CustomSageEngine (rules 4, E204 12-08, 8f-1: NUGGET_FRAMES; NUG-2, 7CFA60 E1) trunc(15 x DurationSeconds) frames (ra3Duration)
 		const UnsignedInt until = TheGameLogic->getFrame() + duration();
 		if (nuggetLog())
 			fprintf(stderr, "[nugget] frame %u paralyse %s %u for %u frames\n", TheGameLogic->getFrame(), victim->getTemplate()->getName().str(),
@@ -276,8 +276,8 @@ void RA3ParalyzeNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 	};
 	if (m_onlyAffectOwner)
 	{
-		const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-		const char *grinderOld = GGC_LOGIC_ENV("GGC_RAU_GRINDER_COLLIDE_OLD");
+		const char *compatOld = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
+		const char *grinderOld = CSE_LOGIC_ENV("CSE_RAU_GRINDER_COLLIDE_OLD");
 		if (!(compatOld && compatOld[0] == '1') && !(grinderOld && grinderOld[0] == '1'))
 		{
 			Bool triggered = FALSE;

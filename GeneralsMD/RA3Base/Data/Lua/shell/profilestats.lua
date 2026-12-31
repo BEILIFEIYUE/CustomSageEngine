@@ -1,4 +1,4 @@
--- shell/profilestats.lua -- OpenCNC: Profile Statistics (feg_m_profileStats + careerStatsComponent), controller of
+-- shell/profilestats.lua -- CustomSageEngine: Profile Statistics (feg_m_profileStats + careerStatsComponent), controller of
 -- "feg_m_profilestats".
 --
 -- Screen structure & behaviour (matching feg_m_profileStats + careerStatsComponent):

@@ -1,4 +1,4 @@
--- tests/game/fogghost.lua -- OpenCNC (R11.4): what the player last saw in the fog, as the scenario
+-- tests/game/fogghost.lua -- CustomSageEngine (R11.4): what the player last saw in the fog, as the scenario
 -- tools/ra3/scenarios/fogghost.txt sets it up (windowed): the map's observation post, in the fog and never seen, taken by
 -- an enemy engineer at frame 10 or so; the map revealed at frame 700.
 --   1. from the start the post is in the fog with a picture of it (game.object(id).ghost), neutral;

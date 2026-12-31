@@ -1,7 +1,7 @@
 # stacks.py <pid> [samples] [gap seconds]: every thread's stack of a running x64 process (dbghelp, the PDBs next to
 # the modules), a few times, with each thread's CPU time: where a hung process is. Windows, Python 3 (ctypes), the
 # Windows SDK's x64 dbghelp.dll. Functions with no public symbol (static, in an anonymous namespace) are named by the
-# public one before them. (OpenCNC, multi-game 1.3.4)
+# public one before them. (CustomSageEngine, multi-game 1.3.4)
 import ctypes, sys, time, os
 from ctypes import wintypes as W
 

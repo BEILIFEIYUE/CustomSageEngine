@@ -71,7 +71,7 @@ VkBlendFactor BlendFactor(unsigned b)
         case 9:  return VK_BLEND_FACTOR_DST_COLOR;
         case 10: return VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR;
         case 11: return VK_BLEND_FACTOR_SRC_ALPHA_SATURATE;
-        // (OpenCNC, R7.8) D3D9's BLENDFACTOR / INVBLENDFACTOR, the factor being textureFactor's alpha: a model drawn
+        // (CustomSageEngine, R7.8) D3D9's BLENDFACTOR / INVBLENDFACTOR, the factor being textureFactor's alpha: a model drawn
         // see-through whatever its shader writes as alpha (RA3Render: a building being placed)
         case 14: return VK_BLEND_FACTOR_CONSTANT_ALPHA;
         case 15: return VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA;

@@ -47,7 +47,7 @@ public:
 	UnsignedInt m_shockStunnedTimeHigh;     ///< ShockStunnedTimeHigh
 	UnsignedInt m_shockStandingTime;        ///< ShockStandingTime
 
-	RA3PhysicsOldStepsData m_old;           ///< the old update's (GGC_RA3_PHYS_UPDATE_OLD=1); not Red Alert 3's
+	RA3PhysicsOldStepsData m_old;           ///< the old update's (CSE_RA3_PHYS_UPDATE_OLD=1); not Red Alert 3's
 
 	RA3PhysicsBehaviorModuleData();
 	static void buildFieldParse(MultiIniFieldParse &p);
@@ -69,7 +69,7 @@ public:
 	static RA3PhysicsBehavior *of(Object *obj);
 	static const RA3PhysicsBehavior *of(const Object *obj);
 
-	/// (7D64E0) the flight's points and the stun's frames, nothing else. GGC_RA3_PHYS_UPDATE_OLD=1: forces, velocity and frictions, as before
+	/// (7D64E0) the flight's points and the stun's frames, nothing else. CSE_RA3_PHYS_UPDATE_OLD=1: forces, velocity and frictions, as before
 	static Bool ra3NewUpdate();
 
 	// PhysicsBehavior / UpdateModule / CollideModuleInterface overrides
@@ -82,7 +82,7 @@ public:
 	static Bool ra3KeepsForces();
 	/// one of 1.12's ways its switch leaves on: not Command & Conquer 3's games
 	static Bool ra3Own(const char *old);
-	/// (757950, 778D00, E1) stunned again, one that lies or gets up goes on counting from where it was, and looks so. GGC_RA3_STUN_KEEPS_FRAMES_OLD=1:
+	/// (757950, 778D00, E1) stunned again, one that lies or gets up goes on counting from where it was, and looks so. CSE_RA3_STUN_KEEPS_FRAMES_OLD=1:
 	/// it begins anew
 	static Bool ra3StunKeepsFrames();
 	virtual void applyForce( const Coord3D *force ) override { if (ra3KeepsForces()) RA3PhysicsOldSteps::applyForce( force ); }
@@ -159,7 +159,7 @@ public:
 	void ra3WakeForMoverPose() { if (!ra3NewUpdate()) setWakeFrame(getObject(), (UpdateSleepTime)0); }
 	/// a dead one its locomotor no longer holds up (ra3FallsAsBefore)
 	void ra3WakeToFall();
-	/// (C33E58: 6D8CF0, empty) a contact is the other modules' (GGC_RA3_COLLIDE_OLD=1, and Command & Conquer 3's games: not)
+	/// (C33E58: 6D8CF0, empty) a contact is the other modules' (CSE_RA3_COLLIDE_OLD=1, and Command & Conquer 3's games: not)
 	static Bool ra3AsksModules();
 	/// (7A34E0) that one's SquishCollide told of this one
 	void ra3CrushOver(Object *victim);

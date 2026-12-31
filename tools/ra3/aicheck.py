@@ -9,7 +9,7 @@ ref:   decodes every AI asset of the game's "global" stream with tools/sage (xml
        version of each asset (one a patch lists without data comes from the newest older version with the same
        contents, as SageAssetDatabase does). With --sdk, also compares them with the SDK's source XML
        (tools/sage/compare.py: the fields the source sets).
-check: compares the engine's dump (generalszh.exe ... -ra3aidump dump.xml) with ref.xml: the same assets, and in
+check: compares the engine's dump (customsageengine.exe ... -ra3aidump dump.xml) with ref.xml: the same assets, and in
        each the same elements, attributes and values (numbers within 1e-3, names and their hashes alike).
 """
 import argparse

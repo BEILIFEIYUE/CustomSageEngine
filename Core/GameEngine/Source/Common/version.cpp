@@ -320,8 +320,7 @@ UnicodeString Version::getUnicodeBuildUserOrGitCommitAuthorName() const
 
 UnicodeString Version::getUnicodeProductTitle() const
 {
-	// @todo Make configurable
-	return L"Community Patch";
+	return L"CustomSageEngine";
 }
 
 UnicodeString Version::getUnicodeProductVersion() const

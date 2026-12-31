@@ -1,4 +1,4 @@
--- tests/game/protocol_store.lua -- OpenCNC (12-27): secret protocols bought as the player buys them, for whichever side he is (tools/ra3/scenarios/
+-- tests/game/protocol_store.lua -- CustomSageEngine (12-27): secret protocols bought as the player buys them, for whichever side he is (tools/ra3/scenarios/
 -- store_allies, store_soviet, store_japan, rau_store_soviet, windowed; the scenario gives him the points). With the interface's mouse: the
 -- experience panel's button opens the store; one of its first row is clicked and is marked; one of the second that needs it can then be
 -- clicked too; the confirm button closes the store and both are his, their cost taken from his points.

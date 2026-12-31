@@ -1,4 +1,4 @@
-# aura_cond (rules 4, the garrison aura package, E101 11-30; GGC_RA3_AURA_COND_OLD; claude_docs/aurapkg_1130.md): AM-8. As the
+# aura_cond (rules 4, the garrison aura package, E101 11-30; CSE_RA3_AURA_COND_OLD; claude_docs/aurapkg_1130.md): AM-8. As the
 # original (756520, E1): an aura with RequiredObjectStatusFlags puts its modifier on only while one of those statuses is on its
 # emitter, else it sleeps till the next refresh (the Tesla trooper's AttributeMod_SovietShortCircuitRangeBoost: Range 50, 0.2 s,
 # GENERIC_TOGGLE_STATE, the allies' Tesla troopers).
@@ -16,13 +16,13 @@ timebase: 15
 3: all stop
 5: expect a id = 979
 every 15: report a b
-10: ifr4new GGC_RA3_AURA_COND_OLD expect b unmodified AttributeMod_SovietShortCircuitRangeBoost
-10: ifr4old GGC_RA3_AURA_COND_OLD expect b modified AttributeMod_SovietShortCircuitRangeBoost
-20: ifr4new GGC_RA3_AURA_COND_OLD expect b unmodified AttributeMod_SovietShortCircuitRangeBoost
-20: ifr4old GGC_RA3_AURA_COND_OLD expect b modified AttributeMod_SovietShortCircuitRangeBoost
-28: ifr4new GGC_RA3_AURA_COND_OLD expect b unmodified AttributeMod_SovietShortCircuitRangeBoost
-28: ifr4old GGC_RA3_AURA_COND_OLD expect b modified AttributeMod_SovietShortCircuitRangeBoost
-28: ifr4old GGC_RA3_AURA_COND_OLD expect a modified AttributeMod_SovietShortCircuitRangeBoost
+10: ifr4new CSE_RA3_AURA_COND_OLD expect b unmodified AttributeMod_SovietShortCircuitRangeBoost
+10: ifr4old CSE_RA3_AURA_COND_OLD expect b modified AttributeMod_SovietShortCircuitRangeBoost
+20: ifr4new CSE_RA3_AURA_COND_OLD expect b unmodified AttributeMod_SovietShortCircuitRangeBoost
+20: ifr4old CSE_RA3_AURA_COND_OLD expect b modified AttributeMod_SovietShortCircuitRangeBoost
+28: ifr4new CSE_RA3_AURA_COND_OLD expect b unmodified AttributeMod_SovietShortCircuitRangeBoost
+28: ifr4old CSE_RA3_AURA_COND_OLD expect b modified AttributeMod_SovietShortCircuitRangeBoost
+28: ifr4old CSE_RA3_AURA_COND_OLD expect a modified AttributeMod_SovietShortCircuitRangeBoost
 30: a ability RA3_SpecialPower_ToggleShortCircuit
 32: expect a status GENERIC_TOGGLE_STATE
 32: expect a disabled HELD

@@ -7,9 +7,9 @@
 # against the original. Takes: T17_TAKE=1 (unset: 1) all five; 2: c4 parked 300 away first; 3: only c2 (c1 / c3 / c4 / c5
 # parked). Directions as the guide's: the plant line south-west <-> north-east, front = south-east (where the Hammer
 # comes from), side + = north-east; positions = G + ((front + side) / sqrt 2, (side - front) / sqrt 2).
-# LOG LINES ONLY (no expectations yet): every frame's report of h c1-c5 and the push / yield log (GGC_RA3_PUSH_LOG=1);
+# LOG LINES ONLY (no expectations yet): every frame's report of h c1-c5 and the push / yield log (CSE_RA3_PUSH_LOG=1);
 # the guide's section 5 table is made from them by diag/t17_prep/t17sum.py.
-# Map: -ra3skirmish map_mp_2_feasel1; GGC_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
+# Map: -ra3skirmish map_mp_2_feasel1; CSE_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
 # ===== REAL places from the test17 decode (claude_docs/test17_decode.md section 7; G = (5406.460, 2103.015)): the replay's plant placements, the men / h as the object watch read them, the click of f59105 = t15 =====

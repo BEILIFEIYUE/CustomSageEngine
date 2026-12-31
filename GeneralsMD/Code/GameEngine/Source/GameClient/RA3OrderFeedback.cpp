@@ -124,7 +124,7 @@ namespace RA3OrderFeedback
 
 Bool orderFeedbackOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_FEEDBACK_RENDER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ORDER_FEEDBACK_RENDER_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only &&
 	       RA3Pathfinder::ra3Rules4Game() && Sage::isRedAlert3Family() &&
 	       !(old != nullptr && old[0] == '1');
@@ -132,7 +132,7 @@ Bool orderFeedbackOn()
 
 Bool orderLineFadeOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_LINE_FADE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ORDER_LINE_FADE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 

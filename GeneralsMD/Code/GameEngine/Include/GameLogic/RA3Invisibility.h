@@ -19,7 +19,7 @@
 // RA3Invisibility.h -- Red Alert 3's InvisibilityManager (GameLogic +0x18C; 4EEC90): the objects that have a reason to be
 // invisible (a Mirage tank's field; a building's InvisibilityBehavior), looked at once a frame before every module. A reason
 // is an InvisibilityTemplate and how long it lasts. Also where a detector's look at an object is kept (4F9A00).
-// Red Alert 3 and Uprising. GGC_RA3_INVIS_MANAGER_OLD=1: RA3WeaponStatuses' field state, as before.
+// Red Alert 3 and Uprising. CSE_RA3_INVIS_MANAGER_OLD=1: RA3WeaponStatuses' field state, as before.
 // ---------------------------------------------------------------------------
 
 #pragma once

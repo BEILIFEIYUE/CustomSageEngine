@@ -35,10 +35,10 @@ every 60: report m t s e p1 p2
 30: m ability CC3_SpecialPowerMastermindTeleportObjectSelect at 1220 1010
 31: expect m notready CC3_SpecialPowerMastermindTeleportObjectSelect
 40: m ability CC3_SpecialPowerMastermindTeleportObject at 1620 1010
-60: ifr4new GGC_CC3_TELEPORT_OLD expect t distance at 1620 1010 < 55
-60: ifr4new GGC_CC3_TELEPORT_OLD expect s distance at 1620 1010 < 55
-60: ifr4new GGC_CC3_TELEPORT_OLD expect s1 distance s < 60
-60: ifr4new GGC_CC3_TELEPORT_OLD expect t distance s > 5
+60: ifr4new CSE_CC3_TELEPORT_OLD expect t distance at 1620 1010 < 55
+60: ifr4new CSE_CC3_TELEPORT_OLD expect s distance at 1620 1010 < 55
+60: ifr4new CSE_CC3_TELEPORT_OLD expect s1 distance s < 60
+60: ifr4new CSE_CC3_TELEPORT_OLD expect t distance s > 5
 60: expect s formed 20
 60: expect s members = 3
 60: expect e distance at 1245 990 < 10
@@ -48,8 +48,8 @@ every 60: report m t s e p1 p2
 101: expect m ready CC3_SpecialPower_ManipulateObject
 101: expect m linked none
 110: m attack p1
-150: ifr4new GGC_CC3_TELEPORT_OLD expect t distance at 1620 1010 < 60
-150: ifr4new GGC_CC3_TELEPORT_OLD expect s distance at 1620 1010 < 60
+150: ifr4new CSE_CC3_TELEPORT_OLD expect t distance at 1620 1010 < 60
+150: ifr4new CSE_CC3_TELEPORT_OLD expect s distance at 1620 1010 < 60
 150: expect s formed 20
 400: expect p1 owner me
 400: expect m linked p1

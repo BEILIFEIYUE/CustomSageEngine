@@ -43,14 +43,14 @@ namespace
 {
 Bool ra3AutoHealTruncOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AUTOHEAL_TRUNC_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AUTOHEAL_TRUNC_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
-/// (760850 -> 6FC780, E1) in combat: it has somebody to shoot at, a target of its AI's or of one of its weapons. GGC_RA3_HEAL_TARGET_OLD=1: it IS_ATTACKING
+/// (760850 -> 6FC780, E1) in combat: it has somebody to shoot at, a target of its AI's or of one of its weapons. CSE_RA3_HEAL_TARGET_OLD=1: it IS_ATTACKING
 Bool inCombat(const Object *obj)
 {
-	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_TARGET_OLD")))
+	if (!RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HEAL_TARGET_OLD")))
 		return obj->getStatusBits().test(OBJECT_STATUS_IS_ATTACKING);
 	const AIUpdateInterface *ai = obj->getAI();
 	return ai != nullptr && ai->getCurrentVictim() != nullptr;
@@ -67,7 +67,7 @@ RA3AutoHealBehavior *RA3AutoHealBehavior::of(Object *obj)
 //-------------------------------------------------------------------------------------------------
 /*static*/ void RA3AutoHealBehavior::activate(Object *obj, const AsciiString &moduleId, Bool deactivate)
 {
-	if (!obj || moduleId.isEmpty() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_WAKE_OLD")))
+	if (!obj || moduleId.isEmpty() || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HEAL_WAKE_OLD")))
 		return;
 	static const NameKeyType key = NAMEKEY("RA3AutoHealBehavior");
 	for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
@@ -134,13 +134,13 @@ void RA3AutoHealBehavior::undoUpgrade()
 
 //-------------------------------------------------------------------------------------------------
 /** (6E0AC0, E1) hit: its next heal is StartHealingDelay from now; without one, the next frame, but not before the last heal's
-	* delay is over. A hit of its own (DamageSubType SELF) puts nothing off. GGC_RA3_HEAL_SELF_HIT_OLD=1: it does */
+	* delay is over. A hit of its own (DamageSubType SELF) puts nothing off. CSE_RA3_HEAL_SELF_HIT_OLD=1: it does */
 void RA3AutoHealBehavior::onDamage(DamageInfo *damageInfo)
 {
 	if (m_stopped || !isUpgradeActive() || getRA3AutoHealBehaviorModuleData()->m_radius != 0.0f)
 		return;
 	const Int SELF_INFLICTED = 2;
-	const Bool own = damageInfo != nullptr && damageInfo->in.m_subType == SELF_INFLICTED && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_SELF_HIT_OLD"));
+	const Bool own = damageInfo != nullptr && damageInfo->in.m_subType == SELF_INFLICTED && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HEAL_SELF_HIT_OLD"));
 	const UnsignedInt pause = own ? 0 : effectiveStartHealingDelay();
 	if (pause > 0)
 		setWakeFrame(getObject(), UPDATE_SLEEP(pause));
@@ -155,7 +155,7 @@ Int RA3AutoHealBehavior::oneHeal() const
 	const Int amount = getRA3AutoHealBehaviorModuleData()->m_healingAmount;
 	const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(getObject());
 	Real by = 1.0f;
-	if (!pool || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AUTO_HEAL_MOD_OLD")) || !pool->fold(SageAttributeModifierPool::AUTO_HEAL, by))
+	if (!pool || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_AUTO_HEAL_MOD_OLD")) || !pool->fold(SageAttributeModifierPool::AUTO_HEAL, by))
 		return amount;
 	return (Int)((Real)amount * by);
 }
@@ -165,7 +165,7 @@ Int RA3AutoHealBehavior::oneHeal() const
 Bool RA3AutoHealBehavior::heldBackOld() const
 {
 	const RA3AutoHealBehaviorModuleData *d = getRA3AutoHealBehaviorModuleData();
-	const char *old = GGC_LOGIC_ENV("GGC_RAU_BEHAVIORS_XSD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RAU_BEHAVIORS_XSD_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || (old && old[0] == '1'))
 		return FALSE;
 	if (d->m_healOnlyIfNotInCombat && getObject()->getStatusBits().test(OBJECT_STATUS_IS_ATTACKING))
@@ -191,16 +191,16 @@ UpdateSleepTime RA3AutoHealBehavior::update()
 	for (const AsciiString &status : d->m_ra3RequiredStatus)
 		allowed = allowed || RA3WeaponStatuses::isOn(obj, status.str());
 	if (!allowed)	// (until something wakes it: a hit, the upgrade, the power that names it)
-		return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_WAKE_OLD")) ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP(interval > 0 ? interval : 1);
+		return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HEAL_WAKE_OLD")) ? UPDATE_SLEEP_FOREVER : UPDATE_SLEEP(interval > 0 ? interval : 1);
 
-	const Bool own = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HEAL_COMBAT_OLD"));
+	const Bool own = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HEAL_COMBAT_OLD"));
 	if (own && d->m_healOnlyIfNotInCombat && inCombat(obj))
 	{
 		const UnsignedInt pause = effectiveStartHealingDelay();
 		return UPDATE_SLEEP(pause > 0 ? pause : LOGICFRAMES_PER_SECOND);
 	}
 	const Int amount = oneHeal();
-	if (amount <= 0 && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AUTO_HEAL_MOD_OLD")))
+	if (amount <= 0 && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_AUTO_HEAL_MOD_OLD")))
 		return UPDATE_SLEEP_NONE;
 	const BodyModuleInterface *body = obj->getBodyModule();
 	if (body->getHealth() >= body->getMaxHealth())

@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3SuppressionNugget.h"
 
 #include "Common/GlobalData.h"
@@ -63,15 +63,15 @@ void RA3SuppressionNugget::strikeObject(const RA3WeaponHitContext &hit, Object *
 
 void RA3SuppressionNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
-	// OpenCNC (rules 4, E138 12-01, NBM-3 / NUG-1: 6F9D90, E2) Red Alert 3's: an entry for the firer's player where it hits
-	// (RA3Suppression), no one reached here. GGC_RA3_SUPPRESSION_OLD=1: as below, as before
+	// CustomSageEngine (rules 4, E138 12-01, NBM-3 / NUG-1: 6F9D90, E2) Red Alert 3's: an entry for the firer's player where it hits
+	// (RA3Suppression), no one reached here. CSE_RA3_SUPPRESSION_OLD=1: as below, as before
 	if (RA3Suppression::on())
 	{
 		if (hit.impactPos != nullptr)
 		{
 			// (6F9D90 -> 6F9260's slot 56, E1) its radius by the AREA_OF_EFFECT of whose shot it is, not of the projectile.
-			// GGC_RA3_SUPPRESS_SHOOTER_OLD=1: a projectile's own, none
-			const char *old = GGC_LOGIC_ENV("GGC_RA3_SUPPRESS_SHOOTER_OLD");
+			// CSE_RA3_SUPPRESS_SHOOTER_OLD=1: a projectile's own, none
+			const char *old = CSE_LOGIC_ENV("CSE_RA3_SUPPRESS_SHOOTER_OLD");
 			const Object *source = TheGameLogic->findObjectByID(hit.sourceID), *shooter = attackerOf(hit);
 			const SageAttributeModifierPool *pool = shooter != source && landsOwn() && !(old != nullptr && old[0] == '1') ? SageAttributeModifierPool::of(shooter) : nullptr;
 			RA3Suppression::addEntry(source, *hit.impactPos, pool != nullptr ? m_radius * pool->multiplier(SageAttributeModifierPool::AREA_OF_EFFECT) : m_radius,

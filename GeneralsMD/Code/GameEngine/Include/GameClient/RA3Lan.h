@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3Lan.h -- OpenCNC (Red Alert 3, R9.1): network games on the local network in Red Alert 3 mode: the lobby, a game's
+// RA3Lan.h -- CustomSageEngine (Red Alert 3, R9.1): network games on the local network in Red Alert 3 mode: the lobby, a game's
 // setup and its start, without Zero Hour's screens. Zero Hour's LAN protocol (Core's LANAPI, TheLAN) does the talking;
 // what it tells its front end (LANFrontEnd) comes here, and what the front end does goes to it as Zero Hour's screens
 // did. The interface's Lua (game.lan, GameClient/RA3GameAPI.h) and -lanTest (Common/TestSkirmish.h) use it.

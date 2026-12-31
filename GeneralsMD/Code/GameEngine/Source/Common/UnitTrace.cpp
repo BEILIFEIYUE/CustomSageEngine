@@ -47,7 +47,7 @@ FILE *s_out = nullptr;
 
 Bool init()
 {
-	const char *objs = getenv("GGC_TRACE_OBJ");
+	const char *objs = getenv("CSE_TRACE_OBJ");
 	if (objs == nullptr || objs[0] == 0)
 		return false;
 	if (strcmp(objs, "all") == 0)
@@ -60,7 +60,7 @@ Bool init()
 		for (char *tok = strtok(buf, ", ;"); tok; tok = strtok(nullptr, ", ;"))
 			s_ids.insert((UnsignedInt)strtoul(tok, nullptr, 10));
 	}
-	const char *frames = getenv("GGC_TRACE_FRAMES");
+	const char *frames = getenv("CSE_TRACE_FRAMES");
 	if (frames)
 	{
 		unsigned a = 0, b = 0xFFFFFFFFu;
@@ -70,11 +70,11 @@ Bool init()
 			s_to = b;
 		}
 	}
-	const char *file = getenv("GGC_TRACE_FILE");
+	const char *file = getenv("CSE_TRACE_FILE");
 	s_out = file && file[0] ? fopen(file, "w") : nullptr;
 	if (s_out == nullptr)
 		s_out = stderr;
-	fprintf(s_out, "# OpenCNC unit trace (T1): objects %s, frames %u-%u\n", objs, s_from, s_to);
+	fprintf(s_out, "# CustomSageEngine unit trace (T1): objects %s, frames %u-%u\n", objs, s_from, s_to);
 	return true;
 }
 

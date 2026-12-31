@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3ProjectileNugget.h"
 #include "GameLogic/RA3ConquerMetrics.h"
 
@@ -87,8 +87,8 @@ Bool RA3ProjectileNugget::legalAgainst(const Object *source, const Object *victi
 		return TRUE;
 	if (!RA3DrawnShot::Asks::now() && !RA3WeaponSet::antiMaskTakes(m_warhead->getAntiMask(), victim, m_warhead->getForbiddenAntiMask()))
 		return FALSE;
-	// (79C3D0, 713950, E1) whom its warhead affects. GGC_RA3_WARHEAD_AFFECTS_OLD=1: not asked
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_WARHEAD_AFFECTS_OLD");
+	// (79C3D0, 713950, E1) whom its warhead affects. CSE_RA3_WARHEAD_AFFECTS_OLD=1: not asked
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_WARHEAD_AFFECTS_OLD");
 	if (landsOwn() && !(old != nullptr && old[0] == '1') && source != nullptr && victim != nullptr && !weaponTakes(*m_warhead, source, victim, isForced))
 		return FALSE;
 	return depth >= MAX_WARHEAD_DEPTH || !m_warhead->hasRA3Nuggets() || m_warhead->ra3NuggetsAllow(victim, source, depth + 1, isForced);
@@ -136,13 +136,13 @@ void RA3ProjectileNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 	inner.victimWord = nullptr;		// (a request of its own)
 	// (R11.2 (8)) at a projectile's end, the weapon it carries: its warhead on the target it was fired at
 	// (HitStoredTarget), or where the projectile is (RA3ProjectileEnd)
-	const Bool hitStoredOld = (GGC_LOGIC_ENV("GGC_RA3_HITSTORED_OLD") && GGC_LOGIC_ENV("GGC_RA3_HITSTORED_OLD")[0] == '1');
+	const Bool hitStoredOld = (CSE_LOGIC_ENV("CSE_RA3_HITSTORED_OLD") && CSE_LOGIC_ENV("CSE_RA3_HITSTORED_OLD")[0] == '1');
 	const RA3ProjectileEnd *end = hit.warheadDepth == 0 ? RA3ProjectileEnd::current() : nullptr;
 	if (end && !hitStoredOld  && TheGlobalData->m_ra3Only)
 	{
 		Object *stored = end->m_storedTarget != INVALID_ID ? TheGameLogic->findObjectByID(end->m_storedTarget) : nullptr;
-		// (7B0420, E1) dead or not, as long as it is there. GGC_RA3_HITSTORED_DEAD_OLD=1: a dead one is none
-		const char *deadOld = GGC_LOGIC_ENV("GGC_RA3_HITSTORED_DEAD_OLD");
+		// (7B0420, E1) dead or not, as long as it is there. CSE_RA3_HITSTORED_DEAD_OLD=1: a dead one is none
+		const char *deadOld = CSE_LOGIC_ENV("CSE_RA3_HITSTORED_DEAD_OLD");
 		const Bool deadToo = landsOwn() && !(deadOld != nullptr && deadOld[0] == '1');
 		if (stored && !deadToo && stored->isEffectivelyDead())
 			stored = nullptr;
@@ -153,11 +153,11 @@ void RA3ProjectileNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 			inner.primaryVictimID = stored->getID();
 			inner.impactPos = stored->getPosition();
 		}
-		// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM; R52A-1 / -2, r52_result_A 1: 7ABC50 / 7B0420 write
+		// CustomSageEngine (rules 4, E269 12-16, the fifth cycle's no. 5: BRIDGE_PART_VICTIM; R52A-1 / -2, r52_result_A 1: 7ABC50 / 7B0420 write
 		// the projectile's victim into the request's +0x1C when it passes 7192F0 (a bridge's part), 75A5D0 then moves the request
 		// to the victim's place and 7BE800 hits it with no distance or shape test, E2; E251-D9: ours blasted where the shell was
 		// with a radius of 1 and reached no part) the stored target a bridge's part of a shot counted direct (m_direct: fired at
-		// it; scattered or missed too, Weapon.cpp): the warhead on it, at its place. GGC_RA3_BRIDGE_PART_VICTIM_OLD=1: where the
+		// it; scattered or missed too, Weapon.cpp): the warhead on it, at its place. CSE_RA3_BRIDGE_PART_VICTIM_OLD=1: where the
 		// projectile is, as before
 		else if (stored && end->m_direct && RA3ProjectileEnd::ra3BridgePartDirect(stored))
 		{
@@ -169,7 +169,7 @@ void RA3ProjectileNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 			inner.primaryVictimID = INVALID_ID;
 			inner.impactPos = end->m_at;
 		}
-		static const bool logEffects = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '1';
+		static const bool logEffects = getenv("CSE_RA3_EFFECTS") && getenv("CSE_RA3_EFFECTS")[0] == '1';
 		if (logEffects)
 			fprintf(stderr, "[ra3effects] frame %u warhead %s at a projectile's end: %s\n", TheGameLogic->getFrame(),
 			        m_weapon->getName().str(), inner.primaryVictimID != INVALID_ID ? "on its stored target" : "where it is");

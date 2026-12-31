@@ -198,7 +198,7 @@ static Bool kindOfUnitSelection( Drawable *test, void *userData )
 struct MatchingUnitSelectionData
 {
 	const ThingTemplate *templateToSelect;
-	Int kindToSelect;	// OpenCNC (InGameUIExtension::matchingKind)
+	Int kindToSelect;	// CustomSageEngine (InGameUIExtension::matchingKind)
 	DrawableList newlySelectedDrawables;
 	Bool isCarBomb;
 };
@@ -2485,7 +2485,7 @@ void InGameUI::endAreaSelectHint( const GameMessage *msg )
 void InGameUI::createMoveHint( const GameMessage *msg )
 {
 	Int i;
-	const char *tactModesOld = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+	const char *tactModesOld = CSE_LOGIC_ENV("CSE_RA3_TACTICAL_CMD_MODES_OLD");
 	if (TheGlobalData && TheGlobalData->m_ra3Only && !(tactModesOld != nullptr && tactModesOld[0] == '1'))
 	{
 		if (!msg || msg->getArgumentCount() <= 0)

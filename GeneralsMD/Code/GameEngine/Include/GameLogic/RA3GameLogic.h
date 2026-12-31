@@ -37,7 +37,7 @@ public:
 
 	static RA3GameLogic *get() { return s_instance; }		///< nullptr: Generals
 
-	/// OpenCNC (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md) Red Alert 3's update order is on: runUpdates
+	/// CustomSageEngine (rules 4, E192 12-07, FIRE_ROUND: claude_docs/pkg_fireround_1207.md) Red Alert 3's update order is on: runUpdates
 	/// runs the fire round after phase 2 (fireRound)
 	Bool fireRoundRuns() const { return m_updateOrder; }
 	/// (4EE210, 4DEBA0, E1) what a thing has become (a ReplaceSelf ability's, 7D8FA0); INVALID_ID: nothing
@@ -50,7 +50,7 @@ public:
 	Int phaseNow() const { return m_phaseNow; }		///< (4F81F0) the phase whose updates run now, the AIs' is 0; -1: none, the commands
 	/// (FIRE_ROUND) an object whose AI update noted firing for this frame's round (RA3AIUpdateInterface::ra3RunFireRound)
 	void fireQueuePush( ObjectID id ) { m_fireQueue.push_back( id ); }
-	/// the objects' weapon sets run their weapons themselves, in phase 2 (RA3WeaponSetUpdate). GGC_RA3_WEAPONSET_UPDATE_OLD=1: not
+	/// the objects' weapon sets run their weapons themselves, in phase 2 (RA3WeaponSetUpdate). CSE_RA3_WEAPONSET_UPDATE_OLD=1: not
 	Bool weaponSetsRun() const;
 	/// if it noted firing this frame; slotBySlot: RA3AIUpdateInterface::ra3RunFireRound
 	void runFireRoundOf( Object *obj, Bool slotBySlot = FALSE );
@@ -143,19 +143,19 @@ public:
 	virtual Real getSurfaceToDieAt( const Coord3D &pos, Real ground ) const override;
 	virtual Bool sinksExperience( Object *projectile, const Object *launcher ) const override;
 	virtual Bool drawsForOneValue() const override;
-	/** OpenCNC (rules 4, E131 2026-12-01, SD-4 / R44A-3 of claude_docs/r44_result_A.md 2 (b), seed_1130.md 4.3): the original's
+	/** CustomSageEngine (rules 4, E131 2026-12-01, SD-4 / R44A-3 of claude_docs/r44_result_A.md 2 (b), seed_1130.md 4.3): the original's
 		draw for each object it makes (4DB930: Rand_rangeInt(1, 999) at the start of 79DCC0, in Object_create 4D8420 between the
 		create modules' loop and the second one; its value goes to the object's looks; E2, t44s E3: 976 / 978 while the map
 		loads, then one for each object made): newObject draws it after the onCreate loop. rollKeptID: the draw of an
 		object the original makes where ours only keeps its ID (a spell book, made later; a bridge part's first copy);
-		skipNextRoll(TRUE): the next newObject draws none (its draw came with its kept ID). GGC_RA3_OBJ_ROLL_OLD=1: none */
+		skipNextRoll(TRUE): the next newObject draws none (its draw came with its kept ID). CSE_RA3_OBJ_ROLL_OLD=1: none */
 	static void rollKeptID();						///< (E131 SD-4) the draw of an object made later with an ID kept now
 	void skipNextRoll( Bool skip ) { m_skipNextRoll = skip; }	///< ... that object draws none then
-	static Bool objectRollOn();						///< GGC_RA3_OBJ_ROLL_OLD=1: no draw for an object
+	static Bool objectRollOn();						///< CSE_RA3_OBJ_ROLL_OLD=1: no draw for an object
 
 	virtual Bool keepsTreeDrawables() const override { return TRUE; }		///< (R10.3) its trees are drawn by its models
-	virtual Bool waypointsHaveHeights() const override;	///< (866300, E1) GGC_RA3_WAYPOINT_HEIGHT_OLD=1: not
-	virtual Bool hasOneWaterLevel() const override;		///< (85A780, E1) GGC_RA3_WATERLEVEL_ONE_OLD=1: not
+	virtual Bool waypointsHaveHeights() const override;	///< (866300, E1) CSE_RA3_WAYPOINT_HEIGHT_OLD=1: not
+	virtual Bool hasOneWaterLevel() const override;		///< (85A780, E1) CSE_RA3_WATERLEVEL_ONE_OLD=1: not
 	virtual Bool flattenGround( const Object *building ) override;			///< 85C020
 	virtual Bool capsRoundGround() const override;			///< (85C020)
 	virtual Bool buildsOnWater() const override { return TRUE; }			///< (R7.8 (2))
@@ -179,7 +179,7 @@ public:
 	virtual Bool describeObjectStateMachine( const Object *obj, char *buf, size_t cap ) const override;
 
 private:
-	/// OpenCNC (rules 4, round 25 C (a)) the phase arrays: append to array a (-1: the forever list), take out
+	/// CustomSageEngine (rules 4, round 25 C (a)) the phase arrays: append to array a (-1: the forever list), take out
 	void forgetUpdateOrder();		///< nothing is in the phases' arrays any more
 	void appendUpdate( UpdateModulePtr u, Int a );
 	void removeUpdate( UpdateModulePtr u );
@@ -187,14 +187,14 @@ private:
 	// the frame's steps (runFrame)
 	static UpdateSleepTime runUpdate( UpdateModulePtr u, UnsignedInt now, Int phase, size_t place, UpdateModulePtr &current );	///< 4F875C-4F8824
 	void runUpdates( UnsignedInt now, UpdateModulePtr &current );
-	void runSleepyUpdates( GameLogic &logic, UnsignedInt now );		///< GGC_RA3_UPDATE_ORDER_OLD=1, the older rules: by their wake frames
+	void runSleepyUpdates( GameLogic &logic, UnsignedInt now );		///< CSE_RA3_UPDATE_ORDER_OLD=1, the older rules: by their wake frames
 	void runScriptFrame();
 	void runFirstPaths();
 	void runDamageOverTime();
 	void runKeptCrushes();
 	void startObjectsFrame( UnsignedInt now );
 	void startEachObject( UnsignedInt now );
-	void fireRound();						///< OpenCNC (rules 4, E192 12-07, FIRE_ROUND) the fire round, after phase 2
+	void fireRound();						///< CustomSageEngine (rules 4, E192 12-07, FIRE_ROUND) the fire round, after phase 2
 	void reserveSpellBookIDs();
 
 	// the commands that are for no unit (executeMessage)
@@ -212,7 +212,7 @@ private:
 
 	static RA3GameLogic *s_instance;
 
-	// OpenCNC (rules 4, IDA round 25 C (a), E1: 4F81F0 / 4EDEC0 / 4EE040): Red Alert 3's update order, four phase arrays
+	// CustomSageEngine (rules 4, IDA round 25 C (a), E1: 4F81F0 / 4EDEC0 / 4EE040): Red Alert 3's update order, four phase arrays
 	// run in turn and a forever list, instead of the heap (runUpdates). Fixed for a game at its start
 	Bool m_skipNextRoll = FALSE;	///< skipNextRoll: the next object made draws none
 	Bool m_updateOrder = FALSE;

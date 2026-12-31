@@ -70,7 +70,7 @@
 //-----------------------------------------------------------------------------
 // DEFINES ////////////////////////////////////////////////////////////////////
 //-----------------------------------------------------------------------------
-// OpenCNC: a button per slot.  The layout has 8; the rows of slots 9-16 are added when it is read
+// CustomSageEngine: a button per slot.  The layout has 8; the rows of slots 9-16 are added when it is read
 // (WindowSlotRows.h), and a layout without them leaves those windows null.
 enum { MAX_BUTTONS = MAX_SLOTS };
 static NameKeyType buttonPlayerID[MAX_BUTTONS] = { NAMEKEY_INVALID };
@@ -251,7 +251,7 @@ void ControlBar::populateObserverList()
 	if(TheRecorder->isMultiplayer())
 	{
 
-		// OpenCNC: players past the last button (a layout without the rows of slots 9-16) are not listed
+		// CustomSageEngine: players past the last button (a layout without the rows of slots 9-16) are not listed
 		for (i = 0; i < MAX_SLOTS && currentButton < MAX_BUTTONS && buttonPlayer[currentButton] && staticTextPlayer[currentButton]; ++i)
 		{
 			Player *p = ThePlayerList->getPlayerFromSlotIndex(i);
@@ -294,7 +294,7 @@ void ControlBar::populateObserverList()
 			if (staticTextPlayer[currentButton])
 				staticTextPlayer[currentButton]->winHide(TRUE);
 		}
-		// OpenCNC: more than 8 rows go in the space of the original 8
+		// CustomSageEngine: more than 8 rows go in the space of the original 8
 		FitSlotRows(ObserverPlayerListWindow, "ControlBar.wnd", buttonsUsed);
 	}
 	else
@@ -332,7 +332,7 @@ void ControlBar::populateObserverList()
 			if (staticTextPlayer[currentButton])
 				staticTextPlayer[currentButton]->winHide(TRUE);
 		}
-		// OpenCNC: more than 8 rows go in the space of the original 8
+		// CustomSageEngine: more than 8 rows go in the space of the original 8
 		FitSlotRows(ObserverPlayerListWindow, "ControlBar.wnd", buttonsUsed);
 	}
 }

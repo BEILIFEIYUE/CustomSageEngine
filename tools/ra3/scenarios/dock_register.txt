@@ -1,14 +1,14 @@
-# dock_register (rules 4, the miner toggle package, E51 11-27; GGC_RA3_DOCK_REGISTER_OLD; claude_docs/minetog_1127.md): T22C-5
+# dock_register (rules 4, the miner toggle package, E51 11-27; CSE_RA3_DOCK_REGISTER_OLD; claude_docs/minetog_1127.md): T22C-5
 # (R39B-28, E1 + E3; the user 11-27 12:4x: the original's bug copied). The original's 81F0F0 (DockCanGoDirect) only looks at the
 # mine's three bones and registers nothing; a miner takes the dock bone as it reaches it (UpdateNode, 6D4DE0), over whoever
 # held it, and the mine gives each tick's load to the bone's miner (81F620). t22c node 971: 986 drove straight to bone 1,
 # loaded 3 ticks (24), then 1029 (from the entry) took bone 1 over it and got the rest; 986 sat at bone 1 with its 24 for good.
 # Here two Soviet miners for the north-west mine: b (put nearer, at 40) goes straight to the dock bone (2001 -> 2004), a (at 20)
 # through the line (2010 -> the entry); b is at the dock bone first (logic 59) and loads 5 ticks (40), a takes the bone over it
-# (logic 65) and gets the rest (210); b stays there with its 40 (105 / 2009) for good. GGC_RA3_DOCK_REGISTER_OLD=1: b claims the
+# (logic 65) and gets the rest (210); b stays there with its 40 (105 / 2009) for good. CSE_RA3_DOCK_REGISTER_OLD=1: b claims the
 # dock as it chooses to go straight, a waits in the line; b loads 250, a after it.
-# (12-26) That is so in the old dock alone (GGC_RA3_QUEUE_DOCK_OLD=1). In 1.12's own steps (81F620, 7B1790) a has 250 in the end, not 210, and
-# waits in the line for good after the refinery; GGC_RA3_DOCK_REGISTER_OLD changes nothing there.
+# (12-26) That is so in the old dock alone (CSE_RA3_QUEUE_DOCK_OLD=1). In 1.12's own steps (81F620, 7B1790) a has 250 in the end, not 210, and
+# waits in the line for good after the refinery; CSE_RA3_DOCK_REGISTER_OLD changes nothing there.
 # The numbers: E51's calibration (cal_dockreg2, 11-27, h / d / o / w1 / w2 of 67079611c + the package).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 0: anchor at 1520 1980
@@ -20,25 +20,25 @@
 every 60: report a b
 # both at the mine: b at the dock bone (31 from the mine) first
 120: expect b distance nw < 35
-180: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect b cargo = 40
-180: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_DOCK_REGISTER_OLD expect b cargo = 40
+180: ifr4new CSE_RA3_QUEUE_DOCK_OLD expect b cargo = 40
+180: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_DOCK_REGISTER_OLD expect b cargo = 40
 # (81F620, 7043D0, E1: at the end the one at the bone has the whole load, however late it came)
-180: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_ORE_LAST_LOAD_OLD expect a cargo = 250
-180: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_ORE_LAST_LOAD_OLD expect a cargo = 210
-180: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_DOCK_REGISTER_OLD expect a cargo = 210
-180: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect a distance nw < 35
-180: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_DOCK_REGISTER_OLD expect a distance nw < 35
-180: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_DOCK_REGISTER_OLD expect b cargo = 250
-180: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_DOCK_REGISTER_OLD expect a cargo = 0
-180: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_DOCK_REGISTER_OLD expect a distance nw > 90
+180: ifr4new CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_ORE_LAST_LOAD_OLD expect a cargo = 250
+180: ifr4new CSE_RA3_QUEUE_DOCK_OLD ifr4old CSE_RA3_ORE_LAST_LOAD_OLD expect a cargo = 210
+180: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_DOCK_REGISTER_OLD expect a cargo = 210
+180: ifr4new CSE_RA3_QUEUE_DOCK_OLD expect a distance nw < 35
+180: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_DOCK_REGISTER_OLD expect a distance nw < 35
+180: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4old CSE_RA3_DOCK_REGISTER_OLD expect b cargo = 250
+180: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4old CSE_RA3_DOCK_REGISTER_OLD expect a cargo = 0
+180: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4old CSE_RA3_DOCK_REGISTER_OLD expect a distance nw > 90
 # later: b still at the dock bone with its 40 (new); both have been to the refinery (=1)
-860: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect b cargo = 40
-860: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_DOCK_REGISTER_OLD expect b cargo = 40
-860: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect b distance nw < 35
-860: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_DOCK_REGISTER_OLD expect b distance nw < 35
+860: ifr4new CSE_RA3_QUEUE_DOCK_OLD expect b cargo = 40
+860: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_DOCK_REGISTER_OLD expect b cargo = 40
+860: ifr4new CSE_RA3_QUEUE_DOCK_OLD expect b distance nw < 35
+860: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_DOCK_REGISTER_OLD expect b distance nw < 35
 # (6D4EF0, 81F0F0, E1: the entry only while nobody else has the dock's bone: a, back from the refinery, waits first in the line for good)
-860: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect a cargo = 0
-860: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect a distance nw > 90
-860: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_DOCK_REGISTER_OLD expect a cargo = 250
-860: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_DOCK_REGISTER_OLD expect b cargo = 0
+860: ifr4new CSE_RA3_QUEUE_DOCK_OLD expect a cargo = 0
+860: ifr4new CSE_RA3_QUEUE_DOCK_OLD expect a distance nw > 90
+860: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_DOCK_REGISTER_OLD expect a cargo = 250
+860: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4old CSE_RA3_DOCK_REGISTER_OLD expect b cargo = 0
 861: quit

@@ -3,7 +3,7 @@
 # same point straight to the Allied base (3407, 4314), as aitransport's c5 is sent: the straight line does not touch a
 # bridge, the navmesh (no bridge layer) took the goal for one it cannot reach and d stopped for good at bridge 7's west end
 # (2698.6, 2025.3) in rules 3; now the navmesh's bridge route (bridge 7, then bridge 6; NavMeshSystem::findPathOverRA3Bridge)
-# takes it there (GGC_RA3_BRIDGE_NAVPARTIAL_OFF=1: as before, fails). Rules 2 (GGC_NEW_GAME_RULES=2, the grid) passes too.
+# takes it there (CSE_RA3_BRIDGE_NAVPARTIAL_OFF=1: as before, fails). Rules 2 (CSE_NEW_GAME_RULES=2, the grid) passes too.
 # DEVLOG 2026-11-04 (bridge 7 crossing).
 timebase: 15
 faction: Soviet

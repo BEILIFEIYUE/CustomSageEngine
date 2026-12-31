@@ -1,4 +1,4 @@
-# shot_norange (E251 12-14, the fourth cycle's no. 1 SHOT_NORANGE; diag/e251/dl/s_e251.py; GGC_RA3_SHOT_NORANGE_OLD; R51-06 = R51B-9 / -10,
+# shot_norange (E251 12-14, the fourth cycle's no. 1 SHOT_NORANGE; diag/e251/dl/s_e251.py; CSE_RA3_SHOT_NORANGE_OLD; R51-06 = R51B-9 / -10,
 # claude_docs/r51_result_B.md 2: 7AD5F0 -> 79BDE0 -> 790D80 call no range test, E2, the analysis session checked 7AD5F0 again; the clip's -1
 # only in the shot, 790ED1-790ED4, E2). Rules 4. Shots out of their weapon's range, fired now (the HEAD's: an "empty shot", nothing made,
 # the clip spent; E251's census diag/e251/out/e251fd1_result.md: 99 such in 17 library scenarios):
@@ -7,8 +7,8 @@
 #     it empty);
 #  g2, a Guardian, the same at t2, a Hammer 200 east (55 out of its range).
 # new: the shells fly and hit, t1 / t2 below 550; =1 (the HEAD's): nothing made, both at 550.
-# Process (rule 11-3): GGC_RA3_SHOT_NORANGE_LOG=1: one [shotnorange] line for each shot in d ("300.0 off" / "200.0 off", range 145), none
-# with GGC_RA3_SHOT_NORANGE_OLD=1. Logic frames = t + 2 (timebase 15).
+# Process (rule 11-3): CSE_RA3_SHOT_NORANGE_LOG=1: one [shotnorange] line for each shot in d ("300.0 off" / "200.0 off", range 145), none
+# with CSE_RA3_SHOT_NORANGE_OLD=1. Logic frames = t + 2 (timebase 15).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
@@ -22,10 +22,10 @@ timebase: 15
 9: expect t2 health = 550
 10: g1 fire RA3_AlliedAntiVehicleVehicleTech1Cannon t1
 10: g2 fire RA3_AlliedAntiVehicleVehicleTech1Cannon t2
-40: ifr4new GGC_RA3_SHOT_NORANGE_OLD expect t1 health < 550
-40: ifr4new GGC_RA3_SHOT_NORANGE_OLD expect t2 health < 550
-40: ifr4old GGC_RA3_SHOT_NORANGE_OLD expect t1 health = 550
-40: ifr4old GGC_RA3_SHOT_NORANGE_OLD expect t2 health = 550
-60: ifr4old GGC_RA3_SHOT_NORANGE_OLD expect t1 health = 550
-60: ifr4old GGC_RA3_SHOT_NORANGE_OLD expect t2 health = 550
+40: ifr4new CSE_RA3_SHOT_NORANGE_OLD expect t1 health < 550
+40: ifr4new CSE_RA3_SHOT_NORANGE_OLD expect t2 health < 550
+40: ifr4old CSE_RA3_SHOT_NORANGE_OLD expect t1 health = 550
+40: ifr4old CSE_RA3_SHOT_NORANGE_OLD expect t2 health = 550
+60: ifr4old CSE_RA3_SHOT_NORANGE_OLD expect t1 health = 550
+60: ifr4old CSE_RA3_SHOT_NORANGE_OLD expect t2 health = 550
 60: quit

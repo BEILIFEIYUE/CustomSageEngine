@@ -888,7 +888,7 @@ static void applyRenderScaleOption()
 }
 
 // testRenderOptions ==========================================================
-/** Test hook: OPENCNC_TEST_RENDER_OPTIONS="<frame>:<Name>=<value>,..." sets render options
+/** Test hook: CSE_TEST_RENDER_OPTIONS="<frame>:<Name>=<value>,..." sets render options
   * (the options menu's way: Display::setRenderOption) when that many frames have been drawn,
   * e.g. "600:FrameGeneration=fsr,1200:Upscaler=dlss".  For testing switching while running. */
 //=============================================================================
@@ -901,7 +901,7 @@ static void testRenderOptions()
 	{
 		read = TRUE;
 		spec[0] = 0;
-		if (GetEnvironmentVariableA("OPENCNC_TEST_RENDER_OPTIONS", spec, sizeof(spec)) >= sizeof(spec))
+		if (GetEnvironmentVariableA("CSE_TEST_RENDER_OPTIONS", spec, sizeof(spec)) >= sizeof(spec))
 			spec[0] = 0;
 	}
 	if (!spec[0] || !TheDisplay)
@@ -1091,8 +1091,8 @@ void W3DDisplay::init()
 
 	}
 
-	// create a new asset manager (Zero Hour, or GGC_RA3_WW3D_ASSETMGR_SPLIT_OLD=1)
-	const char *assetMgrSplitOld = GGC_LOGIC_ENV("GGC_RA3_WW3D_ASSETMGR_SPLIT_OLD");
+	// create a new asset manager (Zero Hour, or CSE_RA3_WW3D_ASSETMGR_SPLIT_OLD=1)
+	const char *assetMgrSplitOld = CSE_LOGIC_ENV("CSE_RA3_WW3D_ASSETMGR_SPLIT_OLD");
 	if (!(TheGlobalData && TheGlobalData->m_ra3Only && !(assetMgrSplitOld != nullptr && assetMgrSplitOld[0] == '1')))
 	{
 		m_assetManager = NEW W3DAssetManager;
@@ -1108,7 +1108,7 @@ void W3DDisplay::init()
 		{
 			SortingRendererClass::SetMinVertexBufferSize(1);
 		}
-		GfxSetHdrScene(W3DWorldExtension::get().usesFloatScene());	// OpenCNC (R11)
+		GfxSetHdrScene(W3DWorldExtension::get().usesFloatScene());	// CustomSageEngine (R11)
 		if (WW3D::Init( ApplicationHWnd ) != WW3D_ERROR_OK)
 			throw ERROR_INVALID_GFX;	//failed to initialize.  User probably doesn't have DX 8.1
 
@@ -2180,9 +2180,9 @@ void W3DDisplay::draw()
 	if (TheGlobalData->m_headless)
 		return;
 
-	// OpenCNC (R7.8 (5)): what the renderer holds, for -perfReport and the interface's tests (game.resources)
+	// CustomSageEngine (R7.8 (5)): what the renderer holds, for -perfReport and the interface's tests (game.resources)
 	PerfStats::setDeviceStats(&rendererStats);
-	// OpenCNC (R7.8 (4)): -perfReport: the GPU's times of the frames (timestamps), the parts of drawing one
+	// CustomSageEngine (R7.8 (4)): -perfReport: the GPU's times of the frames (timestamps), the parts of drawing one
 	if (PerfStats::g_enabled)
 	{
 		static Bool gpuTimer = FALSE;
@@ -2200,7 +2200,7 @@ void W3DDisplay::draw()
 	}
 	PerfStats::PartScope perfDraw(PerfStats::PART_DRAW);
 
-	// OpenCNC: the frame's drawing begins (Reflex / DLSS frame generation markers).
+	// CustomSageEngine: the frame's drawing begins (Reflex / DLSS frame generation markers).
 	GfxFrameMarker(VK8_MARKER_RENDER_START);
 	testRenderOptions();
 

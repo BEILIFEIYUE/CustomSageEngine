@@ -1264,7 +1264,7 @@ void W3DTerrainVisual::xfer( Xfer *xfer )
 		{
 			// a map with 16-bit samples (Red Alert 3): the samples as they are
 			xfer->xferUser(data, len * sizeof(HeightSampleType));
-			// OpenCNC (rules 4, P-E PF-11): a loaded game's vertices that differ from the map's samples as read, rounded (the
+			// CustomSageEngine (rules 4, P-E PF-11): a loaded game's vertices that differ from the map's samples as read, rounded (the
 			// flattened ones): those samples follow the saved height; the others stay as the map has them
 			HeightSampleType *fine = m_logicHeightMap->getFineDataPtr();
 			if (xfer->getXferMode() == XFER_LOAD && fine != nullptr)

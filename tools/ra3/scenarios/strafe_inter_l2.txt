@@ -3,11 +3,11 @@
 # and (0, 200), E2): rank 2's ten planes. The second squad's InterOffset is in the world's axes and added to its making point and to
 # its entry points: its five are made 200 north of the first squad's and come at the click + (0, 200) + o; ours before turned it by
 # the way and added it to the target alone (one making line for both squads).
-#  new (GGC_RA3_STRAFE_INTER_WORLD_OLD unset): two making points 200 apart in y; the entry points by the units' pick
-#       (GGC_RA3_STRAFE_CLAIM_OLD unset: 20 X + 1, an aircraft's claim pushes the next +x), none of the ten the same.
+#  new (CSE_RA3_STRAFE_INTER_WORLD_OLD unset): two making points 200 apart in y; the entry points by the units' pick
+#       (CSE_RA3_STRAFE_CLAIM_OLD unset: 20 X + 1, an aircraft's claim pushes the next +x), none of the ten the same.
 #  =1 each: the HEAD's.
-# The process (rule 11-3): GGC_RA3_STRAFE_LOG=1 [ra3strafe] "squad step 1" of each plane (its start: two clusters 200 apart in y in d)
-# and GGC_RA3_PUSH_LOG's [airgoal] "asked .. -> cell .." of each (STRAFE_CLAIM: ten lines, ten cells apart). Counts only below; the
+# The process (rule 11-3): CSE_RA3_STRAFE_LOG=1 [ra3strafe] "squad step 1" of each plane (its start: two clusters 200 apart in y in d)
+# and CSE_RA3_PUSH_LOG's [airgoal] "asked .. -> cell .." of each (STRAFE_CLAIM: ten lines, ten cells apart). Counts only below; the
 # frames marked PLACEHOLDER are the calibration's.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 faction: Japan Allies
@@ -24,7 +24,7 @@ timebase: 15
 10: everyone stance HOLD_FIRE
 20: spellbook ability RA3_SpecialPowerFinalSquadron_L2 near start 620 330
 21: expect objects JapanFinalSquadronAircraft = 10
-200: ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 10
-200: ifr4old GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
+200: ifr4new CSE_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 10
+200: ifr4old CSE_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
 400: expect objects JapanFinalSquadronAircraft = 0
 405: quit

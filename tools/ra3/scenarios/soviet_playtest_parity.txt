@@ -177,7 +177,7 @@ faction: Soviet Allies
 126: expect apoc nocondition WEAPONSTATE_ONE
 
 # S9B: a force-attacking Akula's two torpedoes and its SuperTorpedos all hit (1200 -> 760). This does NOT show that it goes on attacking after
-# the ability: both torpedoes are fired before it, and up to frame 250 no more follow, with GGC_RA3_BIRTH_WEAPONS_OLD=1 as without (12-25; open)
+# the ability: both torpedoes are fired before it, and up to frame 250 no more follow, with CSE_RA3_BIRTH_WEAPONS_OLD=1 as without (12-25; open)
 130: measure ak_fa report
 130: expect ak_fa shots >= 2
 130: expect ak_ship2 health < 850

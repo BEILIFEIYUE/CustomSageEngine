@@ -58,7 +58,7 @@ RA3EnableDynamicsCollide::~RA3EnableDynamicsCollide() {}
 
 /** 77E4C0 (E1): what may run over it (its CrusherLevel over this one's CrushableLevel, or as high with CrushEqualLevelProps) knocks it off: it looks
 	* EXPLODED_BOUNCING, touches nothing any more (998670), and shakes that one by Weight of its part of its top speed (51AEB0). Not here: its model
-	* flies off by itself then, which is the drawing's alone (its draw module's rigid body: ours stays where it is). GGC_RA3_DYNAMICS_COLLIDE_OLD=1: thrown
+	* flies off by itself then, which is the drawing's alone (its draw module's rigid body: ours stays where it is). CSE_RA3_DYNAMICS_COLLIDE_OLD=1: thrown
 	* by a push of our own, those with a physics module (in the data none) */
 void RA3EnableDynamicsCollide::knockOff(Object *other)
 {
@@ -85,7 +85,7 @@ void RA3EnableDynamicsCollide::knockOff(Object *other)
 
 void RA3EnableDynamicsCollide::onCollide(Object *other, const Coord3D *, const Coord3D *)
 {
-	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DYNAMICS_COLLIDE_OLD")))
+	if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DYNAMICS_COLLIDE_OLD")))
 	{
 		if (other != nullptr)
 			knockOff(other);

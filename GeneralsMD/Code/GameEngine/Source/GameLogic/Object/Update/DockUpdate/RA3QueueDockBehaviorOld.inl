@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3QueueDockBehaviorOld.inl -- GGC_RA3_QUEUE_DOCK_OLD=1 (and rules 2 / 3): the ore mine's and the refinery's dock as Zero Hour's
+// RA3QueueDockBehaviorOld.inl -- CSE_RA3_QUEUE_DOCK_OLD=1 (and rules 2 / 3): the ore mine's and the refinery's dock as Zero Hour's
 // DockUpdate keeps it (a line of approach positions, one active docker) and the turntable that adds its turns up. To be deleted
 // with the switch.
 
@@ -33,7 +33,7 @@ Bool queueDockBonesOn()
 {
 	if ( !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
 		return FALSE;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_QUEUEDOCK_BONES_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_QUEUEDOCK_BONES_OLD");
 	return !( v != nullptr && v[0] == '1' );
 }
 
@@ -460,7 +460,7 @@ void RA3QueueDockBehavior::startTurn( Object *docker, UnsignedInt frames )
 	if ( by < -0.5f * PI )
 		by += 2.0f * PI;
 	m_turnBy = by;
-	static const bool log = getenv("GGC_RA3_DOCK_LOG") && getenv("GGC_RA3_DOCK_LOG")[0] == '1';
+	static const bool log = getenv("CSE_RA3_DOCK_LOG") && getenv("CSE_RA3_DOCK_LOG")[0] == '1';
 	if ( log )
 		fprintf( stderr, "ra3dock: frame %u %s turns %s %u from facing %.1f by %.1f (dock facing %.1f) at %.0f,%.0f\n",
 			m_turnStart, getObject()->getTemplate()->getName().str(), docker->getTemplate()->getName().str(), frames,
@@ -508,7 +508,7 @@ void RA3QueueDockBehavior::finishTurn()
 		docker->setOrientation( normalizeAngle( m_turnFrom + m_turnBy ) );
 	}
 	const Bool tableReset = RA3Pathfinder::ra3Rules4Game() &&
-		!( GGC_LOGIC_ENV("GGC_RA3_TABLE_RESET_OLD") && GGC_LOGIC_ENV("GGC_RA3_TABLE_RESET_OLD")[0] == '1' );
+		!( CSE_LOGIC_ENV("CSE_RA3_TABLE_RESET_OLD") && CSE_LOGIC_ENV("CSE_RA3_TABLE_RESET_OLD")[0] == '1' );
 	if ( tableReset && p < 1.0f )
 		m_tableShown = normalizeAngle( m_tableAngle + tableTurn() * p );
 	else
@@ -517,7 +517,7 @@ void RA3QueueDockBehavior::finishTurn()
 		m_tableShown = m_tableAngle;
 	}
 	m_turnDocker = INVALID_ID;
-	static const bool log = getenv("GGC_RA3_DOCK_LOG") && getenv("GGC_RA3_DOCK_LOG")[0] == '1';
+	static const bool log = getenv("CSE_RA3_DOCK_LOG") && getenv("CSE_RA3_DOCK_LOG")[0] == '1';
 	if ( log )
 		fprintf( stderr, "ra3dock: frame %u %s's table now at %.1f (the miner turned %.1f), shown at %.1f\n", now,
 			getObject()->getTemplate()->getName().str(),
@@ -527,7 +527,7 @@ void RA3QueueDockBehavior::finishTurn()
 //-------------------------------------------------------------------------------------------------
 Real RA3QueueDockBehavior::tableTurn() const
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_TABLE_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_TABLE_TURN_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_TABLE_TURN_OLD") && CSE_LOGIC_ENV("CSE_RA3_TABLE_TURN_OLD")[0] == '1';
 	if ( old )
 		return m_turnBy;
 	const Real halves = floorf( m_turnBy / PI + 0.5f );
@@ -571,7 +571,7 @@ Coord3D RA3QueueDockBehavior::computeApproachPosition( Int positionIndex, Object
 		workingPosition.z += offset.Z;
 	}
 	PerfStats::count( PerfStats::CNT_DOCK_LINE );
-	const char *lineBonesOld = GGC_LOGIC_ENV("GGC_RA3_DOCK_LINE_BONES_OLD");
+	const char *lineBonesOld = CSE_LOGIC_ENV("CSE_RA3_DOCK_LINE_BONES_OLD");
 	if ( RA3Pathfinder::ra3Rules4Game() && !( lineBonesOld && lineBonesOld[0] == '1' ) )
 		return workingPosition;
 	PerfStats::count( PerfStats::CNT_DOCK_LINE_FIND );
@@ -644,7 +644,7 @@ static Int ra3QueueDockIncomeScaled( const Object *refinery, Int load )
 {
 	if ( RA3QueueDockBehavior::ra3RefineNoFoldOn() )
 		return load;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_INCOME_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_ATTRMOD_INCOME_OLD");
 	if ( load <= 0 || !RA3Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
 		return load;
 	const SageAttributeModifierPool *pool = SageAttributeModifierPool::of( refinery );
@@ -657,19 +657,19 @@ static Int ra3QueueDockIncomeScaled( const Object *refinery, Int load )
 //-------------------------------------------------------------------------------------------------
 Bool RA3QueueDockBehavior::ra3RefineStepOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_REFINE_STEP_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_REFINE_STEP_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 Bool RA3QueueDockBehavior::ra3RefineNoFoldOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_REFINE_NOFOLD_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_REFINE_NOFOLD_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 
 static Bool ra3QueueDockRefineCarryingOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_REFINE_CARRYING_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_REFINE_CARRYING_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
 

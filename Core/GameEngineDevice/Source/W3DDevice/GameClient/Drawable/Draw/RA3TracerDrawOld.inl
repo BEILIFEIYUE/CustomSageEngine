@@ -1,4 +1,4 @@
-// RA3TracerDrawOld.inl: the tracers of Red Alert 3 before 8EFAA0, 8EFCF0, 5D3870, 5F1D30 and 5D2FA0 were read (GGC_RA3_TRACER_EMITTER_OLD=1, and
+// RA3TracerDrawOld.inl: the tracers of Red Alert 3 before 8EFAA0, 8EFCF0, 5D3870, 5F1D30 and 5D2FA0 were read (CSE_RA3_TRACER_EMITTER_OLD=1, and
 // Command & Conquer 3, Kane's Wrath). Included by RA3TracerDraw.cpp
 
 bool resolveTracerTarget(const Object *obj, const Weapon *w, Coord3D &to, float &targetSweepRadius)
@@ -178,8 +178,8 @@ void spawnStreak(TracerRuntime &r, const Drawable *draw, const Object *obj, cons
 	s.life = L.life > 1 ? L.life : 1;
 	s.travel = 0;
 	s.maxTravel = distance;
-	// GGC_RA3_TRACER_TEST=1: tracers stay where they stop, for pictures of them
-	static const bool keep = getenv("GGC_RA3_TRACER_TEST") && getenv("GGC_RA3_TRACER_TEST")[0] == '1';
+	// CSE_RA3_TRACER_TEST=1: tracers stay where they stop, for pictures of them
+	static const bool keep = getenv("CSE_RA3_TRACER_TEST") && getenv("CSE_RA3_TRACER_TEST")[0] == '1';
 	if (keep)
 		s.life = 1e9f;
 	if (r.streaks.size() < 256)
@@ -198,10 +198,10 @@ bool stepOld(TracerRuntime &r, const RA3ModelDrawModuleData *data, const Drawabl
 {
 	// (2026-10-28) its weapon where the object's weapon set has it now (a weapon set for an upgrade: the IFV's spy
 	// pistol, RA3 slot 4, is in no slot of the default set); else the default set's slot
-	// OpenCNC (Empire Playtest-2 E6, JapanAntiAirShip.xml:696-698 TracerModelDraw WeaponSlotType="SECONDARY_WEAPON"):
+	// CustomSageEngine (Empire Playtest-2 E6, JapanAntiAirShip.xml:696-698 TracerModelDraw WeaponSlotType="SECONDARY_WEAPON"):
 	// never fall back to baked r.look.engineSlot when engineSlotNow returns -1 for an inactive weapon ordering (e.g. Sea-Wing in water).
 	r.slotNow = TheGlobalData->m_ra3Only ? RA3ModelDraw::engineSlotNow(data, obj, r.look.slotId, r.look.ordering) : -1;
-	const char *seawingTracerOld = GGC_LOGIC_ENV("GGC_RA3_SEAWING_TRACER_SLOT_OLD");
+	const char *seawingTracerOld = CSE_LOGIC_ENV("CSE_RA3_SEAWING_TRACER_SLOT_OLD");
 	const bool strictRa3Slot = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		data->m_gameObject.isNotEmpty() && !(seawingTracerOld != nullptr && seawingTracerOld[0] == '1');
 	const Int slot = r.slotNow >= 0 ? r.slotNow : (strictRa3Slot ? -1 : r.look.engineSlot);
@@ -231,7 +231,7 @@ bool stepOld(TracerRuntime &r, const RA3ModelDrawModuleData *data, const Drawabl
 		if (shot != r.lastShot && shot != 0 && now - shot < 5)
 			spawnStreak(r, draw, obj, w, true);
 		r.lastShot = shot;
-		const char *hammerMgOld = GGC_LOGIC_ENV("GGC_RA3_HAMMER_MG_HITFX_OLD");
+		const char *hammerMgOld = CSE_LOGIC_ENV("CSE_RA3_HAMMER_MG_HITFX_OLD");
 		const bool gateReload = !(hammerMgOld != nullptr && hammerMgOld[0] == '1') &&
 			TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 		const bool stillFiring = !strictLoss ||

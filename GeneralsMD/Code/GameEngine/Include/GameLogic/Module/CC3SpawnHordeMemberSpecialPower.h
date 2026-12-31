@@ -23,7 +23,7 @@
 // dtor 0x0061DED0, canUse 0x00655CF6, doSpecialPower 0x0066964D,
 // HordeContain::spawnNewMember 0x0069B849, RECHARGE_ALL_OBJECT_POWERS_ON_USE
 // bit 26 at 0x00655F01 -> 0x005F652D -> 0x00600CB5 -> 0x0060024A).
-// Gated behind GGC_LOGIC_ENV("GGC_KW_SPAWN_HORDE_MEMBER_OLD").
+// Gated behind CSE_LOGIC_ENV("CSE_KW_SPAWN_HORDE_MEMBER_OLD").
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -70,7 +70,7 @@ public:
 	CC3SpawnHordeMemberSpecialPower( Thing *thing, const ModuleData *moduleData );
 	// virtual destructor prototype provided by memory pool declaration
 
-	/// Active in Tiberium SAGE 2.0 games unless GGC_KW_SPAWN_HORDE_MEMBER_OLD=1.
+	/// Active in Tiberium SAGE 2.0 games unless CSE_KW_SPAWN_HORDE_MEMBER_OLD=1.
 	static Bool kwSpawnHordeMemberOn();
 
 	/// KW 1.02 vt20[19] (+0x4C) = 0x00655CF6: checks KINDOF_HORDE, HordeContain capacity

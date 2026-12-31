@@ -78,7 +78,7 @@ Bool rauScriptParityOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *v = GGC_LOGIC_ENV("GGC_RAU_SCRIPT_PARITY_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RAU_SCRIPT_PARITY_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 

@@ -59,7 +59,7 @@ public:
 
 public:
 
-#ifdef GGC_WWMATH_NAN_INIT
+#ifdef CSE_WWMATH_NAN_INIT
 	WWINLINE Quaternion() { X = Y = Z = W = WWMATH_NAN_INIT_VALUE; }
 #else
 	WWINLINE Quaternion() {};

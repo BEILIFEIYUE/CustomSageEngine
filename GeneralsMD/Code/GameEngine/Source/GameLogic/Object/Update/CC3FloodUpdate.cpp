@@ -155,7 +155,7 @@ void CC3FloodUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 //-------------------------------------------------------------------------------------------------
 Bool CC3FloodUpdate::isEnabled()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_KW_FLOOD_UPDATE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_KW_FLOOD_UPDATE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 

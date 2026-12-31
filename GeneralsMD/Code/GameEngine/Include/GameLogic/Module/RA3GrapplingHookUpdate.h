@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3GrapplingHookUpdate.h -- OpenCNC (Red Alert 3, R5.10): Red Alert 3's GrapplingHookUpdate (the Apocalypse tank's
+// RA3GrapplingHookUpdate.h -- CustomSageEngine (Red Alert 3, R5.10): Red Alert 3's GrapplingHookUpdate (the Apocalypse tank's
 // harpoon). Its harpoon's GrapplingHook effect (GrapplingHookNugget) hooks the vehicle it hits, while the tank has one of
 // RequiredStatus (its harpoon toggle's GENERIC_TOGGLE_STATE): the vehicle is held and pulled to it at PullRate a second;
 // once there it fires SingleFireWeapon at it (the crush) and ContinuousFireWeapon every ContinuousFireWeaponDelay (the

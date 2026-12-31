@@ -318,7 +318,7 @@ protected:
 	void recalcCameraTransformAndClamp112();
 	void update112();
 
-	// Legacy HEAD fallback methods (GGC_RA3_CAMERA_ENGINE_OLD=1 or GGC_CC3_CAMERA_ENGINE_OLD=1)
+	// Legacy HEAD fallback methods (CSE_RA3_CAMERA_ENGINE_OLD=1 or CSE_CC3_CAMERA_ENGINE_OLD=1)
 	Real getHeightAroundPosLegacy(Real x, Real y, Real terrainSampleSize) const;
 	Real getDefaultPitchLegacy() const;
 	Real getCameraOffsetZLegacy() const;

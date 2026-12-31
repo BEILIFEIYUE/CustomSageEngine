@@ -125,7 +125,7 @@ static GameWindow *buttonSelectMap = nullptr;
 static GameWindow *textEntryMapDisplay = nullptr;
 static GameWindow *buttonReset = nullptr;
 
-// OpenCNC: the screen shows the rows of slots 1-8 or of slots 9-16 (GameClient/WindowSlotRows.h)
+// CustomSageEngine: the screen shows the rows of slots 1-8 or of slots 9-16 (GameClient/WindowSlotRows.h)
 static NameKeyType buttonSlotPageID = NAMEKEY_INVALID;
 static GameWindow *buttonSlotPage = nullptr;
 static Int s_slotPage = 0;
@@ -594,7 +594,7 @@ void positionStartSpotControls( GameWindow *win, GameWindow *mapWindow, Coord3D 
 		if(buttonMapStartPositions[i] == win)
 			break;
 		if(buttonMapStartPositions[i] == nullptr)
-			continue;	// OpenCNC: start positions past the layout's buttons have none
+			continue;	// CustomSageEngine: start positions past the layout's buttons have none
 		ICoord2D tempPos;
 		buttonMapStartPositions[i]->winGetScreenPosition(&tempPos.x, &tempPos.y);
 		// we're inside the other gadget
@@ -745,7 +745,7 @@ void positionStartSpots( AsciiString mapName, GameWindow *buttonMapStartPosition
 
 		AsciiString waypointName;
 		Int i = 0;
-		// OpenCNC: a map can have more start positions than the layout has buttons (those entries are
+		// CustomSageEngine: a map can have more start positions than the layout has buttons (those entries are
 		// null and positionStartSpotControls skips them), but never more than MAX_SLOTS.
 		for(; i < mmd.m_numPlayers && i < MAX_SLOTS && mmd.m_isMultiplayer; ++i )
 		{
@@ -825,7 +825,7 @@ void updateMapStartSpots( GameInfo *myGame, GameWindow *buttonMapStartPositions[
 		  }
     }
 	}
-	// OpenCNC: the button to label is the one of the slot's start position, which may be past the
+	// CustomSageEngine: the button to label is the one of the slot's start position, which may be past the
 	// buttons the caller has (null entries), so that one is checked, not buttonMapStartPositions[i].
 	// Slot numbers without a NUMBER:n text (past the original 8) are written as digits.
 	for( i = 0; i < MAX_SLOTS; ++i)
@@ -1085,7 +1085,7 @@ void InitSkirmishGameGadgets()
 
 	windowMap->winSetTooltipFunc(MapSelectorTooltip);
 
-	// OpenCNC: the layout has SKIRMISH_SETUP_SLOT_COUNT rows; the windows of the other slots stay null.
+	// CustomSageEngine: the layout has SKIRMISH_SETUP_SLOT_COUNT rows; the windows of the other slots stay null.
 	Int i = 0;
 	for (; i < SKIRMISH_SETUP_SLOT_COUNT; i++)
 	{
@@ -1189,7 +1189,7 @@ void skirmishUpdateSlotList()
   }
 }
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC: show the rows of the current page (slots 1-8 or 9-16).  The page button is shown when
+/** CustomSageEngine: show the rows of the current page (slots 1-8 or 9-16).  The page button is shown when
 	* the map has room for more than 8 players or a slot after the 8th is in use. */
 //-------------------------------------------------------------------------------------------------
 static void applySlotPage()
@@ -1207,7 +1207,7 @@ static void applySlotPage()
 		buttonSlotPage, morePages && s_slotRowsShown && !s_mapListShown);
 }
 
-/// OpenCNC: the map list (SkirmishMapSelectMenu) opens over the screen or closes
+/// CustomSageEngine: the map list (SkirmishMapSelectMenu) opens over the screen or closes
 void skirmishShowSlotRowsForMapList( Bool mapListShown )
 {
 	s_mapListShown = mapListShown;
@@ -1357,7 +1357,7 @@ void SkirmishGameOptionsMenuInit( WindowLayout *layout, void *userData )
 	TheSkirmishGameInfo->setSlot(1, gSlot);
 
 	ParseAsciiStringToGameInfo(TheSkirmishGameInfo, prefs.getSlotList());
-	TheSkirmishGameInfo->setRulesVersion(-1);	// OpenCNC: the saved settings are not the rules: a new game's rules
+	TheSkirmishGameInfo->setRulesVersion(-1);	// CustomSageEngine: the saved settings are not the rules: a new game's rules
 	TheSkirmishGameInfo->setSeed(GetTickCount());
 
 	UnsignedInt isPreorder = 0;
@@ -1604,7 +1604,7 @@ WindowMsgHandledType SkirmishGameOptionsMenuSystem( GameWindow *window, Unsigned
         }
         else
         {
-				  // OpenCNC: only the slots with a row have window ids (the others are NAMEKEY_INVALID).
+				  // CustomSageEngine: only the slots with a row have window ids (the others are NAMEKEY_INVALID).
 				  for (Int i = 0; i < SKIRMISH_SETUP_SLOT_COUNT; i++)
 				  {
 					  if (controlID == comboBoxColorID[i])

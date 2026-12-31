@@ -1,4 +1,4 @@
-# reinvis_field (rules 4, E233 12-12, the third cycle's L7 FIELD_FIRESTATUS; GGC_RA3_FIELD_FIRESTATUS_OLD; diag/e233). As the original
+# reinvis_field (rules 4, E233 12-12, the third cycle's L7 FIELD_FIRESTATUS; CSE_RA3_FIELD_FIRESTATUS_OLD; diag/e233). As the original
 # (R49-01 / R49A-1 / R49A-5, E2 + E1: the stealth test 4E6AF0 runs in the frame's first segment, before every module; the Mirage tank's
 # InvisibilityTemplate writes no ForbiddenConditions: the XSD's default, the 15 weapon model conditions; t50a segment r, R50TB-1 / -2,
 # E3, a Guardian in the field three times): the shot's frame f still stealthed, seen from f + 1; seen while it goes on attacking; stealthed
@@ -11,7 +11,7 @@
 #     frame from t 45 to its last shot + 30 (also over its shots' frames: Ready and firing in one frame), stealthed at t 135 (the last + 31);
 #  C: gc attacks tc at 40 (its shot at t 44), told at 55 to move 40 west (in its reload; it stays in the field, which does not forbid
 #     moving): seen till t 74, stealthed at t 75.
-# The frames: calibration e233vk1 (B's and C's first shots a frame after A's); GGC_RA3_FIELD_LOG=1 prints
+# The frames: calibration e233vk1 (B's and C's first shots a frame after A's); CSE_RA3_FIELD_LOG=1 prints
 # each change ([ra3field]: the weapon states at the frame's start). =1 (the HEAD's way: IS_FIRING_WEAPON, then f + 8): only the frames
 # both ways have (stealthed before the order and well after).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -44,50 +44,50 @@ every 30: report ga gb gc m3 m4 tb tc
 40: gc attack tc
 # A: one shot, stopped in its reload
 41: expect ga status STEALTHED
-42: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect ga status STEALTHED
-43: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect ga status STEALTHED   # (the shot's frame f)
-50: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect ga shotframe = 43
-44: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect ga nostatus STEALTHED   # (f + 1)
-45: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect ga nostatus STEALTHED
-52: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect ga nostatus STEALTHED   # (past f + 8: REINVIS does not decide here)
+42: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect ga status STEALTHED
+43: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect ga status STEALTHED   # (the shot's frame f)
+50: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect ga shotframe = 43
+44: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect ga nostatus STEALTHED   # (f + 1)
+45: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect ga nostatus STEALTHED
+52: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect ga nostatus STEALTHED   # (past f + 8: REINVIS does not decide here)
 61: ga stop
-62: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect ga nostatus STEALTHED   # (the stop's frame)
-70: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect ga nostatus STEALTHED
-72: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect ga nostatus STEALTHED
-73: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect ga nostatus STEALTHED   # (f + 30: Ready in this frame, seen clean only the next)
-74: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect ga status STEALTHED   # (f + 31)
-74: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect ga shots = 1
+62: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect ga nostatus STEALTHED   # (the stop's frame)
+70: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect ga nostatus STEALTHED
+72: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect ga nostatus STEALTHED
+73: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect ga nostatus STEALTHED   # (f + 30: Ready in this frame, seen clean only the next)
+74: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect ga status STEALTHED   # (f + 31)
+74: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect ga shots = 1
 90: expect ga status STEALTHED
 # B: shots every 30, stopped after the third
-44: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb status STEALTHED   # (its first shot's frame)
-45: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
-50: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb shotframe = 44
-71: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
-72: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
-73: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
-74: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED   # (its 2nd shot's frame: Ready and firing; A's ga stealthed here)
-75: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
-76: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
-101: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
-102: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
-103: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
-104: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
-105: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
-106: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
+44: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb status STEALTHED   # (its first shot's frame)
+45: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
+50: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb shotframe = 44
+71: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
+72: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
+73: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
+74: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED   # (its 2nd shot's frame: Ready and firing; A's ga stealthed here)
+75: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
+76: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
+101: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
+102: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
+103: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
+104: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
+105: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
+106: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED
 110: gb stop
-111: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb shots = 3
-111: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb shotframe = 104
-112: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED   # (the stop's frame)
-134: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED   # (its last shot + 30)
-135: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gb status STEALTHED   # (its last shot + 31)
+111: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb shots = 3
+111: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb shotframe = 104
+112: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED   # (the stop's frame)
+134: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb nostatus STEALTHED   # (its last shot + 30)
+135: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gb status STEALTHED   # (its last shot + 31)
 150: expect gb status STEALTHED
 # C: a move order in its reload
 55: gc move near gc -40 0
-56: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gc nostatus STEALTHED   # (the order's frame + 1)
-60: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gc nostatus STEALTHED
-74: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gc nostatus STEALTHED   # (its shot (t 44) + 30)
-75: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gc status STEALTHED   # (its shot + 31, the move not sooner)
-75: ifr4new GGC_RA3_FIELD_FIRESTATUS_OLD expect gc shots = 1
+56: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gc nostatus STEALTHED   # (the order's frame + 1)
+60: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gc nostatus STEALTHED
+74: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gc nostatus STEALTHED   # (its shot (t 44) + 30)
+75: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gc status STEALTHED   # (its shot + 31, the move not sooner)
+75: ifr4new CSE_RA3_FIELD_FIRESTATUS_OLD expect gc shots = 1
 75: expect gc distance near m4 60 40 > 20   # (it moved, 29 in e233vk1)
 90: expect gc status STEALTHED
 160: quit

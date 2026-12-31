@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3AIData.cpp -- OpenCNC (R8.1): Red Alert 3's skirmish AI data. See RA3AIData.h.
+// RA3AIData.cpp -- CustomSageEngine (R8.1): Red Alert 3's skirmish AI data. See RA3AIData.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
@@ -34,7 +34,7 @@
 #include "GameLogic/RA3SpecialPowerTemplate.h"
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/Object.h"
-#include "Common/LogicSwitch.h"    // (KO-1) GGC_LOGIC_ENV
+#include "Common/LogicSwitch.h"    // (KO-1) CSE_LOGIC_ENV
 #include "GameLogic/RA3Pathfinder.h"    // (KO-1) RA3Pathfinder::ra3Rules4Game
 #include "Common/SageEnums.h"    // (E132 12-01, AIK-4) KindOfNames
 #include "GameLogic/GameLogic.h"    // (E132 12-01) the frame
@@ -294,7 +294,7 @@ void ra3Bits(const Sage::XmlView &v, const char *field, RA3Kinds &out)
 		out = ra3KindsOf(v, field);
 }
 
-/// OpenCNC (rules 4, E132 12-01, AIK-3) a status set's names by Red Alert 3's numbers (RA3WeaponStatuses::statusIndex), as namedBits
+/// CustomSageEngine (rules 4, E132 12-01, AIK-3) a status set's names by Red Alert 3's numbers (RA3WeaponStatuses::statusIndex), as namedBits
 /// takes them (the field set)
 void ra3StatusBits(const Sage::XmlView &v, const char *field, RA3Statuses &out)
 {
@@ -316,7 +316,7 @@ void ra3StatusBits(const Sage::XmlView &v, const char *field, RA3Statuses &out)
 				}
 }
 
-/// OpenCNC (rules 4, E132 12-01, AIK-4) a KindOf flag set of a tokenized object (a module's: its words by the game's KindOf table)
+/// CustomSageEngine (rules 4, E132 12-01, AIK-4) a KindOf flag set of a tokenized object (a module's: its words by the game's KindOf table)
 /// by Red Alert 3's bits and the engine's names
 void tokenKinds(const Sage::TokenObject &o, const char *field, RA3Kinds &ra3, KindOfMaskType &engine)
 {
@@ -363,11 +363,11 @@ void tokenStatuses(const Sage::TokenObject &o, const char *field, RA3Statuses &r
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, KO-1) the AI's KindOf lists by Red Alert 3's bits (GGC_RA3_AI_KINDOF_OLD=1: the engine's, as before) */
+/** CustomSageEngine (rules 4, KO-1) the AI's KindOf lists by Red Alert 3's bits (CSE_RA3_AI_KINDOF_OLD=1: the engine's, as before) */
 //-------------------------------------------------------------------------------------------------
 Bool aiKindOfNew()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_KINDOF_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_KINDOF_OLD");
 	return !(v != nullptr && v[0] == '1') && RA3Pathfinder::ra3Rules4Game();
 }
 
@@ -393,14 +393,14 @@ Bool RA3Kinds::allOf(const ThingTemplate *t) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E132 12-01, AIK-3) the AI's status lists by Red Alert 3's numbers (GGC_RA3_AI_STATUSNAMES_OLD=1: the engine's,
+/** CustomSageEngine (rules 4, E132 12-01, AIK-3) the AI's status lists by Red Alert 3's numbers (CSE_RA3_AI_STATUSNAMES_OLD=1: the engine's,
 	* as before) */
 //-------------------------------------------------------------------------------------------------
 Bool ra3StatusesFor(const Object *o)
 {
 	if (o == nullptr || RA3ObjectExtension::weaponStatuses(o) == nullptr || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_STATUSNAMES_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_STATUSNAMES_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
@@ -576,10 +576,10 @@ void ObjectFilter::compileToken(const Sage::TokenObject &filter)
 			m_exclude.push_back(t);
 }
 
-/// OpenCNC (rules 4, E88 11-29, R41C-6) rules 4 and GGC_RA3_AI_FILTER_NONE_OLD not set: the original's NONE and UNPARSED (4DC740)
+/// CustomSageEngine (rules 4, E88 11-29, R41C-6) rules 4 and CSE_RA3_AI_FILTER_NONE_OLD not set: the original's NONE and UNPARSED (4DC740)
 static Bool aiFilterNoneNew()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_FILTER_NONE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_FILTER_NONE_OLD");
 	return !(v != nullptr && v[0] == '1') && RA3Pathfinder::ra3Rules4Game();
 }
 
@@ -588,7 +588,7 @@ Bool ObjectFilter::ra3KindsRule(Int rule, const RA3Kinds &include, const RA3Kind
 	if (exclude.anyOf(t))
 		return FALSE;
 	// (4DC740, E1: the Exclude words first, then +4) ALL 1 takes it; ANY 2 one included (4D9B60); NONE 3 something included
-	// (4D62E0) and every one of it (4D6300 against nothing forbidden); UNPARSED 0 none. GGC_RA3_AI_FILTER_NONE_OLD=1: NONE and
+	// (4D62E0) and every one of it (4D6300 against nothing forbidden); UNPARSED 0 none. CSE_RA3_AI_FILTER_NONE_OLD=1: NONE and
 	// UNPARSED as ANY (as before)
 	if (rule == 1)
 		return TRUE;
@@ -619,7 +619,7 @@ Bool ObjectFilter::matchesTemplate(const ThingTemplate *t) const
 	// ALL: everything not excluded; ANY (and NONE): what it includes (the things it names, the kinds)
 	if (m_rule == 1)
 		return TRUE;
-	// (rules 4, E88 11-29, R41C-6; 4DC740, E1) NONE: every kind it includes (none: no); UNPARSED: none (GGC_RA3_AI_FILTER_NONE_OLD=1:
+	// (rules 4, E88 11-29, R41C-6; 4DC740, E1) NONE: every kind it includes (none: no); UNPARSED: none (CSE_RA3_AI_FILTER_NONE_OLD=1:
 	// as ANY, as before)
 	if (m_rule != 2 && aiFilterNoneNew())
 		return m_rule == 3 && m_kindInclude.any() && t->isKindOfMulti(m_kindInclude, KINDOFMASK_NONE);
@@ -632,7 +632,7 @@ Bool ObjectFilter::matches(const Object *obj, const Player *forPlayer) const
 		return TRUE;
 	if (!obj)
 		return FALSE;
-	const char *matchOld = GGC_LOGIC_ENV("GGC_RA3_AI_FILTER_MATCH_OLD");
+	const char *matchOld = CSE_LOGIC_ENV("CSE_RA3_AI_FILTER_MATCH_OLD");
 	const Bool match112 = Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(matchOld != nullptr && matchOld[0] == '1');
 	if (m_relationships && (forPlayer || match112))
 	{
@@ -950,7 +950,7 @@ const StateDef *stateOf(const Sage::Asset *asset)
 				TeamDef::Create c;
 				c.thing = thingOf(cu.id("UnitName"));
 				c.minUnits = cu.integer("MinUnits", 1);
-				const char *maxOld = GGC_LOGIC_ENV("GGC_RA3_AI_TEAM_MAX_UNITS_OLD");
+				const char *maxOld = CSE_LOGIC_ENV("CSE_RA3_AI_TEAM_MAX_UNITS_OLD");
 				if (Sage::isRedAlert3Family() && !(maxOld != nullptr && maxOld[0] == '1'))
 					c.maxUnits = cu.integer("MaxUnits", 1);	// (428940, 889F90: defaults to 1, unclamped by MinUnits)
 				else
@@ -1035,7 +1035,7 @@ const Personality *personality(const Sage::Asset *asset, Int difficulty)
 	// (E274 12-18, AI_CHEAT_FIRST: R52B-8 = R52-28, 886010 / 49BDAE, E2 + compiled streams: inherited entries come first
 	// and 886010 returns the FIRST entry matching the difficulty, so skirmish personalities inherit CoopBasePersonality's
 	// Brutal 200% income -- already active -- and 53 campaign coop personalities keep Easy 100% / Brutal 200%. =1: last entry)
-	const char *cheatFirstOld = GGC_LOGIC_ENV("GGC_RA3_AI_CHEAT_FIRST_OLD");
+	const char *cheatFirstOld = CSE_LOGIC_ENV("CSE_RA3_AI_CHEAT_FIRST_OLD");
 	const Bool cheatFirst = RA3Pathfinder::ra3Rules4Game() && !(cheatFirstOld != nullptr && cheatFirstOld[0] == '1');
 	for (const Sage::XmlView &e : v.list("ResourceMultiplierCheat"))
 		if (e.flag("Difficulty", difficulty))
@@ -1173,7 +1173,7 @@ const Sage::Asset *personalityForSide(const Sage::Asset *asset, const char *side
 	const char *baseSide = Sage::baseSideName(side);
 	Sage::XmlView v = Sage::XmlView::of(asset, layout());
 	const UnsignedInt sideId = Sage::instanceHash(baseSide ? baseSide : "");
-	const char *sideOld = GGC_LOGIC_ENV("GGC_RA3_AI_PERSONALITY_SIDE_OLD");
+	const char *sideOld = CSE_LOGIC_ENV("CSE_RA3_AI_PERSONALITY_SIDE_OLD");
 	if (Sage::isRedAlert3Family() && !(sideOld != nullptr && sideOld[0] == '1') && v.valid())
 	{
 		// (88B9F0 -> 885E10, 8860E0, E1) non-skirmish personalities return immediately; skirmish ones check Side, then PersonalityMap targets' Side, else 8860E0 draw
@@ -1263,7 +1263,7 @@ const Army *army(const char *side)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E132 12-01, AIK-3; GGC_RA3_AI_STATUSNAMES_OLD) a target heuristic's statuses on an object: all the vital ones on,
+/** CustomSageEngine (rules 4, E132 12-01, AIK-3; CSE_RA3_AI_STATUSNAMES_OLD) a target heuristic's statuses on an object: all the vital ones on,
 	* none of the forbidden ones (by Red Alert 3's numbers for an object with Red Alert 3's statuses, else the engine's names, as before);
 	* the findTargets test, and the scenarios' "expect <unit> aitargetstatus" (by the heuristic's name; known: it is one) */
 //-------------------------------------------------------------------------------------------------
@@ -1328,7 +1328,7 @@ const MicroDef *microOf(const Sage::Asset *asset)
 	m->unitIdleTime = v.real("MaxUnitIdleTime", 10.0f);
 	m->unitIdleDistance = v.real("MaxUnitIdleDistanceChange", 50.0f);
 	m->blockedToDestroyWalls = v.real("FractionBlockedToDestroyWalls", 0.5f);
-	// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) the state machine's fields (read whatever the switch: only
+	// CustomSageEngine (rules 4, E89 11-29, R42A-2; CSE_RA3_AI_MICRO_STATE_OLD) the state machine's fields (read whatever the switch: only
 	// updateTeamMicro uses them)
 	m->updateTime = v.real("UpdateTime", 1.0f);
 	m->engageHostile = v.boolean("EngageHostileTargets", true);
@@ -1350,10 +1350,10 @@ const MicroDef *microOf(const Sage::Asset *asset)
 	m->alphaEngineerDistance = v.real("AlphaStrikeEngineerDistanceFromStructure", 200.0f);
 	m->ignoreBaseDistance = v.real("MinDistanceFromBaseToIgnoreTargets");
 	m->ignoreTargets.compile(v.child("IgnoreTargets"));
-	// OpenCNC (rules 4, E152 12-05, package 8B) COMBAT's and GATHER's fields (read whatever the switches: only they use them)
+	// CustomSageEngine (rules 4, E152 12-05, package 8B) COMBAT's and GATHER's fields (read whatever the switches: only they use them)
 	m->randomScore = v.real("RandomTargetScoreModifier");
 	m->maxTeamIdleTime = v.real("MaxTeamIdleTime", 30.0f);
-	// OpenCNC (rules 4, E132 12-01, R44B-3; GGC_RA3_AI_POWER_DRAWS_OLD) the delays after a power of one use (SpecificSpecialPowerDelay)
+	// CustomSageEngine (rules 4, E132 12-01, R44B-3; CSE_RA3_AI_POWER_DRAWS_OLD) the delays after a power of one use (SpecificSpecialPowerDelay)
 	for (const Sage::XmlView &d : v.list("SpecificSpecialPowerDelay"))
 	{
 		MicroDef::PowerDelay p;
@@ -1452,7 +1452,7 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 		// (S-A2, SM-03) its power's TargetType (SpecialPowerTemplateTargetType, as RA3UIData reads it: LOCATION 0,
 		// LOCATION_AND_ANGLE 1, OBJECT 2, OBJECT_OR_LOCATION 3, NONE 4; RA3AIMicro's atObjectOf)
 		a.targetType = sp->data ? Sage::TokenObject::root(*sp).getInt("TargetType", 4) : 4;
-		// OpenCNC (rules 4, E132 12-01, the computer's powers package) its power's NumTargets, IS_PLAYER_POWER, its radius (83C7B0:
+		// CustomSageEngine (rules 4, E132 12-01, the computer's powers package) its power's NumTargets, IS_PLAYER_POWER, its radius (83C7B0:
 		// FIND_REACHABLE_TARGETS ? ReachableTargetsCircleDisplayRadius : RadiusCursorRadius, E2 layout)
 		if (sp->data)
 		{
@@ -1481,7 +1481,7 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 		a.minTargetsHit = info.integer("MinTargetsHit", 1);
 		a.minEnemiesNearby = info.integer("MinEnemiesNearby", 1);
 		a.searchRadius = info.real("SearchRadius", 150.0f);
-		// OpenCNC (rules 4, E132 12-01, the computer's powers package; r44_result_B 2-(c)..(g)) the use objects' fields
+		// CustomSageEngine (rules 4, E132 12-01, the computer's powers package; r44_result_B 2-(c)..(g)) the use objects' fields
 		a.invLookAhead = info.real("InvulnerabilityDamageLookAheadTime", 1.0f);
 		a.invLookBehind = info.real("InvulnerabilityDamageLookBehindTime", 1.0f);
 		a.invOut = info.real("InvulnerabilityDamageFractionWhenOutOfRangeOfTarget", 0.3f);
@@ -1602,7 +1602,7 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 				}
 				break;
 			}
-		// OpenCNC (rules 4, E132 12-01, the computer's powers package; r44_result_B 2-(h), E2: 48BA58) the unit's ability module of
+		// CustomSageEngine (rules 4, E132 12-01, the computer's powers package; r44_result_B 2-(h), E2: 48BA58) the unit's ability module of
 		// this power (the SpecialAbilityUpdate family: one with a StartAbilityRange): its StartAbilityRange and SpecialWeapon
 		// (not written: the XSD's default 10000000)
 		for (const Sage::TokenObject &m : behaviors)
@@ -1626,7 +1626,7 @@ const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E132 12-01, NBM-5 / NUG-7 / inf44: r44_result_C 3-(a), E1; GGC_RA3_INFORM_TARGET_OLD) see the header. The
+/** CustomSageEngine (rules 4, E132 12-01, NBM-5 / NUG-7 / inf44: r44_result_C 3-(a), E1; CSE_RA3_INFORM_TARGET_OLD) see the header. The
 	* incoming records (7648F0: {firer, weapon, damage, now + earliest, now + latest}; 74D850 drops those whose latest is past;
 	* 74D930 drops the firer's first of that weapon when it hits; 74D8D0 sums those
 	* that arrive within the window); the damage taken (768FF0: {amount, frame}, not an instant weapon's with InstantWeaponsOnly;
@@ -1654,10 +1654,10 @@ struct Tracked
 };
 std::map<ObjectID, Tracked> g_tracked;
 UnsignedInt g_trackedSweep = 0;
-/// GGC_DIAG_AITRACK=1 (prints only): each record
+/// CSE_DIAG_AITRACK=1 (prints only): each record
 Bool trackDiag()
 {
-	static const Bool on = getenv("GGC_DIAG_AITRACK") != nullptr;
+	static const Bool on = getenv("CSE_DIAG_AITRACK") != nullptr;
 	return on;
 }
 
@@ -1693,37 +1693,37 @@ void sweepTracked(UnsignedInt now)
 
 Bool informTargetNew()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_INFORM_TARGET_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_INFORM_TARGET_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Bool trackAnyDamage()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_TRACK_DAMAGE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_TRACK_DAMAGE_OLD");
 	return informTargetNew() && !Sage::tiberiumGame() && !(v != nullptr && v[0] == '1');
 }
 
 Bool campaignSkirmishAINew()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_CAMPAIGN_SKIRMISH_AI_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Bool mapAIOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_TUTORIAL_AI_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_TUTORIAL_AI_OLD");
 	return campaignSkirmishAINew() && (RA3Tutorial::state().lesson == 0 || !(v != nullptr && v[0] == '1'));
 }
 
 Bool coopPartnerOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_COOP_PARTNER_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_COOP_PARTNER_OLD");
 	return Sage::isRedAlert3Family() && campaignSkirmishAINew() && !(v != nullptr && v[0] == '1');
 }
 
 Bool skirmishTeamOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_TEAM_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_TEAM_OLD");
 	return Sage::isRedAlert3Family() && campaignSkirmishAINew() && !(v != nullptr && v[0] == '1');
 }
 
@@ -1860,7 +1860,7 @@ void noteDamage(const Object *victim, ObjectID source, const WeaponTemplate *wea
 	sweepTracked(now);
 	Tracked &t = g_tracked[victim->getID()];
 	pruneTracked(t, d, now);
-	const char *weaponlessOld = GGC_LOGIC_ENV("GGC_RA3_TRACK_WEAPONLESS_OLD");
+	const char *weaponlessOld = CSE_LOGIC_ENV("CSE_RA3_TRACK_WEAPONLESS_OLD");
 	const Bool takesOff = byWeapon || !Sage::isRedAlert3Family() || (weaponlessOld != nullptr && weaponlessOld[0] == '1');
 	for (size_t k = 0; takesOff && k < t.incoming.size(); ++k)
 		if (t.incoming[k].firer == source && (weapon == nullptr || t.incoming[k].weapon == weapon || (fired != nullptr && t.incoming[k].weapon == fired)))	// (74D930)

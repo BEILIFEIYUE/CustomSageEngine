@@ -45,14 +45,14 @@ RA3ReturnToProducerSpecialPower::~RA3ReturnToProducerSpecialPower()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_RECALL_POWER_OLD=1, and Command & Conquer 3's games: it returns by itself, once the power goes off
+/// CSE_RA3_RECALL_POWER_OLD=1, and Command & Conquer 3's games: it returns by itself, once the power goes off
 static Bool ownSteps()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_RECALL_POWER_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_RECALL_POWER_OLD" );
 	return TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
-/// (7550B0) the airfield it landed at last, or the nearest that takes it; nullptr: none, or it is at one. GGC_RA3_JET_FIELD_OLD=1: what made it
+/// (7550B0) the airfield it landed at last, or the nearest that takes it; nullptr: none, or it is at one. CSE_RA3_JET_FIELD_OLD=1: what made it
 static Object *homeOf( const Object *aircraft )
 {
 	const RA3JetAIUpdate *jet = RA3JetAIUpdate::of( aircraft );

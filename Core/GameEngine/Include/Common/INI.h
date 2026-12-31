@@ -196,7 +196,7 @@ public:
 	// Throws like load() if the text is not read correctly.
 	UnsignedInt loadFromMemory( AsciiString name, const char *text, size_t length, INILoadType loadType, Xfer *pXfer );
 
-	// OpenCNC (SAGE 2.0 binary direct bind): parse a single ModuleData body ending with "End\n" directly via ModuleFactory.
+	// CustomSageEngine (SAGE 2.0 binary direct bind): parse a single ModuleData body ending with "End\n" directly via ModuleFactory.
 	class ModuleData *loadModuleDataFromSnippet( AsciiString name, const char *text, size_t length,
 		const AsciiString &moduleClass, Int moduleType, const AsciiString &moduleTag );
 

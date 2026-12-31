@@ -25,7 +25,7 @@
 #include "GameLogic/RA3GroupOrders.h"
 #include "GameLogic/RA3OrderChain.h"
 
-#include "Common/LogicSwitch.h"	// (AI timing package) GGC_LOGIC_ENV
+#include "Common/LogicSwitch.h"	// (AI timing package) CSE_LOGIC_ENV
 #include "Common/Player.h"
 #include "Common/PlayerList.h"
 #include "Common/RA3Player.h"
@@ -68,7 +68,7 @@ const char *const s_originNames[RA3Orders::ORIGIN_COUNT] =
 
 const Bool s_log = []()
 {
-	const char *e = getenv("GGC_RA3_ORDERS_LOG");
+	const char *e = getenv("CSE_RA3_ORDERS_LOG");
 	return e != nullptr && e[0] != '0';
 }();
 
@@ -267,10 +267,10 @@ void doPowerAtPoints(RA3SpecialPowerModule *spm, const std::vector<Coord3D> &all
 }
 
 /** (81D5E0, E1) the computer's order to use a power waits at the head of its unit's chain as a player's does: till it is charged, the one chained to it too, and
-	the unit takes orders (77, 93, an emotion's). Nobody there, or without an AI: over. GGC_RA3_AI_POWER_WAITS_OLD=1: refused (aiPowerValid) */
+	the unit takes orders (77, 93, an emotion's). Nobody there, or without an AI: over. CSE_RA3_AI_POWER_WAITS_OLD=1: refused (aiPowerValid) */
 Bool powerWaits(const AIOrder &o)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_POWER_WAITS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_POWER_WAITS_OLD");
 	Object *obj = TheGameLogic->findObjectByID(o.unit);
 	if (!RA3SpecialPowerModule::ra3FireOn() || (old != nullptr && old[0] == '1') || obj == nullptr || obj->isEffectivelyDead() || obj->getAI() == nullptr || o.power == nullptr)
 		return FALSE;
@@ -309,7 +309,7 @@ void runAIPower(const AIOrder &o)
 	RA3SpecialPowerModule *spm = obj != nullptr && o.power != nullptr ? RA3ObjectExtension::specialPowerModule(obj, o.power) : nullptr;
 	if (spm == nullptr)
 		return;
-	// OpenCNC (rules 4, E114 11-30) checked where it is carried out (aiPowerValid); its target gone: dropped as before
+	// CustomSageEngine (rules 4, E114 11-30) checked where it is carried out (aiPowerValid); its target gone: dropped as before
 	{
 		const Object *t = o.kind == AIO_POWER_AT_OBJECT && o.target != INVALID_ID ? TheGameLogic->findObjectByID(o.target) : nullptr;
 		if (!(o.kind == AIO_POWER_AT_OBJECT && t == nullptr) && !aiPowerValid(obj, spm, o.kind == AIO_POWER_AT_LOCATION ? &o.pos : nullptr, t,
@@ -327,9 +327,9 @@ void runAIPower(const AIOrder &o)
 			spm->doSpecialPowerAtObject(target, o.options);
 		break;
 	case AIO_POWER_AT_LOCATION:
-		// (rules 4, E133 12-01, SWP12) with GGC_RA3_AI_SWEEP_TWOPOINT_OLD=1 the AI player's: a path line at one place made as
+		// (rules 4, E133 12-01, SWP12) with CSE_RA3_AI_SWEEP_TWOPOINT_OLD=1 the AI player's: a path line at one place made as
 		// before (SpecialPowerModule::s_ra3FromAI)
-		// (rules 4, E149 12-05; GGC_RA3_AI_SWEEP_TWOPOINT_OLD) more places (the computer's sweep): all of them; its one place no longer
+		// (rules 4, E149 12-05; CSE_RA3_AI_SWEEP_TWOPOINT_OLD) more places (the computer's sweep): all of them; its one place no longer
 		// made as before (SWP12's exception only while the computer sends one: aiSweepTwoPointOn false)
 		if (!o.more.empty())
 		{
@@ -408,11 +408,11 @@ void runAIProduction(const AIOrder &o)
 			(UnsignedInt)producer->getID(), producer->getTemplate()->getName().str(), o.kind, why);
 }
 /// a group order, as the message of a player is dispatched: to those that are still his (4F23E0 -> 815090, E1; what he selected last may
-/// not be). GGC_RA3_GROUP_STILL_HIS_OLD=1: to all of them
+/// not be). CSE_RA3_GROUP_STILL_HIS_OLD=1: to all of them
 void runGroupOrder(const AIOrder &o)
 {
 	std::vector<ObjectID> units;
-	const Player *his = o.player >= 0 && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_GROUP_STILL_HIS_OLD")) ? ThePlayerList->getNthPlayer(o.player) : nullptr;
+	const Player *his = o.player >= 0 && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_GROUP_STILL_HIS_OLD")) ? ThePlayerList->getNthPlayer(o.player) : nullptr;
 	for (ObjectID id : o.group)
 		if (Object *unit = TheGameLogic->findObjectByID(id))
 		{
@@ -425,8 +425,8 @@ void runGroupOrder(const AIOrder &o)
 	if (units.empty())
 		return;
 	// (883210: 501 and 532, as a player's own; dispatched to 787500, E1) the repeated-command filter knows them, all but the collecting (beginMessage).
-	// GGC_RA3_AI_GROUP_REMEMBERED_OLD=1: not
-	const RA3AIUpdateInterface::Ra3DupOrderScope remembered(o.kind != AIO_GROUP_COLLECT && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_GROUP_REMEMBERED_OLD")));
+	// CSE_RA3_AI_GROUP_REMEMBERED_OLD=1: not
+	const RA3AIUpdateInterface::Ra3DupOrderScope remembered(o.kind != AIO_GROUP_COLLECT && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_AI_GROUP_REMEMBERED_OLD")));
 	Object *target = o.target != INVALID_ID ? TheGameLogic->findObjectByID(o.target) : nullptr;
 	if (o.kind == AIO_GROUP_COLLECT)
 	{
@@ -624,7 +624,7 @@ const char *originName(Origin origin)
 
 Bool aiOrderListOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_ORDERLIST_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_ORDERLIST_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -642,25 +642,25 @@ AIOrderNow::~AIOrderNow()
 
 Bool aiBoardNowOld()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_BOARDNOW_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_BOARDNOW_OLD");
 	return !RA3Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1');
 }
 
 Bool aiSourceOld()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_SOURCE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_SOURCE_OLD");
 	return !RA3Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1');
 }
 
 Bool aiDeployBusyOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_DEPLOYBUSY_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_DEPLOYBUSY_OLD");
 	return aiOrderListOn() && !(v != nullptr && v[0] == '1');
 }
 
 Bool aiPowerListOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_POWERLIST_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_POWERLIST_OLD");
 	return aiOrderListOn() && !(v != nullptr && v[0] == '1');
 }
 
@@ -716,14 +716,14 @@ void aiPlayerPowerAtLocations(Object *obj, RA3SpecialPowerModule *spm, const Coo
 
 Bool aiSweepTwoPointOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_SWEEP_TWOPOINT_OLD");
-	const char *spot = GGC_LOGIC_ENV("GGC_RA3_AI_PLAYERPOWER_SPOT_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_SWEEP_TWOPOINT_OLD");
+	const char *spot = CSE_LOGIC_ENV("CSE_RA3_AI_PLAYERPOWER_SPOT_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && !(spot != nullptr && spot[0] == '1');
 }
 
 Bool aiOtherListOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_OTHERLIST_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_OTHERLIST_OLD");
 	return aiOrderListOn() && !(v != nullptr && v[0] == '1');
 }
 
@@ -1068,7 +1068,7 @@ Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID,
 	if (root == INVALID_STATE_ID || !machine->isNative(root))
 		return FALSE;
 	logOrder(ai, origin, "special power (96)", cmdSource);
-	// OpenCNC (rules 4, Route 1 R1-4 12-19: ABILITY_POST_TARGET_EXACT; E268-D5 / E268-IDA-1: 787500 lines 1039-1048 + 7F56E0, E2)
+	// CustomSageEngine (rules 4, Route 1 R1-4 12-19: ABILITY_POST_TARGET_EXACT; E268-D5 / E268-IDA-1: 787500 lines 1039-1048 + 7F56E0, E2)
 	// 787500 clears the target on every non-AI order (0x55..0x57 included); 96's entry 7F56E0 writes goal back unless DO_NOT_REACQUIRE_TARGET
 	if (!givingModuleOrder() && cmdSource != CMD_FROM_AI && RA3Weapon::ra3AbilityPostTargetExactOn() && RA3Weapon::ra3PreFireCmdClearOn())
 	{
@@ -1080,8 +1080,8 @@ Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID,
 	}
 	const ModuleOrder moduleOrder(origin);
 	// (71B6C0, 787EC0, E1) the order does not say what the ability is used on: the unit keeps in mind whatever it was attacking, and has that again as
-	// 96 begins (7F56E0; none for a power with DO_NOT_REACQUIRE_TARGET). GGC_RA3_ABILITY_OWN_TARGET_OLD=1: the ability's object
-	if (!Sage::tiberiumGame() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ABILITY_OWN_TARGET_OLD")))
+	// 96 begins (7F56E0; none for a power with DO_NOT_REACQUIRE_TARGET). CSE_RA3_ABILITY_OWN_TARGET_OLD=1: the ability's object
+	if (!Sage::tiberiumGame() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_ABILITY_OWN_TARGET_OLD")))
 		goal = RA3AIUpdateInterface::fromAI(ai)->ra3ChosenTarget();
 	// 787EC0: vt+56 / 76D500 / vt+60 (the goal), 6018B0 (machine+112), AI+0x50, setState(96)
 	SageStateKernel::forgetPoint(*machine);
@@ -1107,7 +1107,7 @@ void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, 
 	ai->aiMoveToPosition(pos, cmdSource);
 }
 
-// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: RAM_MOVE_OBJECT): see the header. Not kept in the AI player's list (a module's)
+// CustomSageEngine (rules 4, E269 12-16, the fifth cycle's no. 5: RAM_MOVE_OBJECT): see the header. Not kept in the AI player's list (a module's)
 void aiMoveToObject(AIUpdateInterface *ai, Origin origin, Object *obj, CommandSourceType cmdSource)
 {
 	logOrder(ai, origin, "move to object", cmdSource);
@@ -1203,10 +1203,10 @@ void aiEvacuate(AIUpdateInterface *ai, Origin origin, Bool exposeStealthUnits, C
 		return;
 	logOrder(ai, origin, "evacuate", cmdSource);
 	const ModuleOrder moduleOrder(origin);
-	// (883700, E1) the computer player's is a player's: messages 501 and 524, and 4F23E0's 524 is 82CFC0. GGC_RA3_AI_LETS_OUT_OLD=1: command 0x1A
+	// (883700, E1) the computer player's is a player's: messages 501 and 524, and 4F23E0's 524 is 82CFC0. CSE_RA3_AI_LETS_OUT_OLD=1: command 0x1A
 	// to the unit itself, but what flies goes down first
 	if (origin == ORIGIN_AI_PLAYER && Sage::isRedAlert3Family() && RA3GroupOrders::evacuatesOwn() &&
-		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_AI_LETS_OUT_OLD")))
+		RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_AI_LETS_OUT_OLD")))
 	{
 		RA3GroupOrders::evacuate(std::vector<ObjectID>(1, ObjectOfModule::get(ai)->getID()), CMD_FROM_PLAYER);
 		return;

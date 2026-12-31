@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3BezierProjectileUpdate.h -- OpenCNC: unified Red Alert 3 / SAGE BezierProjectileBehavior
+// RA3BezierProjectileUpdate.h -- CustomSageEngine: unified Red Alert 3 / SAGE BezierProjectileBehavior
 // (IDA RA3 1.12: 0x00488FE0 ModuleData, 0x0074B390 ctor, 0x007B0040 launch, 0x0077B6C0 fireAtPos,
 // 0x00760FB0 calcFlightPath, 0x007D8670 update, 0x006E0FB0 stepPath, 0x007C3640 handleImpact,
 // 0x007B0420 detonate, 0x007A02F0 land/finish, 0x007B0F10 bounce, 0x006E1290 getSweepSegment).

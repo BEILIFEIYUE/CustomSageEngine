@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3ShapeTest.h -- OpenCNC (rules 4): Red Alert 3's tests of an object's shapes against a point or another shape, as the
+// RA3ShapeTest.h -- CustomSageEngine (rules 4): Red Alert 3's tests of an object's shapes against a point or another shape, as the
 // original measures them (IDA round 29 C 29.3.1: 9970F0's five ways, the distance table CB85E0; round 30 C 30.4.2: 9881D0).
 //
 // A shape (Geometry.xsd: SPHERE, BOX, CYLINDER; the original's 40-byte record) sits at its object's position plus its

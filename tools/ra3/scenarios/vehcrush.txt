@@ -2,10 +2,10 @@
 # VEHICLE crusher on a VEHICLE victim, sh23.c E1 / E2). An Apocalypse tank (crusher 30) drives through two enemy
 # vehicles (crushable 20: a Hammer tank and a Sickle) standing across its way: at the contact each gets IMMOBILE and
 # is killed CrushKillDelay later (BaseVehicle's 1.5 s = 22 logic frames, truncated: round 24 C 24.6.3; 23 before,
-# GGC_RA3_CRUSH_TRUNC_OLD=1; the per-template value is imported since 2026-11-08), not at once. GGC_RA3_VEHICLE_CRUSH_OLD=1:
+# CSE_RA3_CRUSH_TRUNC_OLD=1; the per-template value is imported since 2026-11-08), not at once. CSE_RA3_VEHICLE_CRUSH_OLD=1:
 # killed when the crusher has passed its crush point (Generals' test), as before. The times are ours (the first run's),
 # not a recording's.
-# Map: -ra3skirmish map_mp_2_feasel1; GGC_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
+# Map: -ra3skirmish map_mp_2_feasel1; CSE_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
 timebase: 15
 # (12-27, 200) all on the flat grass, y 1680: 960 1980 lies on a cliff (z 188), and a unit whose own cell is one finds no way out of it (696FC0, E1:
 # 23_search.md, 23b), so the Apocalypse never set off
@@ -19,7 +19,7 @@ timebase: 15
 every 2: report ap h1 s1
 # (the first run, 2026-11-08: the Apocalypse touches the Hammer at about 38 and the Sickle at about 74, drives on through
 # both; the Hammer goes at about 61, the Sickle at about 97 (23 frames; with the truncated 22 one frame earlier: the
-# windows below are ours and hold for both); with GGC_RA3_VEHICLE_CRUSH_OLD=1 at about 49 and 88, lines 20-21 and 23-24
+# windows below are ours and hold for both); with CSE_RA3_VEHICLE_CRUSH_OLD=1 at about 49 and 88, lines 20-21 and 23-24
 # fail)
 50: expect h1 alive
 50: expect h1 status IMMOBILE

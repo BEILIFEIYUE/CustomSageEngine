@@ -48,14 +48,14 @@ namespace
 const UnsignedInt CHECK_FRAMES = 3;
 static UnsignedInt ra3DroneDieFrames()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DRONE_DIE_INTERVAL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_DRONE_DIE_INTERVAL_OLD");
 	return (TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1')) ? 7u : CHECK_FRAMES;
 }
-/// (6F1710, 7AA5F0, E1) its constructor sets no time: it looks in the frame it is made in, then every SleepInterval. GGC_RA3_DRONE_CHECK_OLD=1: first after one
+/// (6F1710, 7AA5F0, E1) its constructor sets no time: it looks in the frame it is made in, then every SleepInterval. CSE_RA3_DRONE_CHECK_OLD=1: first after one
 /// SleepInterval, and while it is disabled too
 Bool checksAtOnce()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DRONE_CHECK_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DRONE_CHECK_OLD"));
 }
 // how often a slave looks at its master, a watcher at its slaves
 }
@@ -100,7 +100,7 @@ UpdateSleepTime RA3DieOnProducerDeath::update()
 	if (obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
 	const ObjectID maker = obj->getProducerID();
-	if (maker == INVALID_ID && !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PRODUCERLESS_OLD")))
+	if (maker == INVALID_ID && !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_PRODUCERLESS_OLD")))
 		return UPDATE_SLEEP_FOREVER;
 	const Object *producer = TheGameLogic->findObjectByID(maker);
 	const Bool stopped = producer && getRA3DieOnProducerDeathModuleData()->m_dieOnProducerDisabled && producer->isDisabled();

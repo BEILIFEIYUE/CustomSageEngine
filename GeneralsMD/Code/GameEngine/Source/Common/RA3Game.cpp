@@ -65,7 +65,7 @@
 #include "Common/Dict.h"
 #include "Common/WellKnownKeys.h"
 #include "Common/ThingFactory.h"
-#include "GameLogic/ObjectCreationList.h"	// OpenCNC (E128 12-01, OC-1)
+#include "GameLogic/ObjectCreationList.h"	// CustomSageEngine (E128 12-01, OC-1)
 #include "GameLogic/RA3OCL/RA3ObjectCreationList.h"
 #include "Common/ThingTemplate.h"
 #include "GameClient/CommandXlat.h"
@@ -97,7 +97,7 @@
 #include "Common/SageBinaryBinder.h"
 #include "Common/SageEnums.h"
 #include "Common/RA3OriginalReplay.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/AI.h"
 #include "GameLogic/RA3AIPlayer.h"
 #include "GameLogic/RA3BridgeView.h"
@@ -129,7 +129,7 @@
 #include "GameLogic/RA3LogicCommandSet.h"
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/GameLogicExtension.h"
-#include "Common/LatchRestore.h"	// OpenCNC (E161 12-06, PT6-8) uimoveclient: the logic's in-update flag off while it asks
+#include "Common/LatchRestore.h"	// CustomSageEngine (E161 12-06, PT6-8) uimoveclient: the logic's in-update flag off while it asks
 #include "GameLogic/Locomotor.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/Module/AIUpdate.h"
@@ -149,7 +149,7 @@
 #include "GameLogic/Module/CreateModule.h"
 #include "GameLogic/Module/RA3WeaponStatuses.h"
 #include "GameLogic/Module/RA3SecondaryDamageTracker.h"	// (E187 12-07, NBM-7: the test verb cold)
-#include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// OpenCNC (rules 4, E178 12-06) the test aids
+#include "GameLogic/Module/RA3ShieldSphereUpdate.h"	// CustomSageEngine (rules 4, E178 12-06) the test aids
 #include "GameLogic/Module/RA3MagneticEffectUpdate.h"
 #include "GameLogic/Module/RA3TechUpgradeReceiver.h"
 #include "GameLogic/Module/RA3TemporaryOwnerSpecialPower.h"
@@ -164,14 +164,14 @@
 #include "GameLogic/Module/RA3ShipSlowDeathBehavior.h"
 #include "GameClient/RA3GameAPI.h"
 
-// OpenCNC (E272 12-18, PICK_COLBOX: headless scenario ray-pick test aid, read only, not in CRC)
+// CustomSageEngine (E272 12-18, PICK_COLBOX: headless scenario ray-pick test aid, read only, not in CRC)
 Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedInt pickType) = nullptr;
 #include "GameLogic/Module/SageAttributeModifierPool.h"
 #include "GameLogic/Module/RA3StoreObjectsSpecialPower.h"
 #include "GameLogic/Module/RA3PhysicsBehavior.h"
 #include "GameLogic/Module/RA3ProjectileUpdate.h"
 #include "GameLogic/Module/RA3SqueezeFlingUpdate.h"
-#include "GameLogic/Module/RA3SuppressionUpdate.h"	// OpenCNC (rules 4, E138 12-01) RA3Suppression: "suppress", "expect .. suppressed"
+#include "GameLogic/Module/RA3SuppressionUpdate.h"	// CustomSageEngine (rules 4, E138 12-01) RA3Suppression: "suppress", "expect .. suppressed"
 #include "GameLogic/Module/RA3WallHubBehavior.h"
 #include "GameLogic/Object.h"
 #include "GameLogic/PolygonTrigger.h"
@@ -206,7 +206,7 @@ Drawable *(*TheRA3PickQuery)(const Coord3D *start, const Coord3D *end, UnsignedI
 #include <set>
 #include <string>
 #include <vector>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 #include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Weapon/RA3WeaponSet.h"
@@ -292,7 +292,7 @@ void loadIni(const std::string &name, const std::string &textIn)
 		return;
 	// RA3_IMPORT_SKIP=<module>[,<module>...]: the imported objects without those modules (finding what breaks)
 	std::string text = CC3Modules::engineIni(textIn);
-	if (const char *skip = GGC_LOGIC_ENV("RA3_IMPORT_SKIP"))
+	if (const char *skip = CSE_LOGIC_ENV("RA3_IMPORT_SKIP"))
 	{
 		std::string list = std::string(",") + skip + ",";
 		size_t at = 0;
@@ -434,7 +434,7 @@ Object *create(const char *templateName, Player *owner, const Coord3D &where, Re
 	obj->setOrientation(angle);
 	obj->setPosition(&pos);
 	// (and as a factory's its place is its own, 73E390: else it would not stand there for the others, 68C030)
-	const char *goalOld = GGC_LOGIC_ENV("GGC_RA3_STAND_GOAL_OLD");
+	const char *goalOld = CSE_LOGIC_ENV("CSE_RA3_STAND_GOAL_OLD");
 	if (!(goalOld != nullptr && goalOld[0] == '1') && RA3Pathfinder::get() != nullptr)
 		RA3Pathfinder::get()->ra3ClaimBirthPlace(obj, pos);
 	// (R6.1) as if it had been built (the map's objects and a factory's units are): its create modules' build-complete
@@ -615,7 +615,7 @@ void report(UnsignedInt frame)
 //                                       (E133 12-01) ability / uiability at a place: "then <where>" once or more after it (and
 //                                       after facing): the places after the first, in the same command (the Surveillance
 //                                       Sweep's two, as the interface's TargetCount 2 sends them: rules 4, the power at them
-//                                       all, SpecialPowerModuleInterface::ra3DoSpecialPowerAtPoints; GGC_RA3_SWEEP_PATHLINE_OLD=1:
+//                                       all, SpecialPowerModuleInterface::ra3DoSpecialPowerAtPoints; CSE_RA3_SWEEP_PATHLINE_OLD=1:
 //                                       the first only)
 //   play <audio event>                  (not tied to a unit)
 //   probe <where>                       (the ground height there, and the water's if it is under water)
@@ -792,7 +792,7 @@ UnsignedInt logicToScenario(UnsignedInt t)
 /// (R5.12) the sounds asked for since the scenario began (expect <unit> sound): what the engine asks the audio for,
 /// before it decides whether it is heard (TheAudioRequestObserver). A sound asked for again on the next frame is the
 /// same one (the engine asks for looping ambient sounds every frame until they play: Drawable::updateDrawable).
-/// GGC_RA3_SOUNDS=1: each in the log.
+/// CSE_RA3_SOUNDS=1: each in the log.
 /// (E6, the coordinator 11-16) the name a std::string of its own: as AsciiString copies (up to 100000 here) one sound's
 /// shared buffer passed AsciiString's 16-bit count (65535) in a long game (ai6v6, "JAP_JetTengu_WeaponFire"), wrapped to 0
 /// and was freed while still in use (c60's ai6v6_b1 crash). Compared as before (_stricmp: AsciiString::compareNoCase)
@@ -804,7 +804,7 @@ struct SoundHeard
 };
 std::vector<SoundHeard> g_heard;
 /// (R5.13) an object that jumps far in a frame: where from and to, and the code that moved it (return addresses:
-/// ~/tools/symbolize.sh) -- GGC_RA3_JUMPS=<distance> (1: 100)
+/// ~/tools/symbolize.sh) -- CSE_RA3_JUMPS=<distance> (1: 100)
 void objectJumped(const Object *obj, const Coord3D &from)
 {
 	void *frames[16] = {};
@@ -828,7 +828,7 @@ std::map<std::pair<std::string, ObjectID>, UnsignedInt> g_heardLast;
 
 void soundRequested(const AudioEventRTS *e)
 {
-	static const bool log = getenv("GGC_RA3_SOUNDS") && getenv("GGC_RA3_SOUNDS")[0] == '1';
+	static const bool log = getenv("CSE_RA3_SOUNDS") && getenv("CSE_RA3_SOUNDS")[0] == '1';
 	const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
 	ObjectID unit = const_cast<AudioEventRTS *>(e)->getObjectID();
 	// (a sound of a drawable: its object's)
@@ -856,7 +856,7 @@ void soundRequested(const AudioEventRTS *e)
 }
 
 /// (R6.8 (2)) the announcements asked for (played FALSE) and played since the scenario began (expect eva / evaasked):
-/// GGC_RA3_EVA=1, each in the log
+/// CSE_RA3_EVA=1, each in the log
 struct EvaHeard
 {
 	UnsignedInt t;
@@ -867,7 +867,7 @@ std::vector<EvaHeard> g_eva;
 
 void evaHeard(const AsciiString &name, Bool played)
 {
-	static const bool log = getenv("GGC_RA3_EVA") && getenv("GGC_RA3_EVA")[0] == '1';
+	static const bool log = getenv("CSE_RA3_EVA") && getenv("CSE_RA3_EVA")[0] == '1';
 	const UnsignedInt frame = TheGameLogic ? TheGameLogic->getFrame() : 0;
 	if (g_scn.started && !g_scn.finished && g_eva.size() < 100000)
 		g_eva.push_back({frame - g_scn.start, std::string(name.str()), played});
@@ -1395,7 +1395,7 @@ bool groupCentre(const std::string &name, Coord3D &out)
 	return true;
 }
 
-/// OpenCNC (rules 4, E149 12-05, the computer package, spec F) the place "aideploy" last chose for a unit (by its id) and how
+/// CustomSageEngine (rules 4, E149 12-05, the computer package, spec F) the place "aideploy" last chose for a unit (by its id) and how
 struct DeploySpot
 {
 	Coord3D at;
@@ -2325,15 +2325,15 @@ static void reportBridges(UnsignedInt t)
 	}
 }
 
-// OpenCNC (rules 4, bridge package 2, E45 11-24; GGC_RA3_SCN_DECKZ_OLD; claude_docs/bridge2_plan_1123.md, bridge2_1124.md)
+// CustomSageEngine (rules 4, bridge package 2, E45 11-24; CSE_RA3_SCN_DECKZ_OLD; claude_docs/bridge2_plan_1123.md, bridge2_1124.md)
 // the direct mode's point (no "messages: on": "<unit> move at", attackmove, path) on a Red Alert 3 bridge's quadrangle takes
 // its deck's height, as the message mode's (above), the client's pick (W3DView::screenToTerrain: TerrainLogic::pickBridge) and
 // the original's replays give (t38d, E3: the original's orders on bridge 1's deck carry z 280 into 693A00 and keep the
 // bridge's layer, 4 / 4); it took the ground's (G-16: t30_bridge's goal at z 80, layer 1, the river bed under the deck).
-// GGC_RA3_SCN_DECKZ_OLD=1, or not rules 4: the ground's, as before. The scenario tool only (no replay, no real game)
+// CSE_RA3_SCN_DECKZ_OLD=1, or not rules 4: the ground's, as before. The scenario tool only (no replay, no real game)
 static void scnDeckZ(Coord3D &pos, UnsignedInt t, const std::string &who, const char *verb)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCN_DECKZ_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SCN_DECKZ_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return;
 	for (Bridge *b = TheTerrainLogic->getFirstBridge(); b; b = b->getNext())
@@ -2350,7 +2350,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	Player *me = scenarioPlayer();
 	// (bridges, commit 4b) "ifenv NAME=VALUE <command>", "ifenv NAME!=VALUE <command>": the command only when the
 	// environment variable NAME is (is not) VALUE; an empty VALUE: unset or empty; "ifenv NAME <command>": NAME=1. A
-	// switch's expectations next to the default's in one scenario (bridge_break.txt's GGC_RA3_BRIDGE_PIECEDMG_OWN=1)
+	// switch's expectations next to the default's in one scenario (bridge_break.txt's CSE_RA3_BRIDGE_PIECEDMG_OWN=1)
 	if (w[0] == "ifenv" && w.size() >= 3)
 	{
 		const size_t ne = w[1].find("!=");
@@ -2359,13 +2359,13 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		const std::string want = eq == std::string::npos ? std::string("1") : w[1].substr(eq + (ne != std::string::npos ? 2 : 1));
 		const char *v = getenv(name.c_str());
 		std::string have = v != nullptr ? v : "";
-		// (landing L) GGC_RULES_ON unset: since rules 4 became the Red Alert 3 default a run without it can have the physics
-		// and the fsm on; the scenarios' "ifenv GGC_RULES_ON=physics,fsm" lines mean those rules, so an unset GGC_RULES_ON
+		// (landing L) CSE_RULES_ON unset: since rules 4 became the Red Alert 3 default a run without it can have the physics
+		// and the fsm on; the scenarios' "ifenv CSE_RULES_ON=physics,fsm" lines mean those rules, so an unset CSE_RULES_ON
 		// reads as the features this game has on ("physics,fsm", "physics", "fsm"; none: unset, as before L)
-		if (name == "GGC_RULES_ON" && have.empty())
+		if (name == "CSE_RULES_ON" && have.empty())
 		{
-			const Bool ph = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS);
-			const Bool fs = OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+			const Bool ph = CustomSageRules::has(CustomSageRules::FEATURE_NEW_PHYSICS);
+			const Bool fs = CustomSageRules::has(CustomSageRules::FEATURE_RA3_STATE_MACHINE);
 			have = ph && fs ? "physics,fsm" : ph ? "physics" : fs ? "fsm" : "";
 		}
 		const bool is = have == want;
@@ -2377,7 +2377,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		return;
 	}
-	// OpenCNC (rules 4, E178 12-06; a test aid) "within <a> <b> <command>": the command only on the scenario's frames a .. b (its
+	// CustomSageEngine (rules 4, E178 12-06; a test aid) "within <a> <b> <command>": the command only on the scenario's frames a .. b (its
 	// timebase's, as the frame lines', rounded up the same way); with "every 1:" an expectation on each frame of a window (the
 	// per-frame checks of magnet_order / magnet_attract: a player's order not overridden)
 	if (w[0] == "within" && w.size() >= 4)
@@ -2412,7 +2412,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		return;
 	}
-	// OpenCNC (E222 12-12, the 10' leftovers 10'-b TW1 / R47B-17; TEST-ONLY: only this scenario runner reaches it) "drawmark": the logic
+	// CustomSageEngine (E222 12-12, the 10' leftovers 10'-b TW1 / R47B-17; TEST-ONLY: only this scenario runner reaches it) "drawmark": the logic
 	// stream's draw count now kept (GetGameLogicRandomDrawCount; nothing drawn); "expect drawssince <cmp> <n>": the draws since the mark
 	// (an event's own draws: the commands of its frame round it)
 	static UnsignedInt s_ra3DrawMark = 0;
@@ -2430,9 +2430,9 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		expectResult(c, compare((Real)n, w[2], (Real)atof(w[3].c_str())), text);
 		return;
 	}
-	// OpenCNC (rules 4, E222 12-12, 10'-b E205-DDI; TEST-ONLY) "ddisave": the WeaponStore's delayed damage written as GameLogic's save (version
+	// CustomSageEngine (rules 4, E222 12-12, 10'-b E205-DDI; TEST-ONLY) "ddisave": the WeaponStore's delayed damage written as GameLogic's save (version
 	// 12) writes it and read back in place (WeaponStore::ra3SaveRoundTrip: Red Alert 3 mode's games cannot be loaded yet): an expectation,
-	// PASS when what was read writes the same bytes and the count is kept. GGC_RA3_DDI_SAVE_OLD=1 or not rules 4: nothing (a line only).
+	// PASS when what was read writes the same bytes and the count is kept. CSE_RA3_DDI_SAVE_OLD=1 or not rules 4: nothing (a line only).
 	// "expect delayed <cmp> <n>": the delayed damage records now
 	if (w[0] == "ddisave")
 	{
@@ -2456,11 +2456,11 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		expectResult(c, compare((Real)n, w[2], (Real)atof(w[3].c_str())), text);
 		return;
 	}
-	// OpenCNC (E145 12-04, the weapon package one; TEST-ONLY: only this scenario runner reaches it, never a replay, a game, an AI's or
+	// CustomSageEngine (E145 12-04, the weapon package one; TEST-ONLY: only this scenario runner reaches it, never a replay, a game, an AI's or
 	// a network game) "loadclips": every weapon made from now on starts with its clip full, as before WPN-3 (Weapon::ra3StartNew:
 	// the original's new weapon starts empty and reloads, 742470), for the scenarios whose units must be ready from their making
 	// (their tests are of something else; WPN-3's own: newunit_firstshot.txt); "loadclips off": not any more. Written
-	// "0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips" before a scenario's first command (the old way loads them anyway). It only
+	// "0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips" before a scenario's first command (the old way loads them anyway). It only
 	// sets a flag the making reads (Weapon::ra3SetScenarioLoadedClips): no random value drawn, no reload, status or timer touched
 	if (w[0] == "loadclips")
 	{
@@ -2901,7 +2901,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	{
 		// (rules 4, base package 1, BASE1-6) placerotate <GameObject> <x> <y> <toX> <toY> [expect <x> <y> <degrees>]: the building at
 		// x, y dragged toward the ground point toX, toY (RA3PlacementAssist::rotate, as game.snapRotate; "off" under
-		// GGC_RA3_PLACE_DRAGROT_OLD=1 or not under rules 4), "[ra3place] rotate" in the log; within 0.02 and 0.05 degrees
+		// CSE_RA3_PLACE_DRAGROT_OLD=1 or not under rules 4), "[ra3place] rotate" in the log; within 0.02 and 0.05 degrees
 		const ThingTemplate *tt = findThing(w[1].c_str());
 		if (!tt || !me)
 		{
@@ -2949,7 +2949,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		// placement grid the interface shows for that building there (RA3PlacementGrid::judge, as game.grid, for the yard's
 		// player), each cell "[ra3grid] cell" in the log (the logic's i, j, footprint or not, its verdict, how drawn); a cell's
 		// kind (none: not drawn, not in the grid), a kind's count, how many footprint cells; whether the yard may put it down there (whyNotHere, its
-		// answer in the log). Under GGC_RA3_GRID_CELLCHECK_OLD=1 (or not rules 4) the old grid: its cells' kinds, no verdicts
+		// answer in the log). Under CSE_RA3_GRID_CELLCHECK_OLD=1 (or not rules 4) the old grid: its cells' kinds, no verdicts
 		Object *yard = unitByName(w[1]);
 		const ThingTemplate *tt = findThing(w[2].c_str());
 		const RA3ConstructionQueue *cq = yard ? RA3ConstructionQueue::of(yard) : nullptr;
@@ -3031,7 +3031,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 	{
 		// (rules 4, terrain package, BASE1-6: the user's decision of 11-27 23:51) placedrag <dx> <dy> <yes | no>: whether a move of
 		// dx, dy pixels from where the building being placed was pressed turns it (RA3PlacementAssist::dragStarts, which
-		// commandbar.lua's drag asks: any move; GGC_RA3_DRAG_START_OLD=1: 6 pixels); client only
+		// commandbar.lua's drag asks: any move; CSE_RA3_DRAG_START_OLD=1: 6 pixels); client only
 		bool atOnce = false;
 		const bool starts = RA3PlacementAssist::dragStarts(atof(w[1].c_str()), atof(w[2].c_str()), &atOnce);
 		scn("t=%u placedrag %s %s: %s (%s)", t, w[1].c_str(), w[2].c_str(), starts ? "it turns" : "it does not turn",
@@ -3046,7 +3046,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		// (rules 4, base package 1 / M-43; claude_docs/base1_1123.md) the interface's placement assistance without the interface
 		// (RA3PlacementAssist, GameClient/RA3GameAPI.h), for the scenario's player; logs and expectations only:
 		// placehints <GameObject> [count <op> <n>] [has <x> <y> <degrees>] [hasnot <x> <y>]: the hints placing it shows (AA31C0;
-		// none under GGC_RA3_ASSIST_PLACE_OLD=1 or not under rules 4), each "[ra3place] hint" in the log;
+		// none under CSE_RA3_ASSIST_PLACE_OLD=1 or not under rules 4), each "[ra3place] hint" in the log;
 		// placesnap <GameObject> <x> <y> [facing <degrees>] [expect <x> <y> <degrees>]: where game.snap puts a cursor's point
 		// there (544E40, then A867A0; facing: its PlacementViewAngle unless given), "[ra3place] snap"; within 0.02 and 0.05 degrees
 		const ThingTemplate *tt = findThing(w[1].c_str());
@@ -3305,7 +3305,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		scn("t=%u shot %s", t, w[1].c_str());
 		return;
 	}
-	// OpenCNC (E161 12-06, PT6-8; the playtest's issue 1) uimoveclient <unit> <where>: as uimove, but asked as the interface asks it,
+	// CustomSageEngine (E161 12-06, PT6-8; the playtest's issue 1) uimoveclient <unit> <where>: as uimove, but asked as the interface asks it,
 	// outside the logic's update (GameLogic's in-update flag off while it asks: ra3ZoneMayBuild sees what the interface's query sees)
 	if (w[0] == "uimoveclient" && w.size() >= 4)
 	{
@@ -3375,7 +3375,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		scn("t=%u uibox: %d of %d, %d selected", t, (int)inside.size(), (int)w.size() - 1, TheInGameUI ? (int)TheInGameUI->getSelectCount() : 0);
 		return;
 	}
-	// OpenCNC (E272 12-18, FRIEND_WEAPON_TARGET) uiclick <unit> <target>: the unit selected, a right-click on target through the interface
+	// CustomSageEngine (E272 12-18, FRIEND_WEAPON_TARGET) uiclick <unit> <target>: the unit selected, a right-click on target through the interface
 	if (w[0] == "uiclick" && w.size() >= 3)
 	{
 		Object *o = unitByName(w[1]);
@@ -3802,7 +3802,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		expectResult(c, compare(v, w[k], (Real)atof(w[k + 1].c_str())), text);
 		return;
 	}
-	// OpenCNC (E257 12-14, TEST-ONLY: a test's check, STORE_CONSUME's scenario) expect store [enemy] <cmp> <n>: how many template names the
+	// CustomSageEngine (E257 12-14, TEST-ONLY: a test's check, STORE_CONSUME's scenario) expect store [enemy] <cmp> <n>: how many template names the
 	// player's Red Alert 3 store holds now (Player::ra3StoreCount: what the magnetic satellite lifted, less what the Orbital Refuse's random
 	// debris took)
 	if (w[0] == "expect" && w.size() >= 4 && w[1] == "store")
@@ -3827,7 +3827,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		if (p && p->getMoney())
 		{
 			Money *m = p->getMoney();
-			const RA3Player::NoCheatScope ra3NoCheat;	// OpenCNC (rules 4, E259 12-14, AI_CHEAT_ALLINCOME) the scenario sets it (as a script)
+			const RA3Player::NoCheatScope ra3NoCheat;	// CustomSageEngine (rules 4, E259 12-14, AI_CHEAT_ALLINCOME) the scenario sets it (as a script)
 			m->withdraw(m->countMoney(), FALSE);
 			m->deposit((UnsignedInt)atoi(w[1].c_str()), FALSE, FALSE);
 		}
@@ -3846,7 +3846,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		expectResult(c, compare(money, op, (Real)atof(value.c_str())), text);
 		return;
 	}
-	// OpenCNC (rules 4, Phase 1C TEST-ONLY scenario helpers & read-only expect checks)
+	// CustomSageEngine (rules 4, Phase 1C TEST-ONLY scenario helpers & read-only expect checks)
 	if (w[0] == "shareresources" && w.size() >= 2)
 	{
 		Player *p = w.size() >= 3 ? ownerNamed(w[2], me) : me;
@@ -5278,7 +5278,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if (what == "aifilter" && w.size() >= 6)
 		{
-			// OpenCNC (E88 11-29, the KindOf readers package B1; a test of the rule) the computer's ObjectFilter kinds' rule on its
+			// CustomSageEngine (E88 11-29, the KindOf readers package B1; a test of the rule) the computer's ObjectFilter kinds' rule on its
 			// template by Red Alert 3's KindOfs (RA3AI::ObjectFilter::ra3KindsRule): aifilter ALL|ANY|NONE|UNPARSED yes|no <KIND> ...
 			// (-<KIND>: excluded)
 			static const char *const RULES[] = {"UNPARSED", "ALL", "ANY", "NONE"};
@@ -5304,7 +5304,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if (what == "deployspot" && w.size() >= 4)
 		{
-			// OpenCNC (rules 4, E149 12-05, spec F; a test of 8A5DB0) how the unit's last "aideploy" chose its place (path, along, down,
+			// CustomSageEngine (rules 4, E149 12-05, spec F; a test of 8A5DB0) how the unit's last "aideploy" chose its place (path, along, down,
 			// up, random, self) and, given a place and a distance, that it is within it (2D):
 			// expect <unit> deployspot <how> [at <x> <y> | near <unit>|start <dx> <dy>] [<distance>]
 			const std::map<ObjectID, DeploySpot>::const_iterator ds = o != nullptr ? g_deploySpots.find(o->getID()) : g_deploySpots.end();
@@ -5328,7 +5328,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if ((what == "teamstate" || what == "teamseen" || what == "teamnotseen") && w.size() >= 4)
 		{
-			// OpenCNC (rules 4, E152 12-05, package 8B) the skirmish AI team micromanager's state of the unit's team now (teamstate), or
+			// CustomSageEngine (rules 4, E152 12-05, package 8B) the skirmish AI team micromanager's state of the unit's team now (teamstate), or
 			// one its team has been in (teamseen) / not (teamnotseen), by the original's names (ALPHA_STRIKE, RETREAT, COMBAT, CLEANUP,
 			// SIEGE, GATHER, OPEN_TARGET, HARVEST, IDLE, DEMOLISH_WALL): expect <unit> teamstate|teamseen|teamnotseen <STATE>
 			UnsignedInt seen = 0;
@@ -5349,8 +5349,8 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if (what == "aitargetstatus" && w.size() >= 5)
 		{
-			// OpenCNC (E132 12-01, AIK-3; a test of the rule) the statuses' part of the computer's AITargetingHeuristic of that name on the
-			// unit as it is now (RA3AI::targetStatusesTake; GGC_RA3_AI_STATUSNAMES_OLD=1 or not rules 4: by the engine's names):
+			// CustomSageEngine (E132 12-01, AIK-3; a test of the rule) the statuses' part of the computer's AITargetingHeuristic of that name on the
+			// unit as it is now (RA3AI::targetStatusesTake; CSE_RA3_AI_STATUSNAMES_OLD=1 or not rules 4: by the engine's names):
 			// expect <unit> aitargetstatus <AITargetingHeuristic> yes|no
 			Bool known = FALSE;
 			const Bool yes = RA3AI::targetStatusesTake(w[3].c_str(), o, known);
@@ -5361,7 +5361,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if ((what == "incoming" || what == "tracked") && w.size() >= 6)
 		{
-			// OpenCNC (E132 12-01, NBM-5 / NUG-7; GGC_RA3_INFORM_TARGET_OLD) the damage coming at it within <frames> (its
+			// CustomSageEngine (E132 12-01, NBM-5 / NUG-7; CSE_RA3_INFORM_TARGET_OLD) the damage coming at it within <frames> (its
 			// TrackIncomingWeaponFireBehavior's records: RA3AI::incomingDamage), taken in the last <frames> (TrackDamage's:
 			// RA3AI::takenDamage); none kept: 0. expect <unit> incoming|tracked <frames> <cmp> <value>
 			const UnsignedInt frames = static_cast<UnsignedInt>(atoi(w[3].c_str()));
@@ -5443,14 +5443,14 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if (what == "suppressed" || what == "notsuppressed")
 		{
-			// OpenCNC (rules 4, E138 12-01, NBM-3) Red Alert 3's suppression of the unit now (RA3Suppression: its SuppressionUpdate's
+			// CustomSageEngine (rules 4, E138 12-01, NBM-3) Red Alert 3's suppression of the unit now (RA3Suppression: its SuppressionUpdate's
 			// +0x28; never without one or off)
 			const bool on = RA3Suppression::isSuppressed(o) != FALSE;
 			snprintf(text, sizeof(text), "%s %s", w[1].c_str(), what.c_str());
 			expectResult(c, what == "suppressed" ? on : !on, text);
 			return;
 		}
-		// OpenCNC (E260 12-14, the fourth cycle's no. 10; test aids, read only, the client's: not in the CRC) "expect <unit> drawn|undrawn":
+		// CustomSageEngine (E260 12-14, the fourth cycle's no. 10; test aids, read only, the client's: not in the CRC) "expect <unit> drawn|undrawn":
 		// its drawable shown or hidden (isDrawableEffectivelyHidden); "expect <unit> riftshader|animpaused|healicon yes|no": drawn with a
 		// Chronal Rift's ShaderOverride (RIFT_SHADER), its animations stopped as an AnimationsRequirePower draw's (RA3DrawableExtension::mayAnimate(TRUE):
 		// ANIM_PAUSE), the heal / repair icon over it for the local player (RA3DrawableExtension::healIconWanted: HEAL_ICON). No drawable: fails
@@ -5472,7 +5472,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, d != nullptr && v == want, text);
 			return;
 		}
-		// OpenCNC (E273 12-18, visuals package; read-only test aids, not in CRC)
+		// CustomSageEngine (E273 12-18, visuals package; read-only test aids, not in CRC)
 		if (what == "hoveroutline" && w.size() >= 4)
 		{
 			const bool on = RA3UIData::hoverOutlined(o);
@@ -5520,7 +5520,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if (what == "subobject" && w.size() >= 5)
 		{
-			// OpenCNC (E153 12-05, package 9B Lua: LUA-3) "expect <unit> subobject <name> shown|hidden|unset": a part of its Red Alert 3
+			// CustomSageEngine (E153 12-05, package 9B Lua: LUA-3) "expect <unit> subobject <name> shown|hidden|unset": a part of its Red Alert 3
 			// model shown or hidden for good (RA3DrawableExtension::s_subObjectQuery: the scripts' ObjectHideSubObjectPermanently, SubObjectsUpgrade;
 			// the client's, not in the CRC); one never set fails shown/hidden and passes unset
 			const Drawable *d = o->getDrawable();
@@ -5739,7 +5739,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if (what == "uiattack" && w.size() >= 5)
 		{
-			// OpenCNC (E272 12-18, FRIEND_WEAPON_TARGET: read-only test aid, not in CRC) expect <unit> uiattack <target> yes|no|invalid
+			// CustomSageEngine (E272 12-18, FRIEND_WEAPON_TARGET: read-only test aid, not in CRC) expect <unit> uiattack <target> yes|no|invalid
 			const Object *target = unitByName(w[3]);
 			const CanAttackResult res = (o && target) ? o->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, target, CMD_FROM_PLAYER)
 			                                          : ATTACKRESULT_NOT_POSSIBLE;
@@ -5751,7 +5751,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if (what == "uipick" && w.size() >= 5)
 		{
-			// OpenCNC (E272 12-18, PICK_COLBOX: read-only test aid, not in CRC) expect <unit> uipick <where> <unit2>|none
+			// CustomSageEngine (E272 12-18, PICK_COLBOX: read-only test aid, not in CRC) expect <unit> uipick <where> <unit2>|none
 			size_t k = 3;
 			Coord3D at;
 			if (parseWhere(w, k, at) && k < w.size())
@@ -5916,7 +5916,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, horde && horde->getMemberCount() > 0 && farthest <= most, text);
 			return;
 		}
-		// OpenCNC (rules 4, E178 12-06; a test aid, read only) expect <unit> attacking none: its AI attacks nothing now (a player's
+		// CustomSageEngine (rules 4, E178 12-06; a test aid, read only) expect <unit> attacking none: its AI attacks nothing now (a player's
 		// order not overridden by a black hole armor: magnet_order)
 		if (what == "attacking" && w.size() >= 4 && w[3] == "none")
 		{
@@ -5927,7 +5927,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, ai != nullptr && victim == nullptr, text);
 			return;
 		}
-		// OpenCNC (rules 4, E178 12-06; a test aid, read only) expect <unit> turnedto <unit>|none: the black hole armor whose owner its
+		// CustomSageEngine (rules 4, E178 12-06; a test aid, read only) expect <unit> turnedto <unit>|none: the black hole armor whose owner its
 		// weapon fires at now (RA3MagneticEffectUpdate::ra3TurnedTo), or none
 		if (what == "turnedto" && w.size() >= 4)
 		{
@@ -6126,7 +6126,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if (what == "hituntil" && w.size() >= 5)
 		{
-			// OpenCNC (rules 4, E187 12-07, the damage package: NBM-6) its HitReactionBehavior's until (the frame its reaction ends; 0: none
+			// CustomSageEngine (rules 4, E187 12-07, the damage package: NBM-6) its HitReactionBehavior's until (the frame its reaction ends; 0: none
 			// going on, or ended and woken: RA3WeaponStatuses::ra3HitUntil)
 			const Real v = (Real)RA3HitReactionBehavior::ra3HitUntil(o);
 			snprintf(text, sizeof(text), "%s hituntil %.0f %s %s", w[1].c_str(), v, w[3].c_str(), w[4].c_str());
@@ -6142,7 +6142,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, w[3] == "=" ? fabs(d) <= 2 : compare(now, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
-		// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; a test aid, read only) turrettarget /
+		// CustomSageEngine (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; a test aid, read only) turrettarget /
 		// turret2target / turret3target <cmp> <0|1>: its first / second / third turret holds an object target now (1) or none (0)
 		if ((what == "turrettarget" ||
 		     (what.size() == 13 && what.compare(0, 6, "turret") == 0 && what.compare(7, 6, "target") == 0 &&
@@ -6154,7 +6154,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(now, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
-		// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM; a test aid, read only) turret2..turret9 = <degrees>: its Nth turret's angle to
+		// CustomSageEngine (rules 4, E254 12-14, SLOT_TURRET_AIM; a test aid, read only) turret2..turret9 = <degrees>: its Nth turret's angle to
 		// its body (the slot turrets: AltTurret / RA3Turret3..RA3Turret9), as turret's; no such turret: the expectation fails
 		if (what.size() == 7 && what.compare(0, 6, "turret") == 0 && what[6] >= '2' && what[6] <= '9' && w.size() >= 5)
 		{
@@ -6180,7 +6180,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, w[3] == "=" ? fabs(d) <= 2 : compare(now, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
-		// OpenCNC (rules 4, E178 12-06, the shields and black hole armors package; test aids, read only) expect <unit> shieldradius|
+		// CustomSageEngine (rules 4, E178 12-06, the shields and black hole armors package; test aids, read only) expect <unit> shieldradius|
 		// shieldabsorbed|shieldcatches|shieldgap|magnetpulls|magnetreached|magnetnegated|protectors <cmp> <value>: its Athena shield's
 		// radius now, what it has taken, the shots it caught, the largest |distance of a catch from its middle - its radius|; its black
 		// hole armor's pulls, the shots pulled onto it, the damage it negated; how many protect the unit (-1: no such module)
@@ -6247,7 +6247,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		// (bridges, commit 0) z <cmp> <value>: its height (the logic's position); id <cmp> <n>: its ObjectID (the
 		// construction yard's 625 in test9); layer ground|bridge|<n>: its pathfinding layer (bridge: any bridge's)
-		// OpenCNC (rules 4, E146 12-04, PPW-3; reads only) idfrom <other> <cmp> <n>: its ObjectID less the other's (the objects made
+		// CustomSageEngine (rules 4, E146 12-04, PPW-3; reads only) idfrom <other> <cmp> <n>: its ObjectID less the other's (the objects made
 		// between: the Chrono Swap's two markers)
 		if (what == "idfrom" && w.size() >= 6)
 		{
@@ -6258,7 +6258,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, other != nullptr && compare(v, w[4], (Real)atof(w[5].c_str())), text);
 			return;
 		}
-		// OpenCNC (E150 12-05, the OCL package 2; reads only) flungto at|near <place> <cmp> <d>: how far (2D) the place its RA3FlungUpdate
+		// CustomSageEngine (E150 12-05, the OCL package 2; reads only) flungto at|near <place> <cmp> <d>: how far (2D) the place its RA3FlungUpdate
 		// flies to is from there (the Proton Collider's beams: OC-7); producer <unit>|none: its producer is that unit (none: it has none: OC-10)
 		if (what == "flungto" && w.size() >= 6 && (w[3] == "at" || w[3] == "near"))
 		{
@@ -6304,7 +6304,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, ok, text);
 			return;
 		}
-		// OpenCNC (E47 11-24, the give-back / ability package; reads only) fsm: its SageMachine's path; dropped: the commands
+		// CustomSageEngine (E47 11-24, the give-back / ability package; reads only) fsm: its SageMachine's path; dropped: the commands
 		// RA3AIUpdateInterface::ra3DupDrops dropped for it; remembered: the filter's memory (RA3AIUpdateInterface::ra3DupRememberedType)
 		if (what == "fsm" && w.size() >= 4)
 		{
@@ -6374,7 +6374,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(h, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
-		// OpenCNC (E169 12-06, tbl47 / PT6-6; test only, reads) its turntable as drawn at this logic frame (getRA3TurnTable): the angle
+		// CustomSageEngine (E169 12-06, tbl47 / PT6-6; test only, reads) its turntable as drawn at this logic frame (getRA3TurnTable): the angle
 		// in (-180, 180], or (tableskew) how far it is off the nearest half turn; -999 without one
 		if ((what == "table" || what == "tableskew") && w.size() >= 5)
 		{
@@ -6459,7 +6459,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, type >= 0 && compare(v, w[4], (Real)atof(w[5].c_str())), text);
 			return;
 		}
-		// OpenCNC (E181 12-06, the aircraft move package: a test aid) the move of this frame: where it is (the end of frame t) against
+		// CustomSageEngine (E181 12-06, the aircraft move package: a test aid) the move of this frame: where it is (the end of frame t) against
 		// the last point of its measurement (the end of frame t - 1; measure <unit> first): framestep its length in the plane,
 		// frameturn how far its facing turned (degrees, either way), frameslip the angle between that move and its facing now
 		// (degrees; 0 when it did not move), frameradius the radius of the circle through its two last points and where it is (0 on
@@ -6566,7 +6566,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 		}
 		if (what == "scandue" && w.size() >= 5)
 		{
-			// OpenCNC (rules 4, E103 11-30, AP1-7; a test's look) the frames from now to its target chooser's next idle scan
+			// CustomSageEngine (rules 4, E103 11-30, AP1-7; a test's look) the frames from now to its target chooser's next idle scan
 			// (AIUpdateInterface::getNextMoodCheckTime; below 0: overdue, its next look scans): expect <unit> scandue <cmp> <n>
 			const AIUpdateInterface *ai = o->getAI();
 			const Real v = ai ? (Real)((Int)ai->getNextMoodCheckTime() - (Int)TheGameLogic->getFrame()) : 0.0f;
@@ -6583,7 +6583,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			expectResult(c, compare(n, w[3], (Real)atof(w[4].c_str())), text);
 			return;
 		}
-		// OpenCNC (E192 12-07, FIRE_ROUND: a test aid) shotlag: of its measurement's shots so far (measure <unit>), the largest distance
+		// CustomSageEngine (E192 12-07, FIRE_ROUND: a test aid) shotlag: of its measurement's shots so far (measure <unit>), the largest distance
 		// from where it was at a shot to where it was at that frame's end (0 when it fires after its move, as the original's weapon set:
 		// r48_result_A 1); shotframe: its last shot's frame (the scenario's). No shot yet: -1, the expectation fails
 		if ((what == "shotlag" || what == "shotframe") && w.size() >= 5)
@@ -6695,7 +6695,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "cold" && w.size() >= 3)
 			{
-				// OpenCNC (rules 4, E187 12-07, the damage package: NBM-7; a test's cheat) "<unit> cold <amount>": that much cold into it
+				// CustomSageEngine (rules 4, E187 12-07, the damage package: NBM-7; a test's cheat) "<unit> cold <amount>": that much cold into it
 				// as a SecondaryDamageNugget puts it (RA3SecondaryDamageTracker::add: its level at once, with its entering effects)
 				RA3SecondaryDamageTracker::add(o, (Real)atof(w[2].c_str()));
 				continue;
@@ -6710,7 +6710,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "hit" && w.size() >= 5)
 			{
-				// OpenCNC (rules 4, E187 12-07, NBM-6; a test's cheat) "<unit> hit <amount> <TYPE> <DEATH> [by <unit>]": as damage, with a
+				// CustomSageEngine (rules 4, E187 12-07, NBM-6; a test's cheat) "<unit> hit <amount> <TYPE> <DEATH> [by <unit>]": as damage, with a
 				// death type (NORMAL BITTEN SHATTERED CRUSHED BURNED EXPLODED ELECTROCUTED STABBED, or the engine's number)
 				static const struct { const char *name; DeathType type; } DEATHS[] = { {"NORMAL", DEATH_NORMAL}, {"BITTEN", DEATH_BITTEN},
 					{"SHATTERED", DEATH_SHATTERED}, {"CRUSHED", DEATH_CRUSHED}, {"BURNED", DEATH_BURNED}, {"EXPLODED", DEATH_EXPLODED},
@@ -6740,7 +6740,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "damage" && w.size() >= 4)
 			{
-				// OpenCNC (rules 4, E92 11-30, AM-19; a test's cheat) "<unit> damage <amount> <TYPE> [by <unit>]": a hit of that much
+				// CustomSageEngine (rules 4, E92 11-30, AM-19; a test's cheat) "<unit> damage <amount> <TYPE> [by <unit>]": a hit of that much
 				// of that damage type (the engine's names: CANNON, HEALING ...) through Object::attemptDamage, as a weapon's damage
 				// comes there (no weapon's filters: the Iron Curtain's target is reached)
 				const Int type = DamageTypeFlags::getSingleBitFromName(w[3].c_str());
@@ -6762,9 +6762,9 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "suppress" && w.size() >= 5)
 			{
-				// OpenCNC (rules 4, E138 12-01, NBM-3 / NUG-1; a test's cheat) "<unit> suppress <amount> <seconds> <radius> [at|near
+				// CustomSageEngine (rules 4, E138 12-01, NBM-3 / NUG-1; a test's cheat) "<unit> suppress <amount> <seconds> <radius> [at|near
 				// <where>]": a SuppressionNugget's entry from the unit (its player, its AREA_OF_EFFECT) where it stands or at the place, as
-				// 6F9D90 adds one (RA3Suppression::addEntry: nothing unless rules 4 and GGC_RA3_SUPPRESSION_OLD not 1)
+				// 6F9D90 adds one (RA3Suppression::addEntry: nothing unless rules 4 and CSE_RA3_SUPPRESSION_OLD not 1)
 				Coord3D where = *o->getPosition();
 				size_t k = 5;
 				if (w.size() > 5 && !parseWhere(w, k, where))
@@ -6795,7 +6795,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "busy" && w.size() >= 3)
 			{
-				// OpenCNC (E226 12-11, TEST-ONLY: a test's cheat) <unit> busy <frames>: its AI's busy time from now for that many logic frames
+				// CustomSageEngine (E226 12-11, TEST-ONLY: a test's cheat) <unit> busy <frames>: its AI's busy time from now for that many logic frames
 				// (RA3AIUpdateInterface::ra3StartBusy: IGNORE_AI_COMMAND on, as an ability's BusyForDuration puts it; rules 4's)
 				if (AIUpdateInterface *ai = o->getAI())
 					RA3AIUpdateInterface::fromAI(ai)->ra3StartBusy(TheGameLogic->getFrame() + (UnsignedInt)atoi(w[2].c_str()));
@@ -6803,7 +6803,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "freeze" && w.size() >= 3)
 			{
-				// OpenCNC (E256 12-14, TEST-ONLY: a test's cheat, SP_DISABLED_GATE's scenario) <unit> freeze <frames>: its AI's frozen time from
+				// CustomSageEngine (E256 12-14, TEST-ONLY: a test's cheat, SP_DISABLED_GATE's scenario) <unit> freeze <frames>: its AI's frozen time from
 				// now for that many logic frames (RA3AIUpdateInterface::ra3StartFreeze: our stand-in for the original's TEMPORARILY_BUSY, as an
 				// ability's FreezeAfterTriggerDuration puts it; its commands kept meanwhile, rules 4's)
 				if (AIUpdateInterface *ai = o->getAI())
@@ -6812,7 +6812,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "setstatus" && w.size() >= 3)
 			{
-				// OpenCNC (E79 11-29, result-A package 3; a test's cheat) Red Alert 3's status of that name on (or off: setstatus
+				// CustomSageEngine (E79 11-29, result-A package 3; a test's cheat) Red Alert 3's status of that name on (or off: setstatus
 				// NAME off) now, as a module would put it (RA3WeaponStatuses::set): USER_POWERED_DOWN, IGNORING_POWER_DOWN ...
 				if (!RA3WeaponStatuses::set(o, w[2].c_str(), !(w.size() >= 4 && w[3] == "off")))
 					scn("t=%u line %d: %s: no status %s", t, c.line, w[0].c_str(), w[2].c_str());
@@ -6828,7 +6828,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "addmodifier" && w.size() >= 3)
 			{
-				// OpenCNC (E83 11-29, the upgrade package; a test's cheat) the AttributeModifier of that name added now, as a
+				// CustomSageEngine (E83 11-29, the upgrade package; a test's cheat) the AttributeModifier of that name added now, as a
 				// weapon's nugget adds it (SageAttributeModifierPool::add): AttributeModifer_CryoBeam_02 (the Cryo beam's first level)
 				SageAttributeModifierPool *pool = SageAttributeModifierPool::of(o);
 				if (!pool || !pool->add(AsciiString(w[2].c_str())))
@@ -6837,10 +6837,10 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "aideploy")
 			{
-				// OpenCNC (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md, spec F; a test's way in: our computer
+				// CustomSageEngine (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md, spec F; a test's way in: our computer
 				// never deploys, the TACTIC manager's half E0) its DEPLOY record with a power: where the original's computer sends it
 				// (RA3AI::deployPoint = 8A5DB0), sent as 8A5670 sends it (501 + 511: the AI player's power at a place, its per-unit
-				// check). GGC_RA3_AI_DEPLOY_SPOT_OLD=1 or not rules 4: nothing (as before: never)
+				// check). CSE_RA3_AI_DEPLOY_SPOT_OLD=1 or not rules 4: nothing (as before: never)
 				const RA3AI::AbilityDef *a = nullptr;
 				for (const RA3AI::AbilityDef &d : RA3AI::abilitiesOf(o->getTemplate()))
 					if (a == nullptr && d.use == RA3AI::PU_DEPLOY && d.power != nullptr)
@@ -6849,7 +6849,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				Coord3D where;
 				const char *how = nullptr;
 				if (!RA3AI::deploySpotOn())
-					scn("t=%u line %d: %s: aideploy: not used (GGC_RA3_AI_DEPLOY_SPOT_OLD=1 or not rules 4)", t, c.line, w[0].c_str());
+					scn("t=%u line %d: %s: aideploy: not used (CSE_RA3_AI_DEPLOY_SPOT_OLD=1 or not rules 4)", t, c.line, w[0].c_str());
 				else if (spm == nullptr)
 					scn("t=%u line %d: %s: aideploy: no DEPLOY power", t, c.line, w[0].c_str());
 				else if (!RA3AI::deployPoint(o, *a, where, &how))
@@ -6899,7 +6899,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 					Real angle = INVALID_ANGLE;
 					if (k + 1 < w.size() && w[k] == "facing")
 						angle = (Real)atof(w[k + 1].c_str()) * PI / 180.0f;
-					// (rules 4, E133 12-01, BTN-2's logic half; GGC_RA3_SWEEP_PATHLINE_OLD) "then <where>": the power at all of them
+					// (rules 4, E133 12-01, BTN-2's logic half; CSE_RA3_SWEEP_PATHLINE_OLD) "then <where>": the power at all of them
 					// (doSpecialPowerAtPoints); =1: the first only, as before
 					std::vector<Coord3D> more;
 					thenPlaces(w, more);
@@ -6940,7 +6940,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 				ProductionUpdateInterface *pu = o->getProductionUpdateInterface();
 				const Int count = w.size() >= 4 ? atoi(w[3].c_str()) : 1;
 				// (rules 4, E90 11-29, R42C-9b; 757C10, E2) as the original's left click: those of them on hold there go on first;
-				// any did, none queued (ProductionUpdate::ra3HoldByType; GGC_RA3_PROD_HOLD_SKIP_OLD=1: as before). The direct
+				// any did, none queued (ProductionUpdate::ra3HoldByType; CSE_RA3_PROD_HOLD_SKIP_OLD=1: as before). The direct
 				// hold / resume (ra3Hold) by the unit's type too, a hold with none left to hold taking the last of them off
 				if (what && pu && RA3ProductionUpdate::holdByType() && RA3ProductionUpdate::hold(pu, what, nullptr, FALSE) == nullptr)
 				{
@@ -7058,7 +7058,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			if (w[1] == "research" && w.size() >= 3)
 			{
 				// (rules 4, E83 11-29, UG-1) not the money when it is paid for as it is made (ProductionUpdate::ra3UpgradePaysAsBuilt;
-				// GGC_RA3_UPGRADE_PAY_OLD=1: as before)
+				// CSE_RA3_UPGRADE_PAY_OLD=1: as before)
 				// (R6.5) <building> research <RA3_Upgrade>: as the player's upgrade button (in its command set, the money, not
 				// had yet; a construction yard: its main queue free), into its production queue
 				const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(w[2].c_str()) : nullptr;
@@ -7198,7 +7198,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			}
 			if (w[1] == "cargo" && w.size() >= 3)
 			{
-				// OpenCNC (E82 11-29, MT-9; a test's cheat) a miner's load set: one box worth that much (0: none), its look with it
+				// CustomSageEngine (E82 11-29, MT-9; a test's cheat) a miner's load set: one box worth that much (0: none), its look with it
 				if (SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr)
 				{
 					truck->takeCargoValue();
@@ -7301,7 +7301,7 @@ void runCommand(const ScnCommand &c, UnsignedInt t)
 			{
 				// (rules 4, E104 11-30, UG-4; a test's cheat) Object::removeRA3Upgrade on it, whatever the upgrade's type (a player
 				// upgrade stays with its player): its upgrade modules that upgrade started are reset, and under the new rules
-				// undone (GGC_RA3_UPGRADE_UNDO_OLD)
+				// undone (CSE_RA3_UPGRADE_UNDO_OLD)
 				const RA3UpgradeTemplate *u = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(AsciiString(w[2].c_str())) : nullptr;
 				if (!u)
 					scn("t=%u line %d: no upgrade %s", t, c.line, w[2].c_str());
@@ -7577,18 +7577,18 @@ static Sage::ImportOptions importOptions(SageAssetManager *mgr = TheSageAssetMan
 	opt.knowsModelCondition = [](const char *n) { return ModelConditionFlags::getSingleBitFromName(n) >= 0; };
 	// (bridges, commit 1) Red Alert 3's bridges (BridgeBuilder, the managed bodies) with the rules' "bridge" (set by
 	// GameLogic::startNewGame before prepareMap imports the map's objects), and for RA3_IMPORT_ALL (every object anyway)
-	opt.ra3Bridges = OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_BRIDGES) || GGC_LOGIC_ENV("RA3_IMPORT_ALL") != nullptr;
-	// OpenCNC (rules 4, E213 12-08, 9-4) a rules-4 game (set before prepareMap imports, as the bridges' rule above): Sage::ImportOptions::ra3Rules4
+	opt.ra3Bridges = CustomSageRules::has(CustomSageRules::FEATURE_RA3_BRIDGES) || CSE_LOGIC_ENV("RA3_IMPORT_ALL") != nullptr;
+	// CustomSageEngine (rules 4, E213 12-08, 9-4) a rules-4 game (set before prepareMap imports, as the bridges' rule above): Sage::ImportOptions::ra3Rules4
 	opt.ra3Rules4 = RA3Pathfinder::ra3Rules4Game();
 	if (!opt.ra3Rules4 && Sage::sage2PathsOn() && TheGlobalData && TheGlobalData->m_ra3Only &&
 	    (!TheGameLogic || !TheGameLogic->isInGame()))
 	{
-		const char *pathCapOld = GGC_LOGIC_ENV("GGC_RA3_PATHCAP_OLD");
-		const char *rulesOff = getenv("GGC_RULES_OFF");
+		const char *pathCapOld = CSE_LOGIC_ENV("CSE_RA3_PATHCAP_OLD");
+		const char *rulesOff = getenv("CSE_RULES_OFF");
 		const bool physOff = rulesOff != nullptr && (strstr(rulesOff, "physics") != nullptr || strstr(rulesOff, "all") != nullptr);
-		const char *forcedVer = getenv("GGC_NEW_GAME_RULES");
-		const Int upcomingVer = (forcedVer && *forcedVer) ? atoi(forcedVer) : OpenCNCRules::newGameRulesVersion();
-		if (upcomingVer >= RULES_OPENCNC_4 && !physOff && !(pathCapOld != nullptr && pathCapOld[0] == '1'))
+		const char *forcedVer = getenv("CSE_NEW_GAME_RULES");
+		const Int upcomingVer = (forcedVer && *forcedVer) ? atoi(forcedVer) : CustomSageRules::newGameRulesVersion();
+		if (upcomingVer >= RULES_CSE_4 && !physOff && !(pathCapOld != nullptr && pathCapOld[0] == '1'))
 			opt.ra3Rules4 = true;
 	}
 	opt.directBinaryTemplates = (SageBinaryBinder::directBinaryOn() != FALSE);
@@ -7658,7 +7658,7 @@ void RA3Game::importCommands(bool all)
 }
 
 /// imports one RA3 GameObject (and what it uses) as engine definitions; verbose: report it
-// OpenCNC (rules 4 data, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) one projectile object alone (Sage::importProjectile: as a
+// CustomSageEngine (rules 4 data, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) one projectile object alone (Sage::importProjectile: as a
 // weapon's ProjectileNugget makes it) and what it uses, loaded in importOne's order: the weapons' veteran projectiles, last (prepareMap)
 static bool importProjectileOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done, SageAssetManager *mgr = TheSageAssetManager)
 {
@@ -7695,7 +7695,7 @@ static bool importProjectileOne(const std::string &name, Sage::ImportOptions &op
 	return true;
 }
 
-// OpenCNC (rules 4 data, E220 12-08, the 10' leftovers 10'-e WEAPON_NONUGGET: WPN-NONUGGET-1) one weapon alone (Sage::importWeapon) and what it
+// CustomSageEngine (rules 4 data, E220 12-08, the 10' leftovers 10'-e WEAPON_NONUGGET: WPN-NONUGGET-1) one weapon alone (Sage::importWeapon) and what it
 // uses, loaded in importOne's order: the weapons the computer's power records name that no object made, last (prepareMap)
 static bool importWeaponOne(const std::string &name, Sage::ImportOptions &opt, std::set<std::string> &done, SageAssetManager *mgr = TheSageAssetManager)
 {
@@ -7758,8 +7758,8 @@ static bool importOne(const std::string &name, Sage::ImportOptions &opt, std::se
 		return false;
 	}
 	g_importedFrom.push_back({ mgr, a->typeId, a->instanceId, a->instanceHash });
-	// (a test aid) GGC_RA3_INI_DUMP=<part of a name>: the INI the importer made for such objects, in the log
-	static const char *iniDump = getenv("GGC_RA3_INI_DUMP");
+	// (a test aid) CSE_RA3_INI_DUMP=<part of a name>: the INI the importer made for such objects, in the log
+	static const char *iniDump = getenv("CSE_RA3_INI_DUMP");
 	if (iniDump && *iniDump)
 	{
 		// (the object's definition wherever it was made: on its own or as one another uses)
@@ -8102,12 +8102,12 @@ void RA3Game::importAudio()
 {
 	if (!TheSageAssetManager || !TheAudio)
 		return;
-	// (R5.12) which sounds are asked for: the scenarios' "expect <unit> sound", GGC_RA3_SOUNDS=1
+	// (R5.12) which sounds are asked for: the scenarios' "expect <unit> sound", CSE_RA3_SOUNDS=1
 	TheAudioRequestObserver = &soundRequested;
 	TheAudioRequestFilter = &RA3Scripts::soundAllowed;
 	TheAudioLevel = &RA3Scripts::soundLevel;
-	// GGC_RA3_JUMPS=<distance>: objects that move further than that in a frame (1: 100)
-	if (const char *jumps = getenv("GGC_RA3_JUMPS"))
+	// CSE_RA3_JUMPS=<distance>: objects that move further than that in a frame (1: 100)
+	if (const char *jumps = getenv("CSE_RA3_JUMPS"))
 	{
 		TheObjectJumpWatch = &objectJumped;
 		TheObjectJumpDistance = atof(jumps) > 1 ? (Real)atof(jumps) : 100.0f;
@@ -8133,8 +8133,8 @@ void RA3Game::importAudio()
 			{
 				++empty;
 				g_silentAudio.insert(a->instanceName());
-				// GGC_RA3_AUDIO=1: why (its sound list, the references it has)
-				static const bool logAudio = getenv("GGC_RA3_AUDIO") && getenv("GGC_RA3_AUDIO")[0] == '1';
+				// CSE_RA3_AUDIO=1: why (its sound list, the references it has)
+				static const bool logAudio = getenv("CSE_RA3_AUDIO") && getenv("CSE_RA3_AUDIO")[0] == '1';
 				if (logAudio)
 				{
 					std::string refs;
@@ -8260,11 +8260,11 @@ static void importStartObjects()
 	streams are loaded, but the engine's definitions are made once: those of the start (the construction yards, the spell book,
 	all they use) and of the maps played before stayed as they were. So when the map's data is not what the definitions were
 	made from, they are all made anew, the start's in the same order; prepareMap reads in the rest. Back on a map without data of
-	its own they are the game's again. GGC_RA3_MAP_DATA_OLD=1: not, as before */
+	its own they are the game's again. CSE_RA3_MAP_DATA_OLD=1: not, as before */
 static void remakeDefinitions(const std::string &map)
 {
 	static UnsignedInt s_madeWith = 0;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAP_DATA_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MAP_DATA_OLD");
 	if ((old && old[0] == '1') || g_firstTemplateID == 0 || !TheThingFactory || !TheWeaponStore)
 		return;
 	std::string changed;
@@ -8310,7 +8310,7 @@ static void remakeDefinitions(const std::string &map)
 	const size_t count = changed.empty() ? 0 : std::count(changed.begin(), changed.end(), ' ') + 1;
 	say("map data: %s: %u definitions of its own; the engine's made anew (%u start objects, %u ms)", map.c_str(), (unsigned)count,
 	    (unsigned)(g_startObjects.size() + g_rauStartObjects.size()), (unsigned)(GetTickCount() - start));
-	if (getenv("GGC_RA3_MAP_DATA_LOG"))
+	if (getenv("CSE_RA3_MAP_DATA_LOG"))
 		say("map data: %s", changed.c_str());
 }
 
@@ -8320,7 +8320,7 @@ static void remakeDefinitions(const std::string &map)
 	same: the engine's factions and Red Alert 3's are filled anew in their places, before the map's players are made */
 static void updateFactions()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAP_DATA_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MAP_DATA_OLD");
 	if ((old && old[0] == '1') || !Sage::isRedAlert3Family() || !TheThingFactory)
 		return;
 	for (SageAssetManager *mgr : { TheSageAssetManager, Sage::isDualRauMode() ? TheRauAssetManager : nullptr })
@@ -8341,7 +8341,7 @@ static void updateFactions()
 	}
 }
 
-/// (a test aid) GGC_RA3_MAP_DATA_LOG=1: what the map changes, and once the map is ready the engine's objects and weapons with the
+/// (a test aid) CSE_RA3_MAP_DATA_LOG=1: what the map changes, and once the map is ready the engine's objects and weapons with the
 /// values such changes are mostly about: two logs can be compared
 static void logDefinitions()
 {
@@ -8417,7 +8417,7 @@ void RA3Game::importObjects()
 					names.push_back(n);
 			}
 	}
-	const char *all = GGC_LOGIC_ENV("RA3_IMPORT_ALL");
+	const char *all = CSE_LOGIC_ENV("RA3_IMPORT_ALL");
 	if (names.empty() && rauNames.empty() && !all)
 		return;
 	if (!TheSageAssetManager)
@@ -8502,7 +8502,7 @@ void RA3Game::loadMapAssets(const AsciiString &loadedMap)
 	SageAssetManager::setMapManager(mapMgr);
 	Sage::ScopedGame sg(mapMgr->game());
 	mapMgr->loadMapStreams(folder, nullptr);
-	// OpenCNC (T1 / AssetTypeAudio.xsd): register map-local audio/dialog/music events AND apply map-level
+	// CustomSageEngine (T1 / AssetTypeAudio.xsd): register map-local audio/dialog/music events AND apply map-level
 	// AudioEventOverridable / MultisoundOverridable overrides (restoring any prior map's overrides first).
 	if (TheAudio)
 	{
@@ -8679,8 +8679,8 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	    TheSageAssetManager->find("GameObject", "RallyPointMarker"))
 		importOne("RallyPointMarker", opt, done, false, TheSageAssetManager);
 	// (rules 4, base package 1 / M-43) what the placement hints show (the AssistedPlacementInfoBehaviors' HintDisplayObjects not
-	// there yet: NeutralRefineryPlacementHint; drawn only, RA3PlacementAssist), last too; GGC_RA3_ASSIST_PLACE_OLD=1: not
-	if (!(GGC_LOGIC_ENV("GGC_RA3_ASSIST_PLACE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ASSIST_PLACE_OLD")[0] == '1'))
+	// there yet: NeutralRefineryPlacementHint; drawn only, RA3PlacementAssist), last too; CSE_RA3_ASSIST_PLACE_OLD=1: not
+	if (!(CSE_LOGIC_ENV("CSE_RA3_ASSIST_PLACE_OLD") && CSE_LOGIC_ENV("CSE_RA3_ASSIST_PLACE_OLD")[0] == '1'))
 	{
 		std::set<std::string> shown;
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
@@ -8696,11 +8696,11 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	if (!TheThingFactory->findTemplate(Sage::objectName("PlayerPowerTargetMarker").c_str(), FALSE) &&
 	    TheSageAssetManager->find("GameObject", "PlayerPowerTargetMarker"))
 		importOne("PlayerPowerTargetMarker", opt, done, false, TheSageAssetManager);
-	// OpenCNC (rules 4 data, E48 11-27, M-31) the buildings' debris objects (RA3BuildingDestruction's RA3Debris: what a piece
+	// CustomSageEngine (rules 4 data, E48 11-27, M-31) the buildings' debris objects (RA3BuildingDestruction's RA3Debris: what a piece
 	// makes when it breaks) the engine has not got yet, last too: the others' template numbers stay as they were (the
 	// computers' save state, in the CRC, names templates by their numbers; e48b2b5: imported with their buildings they moved
-	// the later ones' and o differed from h). GGC_RA3_BUILDING_DEBRIS_OLD=1: not (no debris then)
-	if (!(GGC_LOGIC_ENV("GGC_RA3_BUILDING_DEBRIS_OLD") && GGC_LOGIC_ENV("GGC_RA3_BUILDING_DEBRIS_OLD")[0] == '1'))
+	// the later ones' and o differed from h). CSE_RA3_BUILDING_DEBRIS_OLD=1: not (no debris then)
+	if (!(CSE_LOGIC_ENV("CSE_RA3_BUILDING_DEBRIS_OLD") && CSE_LOGIC_ENV("CSE_RA3_BUILDING_DEBRIS_OLD")[0] == '1'))
 	{
 		std::set<std::string> debris;
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
@@ -8709,10 +8709,10 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 					debris.insert(n.str());
 		importEngineSet(debris, false);
 	}
-	// OpenCNC (rules 4 data, E82 11-29, MT-9) what the ore dumps make (RA3MonitorConditionUpdate's LaterObject: the Japanese
+	// CustomSageEngine (rules 4 data, E82 11-29, MT-9) what the ore dumps make (RA3MonitorConditionUpdate's LaterObject: the Japanese
 	// miners' DroppedOrePile) that the engine has not got yet, last too, as the debris above (the others' template numbers stay).
-	// GGC_RA3_DUMP_ORE_OLD=1: not (nor the module)
-	if (!(GGC_LOGIC_ENV("GGC_RA3_DUMP_ORE_OLD") && GGC_LOGIC_ENV("GGC_RA3_DUMP_ORE_OLD")[0] == '1'))
+	// CSE_RA3_DUMP_ORE_OLD=1: not (nor the module)
+	if (!(CSE_LOGIC_ENV("CSE_RA3_DUMP_ORE_OLD") && CSE_LOGIC_ENV("CSE_RA3_DUMP_ORE_OLD")[0] == '1'))
 	{
 		std::set<std::string> later;
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
@@ -8721,8 +8721,8 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 					later.insert(n.str());
 		importEngineSet(later, false);
 	}
-	// OpenCNC (rules 4 data, E128 12-01, OC-1) what the OCL nuggets kept for rules 4 make (RA3OrdersR4Only: the rising balloon)
-	// that the engine has not got yet, last too, as the debris above (the others' template numbers stay). GGC_RA3_OCL_MOVE_OLD=1:
+	// CustomSageEngine (rules 4 data, E128 12-01, OC-1) what the OCL nuggets kept for rules 4 make (RA3OrdersR4Only: the rising balloon)
+	// that the engine has not got yet, last too, as the debris above (the others' template numbers stay). CSE_RA3_OCL_MOVE_OLD=1:
 	// none (the importer drops those nuggets, as before)
 	if (TheRA3ObjectCreationListStore)
 	{
@@ -8734,11 +8734,11 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 				later.insert(n.str());
 		importEngineSet(later, false);
 	}
-	// OpenCNC (rules 4 data, E146 12-04, r45 2.1) what the chrono stores put on what they store (RA3StoreObjectsSpecialPower's RA3TargetMarker:
+	// CustomSageEngine (rules 4 data, E146 12-04, r45 2.1) what the chrono stores put on what they store (RA3StoreObjectsSpecialPower's RA3TargetMarker:
 	// the Chrono Swap's ChronoTargetMarker) that the engine has not got yet, last too, as the debris above (the others' template numbers
-	// stay). GGC_RA3_PP_CHRONOMARKER_OLD=1 or GGC_RA3_PP_CHRONOTIME_OLD=1: not (no markers then)
-	if (!(GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOMARKER_OLD") && GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOMARKER_OLD")[0] == '1') &&
-		!(GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOTIME_OLD") && GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOTIME_OLD")[0] == '1'))
+	// stay). CSE_RA3_PP_CHRONOMARKER_OLD=1 or CSE_RA3_PP_CHRONOTIME_OLD=1: not (no markers then)
+	if (!(CSE_LOGIC_ENV("CSE_RA3_PP_CHRONOMARKER_OLD") && CSE_LOGIC_ENV("CSE_RA3_PP_CHRONOMARKER_OLD")[0] == '1') &&
+		!(CSE_LOGIC_ENV("CSE_RA3_PP_CHRONOTIME_OLD") && CSE_LOGIC_ENV("CSE_RA3_PP_CHRONOTIME_OLD")[0] == '1'))
 	{
 		std::set<std::string> later;
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
@@ -8749,10 +8749,10 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		}
 		importEngineSet(later, false);
 	}
-	// OpenCNC (rules 4 data, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) the weapons' veteran projectiles (RA3VetProjectile) the
-	// engine has not got yet, last too, as the debris above (the others' template numbers stay). GGC_RA3_VET_PROJECTILE_OLD=1: none (nor
+	// CustomSageEngine (rules 4 data, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) the weapons' veteran projectiles (RA3VetProjectile) the
+	// engine has not got yet, last too, as the debris above (the others' template numbers stay). CSE_RA3_VET_PROJECTILE_OLD=1: none (nor
 	// the lines: the importer writes them only when it is not 1)
-	if (!(GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD") && GGC_LOGIC_ENV("GGC_RA3_VET_PROJECTILE_OLD")[0] == '1'))
+	if (!(CSE_LOGIC_ENV("CSE_RA3_VET_PROJECTILE_OLD") && CSE_LOGIC_ENV("CSE_RA3_VET_PROJECTILE_OLD")[0] == '1'))
 	{
 		std::set<std::string> later;
 		for (const AsciiString &n : RA3WeaponTemplate::ra3VetProjectileNames())
@@ -8760,13 +8760,13 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 				later.insert(n.str());
 		importEngineSet(later, true);
 	}
-	// OpenCNC (rules 4 data, E220 12-08, the 10' leftovers 10'-e WEAPON_NONUGGET: WPN-NONUGGET-1, E198 e198dg1; 898BF0 asks for its record's
+	// CustomSageEngine (rules 4 data, E220 12-08, the 10' leftovers 10'-e WEAPON_NONUGGET: WPN-NONUGGET-1, E198 e198dg1; 898BF0 asks for its record's
 	// SpecialPowerWeapon (+160), E1, the data's records name one each, E2) the weapons the computer's power records name (LogicCommand
 	// AISpecialPowerInfo SpecialPowerWeapon) that no object made (the magnetic satellite's MagneticSatelliteWeaponLvl1..3: no nugget, named
-	// only there), last too, as the debris above (the others' numbers stay), in a Red Alert 3 game of rules 4 only (OpenCNCRules is set
-	// before prepareMap: GameLogic::startNewGame). GGC_RA3_WEAPON_NONUGGET_OLD=1: none (the records' weapon stays null, as before)
+	// only there), last too, as the debris above (the others' numbers stay), in a Red Alert 3 game of rules 4 only (CustomSageRules is set
+	// before prepareMap: GameLogic::startNewGame). CSE_RA3_WEAPON_NONUGGET_OLD=1: none (the records' weapon stays null, as before)
 	if (TheWeaponStore && RA3Pathfinder::ra3Rules4Game() &&
-		!(GGC_LOGIC_ENV("GGC_RA3_WEAPON_NONUGGET_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPON_NONUGGET_OLD")[0] == '1'))
+		!(CSE_LOGIC_ENV("CSE_RA3_WEAPON_NONUGGET_OLD") && CSE_LOGIC_ENV("CSE_RA3_WEAPON_NONUGGET_OLD")[0] == '1'))
 	{
 		auto importPowerWeapons = [&](SageAssetManager *mgr, Sage::ImportOptions &wOpt, std::set<std::string> &wDone)
 		{
@@ -8798,12 +8798,12 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 		if (TheRauAssetManager)
 			importPowerWeapons(TheRauAssetManager, rauOpt, rauDone);
 	}
-	// OpenCNC (rules 4 data, E224 12-11, the third cycle's L1 SQUEEZE_KILL: R49-08, R49A-32; 7DDB60 makes a real object of ArmTemplate for
+	// CustomSageEngine (rules 4 data, E224 12-11, the third cycle's L1 SQUEEZE_KILL: R49-08, R49A-32; 7DDB60 makes a real object of ArmTemplate for
 	// each record, E1) the magnetic singularity's arms (RA3SqueezeFlingUpdate's RA3ArmTemplate: SovietTeslaSingularity) the engine has not
 	// got yet, last too, as the debris above (the others' template numbers stay), in a Red Alert 3 game of rules 4 only (rules 3 and =1
-	// never make one). GGC_RA3_SQUEEZE_KILL_OLD=1: none
+	// never make one). CSE_RA3_SQUEEZE_KILL_OLD=1: none
 	if (RA3Pathfinder::ra3Rules4Game() &&
-		!(GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_KILL_OLD") && GGC_LOGIC_ENV("GGC_RA3_SQUEEZE_KILL_OLD")[0] == '1'))
+		!(CSE_LOGIC_ENV("CSE_RA3_SQUEEZE_KILL_OLD") && CSE_LOGIC_ENV("CSE_RA3_SQUEEZE_KILL_OLD")[0] == '1'))
 	{
 		std::set<std::string> later;
 		for (const ThingTemplate *tt = TheThingFactory->firstTemplate(); tt; tt = tt->friend_getNextTemplate())
@@ -8818,7 +8818,7 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	{
 		RA3CampaignData5::loadMapMissionObjectives(mapMgr);
 	}
-	// OpenCNC (T1): in single-player/tutorial games (where multiplayer CRC template-ID numbering does not apply),
+	// CustomSageEngine (T1): in single-player/tutorial games (where multiplayer CRC template-ID numbering does not apply),
 	// import any extra GameObjects and UpgradeTemplates referenced by map or library scripts.
 	if (TheGameLogic && TheGameLogic->getGameMode() == GAME_SINGLE_PLAYER && RA3Scripts::hasRA3Scripts())
 	{
@@ -8870,14 +8870,14 @@ void RA3Game::prepareMap(const AsciiString &mapName)
 	}
 	say("map objects: %u kinds wanted, %u imported, %u failed, %u not found; %u objects resolved, %u not (%u ms)",
 	    (unsigned)wanted.size(), imported, failed, notFound, resolved, unresolved, (unsigned)(GetTickCount() - start));
-	if (getenv("GGC_RA3_MAP_DATA_LOG"))
+	if (getenv("CSE_RA3_MAP_DATA_LOG"))
 		logDefinitions();
 	g_mapPrepared = GetTickCount();
 	if (!missing.empty())
 		say("  not found:%s", missing.c_str());
-	// GGC_RA3_MAPOBJ=<text>: the map objects and waypoints whose name has that text (any case; "*" all): where the
+	// CSE_RA3_MAPOBJ=<text>: the map objects and waypoints whose name has that text (any case; "*" all): where the
 	// map puts them (its z) and the ground there
-	if (const char *want = getenv("GGC_RA3_MAPOBJ"))
+	if (const char *want = getenv("CSE_RA3_MAPOBJ"))
 	{
 		std::string w = want;
 		std::transform(w.begin(), w.end(), w.begin(), ::tolower);
@@ -8922,7 +8922,7 @@ const MapMetaData *findSkirmishMap(AsciiString &map)
 AsciiString g_aiDifficulty[MAX_SLOTS], g_aiPersonality[MAX_SLOTS];	///< (R7.7) the front end's, for R8
 } // namespace
 
-// OpenCNC (rules 4, E131 2026-12-01, SD-3 of claude_docs/seed_1130.md 4.2 (6)): after Red Alert 3's start draws (GameLogic), an
+// CustomSageEngine (rules 4, E131 2026-12-01, SD-3 of claude_docs/seed_1130.md 4.2 (6)): after Red Alert 3's start draws (GameLogic), an
 // original replay scenario's known start positions and colours ("starts:", "colors:", in the order of "faction:": the
 // original's, from its video or a trace): one drawn otherwise is set to the known one (the stream has gone another way
 // already; the orders at least find their objects: STAND-IN) and logged. Nothing when they agree (t22d-2, t23)
@@ -9171,16 +9171,16 @@ void RA3Game::startSkirmish()
 		closed.setState(SLOT_CLOSED);
 		TheSkirmishGameInfo->setSlot(i, closed);
 	}
-	// OpenCNC (rules 4, E131 12-01, SD-2 of claude_docs/seed_1130.md 4.2; r44_result_A 2 (a)): an original replay's orders with
+	// CustomSageEngine (rules 4, E131 12-01, SD-2 of claude_docs/seed_1130.md 4.2; r44_result_A 2 (a)): an original replay's orders with
 	// the header's slots ("slot ..." lines, tools/ra3/ra3orig.py; RA3OriginalReplay::originalSlot): the slots as the original's,
 	// so that its start draws (61BBB0, GameLogic) draw as many: colour, start position and team as the header has them (-1:
 	// drawn; the scenario's "starts:" / "colors:" checked after the draws, checkStartDraws), a commentator's slot an observer's
 	// (occupied: it takes a colour and an observer's start, t44s E3); the factions stay the scenario's (the header's template
-	// numbers are the original's). Rules 4 as the seed's below. GGC_RA3_START_DRAWS_OLD=1: none of it
+	// numbers are the original's). Rules 4 as the seed's below. CSE_RA3_START_DRAWS_OLD=1: none of it
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_RA3_START_DRAWS_OLD");
-		if (RA3OriginalReplay::originalSlotCount() > 0 && TheSkirmishGameInfo->getRulesVersion() >= RULES_OPENCNC_4 &&
-			OpenCNCRules::ruleSetOf(nullptr) == OpenCNCRules::RULESET_RA3 && !(old != nullptr && old[0] == '1'))
+		const char *old = CSE_LOGIC_ENV("CSE_RA3_START_DRAWS_OLD");
+		if (RA3OriginalReplay::originalSlotCount() > 0 && TheSkirmishGameInfo->getRulesVersion() >= RULES_CSE_4 &&
+			CustomSageRules::ruleSetOf(nullptr) == CustomSageRules::RULESET_RA3 && !(old != nullptr && old[0] == '1'))
 			for (Int k = 0; k < RA3OriginalReplay::originalSlotCount(); ++k)
 			{
 				RA3OriginalReplay::OriginalSlot s;
@@ -9222,18 +9222,18 @@ void RA3Game::startSkirmish()
 	TheSkirmishGameInfo->setMap(map);
 	TheSkirmishGameInfo->setMapCRC(md->m_CRC);
 	TheSkirmishGameInfo->setMapSize(md->m_filesize);
-	// OpenCNC (rules 4, E113 11-30, SD-1 of claude_docs/seed_1130.md): an original replay's orders with the header's seed
+	// CustomSageEngine (rules 4, E113 11-30, SD-1 of claude_docs/seed_1130.md): an original replay's orders with the header's seed
 	// ("seed <SD>", tools/ra3/ra3orig.py; RA3OriginalReplay::originalSeed) seed the game with it, as the original plays its
 	// replays (61C4C0: SD= by atoi, InitRandom(SD) right after MSG_NEW_GAME, 61C8C8 -> 600970 = our InitRandom below, the
 	// three streams; E2). Rules 4 here: the new game's rules version is 4 in Red Alert 3's rule set (the logic's
-	// ra3Rules4Game is not known yet: OpenCNCRules::startGame comes with the game). Orders without the line (every orders
-	// file before it), GGC_RA3_ORIG_SEED_OLD=1, rules 3: 1234, as before
+	// ra3Rules4Game is not known yet: CustomSageRules::startGame comes with the game). Orders without the line (every orders
+	// file before it), CSE_RA3_ORIG_SEED_OLD=1, rules 3: 1234, as before
 	UnsignedInt ra3Seed = TheGlobalData ? (UnsignedInt)TheGlobalData->m_testSkirmishSeed : 1234;
 	{
 		UnsignedInt sd = 0;
-		const char *old = GGC_LOGIC_ENV("GGC_RA3_ORIG_SEED_OLD");
-		if (RA3OriginalReplay::originalSeed(sd) && TheSkirmishGameInfo->getRulesVersion() >= RULES_OPENCNC_4 &&
-		    OpenCNCRules::ruleSetOf(nullptr) == OpenCNCRules::RULESET_RA3 && !(old != nullptr && old[0] == '1'))
+		const char *old = CSE_LOGIC_ENV("CSE_RA3_ORIG_SEED_OLD");
+		if (RA3OriginalReplay::originalSeed(sd) && TheSkirmishGameInfo->getRulesVersion() >= RULES_CSE_4 &&
+		    CustomSageRules::ruleSetOf(nullptr) == CustomSageRules::RULESET_RA3 && !(old != nullptr && old[0] == '1'))
 		{
 			ra3Seed = sd;
 			say("seeded with the original replay's seed %d (its header's SD=; rules 4)", (Int)sd);
@@ -9889,11 +9889,11 @@ const RA3Game::PostGame &RA3Game::postGame()
 // (a) A game about to start: between the request and the load's beginning the logic is neither loading nor in a game for
 // a frame or more (a tutorial lesson's restart: the game cleared, then RA3Tutorial::update starts the lesson; the command
 // line's skirmish: the first frame is drawn before MSG_NEW_GAME is handled), and a poll in that gap showed the main menu.
-// "loading" is said from the request on, 5 s at most (a start that fails). GGC_RA3_START_PENDING_OLD=1: as before.
+// "loading" is said from the request on, 5 s at most (a start that fails). CSE_RA3_START_PENDING_OLD=1: as before.
 // (b) After a load the first drawn frames are held under the load screen: the first frame drawn after a load (logic frame
 // 1) is without the scene's shadows and lighting and the start's building stands low, the second (logic frame 2) and all
 // after it are right, the camera right from the first (diag/e263/runs/e263dg2: E3, ours). That is our renderer's own, so is
-// the remedy, not a copy of 1.12: 4 drawn frames and logic frame 2, 1 s at most (why our first frame is so: not found yet). GGC_RA3_LOAD_HOLD_OLD=1: as before.
+// the remedy, not a copy of 1.12: 4 drawn frames and logic frame 2, 1 s at most (why our first frame is so: not found yet). CSE_RA3_LOAD_HOLD_OLD=1: as before.
 namespace
 {
 enum { UI_PEND_NONE = 0, UI_PEND_CLEAR, UI_PEND_LOAD };
@@ -9924,7 +9924,7 @@ bool uiLoading()
 
 void uiStep()
 {
-	static const bool holdOld = uiEnvOne("GGC_RA3_LOAD_HOLD_OLD");
+	static const bool holdOld = uiEnvOne("CSE_RA3_LOAD_HOLD_OLD");
 	const DWORD now = GetTickCount();
 	const bool loading = uiLoading();
 	const bool inGame = TheGameLogic && TheGameLogic->isInGame();
@@ -9958,7 +9958,7 @@ void uiStep()
 
 void RA3Game::noteStartPending(bool afterClear)
 {
-	static const bool old = uiEnvOne("GGC_RA3_START_PENDING_OLD");
+	static const bool old = uiEnvOne("CSE_RA3_START_PENDING_OLD");
 	if (old || uiOff())
 		return;
 	g_uiPending = afterClear ? UI_PEND_CLEAR : UI_PEND_LOAD;
@@ -10281,7 +10281,7 @@ const char *statusName(int index)
 
 bool RA3Game::gapLogging()
 {
-	static const bool on = getenv("GGC_RA3_GAP") && getenv("GGC_RA3_GAP")[0] == '1';
+	static const bool on = getenv("CSE_RA3_GAP") && getenv("CSE_RA3_GAP")[0] == '1';
 	return on;
 }
 

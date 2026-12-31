@@ -3,7 +3,7 @@
 # ahead of me, going away): the rear one caps its speed (Loc36) at the front one's current speed (its own top speed is
 # above the front one's top speed limited by its cap) or at 0.9 of it (not above); ours lets the cap go the frame after
 # the last bump (what reads the original's mark AI+0x1A8 = 2 is not known), so it follows close behind.
-# Run it with GGC_RULES_ON=physics (rules 4); GGC_RA3_PUSH_LOG=1 shows the caps. tools/ra3/pushan.py --track f2.
+# Run it with CSE_RULES_ON=physics (rules 4); CSE_RA3_PUSH_LOG=1 shows the caps. tools/ra3/pushan.py --track f2.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
 timebase: 15
 # (the player's orders, as GameMessages)

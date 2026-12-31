@@ -62,7 +62,7 @@ RA3GarrisonContainModuleData::RA3GarrisonContainModuleData() : m_mobileGarrison(
 }
 
 //-------------------------------------------------------------------------------------------------
-/** GarrisonContain.xsd. PassengersHoldFire: NO_ATTACK of ObjectStatusOfContained, for GGC_RA3_GARRISON_POINTS_OLD=1 and Command & Conquer 3.
+/** GarrisonContain.xsd. PassengersHoldFire: NO_ATTACK of ObjectStatusOfContained, for CSE_RA3_GARRISON_POINTS_OLD=1 and Command & Conquer 3.
 	* ResetInitialTeamOnCapture: no garrison of the data's has it */
 void RA3GarrisonContainModuleData::buildFieldParse( MultiIniFieldParse &p )
 {
@@ -87,9 +87,9 @@ void RA3GarrisonContainModuleData::buildFieldParse( MultiIniFieldParse &p )
 
 namespace
 {
-Bool pointsOn() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_GARRISON_POINTS_OLD" ) ); }	///< where they stand in it
-Bool ownerOn() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_GARRISON_OWNER_OLD" ) ); }	///< whose it is while they do
-Bool outOn() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_GARRISON_OUT_OLD" ) ); }		///< how they come out
+Bool pointsOn() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_GARRISON_POINTS_OLD" ) ); }	///< where they stand in it
+Bool ownerOn() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_GARRISON_OWNER_OLD" ) ); }	///< whose it is while they do
+Bool outOn() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_GARRISON_OUT_OLD" ) ); }		///< how they come out
 
 /// (4FDF20 and the like)
 Real between( const Coord3D &a, const Coord3D &b )
@@ -175,7 +175,7 @@ Int RA3GarrisonContain::getObjectGarrisonPointIndex( const Object *obj ) const
 
 //-------------------------------------------------------------------------------------------------
 /** (6E8160, E1) the nearest of the model's points nobody is at, the first of equals; none when as many are taken as there are.
-	* GGC_RA3_GARRISON_POINTS_OLD=1: of forty, those the model has not are where the building is */
+	* CSE_RA3_GARRISON_POINTS_OLD=1: of forty, those the model has not are where the building is */
 Int RA3GarrisonContain::findClosestFreeGarrisonPointIndex( Int conditionIndex, const Coord3D *targetPos ) const
 {
 	if ( targetPos == nullptr || conditionIndex < 0 )
@@ -212,7 +212,7 @@ void RA3GarrisonContain::putObjectAtGarrisonPoint( Object *obj, Int conditionInd
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (6D6720, E1) the point is free; it stays where it is. GGC_RA3_GARRISON_POINTS_OLD=1: it goes back to the middle */
+/** (6D6720, E1) the point is free; it stays where it is. CSE_RA3_GARRISON_POINTS_OLD=1: it goes back to the middle */
 void RA3GarrisonContain::removeObjectFromGarrisonPoint( Object *obj )
 {
 	const Int index = getObjectGarrisonPointIndex( obj );
@@ -314,7 +314,7 @@ Bool RA3GarrisonContain::isValidContainerFor( const Object *obj, Bool checkCapac
 //-------------------------------------------------------------------------------------------------
 /** (707BC0, E1) each of them at a point: one that shoots at the free one nearest to its target, one that does not at any. Then (707E70 with
 	* 707D80, E1; only every frame, 7B3980) one that shoots from a point to a free one that is nearer.
-	* GGC_RA3_GARRISON_POINTS_OLD=1: only those that shoot */
+	* CSE_RA3_GARRISON_POINTS_OLD=1: only those that shoot */
 void RA3GarrisonContain::matchObjectsToGarrisonPoints()
 {
 	const std::vector<Object *> riders( getContainList().begin(), getContainList().end() );
@@ -355,7 +355,7 @@ void RA3GarrisonContain::trackTargets()
 
 //-------------------------------------------------------------------------------------------------
 /** (734070, E1) somebody in it, and it did not show it: it does (its status 108 is read off it), the scripts hear of it; then the points.
-	* GGC_RA3_GARRISON_OWNER_OLD=1: recalcApparentControllingPlayer shows it */
+	* CSE_RA3_GARRISON_OWNER_OLD=1: recalcApparentControllingPlayer shows it */
 void RA3GarrisonContain::redeployOccupants()
 {
 	Object *us = getObject();
@@ -403,7 +403,7 @@ const Player *RA3GarrisonContain::getApparentControllingPlayer( const Player *ob
 //-------------------------------------------------------------------------------------------------
 /** (7B3A50, E1) whose it was, once known, is kept as long as there is such a team; its colour; its points, with the first one in it. Somebody in
 	* it: it is the first one's player's. Nobody: whose it was, and the looks its owner's upgrades gave it (the factions' flags) off again (6E8580).
-	* GGC_RA3_GARRISON_OWNER_OLD=1: as before */
+	* CSE_RA3_GARRISON_OWNER_OLD=1: as before */
 void RA3GarrisonContain::recalcApparentControllingPlayer()
 {
 	if ( !ownerOn() )
@@ -497,7 +497,7 @@ void RA3GarrisonContain::validateRallyPoint()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (its slot is OpenContain's, 6D6AD0, E1) GGC_RA3_CONTAIN_EXIT_OLD=1: at once */
+/** (its slot is OpenContain's, 6D6AD0, E1) CSE_RA3_CONTAIN_EXIT_OLD=1: at once */
 void RA3GarrisonContain::onSelling()
 {
 	if ( !exitOn() )
@@ -522,7 +522,7 @@ void RA3GarrisonContain::removeAllContained( Bool exposeStealthUnits )
 //-------------------------------------------------------------------------------------------------
 /** (7675D0, E1) out of it; from where the building is or, where his mover may not be (68B0B0), its radius behind it, else in front; turned as it
 	* is; by that place to where the building sends them, else to the nearest place he may stand; that is his. (AI +1160, somebody to go to:
-	* only 6D92A0 writes it, not found who calls that.) GGC_RA3_GARRISON_OUT_OLD=1: as before */
+	* only 6D92A0 writes it, not found who calls that.) CSE_RA3_GARRISON_OUT_OLD=1: as before */
 void RA3GarrisonContain::exitObjectViaDoor( Object *exitObj, ExitDoorType /*exitDoor*/ )
 {
 	if ( !outOn() )
@@ -576,7 +576,7 @@ void RA3GarrisonContain::exitObjectViaDoor( Object *exitObj, ExitDoorType /*exit
 
 //-------------------------------------------------------------------------------------------------
 /** (7C5B40, E1) HELD for good, INSIDE_GARRISON; the building can attack; whose it is now. (A team it was lent to for a time, 782B40: nothing
-	* lends one.) GGC_RA3_GARRISON_POINTS_OLD=1: at its middle first */
+	* lends one.) CSE_RA3_GARRISON_POINTS_OLD=1: at its middle first */
 void RA3GarrisonContain::onContaining( Object *obj, Bool wasSelected )
 {
 	RA3OpenContain::onContaining( obj, wasSelected );
@@ -631,7 +631,7 @@ void RA3GarrisonContain::onRemoving( Object *obj )
 		m_hideGarrisonedStateFromNonallies = FALSE;
 	recalcApparentControllingPlayer();
 
-	if ( !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_DEATH_OLD" ) ) || !m_diesWithThem ||
+	if ( !RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_CONTAIN_DEATH_OLD" ) ) || !m_diesWithThem ||
 		!getRA3GarrisonContainModuleData()->m_killPassengersOnDeath || us->getBodyModule()->getHealth() > 0.0f )
 		return;
 	if ( hasStatusOfContained( "ENCLOSED" ) )
@@ -648,8 +648,8 @@ void RA3GarrisonContain::onRemoving( Object *obj )
 		Coord3D v;
 		v.set( front.X * speed, front.Y * speed, speed );
 		physics->setAllowToFall( TRUE );
-		// (757950) and stunned: its body is DYING and SPLATTED where it lands (7CE130). GGC_RA3_THROWN_STUNNED_OLD=1: not
-		if ( RA3PhysicsBehavior::ra3Own( GGC_LOGIC_ENV( "GGC_RA3_THROWN_STUNNED_OLD" ) ) )
+		// (757950) and stunned: its body is DYING and SPLATTED where it lands (7CE130). CSE_RA3_THROWN_STUNNED_OLD=1: not
+		if ( RA3PhysicsBehavior::ra3Own( CSE_LOGIC_ENV( "CSE_RA3_THROWN_STUNNED_OLD" ) ) )
 			physics->setStunned( TRUE );
 		obj->setModelConditionState( MODELCONDITION_STUNNED_FLAILING );
 		physics->ra3LaunchWithVelocity( v, nullptr, nullptr, FALSE );
@@ -664,7 +664,7 @@ void RA3GarrisonContain::onCapture( Player * /*oldOwner*/, Player * /*newOwner*/
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (its slot is OpenContain's, 751530, E1: CAN_ATTACK of ObjectStatusOfContained). GGC_RA3_GARRISON_POINTS_OLD=1: unless they hold their fire */
+/** (its slot is OpenContain's, 751530, E1: CAN_ATTACK of ObjectStatusOfContained). CSE_RA3_GARRISON_POINTS_OLD=1: unless they hold their fire */
 Bool RA3GarrisonContain::isPassengerAllowedToFire( ObjectID id ) const
 {
 	if ( pointsOn() )

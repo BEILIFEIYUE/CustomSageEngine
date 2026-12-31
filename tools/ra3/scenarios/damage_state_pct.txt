@@ -1,7 +1,7 @@
 # damage_state_pct (E205 12-08, the 12-07 order's 8f-2, DAMAGE_STATE_PCT; diag/e205/dl/s_dmgleft8f2.py). NBM-1 / GOC-2: 77DE00 (E2): health
 # 0 RUBBLE, at most 0.33333331 x max REALLYDAMAGED, at most 0.66666663 x max DAMAGED (single precision; no data writes the percentages);
 # ours before: health / max above GameData's 0.666667 / 0.333333. Exactly 2/3 of the health: the original PRISTINE, ours before DAMAGED
-# (float32: 300 of 450, 2000 of 3000); 1/3: DAMAGED both ways; under it REALLYDAMAGED both. GGC_RA3_DAMAGE_STATE_PCT_OLD. Rules 4.
+# (float32: 300 of 450, 2000 of 3000); 1/3: DAMAGED both ways; under it REALLYDAMAGED both. CSE_RA3_DAMAGE_STATE_PCT_OLD. Rules 4.
 #  sk: a Sickle (SovietAntiInfantryVehicle, 450) hit 150 UNRESISTABLE at 10 (300 left): new no DAMAGED, old DAMAGED; 150 more at 20 (150
 #      left): DAMAGED both; 1 more at 30 (149): REALLYDAMAGED both.
 #  ap: an Apocalypse tank (SovietAntiVehicleVehicleTech3, 3000) hit 1000 at 10 (2000 left): new no DAMAGED, old DAMAGED.
@@ -25,10 +25,10 @@ faction: Soviet Allies
 11: expect sk health = 300
 11: expect ap health = 2000
 11: expect s2 health = 301
-11: ifr4new GGC_RA3_DAMAGE_STATE_PCT_OLD expect sk nocondition DAMAGED
-11: ifr4old GGC_RA3_DAMAGE_STATE_PCT_OLD expect sk condition DAMAGED
-11: ifr4new GGC_RA3_DAMAGE_STATE_PCT_OLD expect ap nocondition DAMAGED
-11: ifr4old GGC_RA3_DAMAGE_STATE_PCT_OLD expect ap condition DAMAGED
+11: ifr4new CSE_RA3_DAMAGE_STATE_PCT_OLD expect sk nocondition DAMAGED
+11: ifr4old CSE_RA3_DAMAGE_STATE_PCT_OLD expect sk condition DAMAGED
+11: ifr4new CSE_RA3_DAMAGE_STATE_PCT_OLD expect ap nocondition DAMAGED
+11: ifr4old CSE_RA3_DAMAGE_STATE_PCT_OLD expect ap condition DAMAGED
 11: expect s2 nocondition DAMAGED|REALLYDAMAGED
 20: sk hit 150 UNRESISTABLE NORMAL
 21: expect sk health = 150

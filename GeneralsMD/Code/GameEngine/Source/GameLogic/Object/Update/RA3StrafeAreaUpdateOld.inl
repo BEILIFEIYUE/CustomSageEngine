@@ -1,11 +1,11 @@
-// RA3StrafeAreaUpdateOld.inl: a strafing plane as it went before, moved by its module (GGC_RA3_STRAFE_FLIGHT_OLD=1, and one without a
+// RA3StrafeAreaUpdateOld.inl: a strafing plane as it went before, moved by its module (CSE_RA3_STRAFE_FLIGHT_OLD=1, and one without a
 // locomotor of its own). Part of RA3StrafeAreaUpdate.cpp
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E247 12-13, the third cycle's group 2 no. 18 (one) STRAFE_FIRE_FRAME, under STRAFE_DIVE: t50e FS (r50_trace_result-cont
+/** CustomSageEngine (rules 4, E247 12-13, the third cycle's group 2 no. 18 (one) STRAFE_FIRE_FRAME, under STRAFE_DIVE: t50e FS (r50_trace_result-cont
 	9, E3): C the plane asks its chooser, C+1 it enters state 2, C+2 790D80 fires (via 79BDE0, before the plane's state update), 10 / 10,
 	also when its state 2 was over at C+1 (1673, 1675); ours (E246 D1 6, E3): fired in state 2's first update (C+1), 10 / 10) a game of
-	rules 4 with GGC_RA3_STRAFE_DIVE_OLD and GGC_RA3_STRAFE_FIRE_FRAME_OLD unset. (E251 12-14: R51-06 = R51B-12, E1 + E2: the shot of C+2 goes
+	rules 4 with CSE_RA3_STRAFE_DIVE_OLD and CSE_RA3_STRAFE_FIRE_FRAME_OLD unset. (E251 12-14: R51-06 = R51B-12, E1 + E2: the shot of C+2 goes
 	79BDE0 -> 790D80, neither asks the range: handed at C (the range asked there), fired at C+2 without one, the original's; E247-D7 closed;
 	its shot asks no range by SHOT_NORANGE's rule, Weapon::ra3ShotNoRangeOn) */
 //-------------------------------------------------------------------------------------------------
@@ -16,20 +16,20 @@
 /// fires it, not the module's own weapon (+0x24))
 static Bool ra3StrafeFireFrameOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRAFE_FIRE_FRAME_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_STRAFE_FIRE_FRAME_OLD");
 	return RA3StrafeAreaUpdate::ra3DiveOn() && !(old != nullptr && old[0] == '1');
 }
 
-/// OpenCNC (rules 4, Route 1 R1-1 STRAFE_DIVE_FLIGHT: 0x6F6830 / 0x6F68D0 / 0x744BA0 / 0x6FAF10 + 0x799CC0+127 ShotsToFirePerFrame, E1 + E2)
+/// CustomSageEngine (rules 4, Route 1 R1-1 STRAFE_DIVE_FLIGHT: 0x6F6830 / 0x6F68D0 / 0x744BA0 / 0x6FAF10 + 0x799CC0+127 ShotsToFirePerFrame, E1 + E2)
 static Bool ra3StrafeDiveFlightOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_STRAFE_DIVE_FLIGHT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_STRAFE_DIVE_FLIGHT_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && RA3StrafeAreaUpdate::ra3DiveOn() && !(old != nullptr && old[0] == '1');
 }
 
 namespace
 {
-/// OpenCNC (rules 4, E212 12-08, 9-5) 713770 / 6DC2A0's reach of a weapon's template against a point dz above the shooter: AttackRange
+/// CustomSageEngine (rules 4, E212 12-08, 9-5) 713770 / 6DC2A0's reach of a weapon's template against a point dz above the shooter: AttackRange
 /// less 5; when the shooter is at least RangeBonusMinHeight above it, plus RangeBonus and RangeBonusPerFoot for each foot beyond; 0
 /// beyond RestrictedHeightRange or below 0 (Weapon::getRA3Reach's, without the owner's weapon bonus: a temporary weapon, STAND-IN)
 Real ra3TemplateReach(const WeaponTemplate *w, Real dz)
@@ -75,7 +75,7 @@ void RA3StrafeAreaUpdate::strafeOld(const Coord3D &center, const Coord3D &aim, R
 			m_height = loco->getPreferredHeight();
 	}
 	m_ra3Height = m_height;
-	// OpenCNC (rules 4, E133 12-01, BTN-2's logic half: r44_result_A-cont 8.6; 740DF0 / 6F69C0, E1; GGC_RA3_SWEEP_PATHLINE_OLD) made
+	// CustomSageEngine (rules 4, E133 12-01, BTN-2's logic half: r44_result_A-cont 8.6; 740DF0 / 6F69C0, E1; CSE_RA3_SWEEP_PATHLINE_OLD) made
 	// at `from` and sent at its point with FLEE_STRAIGHT_AHEAD: its way out's end where the line from there through its point
 	// leaves the playable area (the original's 85BC70(+72, a = the start, b = P2)); without the bit the original's terrain +0x3C
 	// (E0): as before
@@ -95,13 +95,13 @@ void RA3StrafeAreaUpdate::strafeOld(const Coord3D &center, const Coord3D &aim, R
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::attack()
 {
-	// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b TW1: r44_result_A (b) / r47_result_A-cont 5-3 (c), E1) its weapon is a state
+	// CustomSageEngine (rules 4, E222 12-12, the 10' leftovers 10'-b TW1: r44_result_A (b) / r47_result_A-cont 5-3 (c), E1) its weapon is a state
 	// weapon (6FE970 makes StrafeAreaUpdate's): the temporary one fired for it here draws as before (WeaponStore::RA3StateWeaponScope)
 	const RA3WeaponTemplateStore::RA3StateWeaponScope ra3StateWeapon;
 	const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
 	Object *obj = getObject();
 	const WeaponTemplate *w = TheWeaponStore && !d->m_weaponName.isEmpty() ? TheWeaponStore->findWeaponTemplate(d->m_weaponName) : nullptr;
-	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE: 799BD0 -> 799CC0, E1) the dive way: its target now, its weapon from its next update
+	// CustomSageEngine (rules 4, E212 12-08, 9-5 STRAFE_DIVE: 799BD0 -> 799CC0, E1) the dive way: its target now, its weapon from its next update
 	if (ra3DiveOn())
 	{
 		ra3Attack(w);
@@ -112,7 +112,7 @@ void RA3StrafeAreaUpdate::attack()
 		m_phase = FLEEING;
 		return;
 	}
-	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER with GGC_RA3_STRAFE_DIVE_OLD=1) the seed's choice, fired at once as the HEAD's
+	// CustomSageEngine (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER with CSE_RA3_STRAFE_DIVE_OLD=1) the seed's choice, fired at once as the HEAD's
 	if (ra3ChooserOn())
 	{
 		Object *chosen = nullptr;
@@ -179,8 +179,8 @@ void RA3StrafeAreaUpdate::attack()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE: 799BD0, E1) its Preattack frame the dive way: state 2 begins (where: m_ra3Start),
-	* its target chosen (the seed's, GGC_RA3_STRAFE_CHOOSER_OLD unset; else the HEAD's, only with a weapon as the HEAD's) into its point
+/** CustomSageEngine (rules 4, E212 12-08, 9-5 STRAFE_DIVE: 799BD0, E1) its Preattack frame the dive way: state 2 begins (where: m_ra3Start),
+	* its target chosen (the seed's, CSE_RA3_STRAFE_CHOOSER_OLD unset; else the HEAD's, only with a weapon as the HEAD's) into its point
 	* m_aim; it fires from its next update (ra3StrafeFrame) */
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::ra3Attack(const WeaponTemplate *w)
@@ -207,8 +207,8 @@ void RA3StrafeAreaUpdate::ra3Attack(const WeaponTemplate *w)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E212 12-08, 9-5) the HEAD's choice (attack()'s, the same draws), for the dive way with
-	* GGC_RA3_STRAFE_CHOOSER_OLD=1 */
+/** CustomSageEngine (rules 4, E212 12-08, 9-5) the HEAD's choice (attack()'s, the same draws), for the dive way with
+	* CSE_RA3_STRAFE_CHOOSER_OLD=1 */
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::ra3HeadChoice(Coord3D &at, Object *&victim)
 {
@@ -240,7 +240,7 @@ void RA3StrafeAreaUpdate::ra3HeadChoice(Coord3D &at, Object *&victim)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E247 12-13, STRAFE_FIRE_FRAME) E212's shot out of ra3StrafeFrame (its lines as they were, a return there TRUE here):
+/** CustomSageEngine (rules 4, E247 12-13, STRAFE_FIRE_FRAME) E212's shot out of ra3StrafeFrame (its lines as they were, a return there TRUE here):
 	at its point m_aim, TargetJitterOffset J above 0.0001 adding Random(0, J) - J / 2 to x, then to y (6F6780: two draws), z the water's
 	or the ground's there; the plane itself (ProjectileSelf) launched there: TRUE (state ATTACKED); else a temporary weapon. The caller
 	holds WeaponStore::RA3StateWeaponScope */
@@ -284,7 +284,7 @@ Bool RA3StrafeAreaUpdate::ra3StrafeShot(const WeaponTemplate *w)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE: R48B-4 4; 799CC0, E1) state 2, a frame:
+/** CustomSageEngine (rules 4, E212 12-08, 9-5 STRAFE_DIVE: R48B-4 4; 799CC0, E1) state 2, a frame:
 	*  - DivingFloor above 0.0001 (6F6830): the preferred height cos(d pi / (Preattack - Radius)) h + h + Floor, h = (its height -
 	*    Floor) / 2, d its way in XY from where state 2 began. STAND-IN: logged, not flown (our plane keeps m_height; the original's
 	*    locomotor going to its preferred height: E0); its height ours (m_height for the locomotor's +84 and its template's +72);
@@ -298,7 +298,7 @@ Bool RA3StrafeAreaUpdate::ra3StrafeShot(const WeaponTemplate *w)
 //-------------------------------------------------------------------------------------------------
 void RA3StrafeAreaUpdate::ra3StrafeFrame(const Coord3D &pos)
 {
-	// OpenCNC (rules 4, E222 12-12, the 10' leftovers 10'-b TW1: r44_result_A (b) / r47_result_A-cont 5-3 (c), E1) its weapon is a state
+	// CustomSageEngine (rules 4, E222 12-12, the 10' leftovers 10'-b TW1: r44_result_A (b) / r47_result_A-cont 5-3 (c), E1) its weapon is a state
 	// weapon (6FE970 makes StrafeAreaUpdate's): the temporary one fired for it here draws as before (WeaponStore::RA3StateWeaponScope)
 	const RA3WeaponTemplateStore::RA3StateWeaponScope ra3StateWeapon;
 	const RA3StrafeAreaUpdateModuleData *d = getRA3StrafeAreaUpdateModuleData();
@@ -326,8 +326,8 @@ void RA3StrafeAreaUpdate::ra3StrafeFrame(const Coord3D &pos)
 		const Real d2 = RA3WeaponTemplate::of(w).isRA3UseCenterForRangeCheck() ? dx * dx + dy * dy : dx * dx + dy * dy + dz * dz;
 		if (lo - 1.0f <= d2 && reach * reach >= d2)
 		{
-			// OpenCNC (rules 4, E247 12-13, STRAFE_FIRE_FRAME: t50e FS, E3) handed now, fired at the start of its next update (update:
-			// m_ra3FirePending); GGC_RA3_STRAFE_FIRE_FRAME_OLD=1: fired now (E212's)
+			// CustomSageEngine (rules 4, E247 12-13, STRAFE_FIRE_FRAME: t50e FS, E3) handed now, fired at the start of its next update (update:
+			// m_ra3FirePending); CSE_RA3_STRAFE_FIRE_FRAME_OLD=1: fired now (E212's)
 			if (ra3StrafeFireFrameOn())
 			{
 				m_ra3Fired = TRUE;
@@ -338,7 +338,7 @@ void RA3StrafeAreaUpdate::ra3StrafeFrame(const Coord3D &pos)
 			}
 			else
 			{
-				// (E251 12-14, SHOT_NORANGE) GGC_RA3_STRAFE_FIRE_FRAME_OLD=1: this shot tests the range as the HEAD's (Weapon::RA3KeepRangeScope)
+				// (E251 12-14, SHOT_NORANGE) CSE_RA3_STRAFE_FIRE_FRAME_OLD=1: this shot tests the range as the HEAD's (Weapon::RA3KeepRangeScope)
 				const RA3Weapon::RA3KeepRangeScope ra3KeepRange(TRUE);
 				if (ra3StrafeShot(w))
 					return;
@@ -362,7 +362,7 @@ void RA3StrafeAreaUpdate::ra3StrafeFrame(const Coord3D &pos)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE: R48B-4 5; 710E30 / 6F68D0, E1) state 3, a frame: H its height (ours m_height), F its
+/** CustomSageEngine (rules 4, E212 12-08, 9-5 STRAFE_DIVE: R48B-4 5; 710E30 / 6F68D0, E1) state 3, a frame: H its height (ours m_height), F its
 	* DivingFloor (none: H), d its way in XY from where state 3 began, L = Radius - MinRadius: F + (H - F) / 2 + cos((d / L + 1) pi)
 	* (H - F) / 2; within 1 of H, or d beyond L: state 4; else that is its preferred height (logged only, STAND-IN as state 2's). Also
 	* state 4 when it is more than PreattackDistance from its point (3D), within Radius of its way out's end (m_ra3FleeAt; STAND-IN:
@@ -409,8 +409,8 @@ UpdateSleepTime RA3StrafeAreaUpdate::updateOld()
 	if (m_phase == IDLE || m_phase == ATTACKED || m_phase == DONE || obj->isEffectivelyDead())
 		return UPDATE_SLEEP_FOREVER;
 	Coord3D pos = *obj->getPosition();
-	const Int ra3PhaseNow = m_phase;	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE) state 2 from the update after the Preattack frame
-	// OpenCNC (rules 4, E259 12-14, STRAFE_SQUAD: R51TE-3, E3) a squad's plane (ra3SquadStart): this update's step min(n / 8, 1) of its
+	const Int ra3PhaseNow = m_phase;	// CustomSageEngine (rules 4, E212 12-08, 9-5 STRAFE_DIVE) state 2 from the update after the Preattack frame
+	// CustomSageEngine (rules 4, E259 12-14, STRAFE_SQUAD: R51TE-3, E3) a squad's plane (ra3SquadStart): this update's step min(n / 8, 1) of its
 	// speed, n its steps with this one (13.333: 1.667, 3.333 ... from the eighth 13.333); else (and =1) its speed, as before
 	Real speed = m_speed;
 	if (m_ra3Steps < 8)
@@ -421,7 +421,7 @@ UpdateSleepTime RA3StrafeAreaUpdate::updateOld()
 			fprintf(stderr, "[ra3strafe] frame %u plane %u squad step %d: %.3f at %.2f %.2f\n", TheGameLogic->getFrame(), (unsigned)obj->getID(),
 				m_ra3Steps, speed, pos.x, pos.y);
 	}
-	// OpenCNC (rules 4, E247 12-13, STRAFE_FIRE_FRAME: t50e FS, E3: 790D80 at C+2 before the plane's state update, also with its state 2
+	// CustomSageEngine (rules 4, E247 12-13, STRAFE_FIRE_FRAME: t50e FS, E3: 790D80 at C+2 before the plane's state update, also with its state 2
 	// over) the shot handed in its last update
 	if (m_ra3FirePending)
 	{
@@ -442,7 +442,7 @@ UpdateSleepTime RA3StrafeAreaUpdate::updateOld()
 				return UPDATE_SLEEP_FOREVER;
 		}
 	}
-	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE) the original's states 2, 3 and 4 (entered only the dive way)
+	// CustomSageEngine (rules 4, E212 12-08, 9-5 STRAFE_DIVE) the original's states 2, 3 and 4 (entered only the dive way)
 	if (ra3PhaseNow == RA3_STRAFING)
 	{
 		ra3StrafeFrame(pos);
@@ -458,7 +458,7 @@ UpdateSleepTime RA3StrafeAreaUpdate::updateOld()
 		if (ra3StrafeLog())
 			fprintf(stderr, "[ra3strafe] frame %u plane %u state 4 height %.3f\n", TheGameLogic->getFrame(), (unsigned)obj->getID(), m_ra3Height);
 	}
-	// OpenCNC (rules 4, E133 12-01, BTN-2's logic half) on its way out with its end (strafe's m_ra3Flee): there this frame (its
+	// CustomSageEngine (rules 4, E133 12-01, BTN-2's logic half) on its way out with its end (strafe's m_ra3Flee): there this frame (its
 	// step reaches it) -> put there and taken away (STAND-IN: the original's after it reaches its flee point E0)
 	if (m_phase == FLEEING && m_ra3Flee)
 	{
@@ -479,7 +479,7 @@ UpdateSleepTime RA3StrafeAreaUpdate::updateOld()
 	pos.y += m_dirY * speed;
 	if (ra3StrafeDiveFlightOn() && d->m_ra3DivingFloor > 0.0001f)
 	{
-		// OpenCNC (rules 4, Route 1 R1-1 STRAFE_DIVE_FLIGHT: 0x6F6830 / 0x6F68D0 -> 0x744BA0 -> 0x6FAF10, E1 + E2):
+		// CustomSageEngine (rules 4, Route 1 R1-1 STRAFE_DIVE_FLIGHT: 0x6F6830 / 0x6F68D0 -> 0x744BA0 -> 0x6FAF10, E1 + E2):
 		// base is surface-relative (ground or water surface above it, 0x6FAE90); goal damped by PreferredHeightDamping,
 		// then stepped via 0x6FAF10 (AlliedSatelliteSweepShroudRevealer DivingFloor=50, PreferredHeight=200, Damping=0.1).
 		Real base = groundUnder(pos);
@@ -509,7 +509,7 @@ UpdateSleepTime RA3StrafeAreaUpdate::updateOld()
 	}
 	obj->setPosition(&pos);
 	obj->setOrientation(DETMATH_atan2f(m_dirY, m_dirX));
-	// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_DIVE) off the map in states 2 / 3: taken away as when it flees (STAND-IN: the original's
+	// CustomSageEngine (rules 4, E212 12-08, 9-5 STRAFE_DIVE) off the map in states 2 / 3: taken away as when it flees (STAND-IN: the original's
 	// goes on by its AI's move to its way out's end)
 	if (m_phase >= RA3_STRAFING)
 	{

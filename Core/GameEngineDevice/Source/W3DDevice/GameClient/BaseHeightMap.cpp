@@ -64,7 +64,7 @@
 #include "GameClient/View.h"
 #include "GameClient/Water.h"
 
-#include "Common/LogicSwitch.h"	// OpenCNC (rules 4, P-E PF-11)
+#include "Common/LogicSwitch.h"	// CustomSageEngine (rules 4, P-E PF-11)
 #include "GameLogic/TerrainLogic.h"
 #include "W3DDevice/GameClient/W3DWorldExtension.h"
 #include "W3DDevice/GameClient/TerrainTex.h"
@@ -862,7 +862,7 @@ bool BaseHeightMapRenderObjClass::Cast_Ray(RayCollisionTestClass & raytest)
 }
 
 //-----------------------------------------------------------------------------
-// OpenCNC: the heights a game's logic reads finer than MAP_HEIGHT_SCALE: the map's 16-bit samples as they are
+// CustomSageEngine: the heights a game's logic reads finer than MAP_HEIGHT_SCALE: the map's 16-bit samples as they are
 // (WorldHeightMap::getFineDataPtr), where W3DWorldExtension::readsFineHeights says so
 static const HeightSampleType *fineHeights( const WorldHeightMap *map )
 {
@@ -948,14 +948,14 @@ Real BaseHeightMapRenderObjClass::getHeightMapHeight(Real x, Real y, Coord3D* no
 			normal->y = 0.0f;
 			normal->z = 1.0f;
 		}
-		// OpenCNC (rules 4, P-E PF-11): the samples as read
+		// CustomSageEngine (rules 4, P-E PF-11): the samples as read
 		if (const HeightSampleType *samples = fineHeights( logicHeightMap ))
 			return fineClip( logicHeightMap, samples, ix, iy ) * FINE_HEIGHT_SCALE;
 		return getClipHeight(ix, iy) * MAP_HEIGHT_SCALE;
 	}
 
 	const HeightSampleType* data = logicHeightMap->getDataPtr();
-	// OpenCNC (rules 4, P-E PF-11): the height from the samples as read (fineHeights); the normal below from data as before
+	// CustomSageEngine (rules 4, P-E PF-11): the height from the samples as read (fineHeights); the normal below from data as before
 	const HeightSampleType* fine = fineHeights( logicHeightMap );
 	const HeightSampleType* hdata = fine != nullptr ? fine : data;
 	const Real hscale = fine != nullptr ? FINE_HEIGHT_SCALE : MAP_HEIGHT_SCALE;
@@ -1316,7 +1316,7 @@ Bool BaseHeightMapRenderObjClass::isCliffCell(Real x, Real y)
 //=============================================================================
 // BaseHeightMapRenderObjClass::isNoBuildCell
 //=============================================================================
-/** OpenCNC (rules 4, terrain package R40C-3; IDA round 40 4D9550 -> 8E5530, E1) the map's buildability plane at the vertex
+/** CustomSageEngine (rules 4, terrain package R40C-3; IDA round 40 4D9550 -> 8E5530, E1) the map's buildability plane at the vertex
 	* border + (int)(x * 0.1) (the original's border - (int)(x * -0.1)), y alike, held to [0, extent - 2] as isCliffCell's */
 //=============================================================================
 Bool BaseHeightMapRenderObjClass::isNoBuildCell(Real x, Real y)

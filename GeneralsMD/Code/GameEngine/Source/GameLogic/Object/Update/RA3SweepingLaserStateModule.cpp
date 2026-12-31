@@ -37,30 +37,30 @@ namespace
 {
 Bool rauSweepLaserOn()
 {
-	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-	const char *sweepOld = GGC_LOGIC_ENV("GGC_RAU_SWEEP_LASER_OLD");
+	const char *compatOld = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
+	const char *sweepOld = CSE_LOGIC_ENV("CSE_RAU_SWEEP_LASER_OLD");
 	return !(compatOld && compatOld[0] == '1') && !(sweepOld && sweepOld[0] == '1');
 }
 
 /// (7C3E80, E1) Red Alert 3 draws a side for every sweep, asked for or not
 Bool drawsASide()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWEEP_DRAW_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SWEEP_DRAW_OLD");
 	return Sage::isRedAlert3Family() && !Sage::isUprisingData() && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
-/// (Uprising's 6F3880, 86A090, E2) the beam's end is on the ground or on the water, whichever is higher: it hurts what floats. GGC_RAU_SWEEP_SURFACE_OLD=1:
+/// (Uprising's 6F3880, 86A090, E2) the beam's end is on the ground or on the water, whichever is higher: it hurts what floats. CSE_RAU_SWEEP_SURFACE_OLD=1:
 /// on the bed of the sea
 Bool endsOnWater()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RAU_SWEEP_SURFACE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RAU_SWEEP_SURFACE_OLD");
 	return rauSweepLaserOn() && Sage::isUprisingData() && !(old && old[0] == '1');
 }
 
-/// SWEEP_SPARK (display only). GGC_RA3_SWEEP_SPARK_OLD=1: no SweepFXList is shown
+/// SWEEP_SPARK (display only). CSE_RA3_SWEEP_SPARK_OLD=1: no SweepFXList is shown
 Bool showsSparks()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWEEP_SPARK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SWEEP_SPARK_OLD");
 	return drawsASide() && !(old && old[0] == '1');
 }
 }

@@ -133,13 +133,13 @@ struct ImportOptions
 	/// imported with it) and the parts' ManagerBody / ManagedActiveBody / ManagedImmortalBody; false: left out as
 	/// before (the rules' "bridge" off: a bridge map's templates keep their numbers)
 	bool ra3Bridges = false;
-	/// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4) a rules-4 game (RA3Pathfinder::ra3Rules4Game, RA3Game's importOptions; set before
+	/// CustomSageEngine (rules 4, E213 12-08, the 12-07 order's 9-4) a rules-4 game (RA3Pathfinder::ra3Rules4Game, RA3Game's importOptions; set before
 	/// prepareMap imports the map's objects and the later ones, not when the powers' objects are imported): an update module more only
 	/// then (the rising balloon's RA3FlungUpdate: it changes the order of the updates due in a frame, GameLogic's heap)
 	bool ra3Rules4 = false;
-	/// OpenCNC (SAGE 2.0 binary direct bind): populate Upgrade / SpecialPower / Armor / Locomotor descriptors in
+	/// CustomSageEngine (SAGE 2.0 binary direct bind): populate Upgrade / SpecialPower / Armor / Locomotor descriptors in
 	/// ImportResult instead of formatting INI text blocks, so SageBinaryBinder binds TokenObject fields straight into
-	/// the engine template stores (false: legacy INI text output for stream_test or GGC_SAGE_INI_IMPORT_OLD=1)
+	/// the engine template stores (false: legacy INI text output for stream_test or CSE_SAGE_INI_IMPORT_OLD=1)
 	bool directBinaryTemplates = false;
 };
 
@@ -4169,11 +4169,11 @@ struct ImportResult
 bool importGameObject(const Asset &gameObject, const ImportOptions &options, std::set<std::string> &done,
                       ImportResult &out);
 
-/// OpenCNC (rules 4, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) one projectile object alone, as a weapon's ProjectileNugget makes
+/// CustomSageEngine (rules 4, E204 12-08, the damage leftovers 8f-1: VET_PROJECTILE) one projectile object alone, as a weapon's ProjectileNugget makes
 /// it (the weapons' veteran projectiles, RA3VetProjectile: imported last by RA3Game::prepareMap, the other templates keep their numbers)
 bool importProjectile(const Asset &projectile, const ImportOptions &options, std::set<std::string> &done, ImportResult &out);
 
-/// OpenCNC (rules 4, E220 12-08, the 10' leftovers 10'-e WEAPON_NONUGGET: WPN-NONUGGET-1) one weapon alone (a computer's power record's
+/// CustomSageEngine (rules 4, E220 12-08, the 10' leftovers 10'-e WEAPON_NONUGGET: WPN-NONUGGET-1) one weapon alone (a computer's power record's
 /// SpecialPowerWeapon no object made: the magnetic satellite's; imported last by RA3Game::prepareMap, the other templates keep their numbers)
 bool importWeapon(const Asset &weapon, const ImportOptions &options, std::set<std::string> &done, ImportResult &out);
 

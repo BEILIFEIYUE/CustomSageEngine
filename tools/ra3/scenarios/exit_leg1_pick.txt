@@ -1,13 +1,13 @@
-# exit_leg1_pick (E265 12-16, the fifth cycle's no. 1 "the exit path", GGC_RA3_EXIT_LEG1_OLD; rules 4; r52_result_TA 2: R52TA-3): the
+# exit_leg1_pick (E265 12-16, the fifth cycle's no. 1 "the exit path", CSE_RA3_EXIT_LEG1_OLD; rules 4; r52_result_TA 2: R52TA-3): the
 # rally point goes into the exit path as the player gave it; the second leg is an ordinary move, its end picked by the move itself
 # (6114D0: the free cell, on the 20-unit cells). The original (t52a, E3): the rally point (5123.29, 1990.44) in the point list as
 # it is; 1172 stops at (5130, ...), a later unit at the next free cell (5310.3 -> 5321 for the other factory's).
 # Here: two Hammers, one after the other, from a Soviet war factory (1100, 1720) facing 0 to the rally point (1600, 1721), no
 # orders. New: the first stops on the rally point's cell, the second on a free cell beside it, both standing, not on each other. =1
-# (GGC_RA3_EXIT_LEG1_OLD): the end adjusted when the unit leaves the factory (Generals' adjustDestination), not picked again (the
+# (CSE_RA3_EXIT_LEG1_OLD): the end adjusted when the unit leaves the factory (Generals' adjustDestination), not picked again (the
 # HEAD's).
 # The process (rule 11-3): where each stands by the frame (the reports), 93 off for the first before the second is born; the
-# [exit] log line's second point = the rally point as given in the new way (the calibration's log, GGC_RA3_EXIT_LOG).
+# [exit] log line's second point = the rally point as given in the new way (the calibration's log, CSE_RA3_EXIT_LOG).
 # Scenario t = logic frame - 2. Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
 timebase: 15
 players: 1
@@ -28,7 +28,7 @@ every 10: report h1
 340: find h2 SovietAntiVehicleVehicleTech1 near sw 0 0
 340: expect h2 distance h1 > 100
 every 10: within 340 700 report h2
-341: ifr4new GGC_RA3_LEAVING93_OLD expect h2 status IS_LEAVING_FACTORY
+341: ifr4new CSE_RA3_LEAVING93_OLD expect h2 status IS_LEAVING_FACTORY
 600: expect h1 still
 600: expect h2 still
 # (6EF770, 69BBF0, 68BCB0, E1) the second has IS_MOVING_TO_RALLY_POINT (149), its priority 100 higher: its way goes through where the
@@ -36,5 +36,5 @@ every 10: within 340 700 report h2
 600: expect h1 distance at 1600 1721 < 45
 600: expect h2 distance at 1600 1721 < 60
 600: expect h2 distance h1 > 30
-600: ifr4new GGC_RA3_EXIT_LEG1_OLD expect h2 nostatus IS_LEAVING_FACTORY
+600: ifr4new CSE_RA3_EXIT_LEG1_OLD expect h2 nostatus IS_LEAVING_FACTORY
 700: quit

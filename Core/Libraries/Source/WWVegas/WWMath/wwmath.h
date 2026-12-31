@@ -43,9 +43,9 @@
 #include <bit>
 #include <cstdint>
 #include <limits>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
-// OpenCNC (T5, the four-line plan): in a build configured with the environment variable GGC_WWMATH_NAN_INIT set,
+// CustomSageEngine (T5, the four-line plan): in a build configured with the environment variable CSE_WWMATH_NAN_INIT set,
 // default-constructed vectors, matrices and quaternions start as NaN instead of whatever the memory held, so code that
 // reads one before writing it changes the game's CRC and can be found. Off by default (constructors leave them as before).
 #define WWMATH_NAN_INIT_VALUE (std::numeric_limits<float>::quiet_NaN())

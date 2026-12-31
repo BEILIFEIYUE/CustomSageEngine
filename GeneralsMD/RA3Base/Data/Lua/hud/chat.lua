@@ -1,4 +1,4 @@
--- hud/chat.lua -- OpenCNC (R9.3): the in-game chat of a network game (TacticalTextChatDialog), over the in-game
+-- hud/chat.lua -- CustomSageEngine (R9.3): the in-game chat of a network game (TacticalTextChatDialog), over the in-game
 -- interface. ENTER opens it (hud/tactical.lua, a network game only): to everyone; SHIFT + ENTER: to the allies. What is
 -- typed shows in its line ("panel.messageText"); ENTER says it (game.chat) and closes it, ESC closes it. What is said
 -- comes back as the game's messages (game.messages(), drawn by the game).

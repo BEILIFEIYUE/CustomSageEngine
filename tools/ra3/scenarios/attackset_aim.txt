@@ -1,5 +1,5 @@
 # Rules 4, the locomotor package (E102 11-30; claude_docs/locopkg_1130.md; r42_result_C-continued five-3, LC-3 / R42C-2):
-# GGC_RA3_ATTACKSET_AIM_OLD: the ATTACKING locomotor set only in the aim states (7EE570 / 7EE650 keep the set and take 12,
+# CSE_RA3_ATTACKSET_AIM_OLD: the ATTACKING locomotor set only in the aim states (7EE570 / 7EE650 keep the set and take 12,
 # 7EE5B0 gives the kept one back; E2: no other caller of 7A9750 pushes 12), not "while it attacks, until ResubmergeDelay
 # after its last shot" (AIUpdateInterface::updateAttackingLocomotorSet).
 # ak, an Akula, goes after a weakened Naginata 400 away (65): the new way it closes in under the water on its NORMAL set,
@@ -7,7 +7,7 @@
 # died (182 -> 183); =1 ATTACKING from the order (66), up from 86, the target dead at 161, NORMAL at 200 (its last shot +
 # 45). (Its height after that: resubmerge.txt.)
 # Calibrated on 25bc1c24c + the package (E102 lcpc2, lcc2_aim): d, o and each switch alone.
-# (E210 12-08, 9-8 SEA_Z744: 744630 / 6FAF10 E1, the Akula's data E2; no recording) with GGC_RA3_SEA_Z744_OLD and GGC_RA3_SEA_Z744_AKULA_OLD unset the Akula's NORMAL
+# (E210 12-08, 9-8 SEA_Z744: 744630 / 6FAF10 E1, the Akula's data E2; no recording) with CSE_RA3_SEA_Z744_OLD and CSE_RA3_SEA_Z744_AKULA_OLD unset the Akula's NORMAL
 # step is what is left / 30 a frame (from the floor -60.93 at 60), its ATTACKING one 1.5 halved within 1 from where it is: SURFACED
 # later than 120; the lines of "at once" / SeaLevelZSpeed: behind either =1.
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, as sub.txt); without graphics:
@@ -25,40 +25,40 @@ timebase: 15
 65: ak attack tg
 every 30: report ak tg
 60: expect ak locomotorset SET_NORMAL
-60: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -40
-60: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
-60: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -60.9278
-80: ifr4new GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
-80: ifr4old GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_ATTACKSET_AIM_OLD expect ak height = -40
-80: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD ifr4new GGC_RA3_ATTACKSET_AIM_OLD expect ak height = -40
-80: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD ifr4new GGC_RA3_ATTACKSET_AIM_OLD expect ak height = -50.6233
-80: ifr4old GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_ATTACKING
-80: ifr4old GGC_RA3_ATTACKSET_AIM_OLD expect ak height > -20
-96: ifr4new GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
+60: ifr4old CSE_RA3_SEA_Z744_OLD expect ak height = -40
+60: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
+60: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -60.9278
+80: ifr4new CSE_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
+80: ifr4old CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_ATTACKSET_AIM_OLD expect ak height = -40
+80: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD ifr4new CSE_RA3_ATTACKSET_AIM_OLD expect ak height = -40
+80: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD ifr4new CSE_RA3_ATTACKSET_AIM_OLD expect ak height = -50.6233
+80: ifr4old CSE_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_ATTACKING
+80: ifr4old CSE_RA3_ATTACKSET_AIM_OLD expect ak height > -20
+96: ifr4new CSE_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
 97: expect ak locomotorset SET_ATTACKING
-120: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -9
-120: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -9
-120: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -10.1757
-120: ifr4old GGC_RA3_SEA_Z744_OLD expect ak status SURFACED
-120: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak status SURFACED
-120: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak status SUBMERGED
-125: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak status SURFACED
+120: ifr4old CSE_RA3_SEA_Z744_OLD expect ak height = -9
+120: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -9
+120: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -10.1757
+120: ifr4old CSE_RA3_SEA_Z744_OLD expect ak status SURFACED
+120: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD expect ak status SURFACED
+120: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak status SUBMERGED
+125: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak status SURFACED
 150: expect tg alive
-182: ifr4old GGC_RA3_SEA_Z744_OLD expect tg dead
-182: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect tg dead
-182: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect tg alive
-190: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect tg dead
+182: ifr4old CSE_RA3_SEA_Z744_OLD expect tg dead
+182: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD expect tg dead
+182: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect tg alive
+190: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect tg dead
 182: expect ak locomotorset SET_ATTACKING
-183: ifr4old GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
-183: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD ifr4new GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
-183: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD ifr4new GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_ATTACKING
-190: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD ifr4new GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
-183: ifr4old GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_ATTACKING
-199: ifr4old GGC_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_ATTACKING
+183: ifr4old CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
+183: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD ifr4new CSE_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
+183: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD ifr4new CSE_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_ATTACKING
+190: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD ifr4new CSE_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_NORMAL
+183: ifr4old CSE_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_ATTACKING
+199: ifr4old CSE_RA3_ATTACKSET_AIM_OLD expect ak locomotorset SET_ATTACKING
 200: expect ak locomotorset SET_NORMAL
-260: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -40
-260: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
-260: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -33.9016
+260: ifr4old CSE_RA3_SEA_Z744_OLD expect ak height = -40
+260: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
+260: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -33.9016
 260: measure ak report
 260: expect ak shots > 0
 262: quit

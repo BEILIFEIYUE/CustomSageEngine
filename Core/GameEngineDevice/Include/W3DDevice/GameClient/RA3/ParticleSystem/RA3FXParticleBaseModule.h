@@ -164,7 +164,7 @@ struct RA3FXParticleRandomValue
 	{
 		if (type == RA3_FXDIST_CONSTANT)
 			return low;
-		static const bool manCannonOld = getenv("GGC_RA3_MANCANNON_FX_BONE_OLD") && getenv("GGC_RA3_MANCANNON_FX_BONE_OLD")[0] == '1';
+		static const bool manCannonOld = getenv("CSE_RA3_MANCANNON_FX_BONE_OLD") && getenv("CSE_RA3_MANCANNON_FX_BONE_OLD")[0] == '1';
 		if (!manCannonOld && low >= high)
 			return high;
 		auto next01 = [&rng]() -> float {

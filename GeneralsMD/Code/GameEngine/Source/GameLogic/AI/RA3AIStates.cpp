@@ -64,13 +64,13 @@
 //-------------------------------------------------------------------------------------------------
 Bool plainEnter112()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PLAIN_ENTER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PLAIN_ENTER_OLD");
 	return plainStates112() && !( old != nullptr && old[0] == '1' );
 }
 
 Bool plainStates112()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PLAIN_STATES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PLAIN_STATES_OLD");
 	return sageAIStates112() && !(old != nullptr && old[0] == '1');
 }
 
@@ -91,10 +91,10 @@ Bool mayNotMove( const Object *obj )
 }
 
 /// 70D500 (E1): how far the locomotor's goal is; 200 while it is to follow a path it does not have yet, 0 without a goal.
-/// GGC_RA3_WAY_LEFT_OLD=1: 200 without a path, whatever its goal is
+/// CSE_RA3_WAY_LEFT_OLD=1: 200 without a path, whatever its goal is
 Real wayLeft( AIUpdateInterface *ai )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_WAY_LEFT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_WAY_LEFT_OLD");
 	const Bool byGoal = !(old != nullptr && old[0] == '1') && RA3AIUpdateInterface::rollsOnWaiting();
 	return ai->getPath() != nullptr || byGoal ? ai->getLocomotorDistanceToGoal() : 200.0f;
 }
@@ -144,10 +144,10 @@ Bool repulsorNear( Object *obj, Int &count, Int every )
 	return TheAI->findClosestRepulsor( obj, obj->getVisionRange() ) != nullptr;
 }
 
-/// (83C8D0: +908, E1) one that has a master is none of its team's group. GGC_RA3_TEAM_MIDDLE_SLAVES_OLD=1: it is
+/// (83C8D0: +908, E1) one that has a master is none of its team's group. CSE_RA3_TEAM_MIDDLE_SLAVES_OLD=1: it is
 static Bool hasMaster( const Object *member )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_MIDDLE_SLAVES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TEAM_MIDDLE_SLAVES_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
 		return FALSE;
 	for (BehaviorModule **m = const_cast<Object *>(member)->getBehaviorModules(); *m; ++m)
@@ -211,7 +211,7 @@ void turnTo( const Coord3D &a, const Coord3D &b, Coord2D &offset )
 // AIInternalMoveToState (vtable C53BC0)
 //-------------------------------------------------------------------------------------------------
 /// 80D950: the unit's sound for a move's start (7FD8F0), a REALLYDAMAGED one's own if it has one, and the loop of the move;
-/// GGC_RA3_MOVE_LOOP_OLD=1: the first ends with the move, the loop goes by the model's MOVING
+/// CSE_RA3_MOVE_LOOP_OLD=1: the first ends with the move, the loop goes by the model's MOVING
 void SageAIInternalMoveToState::startMoveSound112()
 {
 	const Object *obj = getMachineOwner();
@@ -1734,7 +1734,7 @@ StateReturnType SageAIMoveToAndEnterState::onEnter()
 
 /** 830BE0 (E1): it goes where the goal is, as long as that may take it; into a TRANSPORT turned as that is. There, it picks no fight of its own for
 	10 frames (76CC20) and is told to go in (command 0x16: 15), which the row's success does. Another player's goal with somebody inside (its contain's
-	vt+268, 708350, asked before the step) it only waits at, its way over or not. GGC_RA3_ENTER54_WAIT_OLD=1: it goes in, as before. Not here: that
+	vt+268, 708350, asked before the step) it only waits at, its way over or not. CSE_RA3_ENTER54_WAIT_OLD=1: it goes in, as before. Not here: that
 	player's men are sent out when the container says so (its vt+32): all seven kinds of Red Alert 3's containers answer no (76C230, E2); a HORDE; a SHIP */
 StateReturnType SageAIMoveToAndEnterState::update()
 {
@@ -1744,7 +1744,7 @@ StateReturnType SageAIMoveToAndEnterState::update()
 	if (goal == nullptr || ai == nullptr || !TheActionManager->canEnterObject( obj, goal, ai->getLastCommandSource(), CHECK_CAPACITY ))
 		return STATE_FAILURE;
 	const ContainModuleInterface *contain = goal->getContain();
-	const char *waitOld = GGC_LOGIC_ENV("GGC_RA3_ENTER54_WAIT_OLD");
+	const char *waitOld = CSE_LOGIC_ENV("CSE_RA3_ENTER54_WAIT_OLD");
 	const Bool taken = contain != nullptr && contain->getContainCount() > 0 && goal->getControllingPlayer() != obj->getControllingPlayer() &&
 		!( waitOld != nullptr && waitOld[0] == '1' );
 	if (goal->isKindOf( KINDOF_TRANSPORT ))

@@ -1,4 +1,4 @@
--- shell/scenariosetup.lua -- OpenCNC: Uprising Commander's Challenge Mission Setup & Briefing
+-- shell/scenariosetup.lua -- CustomSageEngine: Uprising Commander's Challenge Mission Setup & Briefing
 -- (fes_m_scenarioGameSetup), controller of "fes_m_scenariogamesetup".
 --
 -- Screen structure & behaviour (matching fes_m_scenarioGameSetup):

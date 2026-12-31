@@ -3,9 +3,9 @@
 # IdleWhenStartingPower, the recharge, E1 + E2): the Guardian tank's target painter (SpecialPower_PaintTargetTrigger) uses its own
 # power at what it paints (its ReloadTime 0: ready either way; the [nugget] line only); the Burst Drone's attach (its warhead's
 # SpecialPower_JapanScoutInfantryAttachWeaponDummy, IdleWhenStartingPower) idles the drone as it attaches at 40 ("told to idle", new only;
-# attached, it attacks nothing either way: e204ca2). The process: the cal's [nugget] lines. GGC_RA3_POWER_NUGGET_OLD.
+# attached, it attacks nothing either way: e204ca2). The process: the cal's [nugget] lines. CSE_RA3_POWER_NUGGET_OLD.
 # Rules 4.
-# The process: GGC_RA3_NUGGET_LOG=1 [nugget] "power ... its module used", "told to idle". Map: -ra3skirmish map_mp_2_feasel1;
+# The process: CSE_RA3_NUGGET_LOG=1 [nugget] "power ... its module used", "told to idle". Map: -ra3skirmish map_mp_2_feasel1;
 # without graphics: -headless -noFPSLimit.
 timebase: 15
 faction: Allies Japan

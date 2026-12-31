@@ -1,5 +1,5 @@
 # The skirmish AI's team, whom each one is sent at in CLEANUP (8CDF20, 896470, E1): at each hostile one as many as destroy it before it destroys them, the
-# others at the target. Old rules: GGC_RA3_AI_MICRO_CLEANUP_OLD, only with GGC_RA3_AI_TEAM_MICRO_OLD=1.
+# others at the target. Old rules: CSE_RA3_AI_MICRO_CLEANUP_OLD, only with CSE_RA3_AI_TEAM_MICRO_OLD=1.
 # (182, 12-27) Rewritten: the old lines asked at what moment one course of the match got there, and each correction moved them. The same for the seeds 1234 and 1 to 7.
 # (t: the logic frame; a line's time is twice that.) Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 # Twelve Hammers on their way to Peacekeepers far behind; at t 1200 an oil derrick and three Guardians come before them. The Peacekeepers are out of sight, so the derrick is the
@@ -50,11 +50,11 @@ every 2: h10 heal
 every 2: h11 heal
 every 2: h12 heal
 every 600: report h1 v1 v2 v3
-4390: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect h1 teamstate CLEANUP
-4399: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v1 healthpct > 75
-4500: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v1 healthpct < 95
-4399: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v2 healthpct > 75
-4500: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v2 healthpct < 95
-4399: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v3 healthpct > 75
-4500: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect v3 healthpct < 95
+4390: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect h1 teamstate CLEANUP
+4399: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect v1 healthpct > 75
+4500: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect v1 healthpct < 95
+4399: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect v2 healthpct > 75
+4500: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect v2 healthpct < 95
+4399: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect v3 healthpct > 75
+4500: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect v3 healthpct < 95
 4510: quit

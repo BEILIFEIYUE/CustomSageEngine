@@ -1,4 +1,4 @@
--- tests/game/upgradeselected.lua -- OpenCNC (2026-12-28, the user's crash of 12-27): a building at work on an upgrade is selected.
+-- tests/game/upgradeselected.lua -- CustomSageEngine (2026-12-28, the user's crash of 12-27): a building at work on an upgrade is selected.
 -- Zero Hour's control bar was still updated behind Red Alert 3's interface and read the entry's (empty) UpgradeTemplate for its
 -- picture: a crash (ControlBar::populateBuildQueue). Each building that has an upgrade: researched, then selected; cancelled,
 -- researched, held and let go while selected; the first one until it is done. The scenario: tools/ra3/scenarios/upgrade_selected.txt.

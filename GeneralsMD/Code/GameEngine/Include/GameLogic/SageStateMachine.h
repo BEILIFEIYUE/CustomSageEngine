@@ -53,7 +53,7 @@ public:
 	static void setGoalPosition( StateMachine &machine, const Coord3D *at );
 
 	/// (its +44) the point it was given, wherever its goal object is or was. A machine without one of its own (SageOwnPoint), and any with
-	/// GGC_RA3_OWN_POINT_OLD=1: StateMachine's
+	/// CSE_RA3_OWN_POINT_OLD=1: StateMachine's
 	static const Coord3D *point( const StateMachine &machine );
 	static void forgetPoint( StateMachine &machine );		///< (614950) as an order empties it; not a locked machine's
 	static Bool hasOwnPoints();

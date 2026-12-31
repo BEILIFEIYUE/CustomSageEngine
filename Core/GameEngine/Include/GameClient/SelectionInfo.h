@@ -95,7 +95,7 @@ extern UnsignedInt getPickTypesForCurrentSelection(Bool forceAttackMode);
 extern void translatePickTypesToKindof(UnsignedInt pickTypes, KindOfMaskType& outmask);
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (Red Alert 3, R10.14; the user's issue 25): the template a drawable is picked and selected as. Its own
+// CustomSageEngine (Red Alert 3, R10.14; the user's issue 25): the template a drawable is picked and selected as. Its own
 // player's disguised unit (a Mirage tank as a tree: its drawable is the tree's, StealthUpdate::disguiseAsTemplate) is
 // what it is; to the others it is what it looks like (and in Zero Hour always the drawable's)
 class ThingTemplate;

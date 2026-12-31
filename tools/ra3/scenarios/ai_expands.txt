@@ -7,6 +7,6 @@ observe: on
 ai p2: hard
 faction: Soviet Allies
 3000: expect objects SovietRefinery < 3
-10000: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect objects SovietRefinery >= 3
-14000: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect objects SovietRefinery >= 4
+10000: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect objects SovietRefinery >= 3
+14000: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect objects SovietRefinery >= 4
 14010: quit

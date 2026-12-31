@@ -1,7 +1,7 @@
 # Package 9B (E153 12-05, claude_docs/pkg9_1205.md): LUA-2 / AP3-7 (c) (7AE860 type 2 on: Lua 19; 745A50 type 2 off without model
 # condition 381: Lua 20; E1 r40_result_A). An EMP on a building with the power functions (td: DefensiveStructureTechStructure; rf:
 # SovietRefinery) sends OnPowerOutage (onBuildingPowerOutage: LIGHTS and the glows hidden), its end OnPowerRestore (shown again) when
-# not underpowered (STAND-IN for 381). GGC_RA3_EMP_LUA_OLD=1: none (HEAD; rf's parts never set). Checks by "expect <unit> subobject"
+# not underpowered (STAND-IN for 381). CSE_RA3_EMP_LUA_OLD=1: none (HEAD; rf's parts never set). Checks by "expect <unit> subobject"
 # (LUA-3, the client's; not in the CRC). From E111's lua_power (claude_docs/lua_tools/scen; "disable EMP 60" is 60 logic frames,
 # 120 of these).
 # Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
@@ -15,7 +15,7 @@ every 30: report td rf
 30: expect power enough
 150: rf disable EMP 60
 160: expect rf disabled EMP
-170: ifr4new GGC_RA3_EMP_LUA_OLD expect rf subobject LIGHTS hidden
+170: ifr4new CSE_RA3_EMP_LUA_OLD expect rf subobject LIGHTS hidden
 290: expect rf enabled EMP
-290: ifr4new GGC_RA3_EMP_LUA_OLD expect rf subobject LIGHTS shown
+290: ifr4new CSE_RA3_EMP_LUA_OLD expect rf subobject LIGHTS shown
 300: quit

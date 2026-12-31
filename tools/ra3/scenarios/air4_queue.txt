@@ -1,4 +1,4 @@
-# Rules 4, PD-2 and PD-5 (air package 4, GGC_RA3_LANDING_QUEUE_OLD; IDA round 39 B R39B-15 / R39B-17 and its p2 5a, E1 +
+# Rules 4, PD-2 and PD-5 (air package 4, CSE_RA3_LANDING_QUEUE_OLD; IDA round 39 B R39B-15 / R39B-17 and its p2 5a, E1 +
 # E2): an aircraft whose 1020 finds no pad free joins its airfield's landing queue (763790) and waits round a point near
 # the field (its place +- QueueDistance 100, x then y); the airfield's update sorts the queue (7A1EF0: damaged +1, a clip
 # not full +1, its own +1, the larger first), clears its head for a pad free (7DEE00: a pad reserved, status 171; 1009
@@ -41,32 +41,32 @@
 2012: expect af queue = 2
 # new: both queued (no pad free); vv#3 / vv#4 (healed at the airfield by now: full) sent off their pads, one by one; vv#2,
 # damaged, cleared first though it asked second (the key), then vv#1
-2204: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#2 fsm 4:54>1019
-2204: ifr4old GGC_RA3_UNIT_FLOATSUM_OLD ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#1 fsm 4:54>1
+2204: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_LANDING_QUEUE_OLD expect vv#2 fsm 4:54>1019
+2204: ifr4old CSE_RA3_UNIT_FLOATSUM_OLD ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_LANDING_QUEUE_OLD expect vv#1 fsm 4:54>1
 # (rules 4, E90 11-29, T42-1) the Vindicators made in 226 updates each (no door: a frame later each, the original's float sum,
 # t42u E3) park later and vv#4's mending pulses fall otherwise: whole at logic 1086 with vv#3 (before 1106), the second pad
 # free at 1089 and vv#1 cleared at 1091 (before 1109); vv#2 still first (1089): the order checked at 1090 (e90pqc3)
-2220: ifr4new GGC_RA3_UNIT_FLOATSUM_OLD ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#2 fsm 4:54>1019
-2220: ifr4new GGC_RA3_UNIT_FLOATSUM_OLD ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#1 fsm 4:54>1
+2220: ifr4new CSE_RA3_UNIT_FLOATSUM_OLD ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_LANDING_QUEUE_OLD expect vv#2 fsm 4:54>1019
+2220: ifr4new CSE_RA3_UNIT_FLOATSUM_OLD ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_LANDING_QUEUE_OLD expect vv#1 fsm 4:54>1
 2204: report vv
-2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#1 height < 8
-2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#2 height < 8
-2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#3 height > 20
-2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#4 height > 20
+2500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_LANDING_QUEUE_OLD expect vv#1 height < 8
+2500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_LANDING_QUEUE_OLD expect vv#2 height < 8
+2500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_LANDING_QUEUE_OLD expect vv#3 height > 20
+2500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_LANDING_QUEUE_OLD expect vv#4 height > 20
 # =1 (STAND-IN): both wait in 1009, vv#3 / vv#4 stay
-2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#1 fsm 4:54>1009
-2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#2 fsm 4:54>1009
-2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#3 height < 8
-2500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#4 height < 8
+2500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4old CSE_RA3_LANDING_QUEUE_OLD expect vv#1 fsm 4:54>1009
+2500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4old CSE_RA3_LANDING_QUEUE_OLD expect vv#2 fsm 4:54>1009
+2500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4old CSE_RA3_LANDING_QUEUE_OLD expect vv#3 height < 8
+2500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4old CSE_RA3_LANDING_QUEUE_OLD expect vv#4 height < 8
 2500: report vv
 # later: new, those sent off hold round their points by af (its place +- 100); =1 the two still waiting over af
-3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#1 height < 8
-3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#2 height < 8
-3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#3 distance near af 0 0 < 220
-3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#4 distance near af 0 0 < 220
-3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#1 fsm 4:54>1009
-3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#2 fsm 4:54>1009
-3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#1 distance near af 0 0 < 130
-3500: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4old GGC_RA3_LANDING_QUEUE_OLD expect vv#2 distance near af 0 0 < 130
+3500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_LANDING_QUEUE_OLD expect vv#1 height < 8
+3500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_LANDING_QUEUE_OLD expect vv#2 height < 8
+3500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_LANDING_QUEUE_OLD expect vv#3 distance near af 0 0 < 220
+3500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_LANDING_QUEUE_OLD expect vv#4 distance near af 0 0 < 220
+3500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4old CSE_RA3_LANDING_QUEUE_OLD expect vv#1 fsm 4:54>1009
+3500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4old CSE_RA3_LANDING_QUEUE_OLD expect vv#2 fsm 4:54>1009
+3500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4old CSE_RA3_LANDING_QUEUE_OLD expect vv#1 distance near af 0 0 < 130
+3500: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4old CSE_RA3_LANDING_QUEUE_OLD expect vv#2 distance near af 0 0 < 130
 3500: report vv
 3501: quit

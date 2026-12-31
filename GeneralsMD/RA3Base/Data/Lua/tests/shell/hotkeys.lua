@@ -1,6 +1,6 @@
--- tests/shell/hotkeys.lua -- OpenCNC (R11.3): the options' hotkeys and network tabs, played with the mouse in a window:
+-- tests/shell/hotkeys.lua -- CustomSageEngine (R11.3): the options' hotkeys and network tabs, played with the mouse in a window:
 --
---   OPENCNC_RA3_HOTKEYS=<file> generalszh.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/hotkeys
+--   CSE_RA3_HOTKEYS=<file> customsageengine.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/hotkeys
 --
 -- the file (the player's keys) given before: "AttackMove = KEY_K" (tools/ra3/README.md). Starts the front end as
 -- main.lua does, then:

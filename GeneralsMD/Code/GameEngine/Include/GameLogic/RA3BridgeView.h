@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3BridgeView.h -- OpenCNC (Red Alert 3, bridges, commit 0): what the scenario tool (RA3Game.cpp: "report bridges",
+// RA3BridgeView.h -- CustomSageEngine (Red Alert 3, bridges, commit 0): what the scenario tool (RA3Game.cpp: "report bridges",
 // "name <name> bridge <k> part <i>") sees of a Red Alert 3 bridge. The bridge's shell has it: its
 // RA3BridgeBuilderBehavior (commits 1, 2) derives from it, and RA3Game finds it among an object's behaviors by
 // dynamic_cast, so this header is all the two share (nothing in the logic reads it).
@@ -44,7 +44,7 @@ public:
 	/// the part's ObjectID (INVALID_ID: none: not built, or gone)
 	virtual ObjectID getPartID(Int index) const = 0;
 	/// the IDs taken and not used before each of parts 0-3 (the original's 792110 makes those twice: E1 + E2); INVALID_ID:
-	/// none (GGC_RA3_BRIDGE_DOUBLE_OFF=1)
+	/// none (CSE_RA3_BRIDGE_DOUBLE_OFF=1)
 	virtual ObjectID getBurntID(Int index) const = 0;
 	/// the centre pieces of kind A (CenterPiece) and B (CenterPieceB: every odd one, when the bridge has it)
 	virtual Int getCountA() const = 0;

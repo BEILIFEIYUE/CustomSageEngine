@@ -2,7 +2,7 @@
 //
 // Included by RA3Scripts.cpp, once, in front of evaluateRawRA3Condition, which asks checkedCondition first. See
 // RA3ScriptOps.inl: a condition is here when the check found ours to differ; the addresses are the original's handlers.
-// GGC_RA3_SCRIPT_OPS_OLD=1: none of these, the versions of before the check.
+// CSE_RA3_SCRIPT_OPS_OLD=1: none of these, the versions of before the check.
 
 std::vector<Player *> playersOf(const RA3ScriptCondition *c, Int index)
 {
@@ -120,10 +120,10 @@ Bool typeIsKnown(const AsciiString &typeOrList)
 	return FALSE;
 }
 
-/// GGC_RA3_SCRIPT_TRACE=2 (a diagnostic): what the players have, when a script finds none of the type
+/// CSE_RA3_SCRIPT_TRACE=2 (a diagnostic): what the players have, when a script finds none of the type
 void traceOwned(const std::vector<Player *> &players, const AsciiString &typeOrList)
 {
-	static const char *s_level = getenv("GGC_RA3_SCRIPT_TRACE");
+	static const char *s_level = getenv("CSE_RA3_SCRIPT_TRACE");
 	if (!s_level || s_level[0] != '2')
 		return;
 	fprintf(stderr, "[ra3script] f%u none of %s:", TheGameLogic->getFrame(), typeOrList.str());
@@ -253,8 +253,8 @@ Bool condUnitHealth(const RA3ScriptCondition *c)
 	return compareInts(percent, paramInt(c, 1, RA3ScriptParameter::EQUAL), paramInt(c, 2, 0));
 }
 
-/// GGC_RA3_SCRIPT_SEEN_OLD=1: the conditions about seeing and selecting as before 12-25
-Bool seenAsOriginal() { return sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_SEEN_OLD")); }
+/// CSE_RA3_SCRIPT_SEEN_OLD=1: the conditions about seeing and selecting as before 12-25
+Bool seenAsOriginal() { return sage2ScriptsOn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_SEEN_OLD")); }
 
 /** 0x593B00, 0x587670: a player has found an object that is not held inside another when it is not hidden from him (0x7185B0: his own are too,
 	* a computer sees what fired lately) and at least part of it is out of the shroud (0x6FBA90: 1 or 2) */
@@ -715,11 +715,11 @@ Bool condTimerExpired(const RA3ScriptCondition *c)
 
 // ---- who somebody is, what somebody killed
 
-/// GGC_RA3_SCRIPT_WHO_OLD=1: only a token for one player is somebody in these, and the details that came with it (12-25)
-Bool whoOn() { return sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_SCRIPT_WHO_OLD")); }
+/// CSE_RA3_SCRIPT_WHO_OLD=1: only a token for one player is somebody in these, and the details that came with it (12-25)
+Bool whoOn() { return sage2ScriptsOn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_SCRIPT_WHO_OLD")); }
 
-/// GGC_RA3_KILL_RULE_PLAYERS_OLD=1: a kill count is of one player on either side, and a name for several counts nothing
-Bool severalKillPlayers() { return whoOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_KILL_RULE_PLAYERS_OLD")); }
+/// CSE_RA3_KILL_RULE_PLAYERS_OLD=1: a kill count is of one player on either side, and a name for several counts nothing
+Bool severalKillPlayers() { return whoOn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_KILL_RULE_PLAYERS_OLD")); }
 
 /** 0x58A450: one of the players is one no computer plays for ("Human", written just so), or one whose computer has that personality (its AI's
 	* +2224, by the name of the asset, 0x880C20). A personality a test has set (RA3Scripts::setTestPersonality) is asked for as before */
@@ -781,9 +781,9 @@ Bool condNamedKilledType(const RA3ScriptCondition *c)
 	if (unit == nullptr || unit->getControllingPlayer() == nullptr)
 		return FALSE;
 	const auto &all = state().killedTypesByNamedUnit;
-	// (0x594DA0, 0x84DEC0) its own name, among the kills of the player it has now. GGC_RA3_NAMED_KILLS_OWNER_OLD=1: whoever had it, and by the
+	// (0x594DA0, 0x84DEC0) its own name, among the kills of the player it has now. CSE_RA3_NAMED_KILLS_OWNER_OLD=1: whoever had it, and by the
 	// name it is asked for when it has none
-	const Bool ofOwner = sage2ScriptsOn() && scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_NAMED_KILLS_OWNER_OLD"));
+	const Bool ofOwner = sage2ScriptsOn() && scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_NAMED_KILLS_OWNER_OLD"));
 	auto its = ofOwner ? all.find(killsOfNameKey(unit->getControllingPlayer(), unit->getName())) : all.find(normalizeScriptKey(unit->getName().isNotEmpty() ? unit->getName() : paramStr(c, 0)));
 	return compares<Int>(its != all.end() ? killsOf(its->second, paramStr(c, 3)) : 0, paramInt(c, 1, 0), paramInt(c, 2, 0));
 }
@@ -909,7 +909,7 @@ template <class F> Int countSelectable(const RA3ScriptCondition *c, const F &fit
 Bool condNumWithModelCondition(const RA3ScriptCondition *c)
 {
 	Int n = 0;
-	if (scriptSwitchOn(GGC_LOGIC_ENV("GGC_RA3_COUNT_CONDITION_OLD")))		// (0x83B6C0)
+	if (scriptSwitchOn(CSE_LOGIC_ENV("CSE_RA3_COUNT_CONDITION_OLD")))		// (0x83B6C0)
 		forEachInSet(playersOf(c, 0), RA3GlobalSettings1C::SET_UNITS_AND_STRUCTURES, [&](const Object *obj) { n += hasOwnModelCondition(obj, paramStr(c, 3)) ? 1 : 0; });
 	else
 		n = countSelectable(c, [&](const Object *obj) { return unitHasRA3ModelCondition(obj, paramStr(c, 3)); });
@@ -973,11 +973,11 @@ Bool condExcessPower(const RA3ScriptCondition *c)
 }
 
 /// 0x589180 -> 838E10 (E1): who has hit him, by the player's own record (83BCA0, at each hit on a living one of his): a hit that took nothing counts,
-/// and his own. GGC_RA3_PLAYER_ATTACKED_OLD=1: only those that hurt, and not a thing's hit on itself
+/// and his own. CSE_RA3_PLAYER_ATTACKED_OLD=1: only those that hurt, and not a thing's hit on itself
 Bool condPlayerAttacked(const RA3ScriptCondition *c)
 {
 	const std::vector<Player *> attackers = playersOf(c, 1);
-	const Bool hisRecord = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PLAYER_ATTACKED_OLD"));
+	const Bool hisRecord = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_PLAYER_ATTACKED_OLD"));
 	for (const Player *victim : playersOf(c, 0))
 	{
 		if (hisRecord)
@@ -1327,7 +1327,7 @@ Bool canUsePowerNow(const Object *obj, const RA3SpecialPowerTemplate *sp)
 }
 
 /** 0x594BA0: a unit that does not have the power at all is not looked at again for 10 seconds; one that has it, but it is not ready or not to be used
-	* now (0x83FA00), is asked every time (0x594C98), and so is one that is not finished or disabled. GGC_RA3_SCRIPT_SEEN_OLD=1: a look every time */
+	* now (0x83FA00), is asked every time (0x594C98), and so is one that is not finished or disabled. CSE_RA3_SCRIPT_SEEN_OLD=1: a look every time */
 Bool condUnitPowerReady(const RA3ScriptCondition *c)
 {
 	const UnsignedInt now = TheGameLogic->getFrame();

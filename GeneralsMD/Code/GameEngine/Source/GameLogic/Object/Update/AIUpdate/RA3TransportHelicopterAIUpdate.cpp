@@ -21,7 +21,7 @@
 #include "PreRTS.h"
 
 #include "Common/NameKeyGenerator.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/Team.h"
 #include "Common/Xfer.h"
 #include "GameLogic/AIPathfind.h"
@@ -383,7 +383,7 @@ RA3TransportHelicopterAIUpdate *RA3TransportHelicopterAIUpdate::of( const Object
 //-------------------------------------------------------------------------------------------------
 AIStateMachine *RA3TransportHelicopterAIUpdate::makeStateMachine()
 {
-	const SageFsm::GameTable *table = OpenCNCRules::fsmTable( getObject() );
+	const SageFsm::GameTable *table = CustomSageRules::fsmTable( getObject() );
 	if (table == nullptr || table->root[0] == nullptr)
 		return RA3AIUpdateInterface::makeStateMachine();
 	return newInstance(SageMachine)( getObject(), table, 0, machineFor( table->root[0], getRA3TransportHelicopterAIUpdateModuleData()->m_flyOffMapOnUnload ),

@@ -1,7 +1,7 @@
 # wheels_overlap_hold (E252 12-14 phase B, the coordinator's 12-14: wheels_overlap's crush kept). wheels_overlap's very placing and orders
 # with the Peacekeepers holding their fire (everyone stance HOLD_FIRE at 0): no shotgun throws the Hammers, so the treads' crush and its
 # pose (wheels_overlap's own test: E243 WHEELS_OVERLAP, the client's) run as before in every way, KNOCK_AI_FREEZE's or not (wheels_overlap
-# itself: its Hammers thrown and held, split on GGC_RA3_KNOCK_AI_FREEZE_OLD). Expectations: wheels_overlap's before E252 (c1 / c2 / c3 dead
+# itself: its Hammers thrown and held, split on CSE_RA3_KNOCK_AI_FREEZE_OLD). Expectations: wheels_overlap's before E252 (c1 / c2 / c3 dead
 # by 90, each Hammer 200 on). The calibration e252tk4: d / o / h.
 faction: Soviet Allies
 timebase: 15

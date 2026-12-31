@@ -86,7 +86,7 @@ private:
 	void killSpy( Object *spy );
 	static void killBy( Object *who, const Object *killer );
 
-	// as before GGC_RA3_SPY_OLD (RA3InfiltratorContainOld.inl)
+	// as before CSE_RA3_SPY_OLD (RA3InfiltratorContainOld.inl)
 	Bool isInfiltrator( const Object *obj ) const;
 	Bool isValidContainerForOld( const Object *obj, Bool checkCapacity ) const;
 	void updateOld();

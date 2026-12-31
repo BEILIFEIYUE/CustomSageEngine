@@ -60,7 +60,7 @@ Bool loopIsNative( const StateMachine *machine )
 
 Bool minerExitOld()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_MINER_EXIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_MINER_EXIT_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_MINER_EXIT_OLD") && CSE_LOGIC_ENV("CSE_RA3_MINER_EXIT_OLD")[0] == '1';
 	return old;
 }
 
@@ -103,9 +103,9 @@ RA3OreMinerBehavior::RA3OreMinerBehavior( Thing *thing, const ModuleData *module
 {
 	RA3ObjectExtension::make( getObject() ).m_oreMiner = this;
 	// (80FD40, E1) its machine starts in 2000 and comes back there from 7: nothing sends a new miner to work, and an order it has got before its
-	// first update stays. GGC_RA3_MINER_BORN_OLD=1: it is sent at its first update that is not in 7, whatever it does, as before
-	m_forcePending = !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_MINER_BORN_OLD") );
-	if ( GGC_LOGIC_ENV("GGC_RA3_MINER_OLD") && GGC_LOGIC_ENV("GGC_RA3_MINER_OLD")[0] == '1' )
+	// first update stays. CSE_RA3_MINER_BORN_OLD=1: it is sent at its first update that is not in 7, whatever it does, as before
+	m_forcePending = !RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_MINER_BORN_OLD") );
+	if ( CSE_LOGIC_ENV("CSE_RA3_MINER_OLD") && CSE_LOGIC_ENV("CSE_RA3_MINER_OLD")[0] == '1' )
 	{
 		m_forcePending = TRUE;
 		m_legacyStateMachine = newInstance( SupplyTruckStateMachine )( getObject() );
@@ -235,7 +235,7 @@ void RA3OreMinerBehavior::showLoad()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** GGC_RA3_QUEUE_DOCK_OLD=1. Else there are none to lose */
+/** CSE_RA3_QUEUE_DOCK_OLD=1. Else there are none to lose */
 Bool RA3OreMinerBehavior::loseOneBox()
 {
 	if ( !isOld() || m_numberBoxes == 0 )
@@ -247,7 +247,7 @@ Bool RA3OreMinerBehavior::loseOneBox()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** GGC_RA3_QUEUE_DOCK_OLD=1. Else whatever a mine gives is taken: how much fits is addLoad's */
+/** CSE_RA3_QUEUE_DOCK_OLD=1. Else whatever a mine gives is taken: how much fits is addLoad's */
 Bool RA3OreMinerBehavior::gainOneBox( Int /*remainingStock*/ )
 {
 	if ( !isOld() )
@@ -284,7 +284,7 @@ Bool RA3OreMinerBehavior::isCurrentlyFerryingSupplies() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (ResourceGatheringManager's: GGC_RA3_LOCATENODE_OLD and GGC_RA3_LOCATE_REFINERY_OLD only. The original's two: 812D10, 7EDD60)
+/// (ResourceGatheringManager's: CSE_RA3_LOCATENODE_OLD and CSE_RA3_LOCATE_REFINERY_OLD only. The original's two: 812D10, 7EDD60)
 Real RA3OreMinerBehavior::getWarehouseScanDistance() const
 {
 	const Real baseDist = 100000.0f;

@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3OriginalReplay.h -- OpenCNC (Red Alert 3, V1 of the comparison with the original): one player's commands from an
+// RA3OriginalReplay.h -- CustomSageEngine (Red Alert 3, V1 of the comparison with the original): one player's commands from an
 // original Red Alert 3 replay, played in our engine.
 //
 // tools/ra3/ra3orig.py turns the .RA3Replay into an orders file: which object each of the original's object ids is

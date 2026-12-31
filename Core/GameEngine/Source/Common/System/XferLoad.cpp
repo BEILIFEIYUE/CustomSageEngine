@@ -144,10 +144,10 @@ Int XferLoad::beginBlock()
 
 }
 
-/// OpenCNC (a diagnostic, prints only): GGC_SAVE_CHECK=1: a block of which more or less was read than was written, and what could not be read, on stderr
+/// CustomSageEngine (a diagnostic, prints only): CSE_SAVE_CHECK=1: a block of which more or less was read than was written, and what could not be read, on stderr
 Bool XferLoad::checksBlocks()
 {
-	static const Bool s_on = getenv( "GGC_SAVE_CHECK" ) != nullptr;
+	static const Bool s_on = getenv( "CSE_SAVE_CHECK" ) != nullptr;
 	return s_on;
 }
 

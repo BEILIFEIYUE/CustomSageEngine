@@ -2,12 +2,12 @@
 # original's test26 swap, t26a_decode 5 (E3): 1063 picked at f12022 -> marker 1065 that frame; 1064 at f12061 -> marker 1066 that
 # frame, both gone; back swapped at T + 15 (f12076), the markers deleted then; the next object 1067 = N + 3): the Chrono Swap of a
 # Guardian tank and a Peacekeeper 300 apart, by the power bar's messages (they run the frame after the line: pick at 31, T = 41).
-# New (GGC_RA3_PP_CHRONOTIME_OLD / _CHRONOMARKER_OLD not 1): a ChronoTargetMarker on each at its pick (two objects); both gone at T
+# New (CSE_RA3_PP_CHRONOTIME_OLD / _CHRONOMARKER_OLD not 1): a ChronoTargetMarker on each at its pick (two objects); both gone at T
 # (masked, PARALYZED); back swapped at T + 15, PARALYZED trunc(15 x 0.75 x ceil(300 / 250)) = 22 frames (to T + 37); the markers
 # gone at T + 15; the unit made after it 3 after the one made before the pick. =1: no markers, swapped at T + 15 (SwapDelay) without
 # vanishing or paralysis; 1 after.
 # Expectations: the original's frames (t26a P-2); the message frame T = 41 to be checked on the first run ([ra3chrono] log,
-# GGC_RA3_ABILITY=1).
+# CSE_RA3_ABILITY=1).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -22,28 +22,28 @@ faction: Allies Soviet
 15: expect spellbook canuse RA3_SpecialPowerChronoSwapSelect
 20: spawn r0 me AlliedAntiInfantryInfantry near start -300 0 facing 0
 30: spellbook uiability RA3_SpecialPowerChronoSwapSelect s1
-33: ifr4new GGC_RA3_PP_CHRONOMARKER_OLD expect objects ChronoTargetMarker = 1
-33: ifr4old GGC_RA3_PP_CHRONOMARKER_OLD expect objects ChronoTargetMarker = 0
+33: ifr4new CSE_RA3_PP_CHRONOMARKER_OLD expect objects ChronoTargetMarker = 1
+33: ifr4old CSE_RA3_PP_CHRONOMARKER_OLD expect objects ChronoTargetMarker = 0
 33: expect spellbook notready RA3_SpecialPowerChronoSwapSelect
 40: spellbook uiability RA3_SpecialPowerChronoSwapTeleport s2
-41: ifr4new GGC_RA3_PP_CHRONOMARKER_OLD expect objects ChronoTargetMarker = 2
-41: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect s1 status MASKED
-41: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect s2 status MASKED
-41: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect s1 disabled PARALYZED
-41: ifr4old GGC_RA3_PP_CHRONOTIME_OLD expect s1 nostatus MASKED
-55: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect s2 status MASKED
-55: ifr4new GGC_RA3_PP_CHRONOMARKER_OLD expect objects ChronoTargetMarker = 2
+41: ifr4new CSE_RA3_PP_CHRONOMARKER_OLD expect objects ChronoTargetMarker = 2
+41: ifr4new CSE_RA3_PP_CHRONOTIME_OLD expect s1 status MASKED
+41: ifr4new CSE_RA3_PP_CHRONOTIME_OLD expect s2 status MASKED
+41: ifr4new CSE_RA3_PP_CHRONOTIME_OLD expect s1 disabled PARALYZED
+41: ifr4old CSE_RA3_PP_CHRONOTIME_OLD expect s1 nostatus MASKED
+55: ifr4new CSE_RA3_PP_CHRONOTIME_OLD expect s2 status MASKED
+55: ifr4new CSE_RA3_PP_CHRONOMARKER_OLD expect objects ChronoTargetMarker = 2
 55: expect s1 distance near start 0 600 < 1
 56: expect s1 distance near start 300 600 < 2
 56: expect s2 distance near start 0 600 < 2
 56: expect objects ChronoTargetMarker = 0
-56: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect s1 nostatus MASKED
-56: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect s2 disabled PARALYZED
-77: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect s1 disabled PARALYZED
+56: ifr4new CSE_RA3_PP_CHRONOTIME_OLD expect s1 nostatus MASKED
+56: ifr4new CSE_RA3_PP_CHRONOTIME_OLD expect s2 disabled PARALYZED
+77: ifr4new CSE_RA3_PP_CHRONOTIME_OLD expect s1 disabled PARALYZED
 78: expect s1 enabled
 78: expect s2 enabled
-60: ifr4old GGC_RA3_PP_CHRONOTIME_OLD expect s1 enabled
+60: ifr4old CSE_RA3_PP_CHRONOTIME_OLD expect s1 enabled
 90: spawn r1 me AlliedAntiInfantryInfantry near start -300 100 facing 0
-91: ifr4new GGC_RA3_PP_CHRONOMARKER_OLD expect r1 idfrom r0 = 3
-91: ifr4old GGC_RA3_PP_CHRONOMARKER_OLD expect r1 idfrom r0 = 1
+91: ifr4new CSE_RA3_PP_CHRONOMARKER_OLD expect r1 idfrom r0 = 3
+91: ifr4old CSE_RA3_PP_CHRONOMARKER_OLD expect r1 idfrom r0 = 1
 100: quit

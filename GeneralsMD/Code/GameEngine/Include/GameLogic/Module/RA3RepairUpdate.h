@@ -57,7 +57,7 @@ public:
 	void forbid() { m_forbidden = TRUE; }		///< (83C5D0) a red alert: not started any more
 
 	virtual UpdateSleepTime update() override;
-	/// (0x0070E190: repair continues at low power, but pauses while EMP'd / frozen / paralyzed under !GGC_RA3_REPAIR_SPEED_OLD)
+	/// (0x0070E190: repair continues at low power, but pauses while EMP'd / frozen / paralyzed under !CSE_RA3_REPAIR_SPEED_OLD)
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
 
 private:

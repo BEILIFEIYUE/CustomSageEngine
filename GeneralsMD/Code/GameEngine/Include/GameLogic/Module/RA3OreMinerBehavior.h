@@ -97,7 +97,7 @@ public:
 	virtual Int takeCargoValue() override { if ( !isOld() ) return dumpLoad(); const Int v = m_cargo; m_cargo = 0; return v; }
 	virtual Int getCargoValue() const override { return isOld() ? m_cargo : getLoad(); }
 
-	/// (GGC_RA3_QUEUE_DOCK_OLD)
+	/// (CSE_RA3_QUEUE_DOCK_OLD)
 	Int takeCargoUpTo( Int most )
 	{
 		const Int v = most < m_cargo ? ( most > 0 ? most : 0 ) : m_cargo;
@@ -128,12 +128,12 @@ private:
 
 	std::vector<Load> m_loads;				///< (+36)
 	ObjectID m_lastDock = INVALID_ID;		///< (+32)
-	SupplyTruckStateMachine *m_legacyStateMachine = nullptr;	///< (GGC_RA3_MINER_OLD)
+	SupplyTruckStateMachine *m_legacyStateMachine = nullptr;	///< (CSE_RA3_MINER_OLD)
 	ObjectID m_preferredDock = INVALID_ID;
-	Int m_numberBoxes = 0;					///< (GGC_RA3_QUEUE_DOCK_OLD)
+	Int m_numberBoxes = 0;					///< (CSE_RA3_QUEUE_DOCK_OLD)
 	Bool m_forcePending = TRUE;
 	Bool m_forcedBusyPending = FALSE;
-	Int m_cargo = 0;							///< (GGC_RA3_QUEUE_DOCK_OLD)
+	Int m_cargo = 0;							///< (CSE_RA3_QUEUE_DOCK_OLD)
 	Bool m_suspended = FALSE;
 	Bool m_resumeAfter = FALSE;
 };

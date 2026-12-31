@@ -83,7 +83,7 @@ void RA3TerrainScorchFXNugget::doFX(const RA3FXPlayContext &ctx) const
 		}
 		const auto it = byClass.find(RA3TerrainRender::terrainClassAt(x, y));
 		type = (it != byClass.end() && !it->second.empty()) ? it->second[pick(0, (int)it->second.size() - 1)]
-			: !firstClass.empty() && !Sage::tiberiumGame() && !(getenv("GGC_RA3_SCORCH_MARKS_OLD") && getenv("GGC_RA3_SCORCH_MARKS_OLD")[0] == '1') ? firstClass[pick(0, (int)firstClass.size() - 1)] : pick(1, 4);
+			: !firstClass.empty() && !Sage::tiberiumGame() && !(getenv("CSE_RA3_SCORCH_MARKS_OLD") && getenv("CSE_RA3_SCORCH_MARKS_OLD")[0] == '1') ? firstClass[pick(0, (int)firstClass.size() - 1)] : pick(1, 4);
 	}
 	else if (type < 0)
 	{
@@ -93,8 +93,8 @@ void RA3TerrainScorchFXNugget::doFX(const RA3FXPlayContext &ctx) const
 	{
 		type += 1;
 	}
-	// (52A4B0, E1) turned at random. GGC_RA3_FX_PLACE_OLD=1: not
-	static const bool old = getenv("GGC_RA3_FX_PLACE_OLD") != nullptr && getenv("GGC_RA3_FX_PLACE_OLD")[0] == '1';
+	// (52A4B0, E1) turned at random. CSE_RA3_FX_PLACE_OLD=1: not
+	static const bool old = getenv("CSE_RA3_FX_PLACE_OLD") != nullptr && getenv("CSE_RA3_FX_PLACE_OLD")[0] == '1';
 	const float turn = !old && Sage::isRedAlert3Family() ? 6.2831853f * RA3FXUtil::rand01() - 3.1415927f : 0.0f;
 	RA3TerrainRender::addScorch(ctx.where->t, m_radius, type, turn);
 }

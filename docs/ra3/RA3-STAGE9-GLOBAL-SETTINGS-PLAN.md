@@ -111,7 +111,7 @@
 | INI 校验 | `RA3Base` 的 INI 计入 `m_iniCRC`，写进录像头，也用于联机比对。9A–9E 不改这些文件 |
 | C&C3 依赖 | C&C3 没有 `UnitAISettings`，靠 `GameData.ini` 的那 7 个值。**不能从 INI 里删**，只能由 RA3 类在 RA3 / EP1 下覆盖 |
 | 双数据模式 | RA3 与起义时刻同时加载时，全局配置继续只取主数据库的，与现在一致 |
-| 开关 | 每个子阶段一个 `GGC_RA3_*_OLD=1`，切回旧来源，便于二分；9F 完成后再决定是否删除 |
+| 开关 | 每个子阶段一个 `CSE_RA3_*_OLD=1`，切回旧来源，便于二分；9F 完成后再决定是否删除 |
 
 ---
 
@@ -147,7 +147,7 @@
 
 ### 9D：镜头与多人设置
 
-1. `RA3CameraSettings` 载入 20 个字段，发布现有的那些；C&C3 / KW 仍从 `gamedata.ini` 取镜头；没有导入的只载入，不改手感。`RA3_CAMERA` 和 `GGC_RA3_CAMERA_OLD` 两个调试开关保留。
+1. `RA3CameraSettings` 载入 20 个字段，发布现有的那些；C&C3 / KW 仍从 `gamedata.ini` 取镜头；没有导入的只载入，不改手感。`RA3_CAMERA` 和 `CSE_RA3_CAMERA_OLD` 两个调试开关保留。
 2. `RA3MultiplayerColor`、`RA3MultiplayerSettings` 直接填 `TheMultiplayerSettings`，颜色顺序与现在完全一致（录像和联机存的是颜色序号）。
 3. 五档初始资金先载入；默认开局资金仍取首个可玩阵营的 `StartingMoney`。
 
@@ -182,7 +182,7 @@ ZH 的 `PlayerTemplate` 不能取消：开局、录像、联机都按 `ThePlayer
 
 | 检查 | 标准 |
 | :-- | :-- |
-| `xmake build z_generals` | 零错误 |
+| `xmake build z_customsageengine` | 零错误 |
 | `tools/ra3/ra3test_local.sh lua` | 66 通过，0 失败 |
 | `tools/ra3/ra3test_local.sh quick` | 171/171，CRC 与改动前相同 |
 | `tools/crccheck_local.sh zh` | 三个录像不变，6v6m2 末点 `18001:A3934DEF` |
@@ -190,7 +190,7 @@ ZH 的 `PlayerTemplate` 不能取消：开局、录像、联机都按 `ThePlayer
 | 其他 CC 游戏的兼容审查 | 逐个列出 EP1、RAU、C&C3、KW、CC4 经过的路径，确认没有失去数据；能运行的实际启动一次，不能运行的注明只做了编译和审查 |
 | **Mod 生效测试**（新增） | 临时改一个字段的值再跑场景，确认结果跟着变；9A–9D 每个类至少一项 |
 
-最后一项是本阶段的关键：官方数据下新旧结果相同，只有改值才能证明真的接上了。实现上加一个仅供测试的环境变量，例如 `GGC_RA3_SETTING_TEST="UnitAISettings.SupplyBuildBorder=80"`。
+最后一项是本阶段的关键：官方数据下新旧结果相同，只有改值才能证明真的接上了。实现上加一个仅供测试的环境变量，例如 `CSE_RA3_SETTING_TEST="UnitAISettings.SupplyBuildBorder=80"`。
 
 **验证不到的**：C&C3 在本机跑不起来，只能编译加代码审查；`ocn_ra3_ai12_m4.rep` 缺失，ra3m4 跑不了。
 
@@ -215,7 +215,7 @@ ZH 的 `PlayerTemplate` 不能取消：开局、录像、联机都按 `ThePlayer
 
 - **类名用 `Sage*`，不用 `RA3*`**：CC4 也有 `UnitAISettings`、`AIData`、`CameraSettings`，C&C3 / KW 也有多人设置和颜色资产。按总原则，多个游戏共用的类用中性名字，目录是 `Common/SageSettings/`。
 - **不再分“先搬家、后改行为”**：9A–9E 与 9F 合并，查清原版后一次改对。
-- **没有逐步开关**：改用 `GGC_RA3_SETTING_TEST=<类型>.<字段>=<值>`，可以把任意字段调回旧值，不用保留两套代码。
+- **没有逐步开关**：改用 `CSE_RA3_SETTING_TEST=<类型>.<字段>=<值>`，可以把任意字段调回旧值，不用保留两套代码。
 - `writeGameDataIni` 里 RA3 / EP1 的分支全部删除，只剩 CC4 的阵营、C&C3 / KW 的阵营与镜头，以及鼠标光标。
 
 ### 8.2 原版证据与改动（`ra3_1.12.game`）
@@ -255,7 +255,7 @@ ZH 的 `PlayerTemplate` 不能取消：开局、录像、联机都按 `ThePlayer
 | RAU 双数据模式 | 能启动，阵营的序号、名字、颜色与旧版相同；Lua 66 / 0 |
 | C&C3 | 只能跑到配置导入，导入信息与旧版相同；之后本机数据版本不支持 |
 
-**CRC 变化已定位**：用 `GGC_RA3_SETTING_TEST` 把上表改动过的字段调回旧值后，13 个场景以及 `ra3`、`ra3m3` 两个录像都逐点回到旧基线（`54D15C23`、`5116E88D`），说明除了有证据的改动，没有别的变化。新基线：
+**CRC 变化已定位**：用 `CSE_RA3_SETTING_TEST` 把上表改动过的字段调回旧值后，13 个场景以及 `ra3`、`ra3m3` 两个录像都逐点回到旧基线（`54D15C23`、`5116E88D`），说明除了有证据的改动，没有别的变化。新基线：
 
 | 录像 | 旧末点 | 新末点 |
 | :-- | :-- | :-- |

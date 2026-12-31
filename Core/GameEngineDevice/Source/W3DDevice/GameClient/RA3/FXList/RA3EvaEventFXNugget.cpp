@@ -38,10 +38,10 @@ void RA3EvaEventFXNugget::initFromAsset(const Sage::Asset &a, uint32_t offset, c
 		m_evaEnemy.set(ev->instanceName());
 }
 
-/// GGC_RA3_FX_EVA_OLD=1 (and Command & Conquer 3, Kane's Wrath): without an object the owner's is said, and none with its place
+/// CSE_RA3_FX_EVA_OLD=1 (and Command & Conquer 3, Kane's Wrath): without an object the owner's is said, and none with its place
 static bool fxEvaOn()
 {
-	static const bool old = getenv("GGC_RA3_FX_EVA_OLD") && getenv("GGC_RA3_FX_EVA_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_FX_EVA_OLD") && getenv("CSE_RA3_FX_EVA_OLD")[0] == '1';
 	return !old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 

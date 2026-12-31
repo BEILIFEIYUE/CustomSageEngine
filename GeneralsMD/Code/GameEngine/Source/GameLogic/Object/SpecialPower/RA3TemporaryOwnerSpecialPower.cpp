@@ -187,9 +187,9 @@ void RA3TemporaryOwnerSpecialPower::release()
 		held->kill( DAMAGE_UNRESISTABLE, DEATH_NORMAL );
 		return;
 	}
-	// (7B6410, E1) who sits in it by then stays there, whosever he is; only a building is emptied (below). GGC_RA3_RETURN_RIDERS_OLD=1: they
+	// (7B6410, E1) who sits in it by then stays there, whosever he is; only a building is emptied (below). CSE_RA3_RETURN_RIDERS_OLD=1: they
 	// are turned out
-	const Bool ridersStay = RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_RETURN_RIDERS_OLD" ) );
+	const Bool ridersStay = RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_RETURN_RIDERS_OLD" ) );
 	// one in a building: out of it, once it is its first player's again
 	Object *in = held->getContainedBy();
 	if (in != nullptr && in->isKindOf( KINDOF_STRUCTURE ))

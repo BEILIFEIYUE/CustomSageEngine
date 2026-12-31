@@ -3,10 +3,10 @@
 # what the carrier attacks, fires its one missile (150), flies back over the carrier and goes in (gone). The drones die
 # with the carrier (DieOnProducerDeathUpdate).
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position: x 270..420, y 1830..2580, and the
-#   shore east of it); without graphics: -headless -noFPSLimit. GGC_RA3_DRONES=1: the drones' attacks and returns in
+#   shore east of it); without graphics: -headless -noFPSLimit. CSE_RA3_DRONES=1: the drones' attacks and returns in
 #   the log.
 
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: spawn cv me AlliedAntiStructureShip at 380 2200 facing 0
 0: spawn wf enemy SovietWarFactory at 1150 2250 facing 180
 5: cv attack wf
@@ -20,8 +20,8 @@
 250: expect wf health > 2000
 # all back in the carrier (orig test21 R1: at 725 drones in at +119/131/135/147/161 (E3); scaled to 772 about +167 (E2))
 # (air package 2, AIR-6) orig test21 R1: last in at +161 at 725; ours new way frame 179, old 171
-350: ifr4old GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
-360: ifr4new GGC_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
+350: ifr4old CSE_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
+360: ifr4new CSE_RA3_RETURN_NOBRAKE_OLD expect objects AlliedAttackDrone = 0
 # the next clip
 470: expect objects AlliedAttackDrone >= 1
 520: expect objects AlliedAttackDrone = 5

@@ -1,4 +1,4 @@
-# The skirmish AI's KindOf names (KO-1, rules 4, GGC_RA3_AI_KINDOF_OLD; claude_docs/aikind_1128.md): its target heuristics'
+# The skirmish AI's KindOf names (KO-1, rules 4, CSE_RA3_AI_KINDOF_OLD; claude_docs/aikind_1128.md): its target heuristics'
 # ForbiddenKindOf names Red Alert 3's kinds (ClosestStructureHeuristic and the other EnemyStructure ones: NEUTRAL_TECH
 # CIVILIAN_BUILDING WALK_ON_TOP_OF_WALL DEFENSIVE_WALL WALL_* BASE_FOUNDATION; the SDK's AITargetHeuristicLibrary.xml, E2).
 # The engine has no NEUTRAL_TECH (the import makes it TECH_BUILDING), so the old lists (by the engine's names) left it out
@@ -6,7 +6,7 @@
 # Hammers given) against an Allied player (p3) who does nothing and has, besides its construction yard, an oil derrick
 # (OilDerrick: BaseTechStructure's NEUTRAL_TECH, +SUPPLY_SOURCE) at 2500 600, nearer to the computer than the yard.
 # Now (by Red Alert 3's bits): its first attack (BalancedCleanup, t 1822) goes against the yard, which is hit from about
-# t 2550 and gone by t 3300; the derrick is never a target. GGC_RA3_AI_KINDOF_OLD=1 (as before): BalancedCleanup goes
+# t 2550 and gone by t 3300; the derrick is never a target. CSE_RA3_AI_KINDOF_OLD=1 (as before): BalancedCleanup goes
 # against the OilDerrick first (its Hammer stops short of it, 2240 1280), the yard only from about t 4350 (the E64 11-28
 # calibration, build/e64/akc1 aik_cal_tech_a, RA3_AI_REPORT=10: "BalancedCleanup goes (1 units, worth 900) against ...").
 # (t: the logic frame, as RA3_AI_REPORT and report print it; a line's time below is twice that.)
@@ -15,8 +15,8 @@
 
 # (162_8, 12-26) The computer drew its personality, and the draws before it have changed: the one this was made with is set.
 # (162_11, 12-26) Its units stand 700 further north: at 1600 1200 they were at the foot of a cliff (z 135, the ground round it 210), from where there is no way out, and 1.12 takes
-# for a team only those that get there (8AFE80, E1). It meets them sooner now, for it finds its weapons' data (869010, E1; GGC_RA3_AI_WEAPON_DATA_OLD) and its attack is not given up
-# at the first look (8C9290). It goes for the yard and never for the derrick. Run on u25. GGC_RA3_AI_KINDOF_OLD=1 gives the same here now: this no longer tells that switch apart.
+# for a team only those that get there (8AFE80, E1). It meets them sooner now, for it finds its weapons' data (869010, E1; CSE_RA3_AI_WEAPON_DATA_OLD) and its attack is not given up
+# at the first look (8C9290). It goes for the yard and never for the derrick. Run on u25. CSE_RA3_AI_KINDOF_OLD=1 gives the same here now: this no longer tells that switch apart.
 players: 2
 observe: on
 ai p2: hard 1SovietBalanced
@@ -36,9 +36,9 @@ faction: Soviet Allies
 0: spawn tb p3 OilDerrick at 2500 600 facing 0
 0: find yd AlliedConstructionYard at 5484 1276
 every 300: report h12 tb yd
-4800: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect yd healthpct = 100
-6000: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect yd healthpct < 50
+4800: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect yd healthpct = 100
+6000: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect yd healthpct < 50
 6000: expect tb healthpct = 100
-5400: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect yd healthpct = 100
-6000: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect yd healthpct < 80
+5400: ifr4old CSE_RA3_AI_TEAM_MICRO_OLD expect yd healthpct = 100
+6000: ifr4old CSE_RA3_AI_TEAM_MICRO_OLD expect yd healthpct < 80
 6010: quit

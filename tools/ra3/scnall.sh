@@ -35,11 +35,11 @@ start)
   fi
   JOB="$B/claude-jobs/scnall_job.sh"
   {
-    echo 'REPO="$(pwd)"; EXE="$REPO/build/xmake/GeneralsMD/generalszh.exe"'
+    echo 'REPO="$(pwd)"; EXE="$REPO/build/xmake/GeneralsMD/customsageengine.exe"'
     [ -n "$SCN_BUILD" ] && echo "bash build/claude-jobs/build.sh > build/scenarios/$LABEL/build.txt 2>&1; grep -q 'xmake exit 0' build/scenarios/$LABEL/build.txt || { echo build failed > build/scenarios/$LABEL/done.txt; exit 1; }"
     for n in $names; do
       map=$(head -8 "$S/$n.txt" | grep -o -- "-ra3skirmish map_[a-z0-9_]*" | head -1 | awk '{print $2}'); map=${map:-map_mp_2_feasel1}
-      echo "$SCN_ENV MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 ${SCN_TIMEOUT:-150} \"\$EXE\" -setCwd 'C:\\\\personal\\\\GeneralsGameCode\\\\GeneralsMD\\\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish '$map' -ra3scenario 'C:\\\\personal\\\\GeneralsGameCode\\\\tools\\\\ra3\\\\scenarios\\\\$n.txt' > build/scenarios/$LABEL/$n.out 2> build/scenarios/$LABEL/$n.err; echo \"exit \$?\" > build/scenarios/$LABEL/$n.exit"
+      echo "$SCN_ENV MILES_EMU_MUTE=1 CSE_CRC_LOG=1 timeout -k 5 ${SCN_TIMEOUT:-150} \"\$EXE\" -setCwd 'C:\\\\personal\\\\GeneralsGameCode\\\\GeneralsMD\\\\RA3Base' -quickstart -nologo -noshellmap -headless -noFPSLimit -ra3game C:/personal/56134 -ra3lang english -ra3skirmish '$map' -ra3scenario 'C:\\\\personal\\\\GeneralsGameCode\\\\tools\\\\ra3\\\\scenarios\\\\$n.txt' > build/scenarios/$LABEL/$n.out 2> build/scenarios/$LABEL/$n.err; echo \"exit \$?\" > build/scenarios/$LABEL/$n.exit"
     done
     echo "echo all done > build/scenarios/$LABEL/done.txt"
   } > "$JOB"

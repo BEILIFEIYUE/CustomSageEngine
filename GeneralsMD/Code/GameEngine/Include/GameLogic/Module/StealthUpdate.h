@@ -98,7 +98,7 @@ public:
 	Bool					m_teamDisguised;
 	Bool					m_useRiderStealth;
   Bool          m_grantedBySpecialPower;
-  Bool          m_grantKeptOnCommands;   ///< OpenCNC: a granted stealth stays on a player's command
+  Bool          m_grantKeptOnCommands;   ///< CustomSageEngine: a granted stealth stays on a player's command
 
   StealthUpdateModuleData();
 	static void buildFieldParse(MultiIniFieldParse& p);

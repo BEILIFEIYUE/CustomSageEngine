@@ -55,7 +55,7 @@ local steps = {
       memo.log = string.format("active=%s letterbox=%s fadeAlpha=%s",
         tostring(tut and tut.active), tostring(tut and tut.letterbox), tostring(tut and tut.fadeAlpha))
       scenario.log("playtest19 #19: " .. memo.log)
-      if swNew("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD") then
+      if swNew("CSE_RA3_UI_INPUT_CAM_LETTERBOX_OLD") then
         return tut ~= nil and tut.active == false and tut.letterbox == false and type(tut.fadeAlpha) == "number"
       else
         return tut ~= nil and tut.active == false and tut.letterbox == nil
@@ -75,7 +75,7 @@ local steps = {
       memo.log = string.format("tab=%s chosen=%d c1=%s(%s) c2=%s(%s)",
         tostring(bar.selected()), #btns, tostring(counts and counts[1]), tostring(t1), tostring(counts and counts[2]), tostring(t2))
       scenario.log("playtest19 #21: " .. memo.log)
-      if not swNew("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD") then
+      if not swNew("CSE_RA3_UI_SEL_CURSOR_OVERLAY_OLD") then
         local ok = (#game.selection() == 3 and #btns == 0)
         game.select({}, true)
         bar.update(0)
@@ -147,7 +147,7 @@ local steps = {
       bar.cancelPlacing()
       memo.log = string.format("afterDrag=%s afterShortClick=%s", tostring(afterDrag), tostring(afterShortClick))
       scenario.log("playtest19 #18: " .. memo.log)
-      if swNew("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD") then
+      if swNew("CSE_RA3_UI_INPUT_CAM_LETTERBOX_OLD") then
         return afterDrag == true and afterShortClick == false
       else
         return afterDrag == false
@@ -165,7 +165,7 @@ local steps = {
         tostring(specLocked and specLocked.prereqs and #specLocked.prereqs),
         tostring(specLocked and specLocked.cost))
       scenario.log("playtest19 User-#1: " .. memo.log)
-      if swNew("GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD") then
+      if swNew("CSE_RA3_TECH_ROTATED_RANGE_LINES_OLD") then
         return specLocked ~= nil and specLocked.prereqs ~= nil and #specLocked.prereqs >= 1
           and specLocked.prereqs[1].met == false
       else

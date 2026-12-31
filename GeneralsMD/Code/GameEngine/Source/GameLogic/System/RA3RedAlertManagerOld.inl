@@ -1,4 +1,4 @@
-// RA3RedAlertManagerOld.inl -- the end of RA3RedAlertManager.cpp: the threat and the red alert as they were before GGC_RA3_REDALERT_STEPS_OLD.
+// RA3RedAlertManagerOld.inl -- the end of RA3RedAlertManager.cpp: the threat and the red alert as they were before CSE_RA3_REDALERT_STEPS_OLD.
 
 Int RA3RedAlertManager::threatLevelOld() const
 {

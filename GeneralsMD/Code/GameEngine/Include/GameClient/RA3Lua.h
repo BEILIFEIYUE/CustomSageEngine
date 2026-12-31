@@ -17,12 +17,12 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3Lua.h -- OpenCNC (Red Alert 3, R7.1): the Lua runtime of the Red Alert 3 user interface.
+// RA3Lua.h -- CustomSageEngine (Red Alert 3, R7.1): the Lua runtime of the Red Alert 3 user interface.
 //
-// Red Alert 3's screens are Flash movies (APT) whose logic is ActionScript. OpenCNC draws the movies itself and writes
+// Red Alert 3's screens are Flash movies (APT) whose logic is ActionScript. CustomSageEngine draws the movies itself and writes
 // the logic again, in Lua (R7). RA3Lua is one Lua 5.4 state (Dependencies/x64-deps/lua) for those scripts:
 //
-// - The scripts are OpenCNC's own, under Data\Lua\ of the base data (GeneralsMD\RA3Base\Data\Lua): runScript("ui/hud")
+// - The scripts are CustomSageEngine's own, under Data\Lua\ of the base data (GeneralsMD\RA3Base\Data\Lua): runScript("ui/hud")
 //   runs Data\Lua\ui\hud.lua, and require("ui.widgets") in a script runs Data\Lua\ui\widgets.lua once and gives what
 //   it returns. Names are letters, digits, '_' and one '/' (runScript) or '.' (require) between parts: nothing outside
 //   Data\Lua can be read.

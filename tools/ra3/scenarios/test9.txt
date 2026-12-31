@@ -2,19 +2,19 @@
 #   pk, p2   (test9.3) a Peacekeeper force-fires at its own Peacekeeper 30 in front: the original hurts it and throws it
 #            back about 15 (4 frames in the air, lies 15, gets up for 22), and the next shot, 23 frames later while it
 #            gets up, throws it again. Before: RadiusDamageAffects (ENEMIES) left it alone, centred on the shooter; and
-#            one already down was never thrown again (GGC_RA3_SELFPOS_TARGET_OLD=1, GGC_RA3_SHOCK_RESTUN_OLD=1)
+#            one already down was never thrown again (CSE_RA3_SELFPOS_TARGET_OLD=1, CSE_RA3_SHOCK_RESTUN_OLD=1)
 #   g1, t1   (test9.1) a Guardian on GUARD goes after a Hammer tank that drives away and turns back once it is 200 (its
 #            VisionRange) from its guard point; the original's went about 210 out and was home about 45 frames later.
 #            Before: the way back waited a second (a path asked for within 3 frames of the last: Generals' anti-spin
-#            wait), and it went on another 75 (GGC_RA3_REPATH_WAIT_OLD=1)
+#            wait), and it went on another 75 (CSE_RA3_REPATH_WAIT_OLD=1)
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay, as stances.txt); without
 # graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 # (12-26) 30 apart, as in test9.3. Thrown 16.3 he comes down on the low corner of the cell (6A75A0, 69D520, E2): (1155, 1850) -> (1171, 1850) -> (1160, 1840), 36 off, within the 40
-# (79C240, E1, middle to middle) of the second shot. Where he stood before, on a corner (y 1840), that was no way at all. GGC_RA3_THROW_LANDCELL_OLD=1: he stays at 1171, 46 off: not again
+# (79C240, E1, middle to middle) of the second shot. Where he stood before, on a corner (y 1840), that was no way at all. CSE_RA3_THROW_LANDCELL_OLD=1: he stays at 1171, 46 off: not again
 0: spawn pk me AlliedAntiInfantryInfantry near start -395 -130 facing 0
 0: spawn p2 me AlliedAntiInfantryInfantry near pk 30 0 facing 180
 0: spawn g1 me AlliedAntiVehicleVehicleTech1 near start -420 -600 facing 0
@@ -34,10 +34,10 @@ messages: on
 16: expect p2 displacement > 8
 # the second, while getting up: thrown again (one throw is about 15)
 45: report p2
-45: ifr4new GGC_RA3_THROW_LANDCELL_OLD expect p2 moved > 25
-45: ifr4new GGC_RA3_THROW_LANDCELL_OLD expect p2 displacement > 25
-45: ifr4old GGC_RA3_THROW_LANDCELL_OLD ifr4new GGC_RA3_SHOCK_WAVE_OLD expect p2 moved < 20
-45: ifr4old GGC_RA3_THROW_LANDCELL_OLD ifr4old GGC_RA3_SHOCK_WAVE_OLD expect p2 moved > 25
+45: ifr4new CSE_RA3_THROW_LANDCELL_OLD expect p2 moved > 25
+45: ifr4new CSE_RA3_THROW_LANDCELL_OLD expect p2 displacement > 25
+45: ifr4old CSE_RA3_THROW_LANDCELL_OLD ifr4new CSE_RA3_SHOCK_WAVE_OLD expect p2 moved < 20
+45: ifr4old CSE_RA3_THROW_LANDCELL_OLD ifr4old CSE_RA3_SHOCK_WAVE_OLD expect p2 moved > 25
 # the Guardian: out about 210 and back
 300: report g1 t1
 300: measure g1 report

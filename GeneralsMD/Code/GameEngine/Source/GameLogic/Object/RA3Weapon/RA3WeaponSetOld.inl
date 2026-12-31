@@ -2,7 +2,7 @@
 // slots, and the switches named beside each. Included at the end of RA3WeaponSet.cpp
 
 //-------------------------------------------------------------------------------------------------
-/// (GGC_RA3_VICTIM_CLASSES_OLD=1, Command & Conquer 3's games) Zero Hour's
+/// (CSE_RA3_VICTIM_CLASSES_OLD=1, Command & Conquer 3's games) Zero Hour's
 static Int getZeroHourVictimAntiMask(const Object* victim)
 {
 	if( victim->isKindOf( KINDOF_SMALL_MISSILE ) )
@@ -49,7 +49,7 @@ static Int getZeroHourVictimAntiMask(const Object* victim)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** What a weapon must be able to target to target this victim. OpenCNC: for weapon sets with Red Alert 3's
+/** What a weapon must be able to target to target this victim. CustomSageEngine: for weapon sets with Red Alert 3's
 	weapons (ra3), also Red Alert 3's class of what is not in the air (Weapon.h, WEAPON_ANTI_RA3_SURFACE):
 	a building, a unit on the water, one under it, a unit on land; and infantry or vehicle. Zero Hour's weapons never have
 	those bits, so what they can target does not change. */
@@ -62,13 +62,13 @@ static Int getVictimAntiMaskOld(const Object *victim, Bool ra3)
 	// (R11.2 (3)) Red Alert 3's classes, as its data uses them: a building on land is ANTI_GROUND too (the Riptide's and
 	// the dolphin's torpedoes forbid ANTI_GROUND to keep off buildings on land), one on the water ANTI_WATER; a vehicle in
 	// the air is ANTI_VEHICLE too (the terror drone forbids ANTI_AIRBORNE_VEHICLE to keep off aircraft), infantry
-	// ANTI_INFANTRY. GGC_RA3_ANTI_OLD=1: as before (a building only ANTI_STRUCTURE, the air nothing more)
+	// ANTI_INFANTRY. CSE_RA3_ANTI_OLD=1: as before (a building only ANTI_STRUCTURE, the air nothing more)
 	const Bool old = RA3WeaponSet::ra3AntiOld();
 	// (R11.2 (4)) as the original's code has them (IDA round 5, 0x711780): in the air a vehicle or an aircraft is
 	// AIRBORNE_VEHICLE and VEHICLE, else infantry AIRBORNE_INFANTRY and INFANTRY; one lifted (LIFTED_INTO_AIR) also
 	// LIFTED_GROUND_UNIT; a building no INFANTRY or VEHICLE; on the ground INFANTRY, else VEHICLE (not both).
-	// GGC_RA3_ANTI2_OLD=1: as R11.2 (3)
-	const Bool old2 = GGC_LOGIC_ENV("GGC_RA3_ANTI2_OLD") && GGC_LOGIC_ENV("GGC_RA3_ANTI2_OLD")[0] == '1';
+	// CSE_RA3_ANTI2_OLD=1: as R11.2 (3)
+	const Bool old2 = CSE_LOGIC_ENV("CSE_RA3_ANTI2_OLD") && CSE_LOGIC_ENV("CSE_RA3_ANTI2_OLD")[0] == '1';
 	if (victim->isAirborneTarget())
 	{
 		if (!old && !old2)
@@ -94,14 +94,14 @@ static Int getVictimAntiMaskOld(const Object *victim, Bool ra3)
 	// (R11.2 (6)) under the water, on it, a building, on land, as the original has them (0x711780): SUBMERGED its status
 	// (the submarines' locomotors set it, Locomotor::handleBehaviorZ); on the water its status SURFACED or
 	// SURFACED_IMMOBILE, or its locomotor is a water one (Locomotor::isRA3OnWater); else a building (on land or on the
-	// water); else on land. Then infantry, or a vehicle. GGC_RA3_SUBMERGE_OLD=1: by its height and the ground under it
+	// water); else on land. Then infantry, or a vehicle. CSE_RA3_SUBMERGE_OLD=1: by its height and the ground under it
 	if (!old && !old2 && !RA3Locomotor::ra3SubmergeOld())
 	{
 		static const Int SUBMERGED = RA3WeaponStatuses::statusIndex("SUBMERGED");
 		static const Int SURFACED = RA3WeaponStatuses::statusIndex("SURFACED");
 		static const Int SURFACED_IMMOBILE = RA3WeaponStatuses::statusIndex("SURFACED_IMMOBILE");
 		static const Int OVER_WATER_ST = RA3WeaponStatuses::statusIndex("OVER_WATER");
-		const char *waterAntiOld = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
+		const char *waterAntiOld = CSE_LOGIC_ENV("CSE_RA3_WATER_ANTIMASK_SWEEP_OLD");
 		const Bool waterAntiFix = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(waterAntiOld != nullptr && waterAntiOld[0] == '1');
 		const AIUpdateInterface *ai = victim->getAI();
@@ -176,7 +176,7 @@ CanAttackResult RA3WeaponSet::ableAgainstOld( AbleToAttackType attackType, const
 	//First determine if we are attacking an object or the ground and get the
 	//appropriate weapon anti mask.
 	WeaponAntiMaskType targetAntiMask;
-	const char *waterAntiOld = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
+	const char *waterAntiOld = CSE_LOGIC_ENV("CSE_RA3_WATER_ANTIMASK_SWEEP_OLD");
 	const Bool waterAntiFix = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(waterAntiOld != nullptr && waterAntiOld[0] == '1');
 	if( victim )
@@ -225,7 +225,7 @@ CanAttackResult RA3WeaponSet::ableAgainstOld( AbleToAttackType attackType, const
 	const Object *containedBy = source->getContainedBy();
 	Bool hasAWeaponInRange = FALSE;
 	Bool hasAWeapon				 = FALSE;
-	const char *ykAirOld = GGC_LOGIC_ENV("GGC_RA3_YURIKO_AIRBORNE_KILL_OLD");
+	const char *ykAirOld = CSE_LOGIC_ENV("CSE_RA3_YURIKO_AIRBORNE_KILL_OLD");
 	const Bool ra3AllSlotsRange = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(ykAirOld != nullptr && ykAirOld[0] == '1');
 	const Int slotEnd = ra3AllSlotsRange ? (Int)RA3_WEAPONSLOT_COUNT : (Int)(RA3_WEAPONSLOT_COUNT - 1);
@@ -333,9 +333,9 @@ CanAttackResult RA3WeaponSet::ableAgainstOld( AbleToAttackType attackType, const
 		}
 
 		//Check each weapon, until we find one that can do damage (or fail)
-		// OpenCNC (R11.2 (3)): of a Red Alert 3 weapon set, one that may target it (the aggregate mask above is not enough
+		// CustomSageEngine (R11.2 (3)): of a Red Alert 3 weapon set, one that may target it (the aggregate mask above is not enough
 		// with ForbiddenAntiMask)
-		// (GGC_RA3_ANTI_OLD=1: as before)
+		// (CSE_RA3_ANTI_OLD=1: as before)
 		const Bool ra3Set = (m_totalAntiMask & WEAPON_ANTI_RA3_SURFACE) != 0 && !ra3AntiOld();
 		const Bool forcedAttack = isForcedAttack(attackType);
 		for( Int i = first; i >= last ; --i )
@@ -405,7 +405,7 @@ CanAttackResult RA3WeaponSet::ableAgainstOld( AbleToAttackType attackType, const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// a weapon set without Red Alert 3's groups, and GGC_RA3_CHOICE_OLD=1
+/// a weapon set without Red Alert 3's groups, and CSE_RA3_CHOICE_OLD=1
 Bool RA3WeaponSet::chooseBestOld( const Object *obj, const Object *victim, WeaponChoiceCriteria criteria, CommandSourceType cmdSource )
 {
 	/*
@@ -470,7 +470,7 @@ Bool RA3WeaponSet::chooseBestOld( const Object *obj, const Object *victim, Weapo
 			continue;
 
 		// weapon not allowed to target this kind of thing.
-		// OpenCNC (R11.2 (3)): nor one Red Alert 3 forbids it (ForbiddenAntiMask), nor one whose effects all refuse it
+		// CustomSageEngine (R11.2 (3)): nor one Red Alert 3 forbids it (ForbiddenAntiMask), nor one whose effects all refuse it
 		if (!weaponTakes(weapon, obj, victim, ra3IsTargetForceAttacked(obj, victim)))
 			continue;
 
@@ -482,7 +482,7 @@ Bool RA3WeaponSet::chooseBestOld( const Object *obj, const Object *victim, Weapo
 		if (ai && ai->isWeaponSlotOnTurretAndAimingAtTarget((WeaponSlotType)i, victim))
 			weaponIsReady = false;
 
-		// OpenCNC: Red Alert 3 picks a slot's weapon by the criteria alone: one that is reloading is kept, not
+		// CustomSageEngine: Red Alert 3 picks a slot's weapon by the criteria alone: one that is reloading is kept, not
 		// swapped for another one that is ready (NoInterleavedFiring)
 		if (m_curWeaponTemplateSet->isNoInterleavedFiring())
 			weaponIsReady = (weapon->getStatus() != OUT_OF_AMMO);
@@ -491,7 +491,7 @@ Bool RA3WeaponSet::chooseBestOld( const Object *obj, const Object *victim, Weapo
 		// exception: 'unresistable' weapons are allowed to do zero damage.
 		if (damage <= 0.0f && weapon->getDamageType() != DAMAGE_UNRESISTABLE)
 			continue;
-		// OpenCNC (R11.1): a Red Alert 3 weapon kept by Zero Hour's exception (the dogs' bite at a tank: issue 34)
+		// CustomSageEngine (R11.1): a Red Alert 3 weapon kept by Zero Hour's exception (the dogs' bite at a tank: issue 34)
 		if (damage <= 0.0f && RA3Game::gapLogging() && (weapon->getAntiMask() & WEAPON_ANTI_RA3_SURFACE) != 0)
 			RA3Game::gapNote("rule", "zero damage estimate kept (UNRESISTABLE: Zero Hour's exception)", weapon->getName().str());
 
@@ -588,7 +588,7 @@ Bool RA3WeaponSet::chooseBestOld( const Object *obj, const Object *victim, Weapo
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_WEAPON_LOCK_OLD=1, Command & Conquer 3's games
+/// CSE_RA3_WEAPON_LOCK_OLD=1, Command & Conquer 3's games
 Bool RA3WeaponSet::lockWeaponOld( WeaponSlotType weaponSlot, WeaponLockType lockType )
 {
 	if (lockType == NOT_LOCKED)
@@ -622,18 +622,18 @@ Bool RA3WeaponSet::lockWeaponOld( WeaponSlotType weaponSlot, WeaponLockType lock
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM / SLOT_BODY_AIM: R51-29 = R51C-29-3, 759DF0 asks its slot's aim
+/** CustomSageEngine (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM / SLOT_BODY_AIM: R51-29 = R51C-29-3, 759DF0 asks its slot's aim
 	before the request, 759FE9-759FF5 slot vt+0x40, E2; a turret slot's 6DBFF0 -> 835540 (its turret machine in 3 or 10 at this target), a
 	base slot's 712EE0 (the body's angle to the target within max(AcceptableAimDelta, 0.035), 0.3 HELD), E2 + E1; skipped (759FBD-759FE7) for
 	an INFANTRY one INSIDE_GARRISON or a HORDE one (no such KindOf in ours, none in the data)) an independent slot's weapon may fire at victim:
 	a slot turret aims its slot (RA3AIUpdateInterface::ra3SlotTurretAimedAt); else a hardpoint's slot (RA3SlotOf ... HARDPOINT) when the body
 	faces the victim (SLOT_BODY_AIM); else (a turret slot without a turret of its own: past the third; an older import with no RA3SlotOf)
-	as before. GGC_RA3_SLOT_TURRET_AIM_OLD=1 (and rules 3): as before; GGC_RA3_SLOT_BODY_AIM_OLD=1: the hardpoints' slots as before.
-	GGC_RA3_SLOT_TURRET_LOG=1: [slotturret] for each test made (prints only) */
+	as before. CSE_RA3_SLOT_TURRET_AIM_OLD=1 (and rules 3): as before; CSE_RA3_SLOT_BODY_AIM_OLD=1: the hardpoints' slots as before.
+	CSE_RA3_SLOT_TURRET_LOG=1: [slotturret] for each test made (prints only) */
 //-------------------------------------------------------------------------------------------------
 static Bool ra3SlotAimPasses(const RA3WeaponTemplateSet *set, Object *source, Int slot, const RA3Weapon *weapon, const Object *victim)
 {
-	// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": SCAN, R52A-22) a slot turret's own target's round
+	// CustomSageEngine (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets": SCAN, R52A-22) a slot turret's own target's round
 	// (RA3AIUpdateInterface::ra3FireSlotTurretsOwn): that turret's slot alone
 	if (RA3AIUpdateInterface::s_ra3OnlySlotTurret != 0 &&
 			(set == nullptr || set->getRA3SlotId((WeaponSlotType)slot) != RA3AIUpdateInterface::s_ra3OnlySlotTurret))
@@ -642,7 +642,7 @@ static Bool ra3SlotAimPasses(const RA3WeaponTemplateSet *set, Object *source, In
 		return TRUE;
 	if (source->isKindOf(KINDOF_INFANTRY) && RA3WeaponStatuses::isOn(source, "INSIDE_GARRISON"))
 		return TRUE;
-	static const Bool s_log = getenv("GGC_RA3_SLOT_TURRET_LOG") != nullptr && getenv("GGC_RA3_SLOT_TURRET_LOG")[0] == '1';
+	static const Bool s_log = getenv("CSE_RA3_SLOT_TURRET_LOG") != nullptr && getenv("CSE_RA3_SLOT_TURRET_LOG")[0] == '1';
 	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(source);
 	if (ai != nullptr && ai->ra3HasSlotTurretFor((WeaponSlotType)slot))
 	{
@@ -655,19 +655,19 @@ static Bool ra3SlotAimPasses(const RA3WeaponTemplateSet *set, Object *source, In
 	}
 	if (ai != nullptr && !set->isRA3HardpointSlot((WeaponSlotType)slot) && RA3AIUpdateInterface::rauMultiTurretOn(source))
 		return ai->ra3MainTurretSlotAimedAt((WeaponSlotType)slot, victim);
-	const char *bodyOld = GGC_LOGIC_ENV("GGC_RA3_SLOT_BODY_AIM_OLD");
+	const char *bodyOld = CSE_LOGIC_ENV("CSE_RA3_SLOT_BODY_AIM_OLD");
 	if (!set->isRA3HardpointSlot((WeaponSlotType)slot) || (bodyOld != nullptr && bodyOld[0] == '1'))
 		return TRUE;
 	Real tolerance = weapon->getAimDelta();
 	if (tolerance < 0.035f)
 		tolerance = 0.035f;
 	// (as RA3FsmTable's bodyAimed, E148 HELD: 712EE0's 0.30 with the owner HELD)
-	const char *heldOld = GGC_LOGIC_ENV("GGC_RA3_HELD_BODYAIM_OLD");
+	const char *heldOld = CSE_LOGIC_ENV("CSE_RA3_HELD_BODYAIM_OLD");
 	if (tolerance < 0.3f && !(heldOld != nullptr && heldOld[0] == '1') && source->isDisabledByType(DISABLED_HELD))
 		tolerance = 0.3f;
 	Real angle = ThePartitionManager->getRelativeAngle2D(source, victim);
-	// (712EE0's end, E1) one with an AimDirection to the side: the victim has to be there. GGC_RA3_SLOT_AIM_ASIDE_OLD=1: in front all the same
-	const char *asideOld = GGC_LOGIC_ENV("GGC_RA3_SLOT_AIM_ASIDE_OLD");
+	// (712EE0's end, E1) one with an AimDirection to the side: the victim has to be there. CSE_RA3_SLOT_AIM_ASIDE_OLD=1: in front all the same
+	const char *asideOld = CSE_LOGIC_ENV("CSE_RA3_SLOT_AIM_ASIDE_OLD");
 	const Real aside = weapon->getTemplate()->getRA3AimAside();
 	if (aside > 0.0f && !Sage::tiberiumGame() && !(asideOld != nullptr && asideOld[0] == '1'))
 		angle = normalizeAngle(angle - aside);
@@ -693,13 +693,13 @@ static Bool ra3SlotAimPassesPos(const RA3WeaponTemplateSet *set, Object *source,
 	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(source);
 	if (ai != nullptr && ai->ra3HasSlotTurretFor((WeaponSlotType)slot))
 		return ai->ra3SlotTurretAimedAtPos((WeaponSlotType)slot, pos);
-	const char *bodyOld = GGC_LOGIC_ENV("GGC_RA3_SLOT_BODY_AIM_OLD");
+	const char *bodyOld = CSE_LOGIC_ENV("CSE_RA3_SLOT_BODY_AIM_OLD");
 	if (!set->isRA3HardpointSlot((WeaponSlotType)slot) || (bodyOld != nullptr && bodyOld[0] == '1'))
 		return TRUE;
 	Real tolerance = weapon->getAimDelta();
 	if (tolerance < 0.035f)
 		tolerance = 0.035f;
-	const char *heldOld = GGC_LOGIC_ENV("GGC_RA3_HELD_BODYAIM_OLD");
+	const char *heldOld = CSE_LOGIC_ENV("CSE_RA3_HELD_BODYAIM_OLD");
 	if (tolerance < 0.3f && !(heldOld != nullptr && heldOld[0] == '1') && source->isDisabledByType(DISABLED_HELD))
 		tolerance = 0.3f;
 	const Real angle = ThePartitionManager->getRelativeAngle2D(source, pos);
@@ -732,10 +732,10 @@ void RA3WeaponSet::fireOthersOld( Object *source, Object *victim )
 				continue;
 			if (!weapon->isWithinAttackRange(source, victim))
 				continue;
-			// OpenCNC (rules 4, Route 1 R1-2 TURRET_ABILITY_ACTIVE: 0x759DF0 -> 0x6FB7A0(owner, slot->getTurretChooser()), E1 + E2)
+			// CustomSageEngine (rules 4, Route 1 R1-2 TURRET_ABILITY_ACTIVE: 0x759DF0 -> 0x6FB7A0(owner, slot->getTurretChooser()), E1 + E2)
 			if (RA3AIUpdateInterface::of(source) != nullptr && !RA3AIUpdateInterface::of(source)->ra3WeaponSlotAllowsFireInAbility((WeaponSlotType)slot))
 				continue;
-			// OpenCNC (rules 4, E254 12-14, SLOT_TURRET_AIM / SLOT_BODY_AIM: 759DF0's slot aim) its turret aimed, or the body (ra3SlotAimPasses)
+			// CustomSageEngine (rules 4, E254 12-14, SLOT_TURRET_AIM / SLOT_BODY_AIM: 759DF0's slot aim) its turret aimed, or the body (ra3SlotAimPasses)
 			if (!ra3SlotAimPasses(m_curWeaponTemplateSet, source, slot, weapon, victim))
 				continue;
 			weapon->fireWeapon(source, victim);

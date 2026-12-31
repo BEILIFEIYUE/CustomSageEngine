@@ -55,7 +55,7 @@ private:
 	void killFor( Object *who, const Object *killer );
 	void throwOut( Object *who );
 
-	// as before GGC_RA3_CONTEST_FIGHT_OLD
+	// as before CSE_RA3_CONTEST_FIGHT_OLD
 	Bool canContestOld( const Object *obj ) const;
 	void addToContainOld( Object *rider );
 	Bool isValidContainerForOld( const Object *obj, Bool checkCapacity ) const;

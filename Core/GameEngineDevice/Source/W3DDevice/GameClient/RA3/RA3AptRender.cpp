@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3AptRender.cpp -- OpenCNC (Red Alert 3, R7.3): see RA3AptRender.h.
+// RA3AptRender.cpp -- CustomSageEngine (Red Alert 3, R7.3): see RA3AptRender.h.
 
 #include <windows.h>
 
@@ -59,17 +59,17 @@
 namespace
 {
 
-/// OpenCNC (E225 12-11, UI-1: the playtest 12-09 issues 6 / 17) a wrapped field's text with Chinese or Japanese in it, broken into
+/// CustomSageEngine (E225 12-11, UI-1: the playtest 12-09 issues 6 / 17) a wrapped field's text with Chinese or Japanese in it, broken into
 /// lines as the original's (the user's screenshots 12-09 Q5,6, Q9, Q12, Q16, Q37: E3): between any two of those characters, as
 /// many as the field's width takes (the font's own spacing: DisplayString::getWidth, which Render2DSentenceClass places them by,
 /// its line full at >= the width as its word wrap's); a closing mark never starts a line: the character before it goes down
 /// with it (Q9: a line of 15, then its last character and the full stop after it), an opening mark never ends one
 /// (words of other letters at spaces, as the renderer's word wrap did (a word longer than the line left whole)). Where the lines may end is
-/// 1.12's own (RA3LineBreaks.inl); GGC_RA3_LINE_BREAKS_OLD=1: by the marks below.
-/// GGC_RA3_APT_CJK_WRAP_OLD=1: as before (spaces only: such a text one line, out of its field)
+/// 1.12's own (RA3LineBreaks.inl); CSE_RA3_LINE_BREAKS_OLD=1: by the marks below.
+/// CSE_RA3_APT_CJK_WRAP_OLD=1: as before (spaces only: such a text one line, out of its field)
 bool ra3CjkWrapOn()
 {
-	static const bool old = getenv("GGC_RA3_APT_CJK_WRAP_OLD") && getenv("GGC_RA3_APT_CJK_WRAP_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_APT_CJK_WRAP_OLD") && getenv("CSE_RA3_APT_CJK_WRAP_OLD")[0] == '1';
 	return !old;
 }
 
@@ -154,7 +154,7 @@ UnicodeString ra3BrokenLines(DisplayString &measure, const UnicodeString &text, 
 
 bool ra3LineBreaksOn()
 {
-	static const bool old = getenv("GGC_RA3_LINE_BREAKS_OLD") && getenv("GGC_RA3_LINE_BREAKS_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_LINE_BREAKS_OLD") && getenv("CSE_RA3_LINE_BREAKS_OLD")[0] == '1';
 	return !old && Sage::isRedAlert3Family();
 }
 
@@ -478,14 +478,14 @@ AsciiString substituteFont(const AsciiString &font, float &size, Bool &bold)
 // (R11.3, the user's issue 29) the layers of clips placed in 3D are drawn at twice the window's size (its pixels land
 // on 2 x 2 of theirs: VK8_SetRenderTargetScale) and sampled down when put in the window: supersampled. The main menu's
 // airship, its title and the edges of its shapes were jagged, the picture being drawn without smoothing and shrunk in
-// perspective. GGC_RA3_LAYER_SS=<1..4> another factor (1: as before); a window too large for it (more than 8192 pixels
+// perspective. CSE_RA3_LAYER_SS=<1..4> another factor (1: as before); a window too large for it (more than 8192 pixels
 // across at that factor) has them at a smaller one.
 unsigned layerScaleFor(unsigned width, unsigned height)
 {
 	static unsigned wanted = 0;
 	if (!wanted)
 	{
-		const char *v = getenv("GGC_RA3_LAYER_SS");
+		const char *v = getenv("CSE_RA3_LAYER_SS");
 		const int n = v && *v ? atoi(v) : 2;
 		wanted = n < 1 ? 1u : n > 4 ? 4u : static_cast<unsigned>(n);
 	}
@@ -579,7 +579,7 @@ public:
 		submit(tex, DRAW, wrap);
 	}
 
-	// OpenCNC (E182 12-07, the interface package) the size of what text() drew last
+	// CustomSageEngine (E182 12-07, the interface package) the size of what text() drew last
 	virtual bool lastTextSize(float &width, float &height) const override
 	{
 		width = m_lastTextWidth;
@@ -587,7 +587,7 @@ public:
 		return m_lastTextKnown;
 	}
 
-	// OpenCNC (Playtest-6 #6) the next text()'s leading (window pixels)
+	// CustomSageEngine (Playtest-6 #6) the next text()'s leading (window pixels)
 	virtual void textLeading(float pixels) override
 	{
 		m_textLeading = pixels;
@@ -599,7 +599,7 @@ public:
 		m_textVerticalCenter = on;
 	}
 
-	// OpenCNC (E182 12-07, the interface package: R47D-11, the overhead ammo pips: RA3UIData::overlayDrawer) a part of a texture over
+	// CustomSageEngine (E182 12-07, the interface package: R47D-11, the overhead ammo pips: RA3UIData::overlayDrawer) a part of a texture over
 	// the scene, outside the interface's frame: in the window's pixels (its size given), no mask, no layer, its colours
 	void overlay(const Sage::Asset *texture, const float uv[4], const float box[4], uint32_t argb, unsigned width, unsigned height)
 	{
@@ -790,7 +790,7 @@ public:
 	                  float x1, float y1, unsigned align, bool wrap, unsigned style) override
 	{
 		m_lastTextKnown = false;	// (E182 12-07: lastTextSize)
-		// OpenCNC (Playtest-6 #6) the leading given for this text (RA3AptPlayer: its field's 2 units), used once
+		// CustomSageEngine (Playtest-6 #6) the leading given for this text (RA3AptPlayer: its field's 2 units), used once
 		const int leading = m_textLeading > 0 ? static_cast<int>(floorf(m_textLeading + 0.5f)) : 0;
 		m_textLeading = 0;
 		const bool vcenter = m_textVerticalCenter;
@@ -837,15 +837,15 @@ public:
 			}
 			t.string->setAlignLineStart(align == 0 ? TRUE : FALSE);
 			t.string->setText(text);
-			// OpenCNC (E225 12-11, UI-1: issues 6 / 17) Chinese / Japanese broken between their characters (ra3CjkLines; the
-			// string holds the text unbroken first: its widths); GGC_RA3_APT_CJK_WRAP_OLD=1: as before
+			// CustomSageEngine (E225 12-11, UI-1: issues 6 / 17) Chinese / Japanese broken between their characters (ra3CjkLines; the
+			// string holds the text unbroken first: its widths); CSE_RA3_APT_CJK_WRAP_OLD=1: as before
 			if (wrapWidth > 0 && ra3CjkWrapOn() && ra3HasCjk(text))
 			{
 				t.broken = true;
 				if (align == 2)
 					t.string->setWordWrapCentered(TRUE);	// (a centred field: each line centred, as Render2DSentenceClass does)
 				t.string->setText(ra3CjkLines(*t.string, text, wrapWidth));
-				// OpenCNC (Playtest-6 #6: Flash's EditText lines a leading apart, the Chinese font's lines touched) its lines
+				// CustomSageEngine (Playtest-6 #6: Flash's EditText lines a leading apart, the Chinese font's lines touched) its lines
 				// each a string of their own, drawn the leading apart (none given: the one string, as before)
 				if (leading > 0)
 				{
@@ -873,8 +873,8 @@ public:
 				}
 			}
 			// (12-24, the jammed radar's message) a text with line ends of its own, each of its lines within the field: each aligned by
-			// itself (they were placed by the width of all in one line). GGC_RA3_APT_LINES_OLD=1: as before
-			static const bool linesOld = getenv("GGC_RA3_APT_LINES_OLD") && getenv("GGC_RA3_APT_LINES_OLD")[0] == '1';
+			// itself (they were placed by the width of all in one line). CSE_RA3_APT_LINES_OLD=1: as before
+			static const bool linesOld = getenv("CSE_RA3_APT_LINES_OLD") && getenv("CSE_RA3_APT_LINES_OLD")[0] == '1';
 			if (!linesOld && !t.broken && align != 0 && wcschr(text.str(), L'\n') != nullptr)
 			{
 				UnicodeString line;
@@ -911,7 +911,7 @@ public:
 		}
 		it->second.used = m_frame;
 		DisplayString *s = it->second.string;
-		// OpenCNC (Playtest-6 #6) its lines one by one, the leading apart: each aligned in the field, the size theirs
+		// CustomSageEngine (Playtest-6 #6) its lines one by one, the leading apart: each aligned in the field, the size theirs
 		if (it->second.lines.size() > 1)
 		{
 			const std::vector<DisplayString *> &lines = it->second.lines;
@@ -966,7 +966,7 @@ public:
 			}
 			return;
 		}
-		// OpenCNC (E182 12-07, the interface package: the tooltip's blocks sized to their text) its size as drawn (its lines wrapped)
+		// CustomSageEngine (E182 12-07, the interface package: the tooltip's blocks sized to their text) its size as drawn (its lines wrapped)
 		{
 			Int drawnWidth = 0, drawnHeight = 0;
 			s->getSize(&drawnWidth, &drawnHeight);
@@ -976,7 +976,7 @@ public:
 		}
 		// (R10.7: the rectangle is inside the field's gutter already)
 		float x = x0;
-		// OpenCNC (E225 12-11, UI-1 phase B: a centred message box's Chinese text went off the window) a text broken into lines here:
+		// CustomSageEngine (E225 12-11, UI-1 phase B: a centred message box's Chinese text went off the window) a text broken into lines here:
 		// its widest line's width (its lines centred in it), not all its letters' in one line (was: const, getWidth only)
 		float textWidth = static_cast<float>(s->getWidth());
 		if (it->second.broken)
@@ -1053,8 +1053,8 @@ private:
 	{
 		DisplayString *string = nullptr;
 		unsigned used = 0;
-		bool broken = false;	// OpenCNC (E225 12-11, UI-1) its lines broken here (ra3CjkLines)
-		std::vector<DisplayString *> lines;	// OpenCNC (Playtest-6 #6) those lines, each its own, when a leading was given
+		bool broken = false;	// CustomSageEngine (E225 12-11, UI-1) its lines broken here (ra3CjkLines)
+		std::vector<DisplayString *> lines;	// CustomSageEngine (Playtest-6 #6) those lines, each its own, when a leading was given
 		int leading = 0;
 	};
 
@@ -1193,7 +1193,7 @@ private:
 	bool m_inLayer = false;
 	bool m_gray = false;		///< (R10.12) the textured triangles in shades of grey (grayscale)
 	bool m_lastTextKnown = false;	///< (E182 12-07) lastTextSize: what text() drew last
-	float m_textLeading = 0;	///< OpenCNC (Playtest-6 #6) textLeading: the next text()'s
+	float m_textLeading = 0;	///< CustomSageEngine (Playtest-6 #6) textLeading: the next text()'s
 	bool m_textVerticalCenter = false;	///< CC3 1.9 W3DAptDisplayString (0x007812C8): center next text() in [y0..y1]
 	float m_lastTextWidth = 0, m_lastTextHeight = 0;
 	unsigned m_savedLevel = 0;
@@ -1213,7 +1213,7 @@ void forgetAtlases(const std::unordered_set<const Sage::Asset *> &going)
 	g_canvas.forgetAtlases(going);
 }
 const bool s_forgets = (RA3Render::whenMapAssetsGo(&forgetAtlases), true);
-/// OpenCNC (E182 12-07, the interface package: R47D-11) the drawables' overhead ammo pips (Drawable.cpp): RA3UIData::overlayDrawer
+/// CustomSageEngine (E182 12-07, the interface package: R47D-11) the drawables' overhead ammo pips (Drawable.cpp): RA3UIData::overlayDrawer
 void drawOverlay(const Sage::Asset *texture, const float uv[4], const float box[4], uint32_t argb)
 {
 	if (texture && VK8_IsReady() && TheDisplay)

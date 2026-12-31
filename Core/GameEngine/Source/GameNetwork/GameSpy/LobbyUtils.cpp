@@ -490,7 +490,7 @@ struct GameSortStruct
 		}
 
 		// sort full games to the bottom
-		// OpenCNC: GameSpy games have the original 8 slots.
+		// CustomSageEngine: GameSpy games have the original 8 slots.
 		Bool g1Full = (g1->getNumNonObserverPlayers() == g1->getMaxPlayers() || g1->getNumPlayers() == RETAIL_SLOT_COUNT);
 		Bool g2Full = (g2->getNumNonObserverPlayers() == g2->getMaxPlayers() || g2->getNumPlayers() == RETAIL_SLOT_COUNT);
 		if ( g1Full ^ g2Full )
@@ -531,7 +531,7 @@ static Int insertGame( GameWindow *win, GameSpyStagingRoom *game, Bool showMap )
 {
 	game->cleanUpSlotPointers();
 	Color gameColor = GameSpyColor[GSCOLOR_GAME];
-	if (game->getNumNonObserverPlayers() == game->getMaxPlayers() || game->getNumPlayers() == RETAIL_SLOT_COUNT) // OpenCNC: GameSpy games have 8 slots
+	if (game->getNumNonObserverPlayers() == game->getMaxPlayers() || game->getNumPlayers() == RETAIL_SLOT_COUNT) // CustomSageEngine: GameSpy games have 8 slots
 	{
 		gameColor = GameSpyColor[GSCOLOR_GAME_FULL];
 	}

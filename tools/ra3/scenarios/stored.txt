@@ -2,8 +2,8 @@
 # when it starts (the original's internal command 0x55) and, done normally, gives it back (stored -> pending: at the
 # unit's next AI update). The Tsunami tank attacking a Hammer tank turns its nano armor on: it attacks the Hammer again
 # after; the Imperial Warrior walking to a place calls his banzai: he walks on to that place. The Shinobi's smoke bomb
-# while standing (no command): nothing given back. GGC_RA3_STORED_OLD=1: none kept (they never stopped either: our
-# abilities that need no aiming leave the AI alone); GGC_RA3_STORED_LOG=1 prints what is kept and given back.
+# while standing (no command): nothing given back. CSE_RA3_STORED_OLD=1: none kept (they never stopped either: our
+# abilities that need no aiming leave the AI alone); CSE_RA3_STORED_LOG=1 prints what is kept and given back.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 

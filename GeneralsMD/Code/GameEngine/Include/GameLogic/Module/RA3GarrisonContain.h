@@ -127,7 +127,7 @@ protected:
 	void loadOldPoints( Xfer *xfer );
 
 private:
-	enum { MAX_GARRISON_POINTS = 20, MAX_GARRISON_POINTS_OLD = 40 };	///< (6E8340; the 40: before GGC_RA3_GARRISON_POINTS_OLD, Command & Conquer 3's)
+	enum { MAX_GARRISON_POINTS = 20, MAX_GARRISON_POINTS_OLD = 40 };	///< (6E8340; the 40: before CSE_RA3_GARRISON_POINTS_OLD, Command & Conquer 3's)
 
 	enum
 	{

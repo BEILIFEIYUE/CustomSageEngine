@@ -38,7 +38,7 @@
 #include "GameLogic/WeaponSet.h"
 
 //-------------------------------------------------------------------------------------------------
-/** (OpenCNC) what Object::xfer has written for it since version 10, byte for byte: a save goes both ways. The version is read already.
+/** (CustomSageEngine) what Object::xfer has written for it since version 10, byte for byte: a save goes both ways. The version is read already.
 	* 1.12's own save of an object has not been looked at */
 void RA3ObjectExtension::xferObject(Xfer *xfer, Int version)
 {

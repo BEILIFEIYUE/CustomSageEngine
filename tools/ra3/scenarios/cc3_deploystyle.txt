@@ -1,7 +1,7 @@
 # Command & Conquer 3 (12-24): the Juggernaut unpacks to fire (DeployStyleAIUpdate; 1.9: AttackDeployMachine 59C537, the states
 # 58C272 and 58C368, both 1 s; 61B22D). Told to attack a building within reach: DEPLOYING with UNPACKING, then DEPLOYED, and only then it
 # fires. Told to move: it packs up first (PACKING, it stands), then goes. Unpacked again, its target gone: it packs up by itself.
-# GGC_CC3_DEPLOYSTYLE_OLD=1: it never fires (its weapon asks for DEPLOYED).
+# CSE_CC3_DEPLOYSTYLE_OLD=1: it never fires (its weapon asks for DEPLOYED).
 timebase: 15
 0: anchor at 1000 1000
 0: reveal
@@ -10,27 +10,27 @@ timebase: 15
 0: spawn e2 enemy NODPowerPlant at 1400 1200 facing 0
 10: measure j
 10: j attack e
-12: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect j status DEPLOYING
-12: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect j condition UNPACKING
+12: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect j status DEPLOYING
+12: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect j condition UNPACKING
 12: expect j shots = 0
-24: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect j nostatus DEPLOYED
-28: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect j status DEPLOYED
-28: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect j nocondition UNPACKING
-28: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect j condition DEPLOYED
+24: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect j nostatus DEPLOYED
+28: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect j status DEPLOYED
+28: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect j nocondition UNPACKING
+28: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect j condition DEPLOYED
 every 15: report j e e2
-150: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect j shots > 0
-150: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect e healthpct < 100
-150: ifr4old GGC_CC3_DEPLOYSTYLE_OLD expect j shots = 0
+150: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect j shots > 0
+150: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect e healthpct < 100
+150: ifr4old CSE_CC3_DEPLOYSTYLE_OLD expect j shots = 0
 150: j move at 900 1000
-152: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect j condition PACKING
-160: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect j distance at 1000 1000 < 2
-160: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect j nostatus DEPLOYED
-170: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect j nostatus DEPLOYING
-170: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect j nocondition PACKING
-170: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect j nocondition DEPLOYED
+152: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect j condition PACKING
+160: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect j distance at 1000 1000 < 2
+160: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect j nostatus DEPLOYED
+170: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect j nostatus DEPLOYING
+170: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect j nocondition PACKING
+170: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect j nocondition DEPLOYED
 400: expect j distance at 900 1000 < 40
 410: j attack e
-430: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect j status DEPLOYED
+430: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect j status DEPLOYED
 430: e kill
-434: ifr4new GGC_CC3_DEPLOYSTYLE_OLD expect j condition PACKING
+434: ifr4new CSE_CC3_DEPLOYSTYLE_OLD expect j condition PACKING
 450: quit

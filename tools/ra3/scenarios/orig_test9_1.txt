@@ -6,7 +6,7 @@
 # how far, when they come back. Both players' commands from the replay (tools/ra3/ra3orig.py: tools/ra3/ref/
 # test9_1_orders.txt for 111, test9_1_orders_vrv.txt for vrv) at their original frames; the ids: test9_1_ids.txt,
 # test9_1_ids_vrv.txt. Start money 10000 (the replay's game settings). The video is 157.3 s.
-# Map: -ra3skirmish map_mp_2_feasel1; GGC_RA3_ORIG_SHOTS=<n>,<from>,<to>: pictures (windowed).
+# Map: -ra3skirmish map_mp_2_feasel1; CSE_RA3_ORIG_SHOTS=<n>,<from>,<to>: pictures (windowed).
 timebase: 15
 messages: on
 faction: Allies Allies

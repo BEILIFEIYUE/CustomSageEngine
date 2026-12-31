@@ -120,7 +120,7 @@ public:
 
 	const RA3HordeContainModuleData *getCC3HordeContainModuleData() const { return getRA3HordeContainModuleData(); }
 
-	/// IDA 25.5.1: Red Alert 3 / SAGE 2.0 HordeContain record runs in phase 1 (GGC_CC3_HORDE_CONTAIN_OLD=1: legacy phase 0 in Tiberium games)
+	/// IDA 25.5.1: Red Alert 3 / SAGE 2.0 HordeContain record runs in phase 1 (CSE_CC3_HORDE_CONTAIN_OLD=1: legacy phase 0 in Tiberium games)
 	virtual Int getUpdatePhaseSlot() const override;
 
 	/// the object's squad module, if it has one
@@ -136,7 +136,7 @@ public:
 	ObjectID getMember(Int i) const { return m_members[i].id; }
 	/// how far the member farthest from its place (around the squad as it stands, turned as it faces) is
 	Real getFarthestFromPlace() const;
-	/// how it attacks (GGC_CC3_HORDE_ATTACK_OLD=1: each member the nearest, on its way too; the released ranks as they like)
+	/// how it attacks (CSE_CC3_HORDE_ATTACK_OLD=1: each member the nearest, on its way too; the released ranks as they like)
 	static Bool attackOn();
 	/// (61BD26, 615845) the squad's AI is given a command: a member that is not at that target stops what it does
 	void onOrder(AICommandType command, const Object *target);
@@ -156,7 +156,7 @@ public:
 	/// its members into the container it is in (each stops what it does), out of the one it left
 	void membersIn(Object *container);
 	void membersOut(Object *container);
-	/// the squad goes in itself before its members, who walk there and get in one by one (GGC_CC3_HORDE_ENTER_OLD=1: all at once)
+	/// the squad goes in itself before its members, who walk there and get in one by one (CSE_CC3_HORDE_ENTER_OLD=1: all at once)
 	static Bool enterOn();
 	/// (5F2C13, 615A4F, 5859F0) the squad told to get into that: it is in it at once, its members on their way
 	Bool mayEnter(const Object *container) const;

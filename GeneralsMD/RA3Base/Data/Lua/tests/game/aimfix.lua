@@ -1,4 +1,4 @@
--- tests/game/aimfix.lua -- OpenCNC (the user's three fixes, 2026-10-28): what tools/ra3/scenarios/hud_aimfix.txt sets
+-- tests/game/aimfix.lua -- CustomSageEngine (the user's three fixes, 2026-10-28): what tools/ra3/scenarios/hud_aimfix.txt sets
 -- up, played with the interface's mouse (windowed):
 --   the protocol bar shows the Proton Collider's and the Chronosphere's buttons (their powers are on their buildings;
 --   game.playerPowers), not ready until the scenario skips their charge;

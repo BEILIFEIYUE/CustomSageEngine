@@ -1,8 +1,8 @@
--- tests/shell/lan.lua -- OpenCNC (R9.2): a network game set up with the mouse by two instances of the game on one
+-- tests/shell/lan.lua -- CustomSageEngine (R9.2): a network game set up with the mouse by two instances of the game on one
 -- machine (tests/shell/lanhost.lua and tests/shell/lanjoin.lua run it; tools/ra3/lan.sh's LAN_UI=1 starts them):
 --
---   generalszh.exe ... -multiInstance -win -xres 1280 -yres 720 -ra3ui tests/shell/lanhost -testQuitAtFrame 1200
---   generalszh.exe ... -multiInstance -win -xres 1280 -yres 720 -ra3ui tests/shell/lanjoin -testQuitAtFrame 1200
+--   customsageengine.exe ... -multiInstance -win -xres 1280 -yres 720 -ra3ui tests/shell/lanhost -testQuitAtFrame 1200
+--   customsageengine.exe ... -multiInstance -win -xres 1280 -yres 720 -ra3ui tests/shell/lanjoin -testQuitAtFrame 1200
 --
 -- Both: the main menu; VERSUS > Network: the lobby (game.lan: in it as Instance0n).
 -- The host: CREATE: the game's setup, as its host; the map Rock Ridge (four players) from the list; slot 3 a hard

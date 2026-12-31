@@ -1,4 +1,4 @@
-# upgrade_told (rules 4; GGC_RA3_UPGRADE_TOLD_OLD): which of a computer's units hear that he has a new player upgrade. 1.12 (E1): 84D7C0 -> 84A320 goes
+# upgrade_told (rules 4; CSE_RA3_UPGRADE_TOLD_OLD): which of a computer's units hear that he has a new player upgrade. 1.12 (E1): 84D7C0 -> 84A320 goes
 # through his own list of teams once (84A324: lea ecx,[edi+0A8h]); the teams of the map are in his engine AI's list (854400, +140's +20), and nobody asks
 # that one. So the Vindicator in defaultSkirmishTeam gets its better weapon (StatusBitsUpgrade: WEAPON_UPGRADED_01), the one in the scripts' team
 # does not. Before: both did. How the two teams are had: transfer_own_list.txt.
@@ -21,6 +21,6 @@ faction: Soviet Allies
 7: expect a1 nostatus WEAPON_UPGRADED_01
 8: campaign5 act GIVE_PLAYER_UPGRADE @enemy Upgrade_AlliedAirPower
 10: expect a1 status WEAPON_UPGRADED_01
-10: ifr4new GGC_RA3_UPGRADE_TOLD_OLD expect a2 nostatus WEAPON_UPGRADED_01
-10: ifr4old GGC_RA3_UPGRADE_TOLD_OLD expect a2 status WEAPON_UPGRADED_01
+10: ifr4new CSE_RA3_UPGRADE_TOLD_OLD expect a2 nostatus WEAPON_UPGRADED_01
+10: ifr4old CSE_RA3_UPGRADE_TOLD_OLD expect a2 status WEAPON_UPGRADED_01
 12: quit

@@ -6,9 +6,9 @@
 # rule: the start = the click - 3000 x (620, 330) / 702.35 = start + (-2028.3, -1079.6) (off the grid there: not snapped; the
 # calibration's [ra3power] line says). The leader is made there, 3000 from the click (the others at the start - R(t) o, within 85).
 #  new: the leader 3000 from the click at 21; the five come in the order of strafe_squad (k0, k2, k1 / k4, k3), about 112 frames later
-#       than strafe_squad's (1500 / 13.333);  =1 (GGC_RA3_PP_SECONDARY_OLD, the HEAD's): 1500 from the click, strafe_squad's frames.
-# The process (rule 11-3): GGC_RA3_CMD_LOG=1 [ra3power] "offset start: target .. secondary <the yard> .. raw .. -> .." (d; none in o);
-# GGC_RA3_STRAFE_LOG=1 [ra3strafe] "squad step" (each plane's start) and "preattack" (its C): diag/e259/tools/chksquad.py's checks
+#       than strafe_squad's (1500 / 13.333);  =1 (CSE_RA3_PP_SECONDARY_OLD, the HEAD's): 1500 from the click, strafe_squad's frames.
+# The process (rule 11-3): CSE_RA3_CMD_LOG=1 [ra3power] "offset start: target .. secondary <the yard> .. raw .. -> .." (d; none in o);
+# CSE_RA3_STRAFE_LOG=1 [ra3strafe] "squad step" (each plane's start) and "preattack" (its C): diag/e259/tools/chksquad.py's checks
 # with the start of that line. The frames below marked PLACEHOLDER are the calibration's to fill (e270sk1).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 faction: Japan Allies
@@ -28,26 +28,26 @@ timebase: 15
 20: spellbook ability RA3_SpecialPowerFinalSquadron_L1 near start 620 330
 21: expect objects JapanFinalSquadronAircraft = 5
 21: find f1 JapanFinalSquadronAircraft near start 0 0
-21: ifr4new GGC_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 > 2990
-21: ifr4new GGC_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 < 3010
-21: ifr4old GGC_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 > 1490
-21: ifr4old GGC_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 < 1510
-21: ifr4new GGC_RA3_PP_SECONDARY_OLD expect f1 height > 95
-21: ifr4old GGC_RA3_PP_SECONDARY_OLD expect f1 height > 230
+21: ifr4new CSE_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 > 2990
+21: ifr4new CSE_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 < 3010
+21: ifr4old CSE_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 > 1490
+21: ifr4old CSE_RA3_PP_SECONDARY_OLD expect f1 distance near start 620 330 < 1510
+21: ifr4new CSE_RA3_PP_SECONDARY_OLD expect f1 height > 95
+21: ifr4old CSE_RA3_PP_SECONDARY_OLD expect f1 height > 230
 every 1: within 200 260 report a1 a2 a3
 # =1: strafe_squad's (all five still there at 130, none at 141)
 130: expect objects JapanFinalSquadronAircraft = 5
-141: ifr4old GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
+141: ifr4old CSE_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
 # new: PLACEHOLDER frames (strafe_squad's 130 / 140 / 141 + about 112: the calibration's)
-242: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 5
-252: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft > 0
-253: ifr4old GGC_RA3_STRAFE_FLIGHT_OLD ifr4new GGC_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
-# Their own flight (GGC_RA3_STRAFE_FLIGHT_OLD unset; 12-25 (67)): E3 r51_trace_e 1-4 / 1-5: n / 8 of 13.333 at the n-th step, C the first update within
+242: ifr4old CSE_RA3_STRAFE_FLIGHT_OLD ifr4new CSE_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 5
+252: ifr4old CSE_RA3_STRAFE_FLIGHT_OLD ifr4new CSE_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft > 0
+253: ifr4old CSE_RA3_STRAFE_FLIGHT_OLD ifr4new CSE_RA3_PP_SECONDARY_OLD expect objects JapanFinalSquadronAircraft = 0
+# Their own flight (CSE_RA3_STRAFE_FLIGHT_OLD unset; 12-25 (67)): E3 r51_trace_e 1-4 / 1-5: n / 8 of 13.333 at the n-th step, C the first update within
 # 500 of its point, right for all ten planes there. Here the leader's way is 2993.6: C = 191 frames after it is made (212); the last's 223. They hit 21 to
 # 28 frames after their C (E3 1-9; r50 9-1): the first at 233 to 240, the last at 244 to 251. The frames before were our own calibration's
-232: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD expect objects JapanFinalSquadronAircraft = 5
-243: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD expect objects JapanFinalSquadronAircraft > 0
-252: ifr4new GGC_RA3_PP_SECONDARY_OLD ifr4new GGC_RA3_STRAFE_FLIGHT_OLD expect objects JapanFinalSquadronAircraft = 0
+232: ifr4new CSE_RA3_PP_SECONDARY_OLD ifr4new CSE_RA3_STRAFE_FLIGHT_OLD expect objects JapanFinalSquadronAircraft = 5
+243: ifr4new CSE_RA3_PP_SECONDARY_OLD ifr4new CSE_RA3_STRAFE_FLIGHT_OLD expect objects JapanFinalSquadronAircraft > 0
+252: ifr4new CSE_RA3_PP_SECONDARY_OLD ifr4new CSE_RA3_STRAFE_FLIGHT_OLD expect objects JapanFinalSquadronAircraft = 0
 370: expect objects JapanFinalSquadronAircraft = 0
 370: expect a1 health < 380
 375: quit

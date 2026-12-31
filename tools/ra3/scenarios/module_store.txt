@@ -4,7 +4,7 @@
 # lets them; ours dropped them). Rules 4, as the original: an enemy Stingray driving past an Assault destroyer with its black
 # hole armor on (RA3MagneticEffectUpdate orders it to attack the destroyer: a module's order, ORIGIN_EFFECT) while its
 # commands are kept (status 93 IS_LEAVING_FACTORY by the test verb setstatus: the exit's gate) keeps that order, drives on to
-# where it was told, and attacks the destroyer as soon as 93 is off. Before (GGC_RA3_MODULE_CMD_STORE_OLD=1, the HEAD): the
+# where it was told, and attacks the destroyer as soon as 93 is off. Before (CSE_RA3_MODULE_CMD_STORE_OLD=1, the HEAD): the
 # order dropped, it stays where it went. Frames of the calibration (E81 cal 2, e81tsc2): within 200 of ad about t 95-135 (the
 # order kept every 3 frames from t 97); at its goal from t 180; 93 off at 300: it turns back at once, at 199 of ad by t 350.
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start, as magnet.txt); without graphics: -headless -noFPSLimit.
@@ -21,17 +21,17 @@ every 30: report ad e1
 20: e1 setstatus IS_LEAVING_FACTORY
 # (7AB520, 7AB430, E1: one whose weapons no magnet draws is let go again the frame after it was taken, and taken anew: every other frame)
 109: expect e1 status MAGNETIZED
-110: ifr4new GGC_RA3_MAGNET_PULL_OLD expect e1 nostatus MAGNETIZED
-110: ifr4old GGC_RA3_MAGNET_PULL_OLD expect e1 status MAGNETIZED
+110: ifr4new CSE_RA3_MAGNET_PULL_OLD expect e1 nostatus MAGNETIZED
+110: ifr4old CSE_RA3_MAGNET_PULL_OLD expect e1 status MAGNETIZED
 290: expect e1 distance at 710 1550 < 20
 300: e1 setstatus IS_LEAVING_FACTORY off
-# (E178 12-06, MCB1-5, GGC_RA3_MAGNET_PULL_OLD; the coordinator 12-06) the original's armor gives no order (757060 writes the weapon's
+# (E178 12-06, MCB1-5, CSE_RA3_MAGNET_PULL_OLD; the coordinator 12-06) the original's armor gives no order (757060 writes the weapon's
 # target, E1) and the Stingray's tesla guns have NOT_ATTRACTED_BY_MAGNETS: nothing to keep, it stays at its goal (e178cal). The
-# store's test runs with the armor as before (GGC_RA3_MAGNET_PULL_OLD=1: its order to attack the destroyer, a module's)
-310: ifenv GGC_RA3_MAGNET_PULL_OLD=1 ifr4new GGC_RA3_MODULE_CMD_STORE_OLD expect e1 attacking ad
-310: ifenv GGC_RA3_MAGNET_PULL_OLD!=1 ifr4new GGC_RA3_MODULE_CMD_STORE_OLD expect e1 distance at 710 1550 < 20
-310: ifr4old GGC_RA3_MODULE_CMD_STORE_OLD expect e1 distance at 710 1550 < 20
-360: ifenv GGC_RA3_MAGNET_PULL_OLD=1 ifr4new GGC_RA3_MODULE_CMD_STORE_OLD expect e1 distance ad < 300
-360: ifenv GGC_RA3_MAGNET_PULL_OLD!=1 ifr4new GGC_RA3_MODULE_CMD_STORE_OLD expect e1 distance at 710 1550 < 20
-360: ifr4old GGC_RA3_MODULE_CMD_STORE_OLD expect e1 distance at 710 1550 < 20
+# store's test runs with the armor as before (CSE_RA3_MAGNET_PULL_OLD=1: its order to attack the destroyer, a module's)
+310: ifenv CSE_RA3_MAGNET_PULL_OLD=1 ifr4new CSE_RA3_MODULE_CMD_STORE_OLD expect e1 attacking ad
+310: ifenv CSE_RA3_MAGNET_PULL_OLD!=1 ifr4new CSE_RA3_MODULE_CMD_STORE_OLD expect e1 distance at 710 1550 < 20
+310: ifr4old CSE_RA3_MODULE_CMD_STORE_OLD expect e1 distance at 710 1550 < 20
+360: ifenv CSE_RA3_MAGNET_PULL_OLD=1 ifr4new CSE_RA3_MODULE_CMD_STORE_OLD expect e1 distance ad < 300
+360: ifenv CSE_RA3_MAGNET_PULL_OLD!=1 ifr4new CSE_RA3_MODULE_CMD_STORE_OLD expect e1 distance at 710 1550 < 20
+360: ifr4old CSE_RA3_MODULE_CMD_STORE_OLD expect e1 distance at 710 1550 < 20
 361: quit

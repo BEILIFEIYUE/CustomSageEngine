@@ -1,4 +1,4 @@
--- main.lua -- OpenCNC (R7.7): the game's interface in Red Alert 3 mode, run when the game starts (in a window, without
+-- main.lua -- CustomSageEngine (R7.7): the game's interface in Red Alert 3 mode, run when the game starts (in a window, without
 -- -ra3ui or -ra3apt; GameClient/RA3UI.cpp).
 --
 -- Out of a game (game.mode() "shell") the front end is shown (shell/shell.lua: the main menu first); while a game
@@ -23,8 +23,8 @@ local mode = nil
 local left = false	-- the game left once its end was shown
 local played = false	-- (R7.7) a game was played: its statistics follow it
 local replaying = false	-- (R7.8) it was a replay played back: the replays on file follow it
--- (E263 12-14) GGC_RA3_UI_MODE_LOG=1: each change of game.mode() printed; launch.startPending (not with
--- GGC_RA3_START_PENDING_OLD=1): game.mode() says "loading" from a game's request on (RA3Game::uiMode)
+-- (E263 12-14) CSE_RA3_UI_MODE_LOG=1: each change of game.mode() printed; launch.startPending (not with
+-- CSE_RA3_START_PENDING_OLD=1): game.mode() says "loading" from a game's request on (RA3Game::uiMode)
 local MODE_LOG = launch.modeLog == true
 
 local function check()

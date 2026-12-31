@@ -61,9 +61,9 @@ Object *RA3ParabolicCurveNugget::create(const Object *primaryObj, const Coord3D 
 		? primaryObj->getControllingPlayer()->getDefaultTeam()
 		: ThePlayerList->getNeutralPlayer()->getDefaultTeam();
 	// (746C60, E2) its maker's own team; the player's default one only for a team without a table of relations (+504), and every team has one (84E750).
-	// GGC_RA3_CURVE_TEAM_OLD=1: always the default one
+	// CSE_RA3_CURVE_TEAM_OLD=1: always the default one
 	Team *makers = primaryObj ? const_cast<Object *>(primaryObj)->getTeam() : nullptr;
-	if (makers && !Sage::tiberiumGame() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CURVE_TEAM_OLD")))
+	if (makers && !Sage::tiberiumGame() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_CURVE_TEAM_OLD")))
 		team = makers;
 
 	// Retail 0x00746C60 -> 0x0073D8E0 curve setup:

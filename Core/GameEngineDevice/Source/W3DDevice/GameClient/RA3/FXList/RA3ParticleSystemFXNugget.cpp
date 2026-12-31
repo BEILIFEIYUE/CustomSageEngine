@@ -75,24 +75,24 @@ void RA3ParticleSystemFXNugget::initFromAsset(const Sage::Asset &a, uint32_t off
 	m_onlyIfOnWater = (offset + 146 <= a.size) && (a.data[offset + 145] != 0);
 }
 
-/// GGC_RA3_FX_PLACE_OLD=1 (drawing only): the particle systems and attached models of the effect lists as before 533400, 5364A0 and 521060 were read
+/// CSE_RA3_FX_PLACE_OLD=1 (drawing only): the particle systems and attached models of the effect lists as before 533400, 5364A0 and 521060 were read
 static bool placesOwn()
 {
-	static const bool old = getenv("GGC_RA3_FX_PLACE_OLD") != nullptr && getenv("GGC_RA3_FX_PLACE_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_FX_PLACE_OLD") != nullptr && getenv("CSE_RA3_FX_PLACE_OLD")[0] == '1';
 	return !old && Sage::isRedAlert3Family();
 }
 
 /// FX_LAND_BRIDGE (520BA0, 533400; E1 + E2): what every effect is asked first has no word of land or water; each particle system asks where it is, and on a bridge
-/// it is on land. GGC_RA3_FX_LAND_BRIDGE_OLD=1: OnlyIfOnLand asked of the ground under the effect first, so none over a bridge's water
+/// it is on land. CSE_RA3_FX_LAND_BRIDGE_OLD=1: OnlyIfOnLand asked of the ground under the effect first, so none over a bridge's water
 bool RA3ParticleSystemFXNugget::asksLandItself() const
 {
-	static const bool old = getenv("GGC_RA3_FX_LAND_BRIDGE_OLD") != nullptr && getenv("GGC_RA3_FX_LAND_BRIDGE_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_FX_LAND_BRIDGE_OLD") != nullptr && getenv("CSE_RA3_FX_LAND_BRIDGE_OLD")[0] == '1';
 	return !old && placesOwn();
 }
 
 bool RA3ParticleSystemFXNugget::passesFilter(const RA3FXPlayContext &ctx) const
 {
-	static const bool waterLandOff = getenv("GGC_RA3_FX_WATERLAND") && getenv("GGC_RA3_FX_WATERLAND")[0] == '0';
+	static const bool waterLandOff = getenv("CSE_RA3_FX_WATERLAND") && getenv("CSE_RA3_FX_WATERLAND")[0] == '0';
 	if (!placesOwn() && !waterLandOff && m_onlyIfOnWater && !ctx.isOnWater())	// (533400: each system by its own place)
 		return false;
 	return RA3FXNugget::passesFilter(ctx);
@@ -259,7 +259,7 @@ void RA3ParticleSystemFXNugget::doFXOld(const RA3FXPlayContext &ctx) const
 	bool orient = m_orientToObject;
 	if (m_ricochet && hasTarget)
 	{
-		static const bool hammerMgOld = getenv("GGC_RA3_HAMMER_MG_HITFX_OLD") && getenv("GGC_RA3_HAMMER_MG_HITFX_OLD")[0] == '1';
+		static const bool hammerMgOld = getenv("CSE_RA3_HAMMER_MG_HITFX_OLD") && getenv("CSE_RA3_HAMMER_MG_HITFX_OLD")[0] == '1';
 		const float dx = hammerMgOld ? (baseWhere.t[0] - targetPos[0]) : (targetPos[0] - baseWhere.t[0]);
 		const float dy = hammerMgOld ? (baseWhere.t[1] - targetPos[1]) : (targetPos[1] - baseWhere.t[1]);
 		if (dx * dx + dy * dy > 1e-6f)
@@ -270,7 +270,7 @@ void RA3ParticleSystemFXNugget::doFXOld(const RA3FXPlayContext &ctx) const
 	}
 
 	const bool useTarget = m_useTarget && hasTarget;
-	static const bool manCannonOld = getenv("GGC_RA3_MANCANNON_FX_BONE_OLD") && getenv("GGC_RA3_MANCANNON_FX_BONE_OLD")[0] == '1';
+	static const bool manCannonOld = getenv("CSE_RA3_MANCANNON_FX_BONE_OLD") && getenv("CSE_RA3_MANCANNON_FX_BONE_OLD")[0] == '1';
 	auto sample = [](const RandVar &v) -> float {
 		if (v.type == RA3_FXDIST_CONSTANT)
 			return v.low;

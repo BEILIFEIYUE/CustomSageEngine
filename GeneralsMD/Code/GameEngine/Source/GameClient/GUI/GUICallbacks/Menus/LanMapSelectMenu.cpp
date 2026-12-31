@@ -97,7 +97,7 @@ static void showLANGameOptionsUnderlyingGUIElements( Bool show )
 	if(win)
 		win->winEnable( show );
 
-	// OpenCNC: the rows of slots 9-16 and the page button
+	// CustomSageEngine: the rows of slots 9-16 and the page button
 	lanShowSlotRowsForMapList( !show );
 }
 
@@ -155,7 +155,7 @@ void LanMapSelectMenuInit( WindowLayout *layout, void *userData )
 		GadgetRadioSetSelection( radioButtonUserMaps, FALSE );
 
 	AsciiString tmpString;
-	// OpenCNC: LAN_SETUP_SLOT_COUNT start position buttons (8-15 are added when the layout is read); the
+	// CustomSageEngine: LAN_SETUP_SLOT_COUNT start position buttons (8-15 are added when the layout is read); the
 	// entries of a layout without them stay null.
 	for (Int i = 0; i < LAN_SETUP_SLOT_COUNT; i++)
 	{

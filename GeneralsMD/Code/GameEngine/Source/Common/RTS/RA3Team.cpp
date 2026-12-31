@@ -95,7 +95,7 @@ RA3Team::RA3Team( TeamPrototype *proto, TeamID id ) : RA3Team( proto, id, TRUE )
 
 RA3Team::RA3Team( TeamPrototype *proto, TeamID id, Bool takeSlot ) : Team( proto, id )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_PLACES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TEAM_PLACES_OLD");
 	if (takeSlot && proto != nullptr && !(old != nullptr && old[0] == '1'))
 		takePlace();
 }
@@ -194,7 +194,7 @@ std::vector<Object *> RA3Team::membersInOrder( const Team *team )
 		return members;
 	for (DLINK_ITERATOR<Object> it = team->iterate_TeamMemberList(); !it.done(); it.advance())
 		members.push_back( it.cur() );
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_ORDER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TEAM_ORDER_OLD");
 	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
 		std::reverse( members.begin(), members.end() );
 	return members;
@@ -267,7 +267,7 @@ static void readMapKeys( Dict &team )
 
 TeamPrototype *RA3TeamFactory::makePrototype( const AsciiString &name, Player *owner, Bool isSingleton, Dict *d, TeamPrototypeID id )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_MAP_KEYS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TEAM_MAP_KEYS_OLD");
 	Dict own;
 	if (CC3Team::active())
 	{
@@ -310,7 +310,7 @@ namespace
 
 Bool queriesAsBefore()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_QUERIES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TEAM_QUERIES_OLD");
 	return old != nullptr && old[0] == '1';
 }
 
@@ -376,13 +376,13 @@ void RA3Team::countObjectsByThingTemplate( Int numTmplates, const ThingTemplate*
 //-------------------------------------------------------------------------------------------------
 Bool RA3Team::stepsOwnWay()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_STATE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TEAM_STATE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && RA3Scripts::ownsTeamScripts() && !(old != nullptr && old[0] == '1');
 }
 
 Bool RA3Team::targetsOwnWay()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_TARGET_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TEAM_TARGET_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -403,7 +403,7 @@ void RA3Team::begin( Team *team )
 /// (842910; 84B68E: teamEventsList) those that live have the list the map names for the team's events. No official map names one
 void RA3Team::giveEventList( const Team *team )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_EVENTS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TEAM_EVENTS_OLD");
 	TeamsInfo *info = TheSidesList != nullptr ? TheSidesList->findTeamInfo( team->m_proto->getName() ) : nullptr;
 	if (info == nullptr || (old != nullptr && old[0] == '1'))
 		return;
@@ -534,10 +534,10 @@ void RA3Team::step( Team *team )
 
 //-------------------------------------------------------------------------------------------------
 /// 7185B0 (E1): the statuses and how it shows (6FDA40), so a spy in disguise is not hidden: the engine's STEALTHED is on him all the same.
-/// GGC_RA3_TEAM_TARGET_HIDDEN_OLD=1: the statuses alone, the team gave him up
+/// CSE_RA3_TEAM_TARGET_HIDDEN_OLD=1: the statuses alone, the team gave him up
 static Bool isHiddenFrom( const Object *target, const Player *player )
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TEAM_TARGET_HIDDEN_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_TEAM_TARGET_HIDDEN_OLD" );
 	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 		return RA3Visibility::hiddenFrom( target, player );
 	if (player && player->seesStealthed(target))

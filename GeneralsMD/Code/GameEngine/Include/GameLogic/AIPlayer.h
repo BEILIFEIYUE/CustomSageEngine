@@ -23,7 +23,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 // AIPlayer.h
-// Neutral computerized-opponent interface (OpenCNC)
+// Neutral computerized-opponent interface (CustomSageEngine)
 // Author: Michael S. Booth, January 2002
 
 #pragma once
@@ -43,7 +43,7 @@ class ThingTemplate;
 class Waypoint;
 
 /**
- * The computer-controlled opponent, whatever the game (OpenCNC): what the player and the scripts ask of him, the teams he makes and
+ * The computer-controlled opponent, whatever the game (CustomSageEngine): what the player and the scripts ask of him, the teams he makes and
  * what is saved of him. How he plays is his game's: ZHAIPlayer (ZHAIPlayer.h, AISkirmishPlayer.h) and RA3EngineAI (RA3EngineAIPlayer.h).
  */
 class AIPlayer : public MemoryPoolObject,
@@ -70,7 +70,7 @@ public:
 	virtual Bool isSkirmishAI() = 0;
 	virtual Player *getAiEnemy() = 0;
 
-	// OpenCNC: a game whose teams are begun when they are complete, their units equipped then
+	// CustomSageEngine: a game whose teams are begun when they are complete, their units equipped then
 	virtual Bool isMakingTeam( const Team *team ) const {return false;}
 	virtual void giveOrdered( Object *unit ) {}
 	virtual void xferOrdered( Xfer *xfer, XferVersion version ) {}

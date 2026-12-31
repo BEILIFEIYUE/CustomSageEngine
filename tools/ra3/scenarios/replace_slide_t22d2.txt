@@ -8,14 +8,14 @@
 #   Ours with every switch of the package new: its path straight ((1, -2), heading -63.4 degrees; the original's bends at
 #   (5581, 1141): R46T-4, the pathfinding package), so 20.6 from the place as it gets in range: in range f144, slid f145-f149,
 #   on the place after f149, turned f150-f153 (4.6 degrees a step), the power plant f154 facing -45.
-#   Ours with GGC_RA3_REPLACE_SLIDE_OLD=1 (the HEAD's): the power plant as the core gets in range, f146, where the core is.
+#   Ours with CSE_RA3_REPLACE_SLIDE_OLD=1 (the HEAD's): the power plant as the core gets in range, f146, where the core is.
 #   (Checked by the cal job e147rp1 (12-04): ours as reckoned, frame by frame (rp11_tools/cmp_977.py against t46c_977.tsv);
 #   the core at its rally point from f125 on (made at f87, on its way till then).)
 # t here is the original's frame (the scenario starts at our logic frame 2); a line at t sees the end of our frame t (= t46c's
-# row t + 1). The switches: GGC_RA3_REPLACE_SLIDE_OLD, GGC_RA3_REPLACE_EARLY_CLEAR_OLD, GGC_RA3_ABILITY_WALK_AT_ORDER_OLD,
-# GGC_RA3_ABILITY_RANGE_POSE_OLD (the d run: none; the o run: all 1 = the HEAD's).
-# With GGC_RA3_ABILITY=1 the .err has each step of the stage ("[ra3ability] ... slides to / turns to / its stage done").
-# (E208 12-08, 9-9 ABILITY_APPROACH_SPOT: R47T3-1..-4, t47p / t46c E3) with every switch new and GGC_RA3_ABILITY_APPROACH_SPOT_OLD unset
+# row t + 1). The switches: CSE_RA3_REPLACE_SLIDE_OLD, CSE_RA3_REPLACE_EARLY_CLEAR_OLD, CSE_RA3_ABILITY_WALK_AT_ORDER_OLD,
+# CSE_RA3_ABILITY_RANGE_POSE_OLD (the d run: none; the o run: all 1 = the HEAD's).
+# With CSE_RA3_ABILITY=1 the .err has each step of the stage ("[ra3ability] ... slides to / turns to / its stage done").
+# (E208 12-08, 9-9 ABILITY_APPROACH_SPOT: R47T3-1..-4, t47p / t46c E3) with every switch new and CSE_RA3_ABILITY_APPROACH_SPOT_OLD unset
 # the core walks to 81F800's approach spot (5581, 1141) (heading -1.2490): in range f144 22.774 from the place, slid f145-f150, turned
 # f151-f154, the power plant f155, as the original (RP11's last frame gone); the lines of "every switch new" before it: behind =1.
 # Map: -ra3skirmish map_mp_2_feasel1 (Cabana Republic, the original's; start position 1, the east); without graphics:
@@ -34,8 +34,8 @@ original: C:\personal\GeneralsGameCode\tools\ra3\ref\t22d2_orders.txt
 129: expect c distance at 5597.38 1127.21 > 82
 # the order's frame: the first step with the order (WALK_AT_ORDER), else the next frame
 130: report c
-130: ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD expect c distance at 5597.38 1127.21 < 81.9
-130: ifr4old GGC_RA3_ABILITY_WALK_AT_ORDER_OLD expect c distance at 5597.38 1127.21 > 82.2
+130: ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD expect c distance at 5597.38 1127.21 < 81.9
+130: ifr4old CSE_RA3_ABILITY_WALK_AT_ORDER_OLD expect c distance at 5597.38 1127.21 > 82.2
 131: report c
 140: report c
 143: report c
@@ -52,36 +52,36 @@ original: C:\personal\GeneralsGameCode\tools\ra3\ref\t22d2_orders.txt
 154: report c
 155: report c
 # the HEAD's: the power plant as it gets in range
-146: ifr4old GGC_RA3_REPLACE_SLIDE_OLD expect c gone
-146: ifr4old GGC_RA3_REPLACE_SLIDE_OLD expect objects JapanPowerPlant = 1
+146: ifr4old CSE_RA3_REPLACE_SLIDE_OLD expect c gone
+146: ifr4old CSE_RA3_REPLACE_SLIDE_OLD expect objects JapanPowerPlant = 1
 # every switch new: in range at f144 (20.6 from the place), sliding f145-f149 (its facing kept), there after f149
-146: ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c here
-146: ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 > 10
-146: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 < 14
-146: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 < 14.3
-146: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 > 13.9
-146: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c facing = -71.6
-146: ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c facing < -60
-148: ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 > 2
-149: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 < 0.01
-149: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 > 0.9
-149: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 < 1.3
-150: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 < 0.01
-149: ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c facing < -60
+146: ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c here
+146: ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 > 10
+146: ifr4old CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 < 14
+146: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 < 14.3
+146: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 > 13.9
+146: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c facing = -71.6
+146: ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c facing < -60
+148: ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 > 2
+149: ifr4old CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 < 0.01
+149: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 > 0.9
+149: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 < 1.3
+150: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c distance at 5597.38 1127.21 < 0.01
+149: ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c facing < -60
 # turning: a quarter of the way to -45 a frame (-63.4 -> -58.8 -> -54.2 -> -49.6 -> -45)
-151: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c facing = -54.2
-151: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c facing = -64.9
-153: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c facing = -45
-153: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c facing = -51.6
-154: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c facing = -45
-153: ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect objects JapanPowerPlant = 0
+151: ifr4old CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c facing = -54.2
+151: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c facing = -64.9
+153: ifr4old CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c facing = -45
+153: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c facing = -51.6
+154: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c facing = -45
+153: ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect objects JapanPowerPlant = 0
 # the power plant on the place, at the order's angle
-154: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c gone
-154: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c here
-155: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect c gone
-154: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect objects JapanPowerPlant = 1
-154: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect objects JapanPowerPlant = 0
-155: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect objects JapanPowerPlant = 1
+154: ifr4old CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c gone
+154: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c here
+155: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect c gone
+154: ifr4old CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect objects JapanPowerPlant = 1
+154: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect objects JapanPowerPlant = 0
+155: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect objects JapanPowerPlant = 1
 155: find pp JapanPowerPlant at 5597.38 1127.21
 155: report pp
 155: expect pp distance at 5597.38 1127.21 < 0.5

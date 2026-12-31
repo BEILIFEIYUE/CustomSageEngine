@@ -17,7 +17,7 @@
 */
 
 // RA3StealthDetectorUpdateOld.inl -- the detector before 1.12's 774B20 was read: Command & Conquer 3's, and Red Alert 3's with
-// GGC_RA3_DETECTOR_SCAN_OLD=1. Included by RA3StealthDetectorUpdate.cpp.
+// CSE_RA3_DETECTOR_SCAN_OLD=1. Included by RA3StealthDetectorUpdate.cpp.
 
 #pragma once
 
@@ -94,7 +94,7 @@ UpdateSleepTime RA3StealthDetectorUpdate::updateOld()
 		visionRange = data->m_detectionRange;
 	Bool foundSomeone = FALSE;
 
-	const char *ra3DetectOld = GGC_LOGIC_ENV("GGC_RA3_CANNOT_DETECT_OLD");
+	const char *ra3DetectOld = CSE_LOGIC_ENV("CSE_RA3_CANNOT_DETECT_OLD");
 	const Bool ra3Skip229 = !(ra3DetectOld != nullptr && ra3DetectOld[0] == '1') && RA3Pathfinder::ra3Rules4Game();
 
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(self, visionRange, FROM_CENTER_2D, filters);

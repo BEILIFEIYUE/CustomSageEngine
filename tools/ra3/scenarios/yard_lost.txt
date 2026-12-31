@@ -1,4 +1,4 @@
-# yard_lost (rules 4; GGC_RA3_YARD_LOST_OLD=1, the ifr4old lines: its entry goes with the building, as before): a Soviet building (BuildTime 0)
+# yard_lost (rules 4; CSE_RA3_YARD_LOST_OLD=1, the ifr4old lines: its entry goes with the building, as before): a Soviet building (BuildTime 0)
 # destroyed as it goes up. 1.12 (E1): its entry in the yard's list keeps the building's id (ProductionUpdate +272), which only the cancel (799360) and
 # the end of the unpacking (7591B0 -> 799390) clear. Without the building 70F440 adds the entry's own step, 100 for a BuildTime of 0, and takes no
 # money: ready again; 73E190 finds no building and lets it be put down; what was paid (+104) stays paid, and the next is paid for only from there on.
@@ -17,28 +17,28 @@ faction: Soviet Allies
 50: expect money = 1070
 50: pp kill
 52: expect pp gone
-53: ifr4new GGC_RA3_YARD_LOST_OLD expect cy construct SovietPowerPlant ready
-53: ifr4old GGC_RA3_YARD_LOST_OLD expect cy construct SovietPowerPlant none
-53: ifr4new GGC_RA3_YARD_LOST_OLD expect money = 1065
+53: ifr4new CSE_RA3_YARD_LOST_OLD expect cy construct SovietPowerPlant ready
+53: ifr4old CSE_RA3_YARD_LOST_OLD expect cy construct SovietPowerPlant none
+53: ifr4new CSE_RA3_YARD_LOST_OLD expect money = 1065
 # (no order takes it off)
-54: ifr4new GGC_RA3_YARD_LOST_OLD cy hold SovietPowerPlant
-56: ifr4new GGC_RA3_YARD_LOST_OLD expect cy construct SovietPowerPlant ready
-56: ifr4new GGC_RA3_YARD_LOST_OLD expect money = 1065
+54: ifr4new CSE_RA3_YARD_LOST_OLD cy hold SovietPowerPlant
+56: ifr4new CSE_RA3_YARD_LOST_OLD expect cy construct SovietPowerPlant ready
+56: ifr4new CSE_RA3_YARD_LOST_OLD expect money = 1065
 # put down again: the first 44 frames of it are paid already (k = t - 62)
-61: ifr4new GGC_RA3_YARD_LOST_OLD cy place pp2 SovietPowerPlant near start -250 300 facing 270
-62: ifr4new GGC_RA3_YARD_LOST_OLD expect pp2 status UNDER_CONSTRUCTION
-106: ifr4new GGC_RA3_YARD_LOST_OLD expect money = 1065
-108: ifr4new GGC_RA3_YARD_LOST_OLD expect money = 1054
-225: ifr4new GGC_RA3_YARD_LOST_OLD expect pp2 nostatus UNDER_CONSTRUCTION
-225: ifr4new GGC_RA3_YARD_LOST_OLD expect money = 500
+61: ifr4new CSE_RA3_YARD_LOST_OLD cy place pp2 SovietPowerPlant near start -250 300 facing 270
+62: ifr4new CSE_RA3_YARD_LOST_OLD expect pp2 status UNDER_CONSTRUCTION
+106: ifr4new CSE_RA3_YARD_LOST_OLD expect money = 1065
+108: ifr4new CSE_RA3_YARD_LOST_OLD expect money = 1054
+225: ifr4new CSE_RA3_YARD_LOST_OLD expect pp2 nostatus UNDER_CONSTRUCTION
+225: ifr4new CSE_RA3_YARD_LOST_OLD expect money = 500
 225: expect cy construct SovietPowerPlant none
 # the yard's end pays nothing back
 230: money 1300
 232: cy build SovietPowerPlant
 236: cy place pp3 SovietPowerPlant near start 0 50 facing 270
 280: pp3 kill
-284: ifr4new GGC_RA3_YARD_LOST_OLD expect cy construct SovietPowerPlant ready
-284: ifr4new GGC_RA3_YARD_LOST_OLD expect money = 1065
+284: ifr4new CSE_RA3_YARD_LOST_OLD expect cy construct SovietPowerPlant ready
+284: ifr4new CSE_RA3_YARD_LOST_OLD expect money = 1065
 285: cy kill
-288: ifr4new GGC_RA3_YARD_LOST_OLD expect money = 1065
+288: ifr4new CSE_RA3_YARD_LOST_OLD expect money = 1065
 290: quit

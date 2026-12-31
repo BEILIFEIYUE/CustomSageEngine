@@ -42,7 +42,7 @@ public:
 
 	void init(const RA3RedAlertTemplate *tmpl);
 	void update();				///< every frame
-	void updateOneSecond();		///< before GGC_RA3_REDALERT_STEPS_OLD
+	void updateOneSecond();		///< before CSE_RA3_REDALERT_STEPS_OLD
 	void onStructureCreated(Object *structure);
 	void onObjectCreated(Object *obj);
 	Bool keepsBuildings() const;

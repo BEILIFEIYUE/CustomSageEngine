@@ -34,10 +34,10 @@
 #include "GameClient/RA3DrawableExtension.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
-/// GGC_RA3_OPACITY_STEPS_OLD=1: see-through at once, and by the clock, not by its update
+/// CSE_RA3_OPACITY_STEPS_OLD=1: see-through at once, and by the clock, not by its update
 static Bool ownSteps()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_OPACITY_STEPS_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_OPACITY_STEPS_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -71,7 +71,7 @@ Bool RA3TimedOpacityUpdate::triggerByModuleId( Object *obj, const AsciiString &m
 {
 	if (obj == nullptr || moduleId.isEmpty())
 		return FALSE;
-	const Bool timedOpacityOld = GGC_LOGIC_ENV("GGC_RA3_TIMED_OPACITY_OLD") && GGC_LOGIC_ENV("GGC_RA3_TIMED_OPACITY_OLD")[0] == '1';
+	const Bool timedOpacityOld = CSE_LOGIC_ENV("CSE_RA3_TIMED_OPACITY_OLD") && CSE_LOGIC_ENV("CSE_RA3_TIMED_OPACITY_OLD")[0] == '1';
 	if (timedOpacityOld)
 		return FALSE;
 	static const NameKeyType key = NAMEKEY("RA3TimedOpacityUpdate");

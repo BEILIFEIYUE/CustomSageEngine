@@ -166,7 +166,7 @@ struct Places
 //-------------------------------------------------------------------------------------------------
 void tellToMove( Object *obj, RA3AIUpdateInterface *ai, const Coord3D &to, Real facing, Bool reverse, Bool attack = FALSE )
 {
-	const Bool reverseFirst = !isOld( GGC_LOGIC_ENV("GGC_RA3_REVERSE_FIRST_OLD") );
+	const Bool reverseFirst = !isOld( CSE_LOGIC_ENV("CSE_RA3_REVERSE_FIRST_OLD") );
 	Real was = 0.0f;
 	const Bool had = ai->getRA3FinalFacing( &was );
 	ai->setRA3FinalFacing( was );
@@ -177,7 +177,7 @@ void tellToMove( Object *obj, RA3AIUpdateInterface *ai, const Coord3D &to, Real 
 	{
 		// (82AD10, 82B180, E1) status 50, NEXT_MOVE_IS_REVERSE, goes on or off just before the command (6DD790: the locomotor template's +377,
 		// CanReverseMove). The move takes it as it starts (83, 820DB0), so the turn its way begins with (37, 7F7400) is a backwards one already.
-		// GGC_RA3_REVERSE_FIRST_OLD=1: told after the command, when it had turned its front to the place; it turned round again as it drove
+		// CSE_RA3_REVERSE_FIRST_OLD=1: told after the command, when it had turned its front to the place; it turned round again as it drove
 		const RA3Locomotor *now = ai->getRA3CurLocomotor();
 		if (reverseFirst)
 			RA3WeaponStatuses::set( obj, "NEXT_MOVE_IS_REVERSE", reverse && now != nullptr && now->ra3CanReverseMove() );
@@ -216,11 +216,11 @@ void noteOrder( Object *obj, RA3AIUpdateInterface *ai, const Places &laid )
 //-------------------------------------------------------------------------------------------------
 /** 82B2E0: a harvester on the cells (547F20: a cell of type 4, its owner) of a building with a dock of Generals' kind (6DDD30: the modules' +0x78; 6F7A20)
 	goes by the dock's exit first, the building ignored (command 9: 74ABE0). A QueueDockBehavior, a refinery's and an ore node's, is none (8805C0): from
-	there it goes as any unit. GGC_RA3_GROUPORDER_DOCKEXIT_OLD=1: straight off always */
+	there it goes as any unit. CSE_RA3_GROUPORDER_DOCKEXIT_OLD=1: straight off always */
 //-------------------------------------------------------------------------------------------------
 Bool leavesDock( Object *obj, RA3AIUpdateInterface *ai, const Coord3D &to )
 {
-	if (!obj->isKindOf( KINDOF_HARVESTER ) || RA3Pathfinder::get() == nullptr || isOld( GGC_LOGIC_ENV("GGC_RA3_GROUPORDER_DOCKEXIT_OLD") ))
+	if (!obj->isKindOf( KINDOF_HARVESTER ) || RA3Pathfinder::get() == nullptr || isOld( CSE_LOGIC_ENV("CSE_RA3_GROUPORDER_DOCKEXIT_OLD") ))
 		return FALSE;
 	const Coord3D at = *obj->getPosition();
 	if (at.x < 0.0f || at.y < 0.0f)
@@ -278,7 +278,7 @@ Bool keepsPlace( const RA3Locomotor *how )
 /** 697F60, 6964E0, 693720, 691150: where a place in a formation is drawn back to. From the point to the place cell by cell: the middle of
 	the last cell before the first with no room; all have room: the place itself. Room (68B460): 4 cells by 4 round it, the corners left
 	out, all clear; one where a unit stands at its goal only when what is on it can be run over by anything (716800: CrushableLevel 0).
-	GGC_RA3_TEAMFORM_PULL_OLD=1: the place itself always */
+	CSE_RA3_TEAMFORM_PULL_OLD=1: the place itself always */
 //-------------------------------------------------------------------------------------------------
 Bool hasRoom( const RA3Pathfinder &grid, Int x, Int y )
 {
@@ -309,7 +309,7 @@ Bool hasRoom( const RA3Pathfinder &grid, Int x, Int y )
 Coord3D drawnBack( const Coord3D &to, const Coord3D &place )
 {
 	const RA3Pathfinder *grid = RA3Pathfinder::get();
-	if (grid == nullptr || isOld( GGC_LOGIC_ENV("GGC_RA3_TEAMFORM_PULL_OLD") ))
+	if (grid == nullptr || isOld( CSE_LOGIC_ENV("CSE_RA3_TEAMFORM_PULL_OLD") ))
 		return place;
 	Int x = static_cast<Int>(to.x * 0.05f), y = static_cast<Int>(to.y * 0.05f);
 	const Int endX = static_cast<Int>(place.x * 0.05f), endY = static_cast<Int>(place.y * 0.05f);
@@ -368,7 +368,7 @@ Bool canAttack( const Object *obj, const Object *victim, Bool forced, CommandSou
 		return FALSE;
 	const AbleToAttackType how = forced ? ATTACK_NEW_TARGET_FORCED : ATTACK_NEW_TARGET;
 	const CanAttackResult can = obj->getAbleToAttackSpecificObject( how, victim, source );
-	if (can != ATTACKRESULT_INVALID_SHOT || Sage::tiberiumGame() || isOld( GGC_LOGIC_ENV("GGC_RA3_ORDER_CAN_OLD") ))
+	if (can != ATTACKRESULT_INVALID_SHOT || Sage::tiberiumGame() || isOld( CSE_LOGIC_ENV("CSE_RA3_ORDER_CAN_OLD") ))
 		return can != ATTACKRESULT_NOT_POSSIBLE;
 	const RA3WeaponSet *weapons = RA3WeaponSet::cast( obj->getWeaponSet() );
 	return emptyToo && weapons != nullptr && weapons->ra3OnlyEmpty( how, obj, victim );
@@ -409,10 +409,10 @@ void setTarget( Object *obj, Object *victim )
 }
 
 /** (7EF8A0, 7F2D50, 82CB60, E1) who sits in it; of a GARRISON (a house anyone may enter) only those of the one who gives the order: an ally's
-	bunker shoots and stops with his men alone. GGC_RA3_ALLY_GARRISON_ORDER_OLD=1, or by == nullptr: its owner's */
+	bunker shoots and stops with his men alone. CSE_RA3_ALLY_GARRISON_ORDER_OLD=1, or by == nullptr: its owner's */
 std::vector<Object *> passengersOf( const Object *obj, const Player *by )
 {
-	if (by == nullptr || isOld( GGC_LOGIC_ENV("GGC_RA3_ALLY_GARRISON_ORDER_OLD") ))
+	if (by == nullptr || isOld( CSE_LOGIC_ENV("CSE_RA3_ALLY_GARRISON_ORDER_OLD") ))
 		by = obj->getControllingPlayer();
 	static const Int s_garrison = RA3GameObjectTemplate::kindOfBit( "GARRISON" );
 	std::vector<Object *> passengers;
@@ -427,10 +427,10 @@ std::vector<Object *> passengersOf( const Object *obj, const Player *by )
 	return passengers;
 }
 
-/// (6FC7C0) GGC_RA3_ORDER_FORGETS_OLD=1: it remembers
+/// (6FC7C0) CSE_RA3_ORDER_FORGETS_OLD=1: it remembers
 void forgetLastTarget( Object *obj )
 {
-	if (!isOld( GGC_LOGIC_ENV("GGC_RA3_ORDER_FORGETS_OLD") ))
+	if (!isOld( CSE_LOGIC_ENV("CSE_RA3_ORDER_FORGETS_OLD") ))
 		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of( obj ))
 			ai->ra3ForgetLastTarget();
 }
@@ -483,10 +483,10 @@ const Watch *watchOf( const Object *obj )
 // the one speed of a dragged move
 
 /// (82ADD0 -> 75C8C0, E1) as it is now: its share in reverse, no more than its target's (status 115), its part in a ring.
-/// GGC_RA3_GROUPSPEED_NOW_OLD=1: none of the three
+/// CSE_RA3_GROUPSPEED_NOW_OLD=1: none of the three
 Real topSpeedOf( const Object *obj, const RA3Locomotor *how )
 {
-	return isOld( GGC_LOGIC_ENV("GGC_RA3_GROUPSPEED_NOW_OLD") ) ? how->getRA3TopSpeed( obj->getBodyModule()->getDamageState() ) : how->ra3TopSpeedNow( obj );
+	return isOld( CSE_LOGIC_ENV("CSE_RA3_GROUPSPEED_NOW_OLD") ) ? how->getRA3TopSpeed( obj->getBodyModule()->getDamageState() ) : how->ra3TopSpeedNow( obj );
 }
 
 /// 6FAA50; not an aircraft that circles (7F2EE0, 81D2B0)
@@ -561,22 +561,22 @@ void forgetEndedDrags()
 //-------------------------------------------------------------------------------------------------
 Bool RA3GroupOrders::on()
 {
-	return RA3Pathfinder::ra3Rules4Game() && RA3Formation::on() && !isOld( GGC_LOGIC_ENV("GGC_RA3_AUTOFORM_OLD") )
-		&& !isOld( GGC_LOGIC_ENV("GGC_RA3_GROUPORDER_OLD") );
+	return RA3Pathfinder::ra3Rules4Game() && RA3Formation::on() && !isOld( CSE_LOGIC_ENV("CSE_RA3_AUTOFORM_OLD") )
+		&& !isOld( CSE_LOGIC_ENV("CSE_RA3_GROUPORDER_OLD") );
 }
 
-Bool RA3GroupOrders::appendsOwn() { return on() && !isOld( GGC_LOGIC_ENV("GGC_RA3_GROUPAPPEND_OLD") ); }
-Bool RA3GroupOrders::dragsOwn() { return on() && !isOld( GGC_LOGIC_ENV("GGC_RA3_DRAGFORM_OLD") ); }
-Bool RA3GroupOrders::teamsOwn() { return on() && !isOld( GGC_LOGIC_ENV("GGC_RA3_TEAMMOVE_OLD") ); }
-Bool RA3GroupOrders::attacksOwn() { return on() && !isOld( GGC_LOGIC_ENV("GGC_RA3_GROUPATTACK_OLD") ); }
-Bool RA3GroupOrders::entersOwn() { return on() && !isOld( GGC_LOGIC_ENV("GGC_RA3_GROUPENTER_OLD") ); }
-Bool RA3GroupOrders::stopsOwn() { return on() && !isOld( GGC_LOGIC_ENV("GGC_RA3_GROUPSTOP_OLD") ); }
-Bool RA3GroupOrders::evacuatesOwn() { return on() && !isOld( GGC_LOGIC_ENV("GGC_RA3_GROUPEVAC_OLD") ); }
-Bool RA3GroupOrders::guardsOwn() { return on() && !isOld( GGC_LOGIC_ENV("GGC_RA3_GROUPGUARD_OLD") ); }
+Bool RA3GroupOrders::appendsOwn() { return on() && !isOld( CSE_LOGIC_ENV("CSE_RA3_GROUPAPPEND_OLD") ); }
+Bool RA3GroupOrders::dragsOwn() { return on() && !isOld( CSE_LOGIC_ENV("CSE_RA3_DRAGFORM_OLD") ); }
+Bool RA3GroupOrders::teamsOwn() { return on() && !isOld( CSE_LOGIC_ENV("CSE_RA3_TEAMMOVE_OLD") ); }
+Bool RA3GroupOrders::attacksOwn() { return on() && !isOld( CSE_LOGIC_ENV("CSE_RA3_GROUPATTACK_OLD") ); }
+Bool RA3GroupOrders::entersOwn() { return on() && !isOld( CSE_LOGIC_ENV("CSE_RA3_GROUPENTER_OLD") ); }
+Bool RA3GroupOrders::stopsOwn() { return on() && !isOld( CSE_LOGIC_ENV("CSE_RA3_GROUPSTOP_OLD") ); }
+Bool RA3GroupOrders::evacuatesOwn() { return on() && !isOld( CSE_LOGIC_ENV("CSE_RA3_GROUPEVAC_OLD") ); }
+Bool RA3GroupOrders::guardsOwn() { return on() && !isOld( CSE_LOGIC_ENV("CSE_RA3_GROUPGUARD_OLD") ); }
 Bool RA3GroupOrders::withoutGroups()
 {
 	return appendsOwn() && dragsOwn() && teamsOwn() && attacksOwn() && entersOwn() && stopsOwn() && evacuatesOwn() && guardsOwn()
-		&& !isOld( GGC_LOGIC_ENV("GGC_RA3_SELECTION_GROUP_OLD") );
+		&& !isOld( CSE_LOGIC_ENV("CSE_RA3_SELECTION_GROUP_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -597,8 +597,8 @@ void RA3GroupOrders::order( const std::vector<ObjectID> &ids, const Coord3D &to,
 				(*laid.places)[all[i]->getID()] = out[i];
 				(*laid.priorities)[all[i]->getID()] = priorities[i];
 			}
-			// (832C20 leaves its angle at the order's +56, which 82B180 gives with command 74) GGC_RA3_GROUPORDER_FACING_OLD=1: none
-			if (!isOld( GGC_LOGIC_ENV("GGC_RA3_GROUPORDER_FACING_OLD") ))
+			// (832C20 leaves its angle at the order's +56, which 82B180 gives with command 74) CSE_RA3_GROUPORDER_FACING_OLD=1: none
+			if (!isOld( CSE_LOGIC_ENV("CSE_RA3_GROUPORDER_FACING_OLD") ))
 				laid.order->facing = facing;
 		}
 	}
@@ -641,8 +641,8 @@ void RA3GroupOrders::drag( const std::vector<ObjectID> &ids, const Coord3D &to, 
 		std::vector<RA3Formation::Slot> slots;
 		RA3Formation::layoutDragged( all, to, facing, formation, slots );
 		forgetEndedDrags();
-		// (82ADD0, 6FAA50) GGC_RA3_GROUPSPEED_OLD=1: each as fast as it can
-		Drag *drag = isOld( GGC_LOGIC_ENV("GGC_RA3_GROUPSPEED_OLD") ) ? nullptr : &s_drags[laid.order->id];
+		// (82ADD0, 6FAA50) CSE_RA3_GROUPSPEED_OLD=1: each as fast as it can
+		Drag *drag = isOld( CSE_LOGIC_ENV("CSE_RA3_GROUPSPEED_OLD") ) ? nullptr : &s_drags[laid.order->id];
 		for (const RA3Formation::Slot &s : slots)
 		{
 			(*laid.places)[s.unit->getID()] = s.place;
@@ -776,9 +776,9 @@ Bool RA3GroupOrders::sendAsTheyStand( std::vector<Object *> &units, const Coord3
 		TheAI->pathfinder()->updateGoal( obj, &place, LAYER_GROUND );		// (6DD250)
 		if (attack && obj->isAbleToAttack())
 		{
-			// (74AC70, command 36, state 59; else command 15) GGC_RA3_TEAMFORM_ATTACK_OLD=1: 15 for all
+			// (74AC70, command 36, state 59; else command 15) CSE_RA3_TEAMFORM_ATTACK_OLD=1: 15 for all
 			const RA3AIUpdateInterface *ra3 = RA3AIUpdateInterface::of( obj );
-			if (ai->isDoingGroundMovement() && ra3->canAttackFollowPath() && !isOld( GGC_LOGIC_ENV("GGC_RA3_TEAMFORM_ATTACK_OLD") ))
+			if (ai->isDoingGroundMovement() && ra3->canAttackFollowPath() && !isOld( CSE_LOGIC_ENV("CSE_RA3_TEAMFORM_ATTACK_OLD") ))
 			{
 				AICommandParms order( AICMD_ATTACKMOVE_FOLLOW_PATH, source );
 				order.m_coords.push_back( place );
@@ -843,7 +843,7 @@ void RA3GroupOrders::attackNearestFirst( const std::vector<Object *> &units, Obj
 				for (Object *passenger : passengersOf( obj, by ))
 					if (canAttack( passenger, victim, FALSE, source, FALSE ))
 					{
-						if (!isOld( GGC_LOGIC_ENV("GGC_RA3_PASSENGER_FORCE_OLD") ))
+						if (!isOld( CSE_LOGIC_ENV("CSE_RA3_PASSENGER_FORCE_OLD") ))
 							RA3WeaponStatuses::set( passenger, "FORCE_ATTACKING", FALSE );		// (82C900: this attack is none by force)
 						setTarget( passenger, victim );
 					}
@@ -1024,8 +1024,8 @@ void RA3GroupOrders::noteTeam( const std::vector<Object *> &units )
 		s_teamSpeeds[units[i]->getID()] = together;
 
 	// (804A00) their middle: of those that can go (717410: nothing disabled at all), or, when none can, of all that nothing holds.
-	// GGC_RA3_TEAM_WAY_MIDDLE_OLD=1: of those that nothing holds
-	const Bool middleOld = isOld( GGC_LOGIC_ENV("GGC_RA3_TEAM_WAY_MIDDLE_OLD") );
+	// CSE_RA3_TEAM_WAY_MIDDLE_OLD=1: of those that nothing holds
+	const Bool middleOld = isOld( CSE_LOGIC_ENV("CSE_RA3_TEAM_WAY_MIDDLE_OLD") );
 	Coord2D middle = { 0.0f, 0.0f };
 	Int counted = 0;
 	for (Int pass = 0; pass < 2 && counted == 0; ++pass)
@@ -1047,7 +1047,7 @@ void RA3GroupOrders::noteTeam( const std::vector<Object *> &units )
 
 Bool RA3GroupOrders::teamPlacesOn()
 {
-	return withoutGroups() && !Sage::tiberiumGame() && !isOld( GGC_LOGIC_ENV("GGC_RA3_TEAM_WAY_PLACES_OLD") );
+	return withoutGroups() && !Sage::tiberiumGame() && !isOld( CSE_LOGIC_ENV("CSE_RA3_TEAM_WAY_PLACES_OLD") );
 }
 
 void RA3GroupOrders::teamPlaceOf( const Object *obj, Coord2D &place )
@@ -1062,7 +1062,7 @@ void RA3GroupOrders::teamPlaceOf( const Object *obj, Coord2D &place )
 Real RA3GroupOrders::teamSpeedOf( const Object *obj )
 {
 	const std::map<ObjectID, Real>::const_iterator found = s_teamSpeeds.find( obj->getID() );
-	return found == s_teamSpeeds.end() || !withoutGroups() || isOld( GGC_LOGIC_ENV("GGC_RA3_TEAM_SPEED_OLD") ) ? FAST_AS_POSSIBLE : found->second;
+	return found == s_teamSpeeds.end() || !withoutGroups() || isOld( CSE_LOGIC_ENV("CSE_RA3_TEAM_SPEED_OLD") ) ? FAST_AS_POSSIBLE : found->second;
 }
 
 //-------------------------------------------------------------------------------------------------

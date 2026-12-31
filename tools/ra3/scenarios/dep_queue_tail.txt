@@ -1,9 +1,9 @@
-# dep_queue_tail (rules 4, the production queue package 2, E91 11-29; GGC_RA3_DEP_QUEUE_TAIL_OLD; claude_docs/prodq2_1129.md):
+# dep_queue_tail (rules 4, the production queue package 2, E91 11-29; CSE_RA3_DEP_QUEUE_TAIL_OLD; claude_docs/prodq2_1129.md):
 # R42C-10 / R42C-20 / MC1-4. As the original (7BA770's unit branch 7BA8B7..7BA9A0, E2; its current entry 6F4BA0, E1): the queue
 # is asked again on the entry made this update only (the first not on hold); a unit there whose prerequisites fail: from the
 # queue's tail back the first unit that fails is cancelled (what was paid given back), one an update.
 # A: three Apocalypses (2000, 20 s; they need the Battle Lab) queued at 5, the first being made; the lab destroyed at 30: new
-# the third, the second, then the first (its money back last); before (GGC_RA3_DEP_QUEUE_TAIL_OLD=1, the ifr4old lines) the
+# the third, the second, then the first (its money back last); before (CSE_RA3_DEP_QUEUE_TAIL_OLD=1, the ifr4old lines) the
 # first first (its money back at once), then the second, the third.
 # B: Apocalypse A, Hammer H, Apocalypse B queued; the Apocalypses held at 120 (by their type: both); a new lab destroyed at
 # 130: new nothing cancelled (the entry made is H, which needs nothing), H made; nothing made after H (both on hold); at 300
@@ -26,10 +26,10 @@ timebase: 15
 30: bl kill
 30: expect wf queue = 3
 31: expect wf queue = 2
-31: ifr4new GGC_RA3_DEP_QUEUE_TAIL_OLD expect money = 19833
-31: ifr4old GGC_RA3_DEP_QUEUE_TAIL_OLD expect money = 20000
+31: ifr4new CSE_RA3_DEP_QUEUE_TAIL_OLD expect money = 19833
+31: ifr4old CSE_RA3_DEP_QUEUE_TAIL_OLD expect money = 20000
 32: expect wf queue = 1
-32: ifr4new GGC_RA3_DEP_QUEUE_TAIL_OLD expect money = 19833
+32: ifr4new CSE_RA3_DEP_QUEUE_TAIL_OLD expect money = 19833
 33: expect wf queue = 0
 33: expect money = 20000
 # B
@@ -44,19 +44,19 @@ timebase: 15
 129: expect money = 19840
 130: bl2 kill
 131: expect wf cannotbuild SovietAntiVehicleVehicleTech3
-132: ifr4new GGC_RA3_DEP_QUEUE_TAIL_OLD expect wf queue = 3
-132: ifr4new GGC_RA3_DEP_QUEUE_TAIL_OLD expect money = 19820
-132: ifr4old GGC_RA3_DEP_QUEUE_TAIL_OLD expect wf queue = 2
-132: ifr4old GGC_RA3_DEP_QUEUE_TAIL_OLD expect money = 19926
+132: ifr4new CSE_RA3_DEP_QUEUE_TAIL_OLD expect wf queue = 3
+132: ifr4new CSE_RA3_DEP_QUEUE_TAIL_OLD expect money = 19820
+132: ifr4old CSE_RA3_DEP_QUEUE_TAIL_OLD expect wf queue = 2
+132: ifr4old CSE_RA3_DEP_QUEUE_TAIL_OLD expect money = 19926
 200: expect wf making SovietAntiVehicleVehicleTech1 > 50
 290: expect objects SovietAntiVehicleVehicleTech1 = 1
-290: ifr4new GGC_RA3_DEP_QUEUE_TAIL_OLD expect wf queue = 2
-290: ifr4new GGC_RA3_DEP_QUEUE_TAIL_OLD expect wf held SovietAntiVehicleVehicleTech3 = 2
-290: ifr4old GGC_RA3_DEP_QUEUE_TAIL_OLD expect wf queue = 0
-300: ifr4new GGC_RA3_DEP_QUEUE_TAIL_OLD wf produce SovietAntiVehicleVehicleTech3
-301: ifr4new GGC_RA3_DEP_QUEUE_TAIL_OLD expect wf held SovietAntiVehicleVehicleTech3 = 0
-301: ifr4new GGC_RA3_DEP_QUEUE_TAIL_OLD expect wf queue = 1
-301: ifr4new GGC_RA3_DEP_QUEUE_TAIL_OLD expect money = 18900
+290: ifr4new CSE_RA3_DEP_QUEUE_TAIL_OLD expect wf queue = 2
+290: ifr4new CSE_RA3_DEP_QUEUE_TAIL_OLD expect wf held SovietAntiVehicleVehicleTech3 = 2
+290: ifr4old CSE_RA3_DEP_QUEUE_TAIL_OLD expect wf queue = 0
+300: ifr4new CSE_RA3_DEP_QUEUE_TAIL_OLD wf produce SovietAntiVehicleVehicleTech3
+301: ifr4new CSE_RA3_DEP_QUEUE_TAIL_OLD expect wf held SovietAntiVehicleVehicleTech3 = 0
+301: ifr4new CSE_RA3_DEP_QUEUE_TAIL_OLD expect wf queue = 1
+301: ifr4new CSE_RA3_DEP_QUEUE_TAIL_OLD expect money = 18900
 302: expect wf queue = 0
 302: expect money = 19000
 310: quit

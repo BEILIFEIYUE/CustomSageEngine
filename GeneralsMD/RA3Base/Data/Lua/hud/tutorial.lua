@@ -1,4 +1,4 @@
--- hud/tutorial.lua -- OpenCNC (Tutorial Module): in-game tutorial UI on TacticalHUD:
+-- hud/tutorial.lua -- CustomSageEngine (Tutorial Module): in-game tutorial UI on TacticalHUD:
 --   - NotificationPopUp (main.popUpMetaStage)        DISPLAY_TUTORIAL_TEXT / HIDE_TUTORIAL_TEXT
 --   - ig_InfoBox (drawableOverlayStage)              NAMED_SHOW_INFOBOX / NAMED_REMOVE_INFOBOX
 --   - igm_GadgetFlashStage (gadgetFlashStage)        9-slice pulsing GadgetFlash on HUD elements & command buttons

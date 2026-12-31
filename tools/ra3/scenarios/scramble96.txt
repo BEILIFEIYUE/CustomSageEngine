@@ -1,4 +1,4 @@
-# scramble96 (E33 11-23; the give-back package, rules 4: F-13 = S-A5b GGC_RA3_SCRAMBLE96_OLD; IDA round 37 B R37-13, E1:
+# scramble96 (E33 11-23; the give-back package, rules 4: F-13 = S-A5b CSE_RA3_SCRAMBLE96_OLD; IDA round 37 B R37-13, E1:
 # 7EDA50 sends a unit whose power 6FB480 refuses (SCRAMBLED without CAN_NOT_BE_SCRAMBLED, or NO_SPECIAL_ABILITY) from 96 to
 # 0; 96's exit 7EEA40 aborts the module, 773E10(0, 1): only the abort's paralysis, no give-back, not back to idle).
 # The original's unit is in 96 from its order on; ours only from waitForIt on (its approach is a move): an ability scrambled
@@ -36,15 +36,15 @@ every 5: report cv cv2
 19: expect cv distance near start -420 -150 > 1000
 20: cv ability RA3_SpecialPower_TriggerEMPCruiseMissle tk
 22: hfe attack cv
-40: ifr4new GGC_RA3_SCRAMBLE96_OLD expect cv still
-55: ifr4old GGC_RA3_SCRAMBLE96_OLD expect cv moving
+40: ifr4new CSE_RA3_SCRAMBLE96_OLD expect cv still
+55: ifr4old CSE_RA3_SCRAMBLE96_OLD expect cv moving
 36: expect cv status SCRAMBLED
 40: hfe ability RA3_SpecialPower_ToggleWeaponScrambler
 41: hfe stop
-60: ifr4new GGC_RA3_SCRAMBLE96_OLD expect cv still
-300: ifr4new GGC_RA3_SCRAMBLE96_OLD expect cv ready RA3_SpecialPower_TriggerEMPCruiseMissle
-300: ifr4new GGC_RA3_SCRAMBLE96_OLD expect cv distance near start -420 -150 > 1000
-300: ifr4old GGC_RA3_SCRAMBLE96_OLD expect cv notready RA3_SpecialPower_TriggerEMPCruiseMissle
+60: ifr4new CSE_RA3_SCRAMBLE96_OLD expect cv still
+300: ifr4new CSE_RA3_SCRAMBLE96_OLD expect cv ready RA3_SpecialPower_TriggerEMPCruiseMissle
+300: ifr4new CSE_RA3_SCRAMBLE96_OLD expect cv distance near start -420 -150 > 1000
+300: ifr4old CSE_RA3_SCRAMBLE96_OLD expect cv notready RA3_SpecialPower_TriggerEMPCruiseMissle
 # B
 96: hfe2 attack cv2
 100: cv2 ability RA3_SpecialPower_TriggerEMPCruiseMissle et

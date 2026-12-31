@@ -24,8 +24,8 @@
 // binary records without intermediate INI string formatting or INI parsing.
 // Generals / Zero Hour native .ini loading remains completely unchanged.
 //
-// Fallback switch: GGC_SAGE_INI_IMPORT_OLD=1 (or debug INI dump env vars
-// GGC_RA3_INI_DUMP / RA3_DUMP_INI) reverts to the legacy INI text path.
+// Fallback switch: CSE_SAGE_INI_IMPORT_OLD=1 (or debug INI dump env vars
+// CSE_RA3_INI_DUMP / RA3_DUMP_INI) reverts to the legacy INI text path.
 // ---------------------------------------------------------------------------
 
 #pragma once

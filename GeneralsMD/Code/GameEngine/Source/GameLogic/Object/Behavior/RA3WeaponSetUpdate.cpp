@@ -60,10 +60,10 @@ void setUpgradeIndex(Object *obj, Int index)
 }
 
 /// (776670, 776710, E1; C458E8, E2) the object's weapon slots ask for the upgrades themselves: the module has no part in it.
-/// GGC_RA3_WEAPONSET_UPGRADES_OLD=1: it sets the index bits beside them, as before
+/// CSE_RA3_WEAPONSET_UPGRADES_OLD=1: it sets the index bits beside them, as before
 Bool slotsAskThemselves(const Object *obj)
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WEAPONSET_UPGRADES_OLD")) && RA3WeaponSet::ra3NativeWeaponSlotsOn() &&
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_WEAPONSET_UPGRADES_OLD")) && RA3WeaponSet::ra3NativeWeaponSlotsOn() &&
 		!RA3GameObjectTemplate::of(obj->getTemplate()).getWeaponSlots().empty();
 }
 

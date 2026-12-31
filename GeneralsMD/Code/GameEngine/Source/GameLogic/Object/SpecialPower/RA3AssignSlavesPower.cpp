@@ -49,9 +49,9 @@
 #include "GameLogic/Locomotor.h"	// (M-36: the follow's height)
 #include "GameLogic/TerrainLogic.h"	// (M-36: the follow's height)
 #include "GameLogic/Module/SageAttributeModifierPool.h"	// (rules 4, E154 12-05, B1: AM-13)
-#include "GameLogic/Module/RA3SecondaryDamageTracker.h"	// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: the parent's +0x34)
+#include "GameLogic/Module/RA3SecondaryDamageTracker.h"	// CustomSageEngine (rules 4, E238 12-12, L5b COLD_LEECH: the parent's +0x34)
 #include "GameLogic/Module/SpawnBehavior.h"
-#include "GameLogic/Module/RA3SpawnBehavior.h"	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: the slaves' list)
+#include "GameLogic/Module/RA3SpawnBehavior.h"	// CustomSageEngine (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: the slaves' list)
 #include "Common/GlobalData.h"	// (rules 4, E214 12-08, 9-2a: m_ra3Only)
 #include "Common/RandomValue.h"	// (E214: the bounce's draw)
 #include "Common/Team.h"	// (E214: the defect)
@@ -60,14 +60,14 @@ namespace
 {
 bool ra3AttachLog()
 {
-	static const bool on = getenv("GGC_RA3_ATTACH_LOG") && getenv("GGC_RA3_ATTACH_LOG")[0] == '1';
+	static const bool on = getenv("CSE_RA3_ATTACH_LOG") && getenv("CSE_RA3_ATTACH_LOG")[0] == '1';
 	return on;
 }
 
 }
 
 //-------------------------------------------------------------------------------------------------
-// RA3AssignSlavesPower (OpenCNC, rules 4, E215 12-08, the 12-07 order's 9-2b ASSIGN_SLAVES: R48B-1 asl48; 7C6920, E1): see the header
+// RA3AssignSlavesPower (CustomSageEngine, rules 4, E215 12-08, the 12-07 order's 9-2b ASSIGN_SLAVES: R48B-1 asl48; 7C6920, E1): see the header
 //-------------------------------------------------------------------------------------------------
 RA3AssignSlavesPower::RA3AssignSlavesPower( Thing *thing, const ModuleData *moduleData )
 	: RA3SpecialPowerModule( thing, moduleData )
@@ -83,7 +83,7 @@ RA3AssignSlavesPower::~RA3AssignSlavesPower()
 Bool RA3AssignSlavesPower::ra3On()
 {
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-		!(GGC_LOGIC_ENV("GGC_RA3_ASSIGN_SLAVES_OLD") && GGC_LOGIC_ENV("GGC_RA3_ASSIGN_SLAVES_OLD")[0] == '1');
+		!(CSE_LOGIC_ENV("CSE_RA3_ASSIGN_SLAVES_OLD") && CSE_LOGIC_ENV("CSE_RA3_ASSIGN_SLAVES_OLD")[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -126,7 +126,7 @@ void RA3AssignSlavesPower::crc( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 /** Xfer method
 	* Version Info:
-	* 1: Initial version (OpenCNC, rules 4, E215 12-08, 9-2b) */
+	* 1: Initial version (CustomSageEngine, rules 4, E215 12-08, 9-2b) */
 //-------------------------------------------------------------------------------------------------
 void RA3AssignSlavesPower::xfer( Xfer *xfer )
 {

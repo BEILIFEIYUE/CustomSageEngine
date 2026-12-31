@@ -42,7 +42,7 @@ local steps = {
       local h = helpbox.blockHeight(40, k)
       memo.log = string.format("k=%.4f height(40)=%s typography=%s", k, tostring(h), tostring(helpbox.typographyOn()))
       scenario.log("playtest6 #6: " .. memo.log)
-      if swNew("GGC_RA3_HELPBOX_HEIGHT_LEADING_OLD") then
+      if swNew("CSE_RA3_HELPBOX_HEIGHT_LEADING_OLD") then
         return h == 40 and helpbox.typographyOn() == true
       end
       return h == math.ceil(40 / k) and helpbox.typographyOn() == false
@@ -81,7 +81,7 @@ local steps = {
         label.x, label2.x, value.x, labelRight, valueRight, valueRight - labelRight, tostring(back and back.visible))
       scenario.log("playtest6 #5: " .. memo.log)
       helpbox.hide()
-      if swNew("GGC_RA3_HELPBOX_METER_LAYOUT_OLD") then
+      if swNew("CSE_RA3_HELPBOX_METER_LAYOUT_OLD") then
         return label.x == label2.x and valueRight - labelRight >= 6 + 7 and (back == nil or back.visible == false)
       end
       return value.x == 57 and label.x == 4
@@ -117,11 +117,11 @@ local steps = {
         return false
       end
       scenario.log("playtest6 #1: " .. memo.log)
-      if swNew("GGC_RA3_MINER_DOCK_ORE_DRAW_OLD") then
+      if swNew("CSE_RA3_MINER_DOCK_ORE_DRAW_OLD") then
         return memo.cumulative == true and memo.full == true and memo.carrying == true and memo.dock == true
       end
-      -- (=1: no DOCKING_ACTIVE of the miner's own; with GGC_RA3_QUEUEDOCK_BONES_OLD=1 too, Generals' DockUpdate sets it, as at HEAD)
-      return memo.cumulative ~= true and (memo.dock ~= true or not swNew("GGC_RA3_QUEUEDOCK_BONES_OLD"))
+      -- (=1: no DOCKING_ACTIVE of the miner's own; with CSE_RA3_QUEUEDOCK_BONES_OLD=1 too, Generals' DockUpdate sets it, as at HEAD)
+      return memo.cumulative ~= true and (memo.dock ~= true or not swNew("CSE_RA3_QUEUEDOCK_BONES_OLD"))
     end, 440 },
 }
 

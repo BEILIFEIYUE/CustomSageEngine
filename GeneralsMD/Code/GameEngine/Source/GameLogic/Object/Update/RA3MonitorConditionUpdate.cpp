@@ -62,8 +62,8 @@ void RA3MonitorConditionUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 RA3MonitorConditionUpdate::RA3MonitorConditionUpdate( Thing *thing, const ModuleData *moduleData ) : UpdateModule( thing, moduleData ),
 	m_off(FALSE), m_triggered(FALSE)
 {
-	// (6F3AC0, E1) no time set: in the frame it is made in. GGC_RA3_FIRST_UPDATE_OLD=1: the next
-	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_FIRST_UPDATE_OLD")))
+	// (6F3AC0, E1) no time set: in the frame it is made in. CSE_RA3_FIRST_UPDATE_OLD=1: the next
+	if (!RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_FIRST_UPDATE_OLD")))
 		setWakeFrame(getObject(), UPDATE_SLEEP_NONE);
 }
 
@@ -84,11 +84,11 @@ RA3MonitorConditionUpdate::~RA3MonitorConditionUpdate()
 }
 
 /// (after every module is made, before GameLogic::registerObject asks for the update, which its removal asks again): not rules
-/// 4 (or GGC_RA3_DUMP_ORE_OLD=1): no update at all, so that the update heap / arrays are as they were without it
+/// 4 (or CSE_RA3_DUMP_ORE_OLD=1): no update at all, so that the update heap / arrays are as they were without it
 void RA3MonitorConditionUpdate::onObjectCreated()
 {
 	UpdateModule::onObjectCreated();
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_DUMP_ORE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_DUMP_ORE_OLD");
 	m_off = !RA3Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1');
 }
 
@@ -110,7 +110,7 @@ UpdateSleepTime RA3MonitorConditionUpdate::update()
 {
 	const RA3MonitorConditionUpdateModuleData *d = getRA3MonitorConditionUpdateModuleData();
 	Object *obj = getObject();
-	static const Bool s_log = getenv("GGC_RA3_DUMP_ORE_LOG") != nullptr;	// (reads only)
+	static const Bool s_log = getenv("CSE_RA3_DUMP_ORE_LOG") != nullptr;	// (reads only)
 	if (!m_triggered)
 	{
 		// (757220) not triggered: its conditions all on -> triggered, asleep PreDelay; else the next frame
@@ -126,7 +126,7 @@ UpdateSleepTime RA3MonitorConditionUpdate::update()
 	m_triggered = FALSE;
 	if (d->m_dumpOre)
 	{
-		// (723E30) its OCL at the object; its last load thrown away, its look with it (loseOneBox: GGC_RA3_QUEUE_DOCK_OLD=1's box)
+		// (723E30) its OCL at the object; its last load thrown away, its look with it (loseOneBox: CSE_RA3_QUEUE_DOCK_OLD=1's box)
 		RA3ObjectCreationList::create(d->m_ocl, obj, nullptr);
 		AIUpdateInterface *ai = obj->getAIUpdateInterface();
 		if (SupplyTruckAIInterface *truck = ai ? ai->getSupplyTruckAIInterface() : nullptr)

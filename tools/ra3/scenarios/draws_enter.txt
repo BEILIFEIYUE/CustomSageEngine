@@ -2,7 +2,7 @@
 # R47A-18 / r47_result_A-cont 5-6 W-c: 79BDE0 draws the FiringDuration first and fires after; 742510 leaves the Fire at its start +
 # FiringDuration and 7BDF60 enters the Reload then, drawing its time (6F8FE0), E1 + E2; R47T3-11 (t47w): the Reload's time set at the
 # shot + its FiringDuration, E3. WPN-11 / R44C-18: 742510 with rounds left and no fire request: RELOAD_WHEN_ATTACK_STOPS -> the Reload,
-# else Ready, E1. GGC_RA3_WEAPON_DRAW_ENTER_OLD, GGC_RA3_RELOAD_STOPS_OLD. Rules 4. Loaded clips (loadclips, TEST-ONLY).
+# else Ready, E1. CSE_RA3_WEAPON_DRAW_ENTER_OLD, CSE_RA3_RELOAD_STOPS_OLD. Rules 4. Loaded clips (loadclips, TEST-ONLY).
 #  ts  a Tesla trooper (SovietHeavyAntiVehicleInfantryTeslaGun: clip 1, FiringDuration 1.3-1.7 s = 20..26 frames, ClipReloadTime
 #      0.3-0.7 s = 5..11; its toggle reloads nothing) at a barracks: its first shot at S (T_TS_SHOT), its Fire F frames (the
 #      [drawenter] line). New: its Reload entered at S + F, its draw then (the logic draws the same from S to S + F - 1, one more at
@@ -13,13 +13,13 @@
 #      after): new: at its Fire's end (S2 + 4) no request, rounds left -> the Reload (IS_RELOADING_WEAPON on); old: CoolDown 0, ready,
 #      2 rounds. Its other gun had not fired (3 rounds both ways). Told at S2 + 10 to attack e2: old fires both guns' 5 rounds, new only
 #      the other gun's 3 (the first reloading, >= 105 frames).
-# The values: E203's calibrations e203ca2 / e203ca3 / e203ca4 (GGC_RA3_DRAW_ENTER_LOG=1 GGC_RA3_FIRING_LOG=1; GGC_RANDOM_LOG with
-# GGC_RANDOM_LOG_WORDS=1 for the draws' places: the Reload's Weapon.cpp draw at logic f42 = S + F in d, at f22 in o). A line at t sees
+# The values: E203's calibrations e203ca2 / e203ca3 / e203ca4 (CSE_RA3_DRAW_ENTER_LOG=1 CSE_RA3_FIRING_LOG=1; CSE_RANDOM_LOG with
+# CSE_RANDOM_LOG_WORDS=1 for the draws' places: the Reload's Weapon.cpp draw at logic f42 = S + F in d, at f22 in o). A line at t sees
 # the logic up to frame t + 1 (the shot at logic f22 is t 20, seen from t 21). S = t 20, F = 20 (logic f22 .. f42); S2 = t 16.
 # Map: -ra3skirmish map_mp_2_feasel1 (land and the sea west of the first start position, as clip77_end); without graphics:
 # -headless -noFPSLimit; RA3_REPORT_AI=1.
 # (E222 12-12, 10'-b REACQUIRE_ORDER: R47B-17, 75A070, E1) under rules 4 the target change chooses the weapons' contact points again at once
-# (3 draws more by 40, the second shot a frame earlier: e222dk2). GGC_RA3_REACQUIRE_ORDER_OLD=1: at the shot, as before.
+# (3 draws more by 40, the second shot a frame earlier: e222dk2). CSE_RA3_REACQUIRE_ORDER_OLD=1: at the shot, as before.
 timebase: 15
 0: loadclips
 0: anchor at 1520 1980
@@ -43,27 +43,27 @@ every 10: report ts sg e1 e2
 23: expect ts nostatus IS_RELOADING_WEAPON
 # (12-27) the draws counted from S + F - 1, not from the start: what others draw before (the ships' guns, E254-D11) moved the whole numbers
 40: drawmark
-41: ifr4new GGC_RA3_RELOAD_STOPS_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD expect drawssince = 1   # (S + F: one more, its Reload's)
-41: ifr4old GGC_RA3_WEAPON_DRAW_ENTER_OLD expect drawssince = 0
+41: ifr4new CSE_RA3_RELOAD_STOPS_OLD ifr4new CSE_RA3_WEAPON_DRAW_ENTER_OLD expect drawssince = 1   # (S + F: one more, its Reload's)
+41: ifr4old CSE_RA3_WEAPON_DRAW_ENTER_OLD expect drawssince = 0
 42: expect ts status IS_RELOADING_WEAPON   # (both: from S + F)
 60: expect ts shots >= 1
 # (its second shot: S + F + R + its PreFire (8), R 5 to 11: 53 to 59)
-90: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD expect ts shotframe >= 53
-90: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD expect ts shotframe <= 59
+90: ifr4new CSE_RA3_REACQUIRE_ORDER_OLD expect ts shotframe >= 53
+90: ifr4new CSE_RA3_REACQUIRE_ORDER_OLD expect ts shotframe <= 59
 # sg: the attack stops after its first shot
 15: sg attack e1
 # (E254 12-14, SLOT_TURRET_AIM: R51-29, E2; e254rk3) the Shogun's second turret cannot turn to e1 ahead: no shot before the script's kill
-# at 17 (the HEAD's first was that slot firing through the hull), its first at e2 (30), 3 by 56; the HEAD's behind ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD
-17: ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD expect sg shots >= 1
-17: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD expect sg shots = 0
+# at 17 (the HEAD's first was that slot firing through the hull), its first at e2 (30), 3 by 56; the HEAD's behind ifr4old CSE_RA3_SLOT_TURRET_AIM_OLD
+17: ifr4old CSE_RA3_SLOT_TURRET_AIM_OLD expect sg shots >= 1
+17: ifr4new CSE_RA3_SLOT_TURRET_AIM_OLD expect sg shots = 0
 17: e1 kill   # (S2 + 1)
-21: ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD expect sg status IS_RELOADING_WEAPON   # (S2 + 5: the Reload since S2 + 4)
-21: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD expect sg nostatus IS_RELOADING_WEAPON   # (E254: no shot yet)
-41: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD expect sg status IS_RELOADING_WEAPON   # (E254: its first shot at e2, 30)
-21: ifr4old GGC_RA3_RELOAD_STOPS_OLD expect sg nostatus IS_RELOADING_WEAPON
-21: ifr4old GGC_RA3_RELOAD_STOPS_OLD expect sg ammo = 5   # (the rounds left: Ready, 2 + the other gun's 3)
+21: ifr4old CSE_RA3_SLOT_TURRET_AIM_OLD ifr4new CSE_RA3_WEAPON_DRAW_ENTER_OLD ifr4new CSE_RA3_RELOAD_STOPS_OLD expect sg status IS_RELOADING_WEAPON   # (S2 + 5: the Reload since S2 + 4)
+21: ifr4new CSE_RA3_SLOT_TURRET_AIM_OLD expect sg nostatus IS_RELOADING_WEAPON   # (E254: no shot yet)
+41: ifr4new CSE_RA3_SLOT_TURRET_AIM_OLD ifr4new CSE_RA3_WEAPON_DRAW_ENTER_OLD ifr4new CSE_RA3_RELOAD_STOPS_OLD expect sg status IS_RELOADING_WEAPON   # (E254: its first shot at e2, 30)
+21: ifr4old CSE_RA3_RELOAD_STOPS_OLD expect sg nostatus IS_RELOADING_WEAPON
+21: ifr4old CSE_RA3_RELOAD_STOPS_OLD expect sg ammo = 5   # (the rounds left: Ready, 2 + the other gun's 3)
 26: sg attack e2   # (S2 + 10)
-56: ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD expect sg shots = 4   # (the first, then the other gun's 3 at e2: the first reloading)
-56: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD ifr4new GGC_RA3_WEAPON_DRAW_ENTER_OLD ifr4new GGC_RA3_RELOAD_STOPS_OLD expect sg shots = 3   # (E254: the first turret's at e2 only)
-56: ifr4old GGC_RA3_RELOAD_STOPS_OLD expect sg shots = 6   # (the first, then 5 at e2)
+56: ifr4old CSE_RA3_SLOT_TURRET_AIM_OLD ifr4new CSE_RA3_WEAPON_DRAW_ENTER_OLD ifr4new CSE_RA3_RELOAD_STOPS_OLD expect sg shots = 4   # (the first, then the other gun's 3 at e2: the first reloading)
+56: ifr4new CSE_RA3_SLOT_TURRET_AIM_OLD ifr4new CSE_RA3_WEAPON_DRAW_ENTER_OLD ifr4new CSE_RA3_RELOAD_STOPS_OLD expect sg shots = 3   # (E254: the first turret's at e2 only)
+56: ifr4old CSE_RA3_RELOAD_STOPS_OLD expect sg shots = 6   # (the first, then 5 at e2)
 300: quit

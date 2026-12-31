@@ -75,8 +75,8 @@ Bool RA3ObjectExtension::leaveTeam()
 //-------------------------------------------------------------------------------------------------
 /** (78DBB0, 7AE280, E1) out of the old team and off its player's books, into the new and onto that one's, drawn as his, its upgrades
 	* asked again; its modules are told when another player has it now, before the upgrades. No order: that is the defection's (7AEDB0).
-	* GGC_RA3_TEAM_NOTICE_OLD=1: they are told at each change of the team, after the upgrades, and it counts as a capture
-	* OpenCNC: the team's mood and list of targets, the radar, the interface */
+	* CSE_RA3_TEAM_NOTICE_OLD=1: they are told at each change of the team, after the upgrades, and it counts as a capture
+	* CustomSageEngine: the team's mood and list of targets, the radar, the interface */
 Bool RA3ObjectExtension::changeTeam(Team *team, Bool restoring)
 {
 	Object *obj = m_object;
@@ -99,7 +99,7 @@ Bool RA3ObjectExtension::changeTeam(Team *team, Bool restoring)
 	}
 
 	teamSet(before);
-	const Bool eachTime = !isNew( GGC_LOGIC_ENV("GGC_RA3_TEAM_NOTICE_OLD") );
+	const Bool eachTime = !isNew( CSE_LOGIC_ENV("CSE_RA3_TEAM_NOTICE_OLD") );
 	if (eachTime)
 		askUpgradesAgain( before );
 	if (before && team && !restoring)
@@ -129,10 +129,10 @@ Bool RA3ObjectExtension::changeTeam(Team *team, Bool restoring)
 //-------------------------------------------------------------------------------------------------
 /** (7C1C90, E1: the constructor makes the data's modules only) BaseObject.xml gives every object an ObjectSMCHelper and an
 	* ObjectDefectionHelper; the other helpers of the engine (status damage, subdual damage, a weapon bonus for a time, the repulsor) have no
-	* user in the data. The weapon status helper and the firing tracker stay: our weapons need them. GGC_RA3_HELPERS_OLD=1: all are made */
+	* user in the data. The weapon status helper and the firing tracker stay: our weapons need them. CSE_RA3_HELPERS_OLD=1: all are made */
 Bool RA3ObjectExtension::hasOwnHelpers() const
 {
-	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_HELPERS_OLD") ))
+	if (!isNew( CSE_LOGIC_ENV("CSE_RA3_HELPERS_OLD") ))
 		return FALSE;
 	const ModuleInfo &modules = m_object->getTemplate()->getBehaviorModuleInfo();
 	Bool condition = FALSE, defection = FALSE;
@@ -150,7 +150,7 @@ Bool RA3ObjectExtension::hasOwnHelpers() const
 	* attack): the data has no continuous fire, no reload when idle, no loop of a fire sound in it */
 Bool RA3ObjectExtension::hasOwnWeaponHelpers() const
 {
-	return isNew( GGC_LOGIC_ENV("GGC_RA3_WEAPON_HELPERS_OLD") );
+	return isNew( CSE_LOGIC_ENV("CSE_RA3_WEAPON_HELPERS_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -167,8 +167,8 @@ void RA3ObjectExtension::shotFired(const Weapon *weapon, ObjectID victim)
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::seesWhileBuilt(Real &range) const
 {
-	// (6FCB50, E1) as far as when it is done; a superweapon not at all. GGC_RA3_SIGHT_BUILD_OLD=1: its own ground
-	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_SIGHT_BUILD_OLD") ))
+	// (6FCB50, E1) as far as when it is done; a superweapon not at all. CSE_RA3_SIGHT_BUILD_OLD=1: its own ground
+	if (!isNew( CSE_LOGIC_ENV("CSE_RA3_SIGHT_BUILD_OLD") ))
 		return FALSE;
 	static const Int s_superweapon = RA3GameObjectTemplate::kindOfBit("SUPER_WEAPON");
 	if (RA3GameObjectTemplate::of(m_object->getTemplate()).hasKindOfBit(s_superweapon))
@@ -179,7 +179,7 @@ Bool RA3ObjectExtension::seesWhileBuilt(Real &range) const
 //-------------------------------------------------------------------------------------------------
 /*static*/ void RA3ObjectExtension::lookAtWeapons(Object *first)
 {
-	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_WEAPON_HELPERS_OLD") ))
+	if (!isNew( CSE_LOGIC_ENV("CSE_RA3_WEAPON_HELPERS_OLD") ))
 		return;
 	for (Object *obj = first; obj; obj = obj->getNextObject())
 		if (!obj->isDestroyed() && !obj->isDisabled() && get(obj) && !get(obj)->m_weaponsClaimed && obj->getTemplate()->canPossiblyHaveAnyWeapon())
@@ -187,12 +187,12 @@ Bool RA3ObjectExtension::seesWhileBuilt(Real &range) const
 }
 
 /// (6F7B30, 7AD200, E1) of a HELD object too, as its weapon set runs; one disabled by anything else does not get here (7114B0, E1).
-/// GGC_RA3_HELD_WEAPON_LOOK_OLD=1: not of a HELD one
+/// CSE_RA3_HELD_WEAPON_LOOK_OLD=1: not of a HELD one
 /*static*/ void RA3ObjectExtension::lookAtWeaponsOf(Object *obj)
 {
-	if (obj->isDisabled() && !isNew( GGC_LOGIC_ENV("GGC_RA3_HELD_WEAPON_LOOK_OLD") ))
+	if (obj->isDisabled() && !isNew( CSE_LOGIC_ENV("CSE_RA3_HELD_WEAPON_LOOK_OLD") ))
 		return;
-	if (isNew( GGC_LOGIC_ENV("GGC_RA3_WEAPON_HELPERS_OLD") ) && obj->getTemplate()->canPossiblyHaveAnyWeapon())
+	if (isNew( CSE_LOGIC_ENV("CSE_RA3_WEAPON_HELPERS_OLD") ) && obj->getTemplate()->canPossiblyHaveAnyWeapon())
 		obj->adjustModelConditionForWeaponStatus();
 }
 
@@ -208,7 +208,7 @@ Bool RA3ObjectExtension::seesWhileBuilt(Real &range) const
 //-------------------------------------------------------------------------------------------------
 /*static*/ void RA3ObjectExtension::followTeam(Object *attached, Team *team)
 {
-	if (isNew( GGC_LOGIC_ENV("GGC_RA3_ATTACH_DEFECT_OLD") ))
+	if (isNew( CSE_LOGIC_ENV("CSE_RA3_ATTACH_DEFECT_OLD") ))
 		defectWith( attached, team, 0, FALSE, FALSE );
 	else
 		attached->setTeam( team );
@@ -232,17 +232,17 @@ void RA3ObjectExtension::startDefection(UnsignedInt frames, Bool show)
 
 //-------------------------------------------------------------------------------------------------
 /// (7AE860, 745A50, E1) not of one that is dead, destroyed or has no drawable. (soundDisabled and soundReenabled of its own would come first:
-/// nothing in the data has them.) GGC_RA3_DISABLE_SOUND_OLD=1: of those too
+/// nothing in the data has them.) CSE_RA3_DISABLE_SOUND_OLD=1: of those too
 void RA3ObjectExtension::soundOfPower(DisabledType type, Bool on) const
 {
 	if ((m_object->isEffectivelyDead() || m_object->isDestroyed() || m_object->getDrawable() == nullptr) &&
-			isNew( GGC_LOGIC_ENV("GGC_RA3_DISABLE_SOUND_OLD") ))
+			isNew( CSE_LOGIC_ENV("CSE_RA3_DISABLE_SOUND_OLD") ))
 		return;
 	const Bool freeze = subduedIsFreeze();
 	static const DisabledType DEAD[] = { DISABLED_UNDERPOWERED, DISABLED_EMP, DISABLED_SUBDUED, DISABLED_HACKED };
 	// (7AE860, 745A50, E1) UNDERPOWERED (6) and EMP (2) alone: a building a spy has stopped (INFILTRATED, 11: our HACKED) goes off without a sound.
-	// GGC_RA3_SPIED_SOUND_OLD=1: with it
-	const Bool spiedIsSilent = isNew( GGC_LOGIC_ENV("GGC_RA3_SPIED_SOUND_OLD") );
+	// CSE_RA3_SPIED_SOUND_OLD=1: with it
+	const Bool spiedIsSilent = isNew( CSE_LOGIC_ENV("CSE_RA3_SPIED_SOUND_OLD") );
 	Bool one = FALSE;
 	for (DisabledType t : DEAD)
 	{
@@ -268,7 +268,7 @@ void RA3ObjectExtension::soundOfPower(DisabledType type, Bool on) const
 void RA3ObjectExtension::tellSlaves(DisabledType type, UnsignedInt frame, Bool on)
 {
 	Object *obj = m_object;
-	const ContainModuleInterface *chief = isNew( GGC_LOGIC_ENV("GGC_RA3_RIDERS_CHIEF_OLD") ) ? obj->getContain() : nullptr;
+	const ContainModuleInterface *chief = isNew( CSE_LOGIC_ENV("CSE_RA3_RIDERS_CHIEF_OLD") ) ? obj->getContain() : nullptr;
 	for (ContainModuleInterface *contain : obj->m_contains)
 	{
 		if (chief != nullptr && contain != chief)		// (7AE860, 745A50: +808, else the first at +812)
@@ -294,7 +294,7 @@ void RA3ObjectExtension::tellSlaves(DisabledType type, UnsignedInt frame, Bool o
 
 //-------------------------------------------------------------------------------------------------
 /** (7AE860, E1) its place claimed, a sound, the type's frame and bit, its look, those it carries, its powers.
-	* A type new on it counts for its power and its powers; OpenCNC: the modules are told when the first comes */
+	* A type new on it counts for its power and its powers; CustomSageEngine: the modules are told when the first comes */
 void RA3ObjectExtension::disable(DisabledType type, UnsignedInt frame)
 {
 	if (ignoresDisable( frame ))
@@ -372,8 +372,8 @@ void RA3ObjectExtension::enable(DisabledType type)
 	DisabledMaskType dark = obj->getDisabledFlags();
 	dark.clearAndSet( plain, DISABLEDMASK_NONE );
 	// (745A50, 6FEFC0, E1) what is counted is which of HELD and SCRIPT_DISABLED it has not: light again without any type left, or with both.
-	// GGC_RA3_TINT_LAST_OLD=1: as soon as only those that do not darken are left
-	const Bool light = isNew(GGC_LOGIC_ENV("GGC_RA3_TINT_LAST_OLD")) ?
+	// CSE_RA3_TINT_LAST_OLD=1: as soon as only those that do not darken are left
+	const Bool light = isNew(CSE_LOGIC_ENV("CSE_RA3_TINT_LAST_OLD")) ?
 		!obj->isDisabled() || (obj->isDisabledByType( DISABLED_HELD ) && obj->isDisabledByType( DISABLED_SCRIPT_DISABLED )) : dark.count() == 0;
 	if (light && obj->m_drawable)
 		obj->m_drawable->clearTintStatus( TINT_STATUS_DISABLED );
@@ -384,7 +384,7 @@ void RA3ObjectExtension::enable(DisabledType type)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (727530, 727370, E1) the bits; when they changed: being built counts for its sight and its power. OpenCNC: its show to the others looked
+/** (727530, 727370, E1) the bits; when they changed: being built counts for its sight and its power. CustomSageEngine: its show to the others looked
 	* at again as it hides or is found, the weapons chosen again. No repulsor: no object of these games has CAN_BE_REPULSED */
 void RA3ObjectExtension::changeStatus(const ObjectStatusMaskType &which, Bool on)
 {
@@ -456,11 +456,11 @@ static const std::vector<AsciiString> *statusesInside(const ContainModuleInterfa
 	return own ? own->getStatusOfContained() : nullptr;
 }
 
-static Bool ridersByData() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_RIDER_STATUS_OLD") ); }
+static Bool ridersByData() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_RIDER_STATUS_OLD") ); }
 
 //-------------------------------------------------------------------------------------------------
 /** (745030, E1) the statuses of the container's ObjectStatusOfContained, as long as it is in there: UNSELECTABLE, ENCLOSED, CAN_ATTACK,
-	* NO_ATTACK, IMMOBILE; a MINE none of them, and never UNSELECTABLE. OpenCNC: MASKED, our ENCLOSED for what cannot be aimed at. A
+	* NO_ATTACK, IMMOBILE; a MINE none of them, and never UNSELECTABLE. CustomSageEngine: MASKED, our ENCLOSED for what cannot be aimed at. A
 	* container without the data: as before */
 Bool RA3ObjectExtension::entered(Object *container)
 {
@@ -498,10 +498,10 @@ Bool RA3ObjectExtension::left(Object *container)
 //-------------------------------------------------------------------------------------------------
 /** (75CD30, 75CE20, E1) an enemy, or a vehicle nobody drives, below its crusher level, not one inside something; one in a rush attack
 	* any that is frozen. Not here: that there is a quick way to it (6AF940; RA3Push::crushes asks): the pathfinder asks this for each cell.
-	* GGC_RA3_CAN_CRUSH_OLD=1: a neutral one too, and nothing while nobody drives it */
+	* CSE_RA3_CAN_CRUSH_OLD=1: a neutral one too, and nothing while nobody drives it */
 Bool RA3ObjectExtension::canCrush(const Object *other, Bool &can) const
 {
-	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_CAN_CRUSH_OLD") ))
+	if (!isNew( CSE_LOGIC_ENV("CSE_RA3_CAN_CRUSH_OLD") ))
 		return FALSE;
 	can = FALSE;
 	if (!RA3WeaponStatuses::isOn( m_object, "UNDER_RUSH_ATTACK" ) || !RA3WeaponStatuses::isOn( other, "UNDER_FROZEN" ))
@@ -528,10 +528,10 @@ Bool RA3ObjectExtension::canBeClicked( const Object *obj )
 
 //-------------------------------------------------------------------------------------------------
 /** (6FC4C0, E1) always with ALWAYS_SELECTABLE; else not while UNSELECTABLE or dead, and never a DRONE. (KeepSelectableWhenDead: no data
-	* has it) GGC_RA3_DRONE_SELECT_OLD=1: a drone as any other */
+	* has it) CSE_RA3_DRONE_SELECT_OLD=1: a drone as any other */
 Bool RA3ObjectExtension::canBeSelected(Bool &can) const
 {
-	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_DRONE_SELECT_OLD") ))
+	if (!isNew( CSE_LOGIC_ENV("CSE_RA3_DRONE_SELECT_OLD") ))
 		return FALSE;
 	const Object *obj = m_object;
 	can = obj->isKindOf( KINDOF_ALWAYS_SELECTABLE ) ||
@@ -552,17 +552,17 @@ Bool RA3ObjectExtension::canBeSelectedWithOthers(Bool &can) const
 //-------------------------------------------------------------------------------------------------
 /*static*/ Bool RA3ObjectExtension::isAirborne(const Object *obj)
 {
-	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_STATUS_OLD") ))
+	if (!isNew( CSE_LOGIC_ENV("CSE_RA3_AIRBORNE_STATUS_OLD") ))
 		return obj->isSignificantlyAboveTerrain();
 	static const Int s_airborne = RA3WeaponStatuses::statusIndex("AIRBORNE_TARGET");
 	return obj->isAirborneTarget() || RA3WeaponStatuses::isOn( obj, s_airborne );
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (745450, 741840, E1) GGC_RA3_LARGEST_RANGE_OLD=1: the longest attack range, what lengthens it once */
+/** (745450, 741840, E1) CSE_RA3_LARGEST_RANGE_OLD=1: the longest attack range, what lengthens it once */
 /*static*/ Real RA3ObjectExtension::longestReach(const Object *obj)
 {
-	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_LARGEST_RANGE_OLD") ))
+	if (!isNew( CSE_LOGIC_ENV("CSE_RA3_LARGEST_RANGE_OLD") ))
 		return obj->getLargestWeaponRange();
 	Real longest = -1.0f;
 	for (Int slot = 0; slot < obj->getWeaponSlotCount(); ++slot)
@@ -573,14 +573,14 @@ Bool RA3ObjectExtension::canBeSelectedWithOthers(Bool &can) const
 
 //-------------------------------------------------------------------------------------------------
 /** (80DE60, 7F2670, E1) a turret that turns keeps its angle and shows TURRET_ROTATE; no container hears of it.
-	* GGC_RA3_TURRET_RIDERS_OLD=1: its containers seat their riders again */
+	* CSE_RA3_TURRET_RIDERS_OLD=1: its containers seat their riders again */
 Bool RA3ObjectExtension::turretMovesNobody() const
 {
-	return isNew( GGC_LOGIC_ENV("GGC_RA3_TURRET_RIDERS_OLD") );
+	return isNew( CSE_LOGIC_ENV("CSE_RA3_TURRET_RIDERS_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
-static Bool looksLate() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_LOOK_HEIGHT_OLD") ); }
+static Bool looksLate() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_LOOK_HEIGHT_OLD") ); }
 
 /** (7508C0, E1) another range: it looks again at the frame's end, from where it is then */
 Bool RA3ObjectExtension::setSight(Real range)
@@ -597,7 +597,7 @@ Bool RA3ObjectExtension::setSight(Real range)
 
 //-------------------------------------------------------------------------------------------------
 /** (79E800 -> 990F10, 993420, E1) in 1.12 whatever moved looks again once a frame. Here a new cell does it at once (onPartitionCellChange); what
-	* is left is one that rose or sank in its cell, and one with another range: it sees over more, or over less. GGC_RA3_LOOK_HEIGHT_OLD=1: only
+	* is left is one that rose or sank in its cell, and one with another range: it sees over more, or over less. CSE_RA3_LOOK_HEIGHT_OLD=1: only
 	* with its next cell */
 /*static*/ void RA3ObjectExtension::lookFromNewHeights(Object *first)
 {
@@ -619,7 +619,7 @@ Bool RA3ObjectExtension::setSight(Real range)
 //-------------------------------------------------------------------------------------------------
 Int RA3ObjectExtension::getMostTriggerAreas() const
 {
-	return isNew( GGC_LOGIC_ENV("GGC_RA3_AREAS7_OLD") ) ? (Int)Object::MAX_TRIGGER_AREA_INFOS : (Int)Object::MOST_TRIGGER_AREAS;	// (78E670, E1)
+	return isNew( CSE_LOGIC_ENV("CSE_RA3_AREAS7_OLD") ) ? (Int)Object::MAX_TRIGGER_AREA_INFOS : (Int)Object::MOST_TRIGGER_AREAS;	// (78E670, E1)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -634,13 +634,13 @@ Bool RA3ObjectExtension::takesShroud() const
 /** (6FC830, 750E80, 717F70, E1) whether it has eyes. Not one taken out of the world: a container with ENCLOSED in its
 	* ObjectStatusOfContained takes its riders out (a garrison's too: the building looks, not those in it); an open one does not. Not an INERT
 	* one but an INERT_SHROUD_REVEALER, not a PROJECTILE: the wreck of an aircraft falls blind.
-	* GGC_RA3_LOOK_WORLD_OLD=1: those in a garrison look, those in anything else do not. GGC_RA3_LOOK_KINDS_OLD=1: every kind looks */
+	* CSE_RA3_LOOK_WORLD_OLD=1: those in a garrison look, those in anything else do not. CSE_RA3_LOOK_KINDS_OLD=1: every kind looks */
 Bool RA3ObjectExtension::isLooking() const
 {
 	const Object *obj = m_object;
-	if (isNew( GGC_LOGIC_ENV("GGC_RA3_LOOK_KINDS_OLD") ) && !takesShroud())
+	if (isNew( CSE_LOGIC_ENV("CSE_RA3_LOOK_KINDS_OLD") ) && !takesShroud())
 		return FALSE;
-	if (isNew( GGC_LOGIC_ENV("GGC_RA3_LOOK_WORLD_OLD") ))
+	if (isNew( CSE_LOGIC_ENV("CSE_RA3_LOOK_WORLD_OLD") ))
 		return obj->m_partitionData != nullptr;
 	const Object *in = obj->getContainedBy();
 	const ContainModuleInterface *holder = in ? in->findContainingModule( obj ) : nullptr;
@@ -649,21 +649,21 @@ Bool RA3ObjectExtension::isLooking() const
 
 //-------------------------------------------------------------------------------------------------
 /** (717F70, E1) a dead one sees no further than the cell it lies in. (Its front, side and back are one circle: no data has a VisionSide or a
-	* VisionRear.) GGC_RA3_LOOK_DEAD_OLD=1: nothing */
+	* VisionRear.) CSE_RA3_LOOK_DEAD_OLD=1: nothing */
 Real RA3ObjectExtension::howFar() const
 {
 	const Real range = m_object->getShroudClearingRange();
 	if (range <= 0.0f || !m_object->isEffectivelyDead())
 		return range;
-	return isNew( GGC_LOGIC_ENV("GGC_RA3_LOOK_DEAD_OLD") ) ? 0.1f : 0.0f;
+	return isNew( CSE_LOGIC_ENV("CSE_RA3_LOOK_DEAD_OLD") ) ? 0.1f : 0.0f;
 }
 
 //-------------------------------------------------------------------------------------------------
 /** (717F70, 838EF0, 838F10, 4D4590, E1) in a game between players all share the sight of one whose player is in his red alert, where the red
-	* alert's data shows all he has. GGC_RA3_REDALERT_SIGHT_OLD=1: only a circle of its own size shows, in any game */
+	* alert's data shows all he has. CSE_RA3_REDALERT_SIGHT_OLD=1: only a circle of its own size shows, in any game */
 Bool RA3ObjectExtension::redAlertShares() const
 {
-	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_REDALERT_SIGHT_OLD") ) || TheGameLogic->isInSinglePlayerGame() || TheGameLogic->isInShellGame())
+	if (!isNew( CSE_LOGIC_ENV("CSE_RA3_REDALERT_SIGHT_OLD") ) || TheGameLogic->isInSinglePlayerGame() || TheGameLogic->isInShellGame())
 		return FALSE;
 	const RA3RedAlertManager *alert = RA3Player::of( m_object->getControllingPlayer() )->getRA3RedAlertManager();
 	return alert != nullptr && alert->isShowAllActive();
@@ -703,7 +703,7 @@ void RA3ObjectExtension::look()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (OpenCNC) what shows itself to the others: a template's range, everything of a player in his red alert
+/// (CustomSageEngine) what shows itself to the others: a template's range, everything of a player in his red alert
 void RA3ObjectExtension::showToOthers()
 {
 	const Object *obj = m_object;
@@ -757,11 +757,11 @@ void RA3ObjectExtension::lookAgain()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (6FC230, E1) its drawable takes the night and the snow; one without power is heard to go off; its modules are told. GGC_RA3_BIND_OLD=1: Zero
+/** (6FC230, E1) its drawable takes the night and the snow; one without power is heard to go off; its modules are told. CSE_RA3_BIND_OLD=1: Zero
 	* Hour's, with a model condition for each of its weapon sets and no sound */
 Bool RA3ObjectExtension::bound(Drawable *draw)
 {
-	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_BIND_OLD") ))
+	if (!isNew( CSE_LOGIC_ENV("CSE_RA3_BIND_OLD") ))
 		return FALSE;
 	Object *obj = m_object;
 	obj->m_drawable = draw;
@@ -773,8 +773,8 @@ Bool RA3ObjectExtension::bound(Drawable *draw)
 		if (TheGlobalData->m_forceModelsToFollowWeather && TheGlobalData->m_weather == WEATHER_SNOWY)
 			now.set( MODELCONDITION_SNOW );
 		draw->clearAndSetModelConditionFlags( none, now );
-		// (6FC230, E1: +332 bit 0) one without power is dark from the start. GGC_RA3_BIND_DARK_OLD=1: not till it goes off anew
-		if (obj->isDisabledByType( DISABLED_UNDERPOWERED ) && isNew( GGC_LOGIC_ENV("GGC_RA3_BIND_DARK_OLD") ))
+		// (6FC230, E1: +332 bit 0) one without power is dark from the start. CSE_RA3_BIND_DARK_OLD=1: not till it goes off anew
+		if (obj->isDisabledByType( DISABLED_UNDERPOWERED ) && isNew( CSE_LOGIC_ENV("CSE_RA3_BIND_DARK_OLD") ))
 			draw->setTintStatus( TINT_STATUS_DISABLED );
 
 		const Bool off = obj->isDisabledByType( DISABLED_UNDERPOWERED ) || obj->isDisabledByType( DISABLED_EMP );
@@ -795,15 +795,15 @@ Bool RA3ObjectExtension::bound(Drawable *draw)
 
 //-------------------------------------------------------------------------------------------------
 /** (75C270, 7437E0, E1) the level's own grant: its modifiers, upgrades, model conditions and effects (RA3ExperienceTracker).
-	* GGC_RA3_LEVEL_FLAGS_OLD=1: Zero Hour's flags for a weapon set and its bonuses, its animation and its sound too */
+	* CSE_RA3_LEVEL_FLAGS_OLD=1: Zero Hour's flags for a weapon set and its bonuses, its animation and its sound too */
 Bool RA3ObjectExtension::levelChanged(VeterancyLevel oldLevel, VeterancyLevel newLevel, Bool provideFeedback)
 {
 	if (!ownRules() || !m_experienceTracker)
 		return FALSE;
 	Object *obj = m_object;
 	// (75C270 -> 4E29E0) the grant is all of it: what a level gives of health and armor are the modifiers in the grant.
-	// GGC_RA3_LEVEL_BODY_OLD=1: its body and its upgrade modules are asked too, as Zero Hour
-	if (isNew( GGC_LOGIC_ENV("GGC_RA3_LEVEL_FLAGS_OLD") ) && isNew( GGC_LOGIC_ENV("GGC_RA3_LEVEL_BODY_OLD") ))
+	// CSE_RA3_LEVEL_BODY_OLD=1: its body and its upgrade modules are asked too, as Zero Hour
+	if (isNew( CSE_LOGIC_ENV("CSE_RA3_LEVEL_FLAGS_OLD") ) && isNew( CSE_LOGIC_ENV("CSE_RA3_LEVEL_BODY_OLD") ))
 	{
 		grantVeterancy( oldLevel, newLevel, provideFeedback );
 		return TRUE;
@@ -812,7 +812,7 @@ Bool RA3ObjectExtension::levelChanged(VeterancyLevel oldLevel, VeterancyLevel ne
 	grantVeterancy( oldLevel, newLevel, provideFeedback );
 	if (BodyModuleInterface *body = obj->getBodyModule())
 		body->onVeterancyLevelChanged( oldLevel, newLevel, provideFeedback );
-	if (isNew( GGC_LOGIC_ENV("GGC_RA3_LEVEL_FLAGS_OLD") ))
+	if (isNew( CSE_LOGIC_ENV("CSE_RA3_LEVEL_FLAGS_OLD") ))
 		return TRUE;
 
 	static const struct { VeterancyLevel level; WeaponSetType set; WeaponBonusConditionType bonus; } FLAGS[] =

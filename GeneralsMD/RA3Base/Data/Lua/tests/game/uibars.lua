@@ -1,4 +1,4 @@
--- tests/game/uibars.lua -- OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md; R47D-8 / -10 / -11): the
+-- tests/game/uibars.lua -- CustomSageEngine (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md; R47D-8 / -10 / -11): the
 -- rows Red Alert 3 draws under a health bar (game.object(id).bars: RA3UIData::overheadRows, what Drawable.cpp draws), as the
 -- scenario tools/ra3/scenarios/ui_bars.txt sets them up (r47_result_D-cont 1, E2):
 --   the yard building a power plant: two production rows, MAIN_STRUCTURE under way, OTHER_STRUCTURE idle (5282A0: every queue

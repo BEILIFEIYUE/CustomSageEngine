@@ -71,7 +71,7 @@ double s_lastMarkerSpawnSec = 0.0;
 
 bool orderLineDashOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_LINE_DASH_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ORDER_LINE_DASH_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 

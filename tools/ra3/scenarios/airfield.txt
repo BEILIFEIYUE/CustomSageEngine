@@ -36,8 +36,8 @@
 760: expect vi height > 100
 # (rules 4, F10, after the original's test16-5,6, E3: up from its pad 2 logic frames after the order, straight, at its
 # TakeOffAndLandingSpeed 20 a logic frame, at its PreferredHeight 175 in about 12: a draft of ours, above 150 within 20
-# logic frames of the order, 40 of this file's frames (30 a second); not with GGC_RA3_AIR_TAKEOFF16_OLD=1)
-741: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_AIR_TAKEOFF16_OLD!=1 ifenv GGC_RA3_AIRCRAFT_OLD!=1 expect vi height > 150
+# logic frames of the order, 40 of this file's frames (30 a second); not with CSE_RA3_AIR_TAKEOFF16_OLD=1)
+741: ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_AIR_TAKEOFF16_OLD!=1 ifenv CSE_RA3_AIRCRAFT_OLD!=1 expect vi height > 150
 1150: expect vi shots >= 2
 # (V3 of the comparison with the original) down on its pad: the pad's bone, 5.4 over the ground
 # (test16-5,6, E3: the original lands in 75 logic frames from an attack order 208 from its target: straight up, the two
@@ -54,16 +54,16 @@
 # air24 E1); its 10's 7F2540 holds only while every weapon is empty, and one missile is back by then (5 s each), so it
 # goes with that one at once (1002), fires it and comes back. What the original does with an order in the first
 # seconds of a reload is recording ask 2 of r24_results_B (DEFERRED.md): these two lines are ours, provisional)
-1500: ifenv GGC_RULES_ON!=physics,fsm expect vi height < 8
-1500: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_AIRCRAFT_OLD!=1 expect vi height > 100
+1500: ifenv CSE_RULES_ON!=physics,fsm expect vi height < 8
+1500: ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_AIRCRAFT_OLD!=1 expect vi height > 100
 # (rules 2 / 3, R11.5 (6): down on its pad at its locomotor's PreferredHeightDamping, a part of the height left each
 # logic frame: about 4 s; test11b D1: turning by its turning radius (75) as it takes off, it climbs a little slower: 98 at
 # 1740, 115 at 1750. The original (test16-5,6, E3) goes straight down and up at its TakeOffAndLandingSpeed a logic frame,
 # the Vindicator 20 (the Apollo 10), slower within TakeOffAndLandingSlowDownDelta 25 of the end: down from 175 in about
 # 11 logic frames, up in about 12, as rules 4 does (F10). Reloaded a missile at a time, 5 s each (E2), up by 1750)
 1750: expect vi height > 100
-2000: ifenv GGC_RULES_ON!=physics,fsm expect vi shots >= 2
-2000: ifenv GGC_RULES_ON=physics,fsm ifenv GGC_RA3_AIRCRAFT_OLD!=1 expect vi shots >= 1
+2000: ifenv CSE_RULES_ON!=physics,fsm expect vi shots >= 2
+2000: ifenv CSE_RULES_ON=physics,fsm ifenv CSE_RA3_AIRCRAFT_OLD!=1 expect vi shots >= 1
 # the four Apollos on their pads
 1300: expect objects AlliedFighterAircraft = 4
 1300: find ap AlliedFighterAircraft near af 0 0
@@ -90,6 +90,6 @@
 # pad only through a take-off from where it was made (812C80: ours, a new aircraft's first take-off is from 0, not 54).
 # A fifth is refused by the player's limit: its aircraft of KindOf LIMITED_PRODUCTION_AIRCRAFT, alive and queued,
 # against its airfields' LimitedProductionAircraftSpots together (4 each; 6F48F0 / 723F50); lines 20-23 stay as they
-# were (here all four pads are taken by the four queued, and the limit is af + a2 + sf = 12). GGC_RA3_PAD_KEPT_OLD=1 /
-# GGC_RA3_AIRCRAFT_SPOTS_OLD=1 (and rules 2 / 3): the pads kept while they fly and the only limit, as before. The new
+# were (here all four pads are taken by the four queued, and the limit is af + a2 + sf = 12). CSE_RA3_PAD_KEPT_OLD=1 /
+# CSE_RA3_AIRCRAFT_SPOTS_OLD=1 (and rules 2 / 3): the pads kept while they fly and the only limit, as before. The new
 # scenarios padswap / padlimit / padwait have the rest.

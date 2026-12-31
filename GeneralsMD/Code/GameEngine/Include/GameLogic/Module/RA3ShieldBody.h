@@ -72,7 +72,7 @@ public:
 
 	/// Retail 0x5F0919 / 0x71E210: called when RA3ShieldBodyUpdate wakes after ShieldRechargeIdleTime
 	void recharge();
-	/// Legacy 1-second poll when GGC_CC3_SHIELD_BODY_OLD=1
+	/// Legacy 1-second poll when CSE_CC3_SHIELD_BODY_OLD=1
 	void thinkOld();
 
 protected:

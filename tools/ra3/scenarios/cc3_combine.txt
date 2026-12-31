@@ -55,8 +55,8 @@ every 60: report b k1 o k2 bz sk bz2 sk2
 500: find sp CC3_GDIOrcaSensorStickyPod at 1300 700
 500: k2 move at 1600 600
 500: expect bz status COMBINED_ATTACHED
-500: ifr4new GGC_CC3_COMBINE_OLD expect bz status UNATTACKABLE
-500: ifr4new GGC_CC3_COMBINE_OLD expect bz status COMBINED_CHILD
+500: ifr4new CSE_CC3_COMBINE_OLD expect bz status UNATTACKABLE
+500: ifr4new CSE_CC3_COMBINE_OLD expect bz status COMBINED_CHILD
 500: expect sk condition COMBINED_PARENT
 500: expect bz condition COMBINED_CHILD
 500: expect bz weapon CC3_AlienBuzzerWeapon_Combined
@@ -72,8 +72,8 @@ every 60: report b k1 o k2 bz sk bz2 sk2
 800: expect bz2 distance at 900 1850 < 20
 800: sk ability CC3_SpecialPowerUncombineWithUnit
 810: expect bz nostatus COMBINED_ATTACHED
-810: ifr4new GGC_CC3_COMBINE_OLD expect bz nostatus UNATTACKABLE
-810: ifr4new GGC_CC3_COMBINE_OLD expect bz nostatus COMBINED_CHILD
+810: ifr4new CSE_CC3_COMBINE_OLD expect bz nostatus UNATTACKABLE
+810: ifr4new CSE_CC3_COMBINE_OLD expect bz nostatus COMBINED_CHILD
 810: expect sk nocondition COMBINED_PARENT
 810: expect bz weapon CC3_AlienBuzzerWeapon
 810: expect bz distance sk < 40
@@ -83,14 +83,14 @@ every 60: report b k1 o k2 bz sk bz2 sk2
 960: sk kill
 970: expect bz alive
 970: expect bz nostatus COMBINED_ATTACHED
-970: ifr4new GGC_CC3_COMBINE_OLD expect bz nostatus UNATTACKABLE
+970: ifr4new CSE_CC3_COMBINE_OLD expect bz nostatus UNATTACKABLE
 980: bz2 stance AGGRESSIVE
 980: measure bz2
 980: bz2 ability CC3_SpecialPowerCombineWithUnit sk2
-1100: ifr4old GGC_CC3_COMBINE_OLD expect bz2 status COMBINED_ATTACHED
-1100: ifr4new GGC_CC3_COMBINE_OLD expect bz2 nostatus COMBINED_ATTACHED
+1100: ifr4old CSE_CC3_COMBINE_OLD expect bz2 status COMBINED_ATTACHED
+1100: ifr4new CSE_CC3_COMBINE_OLD expect bz2 nostatus COMBINED_ATTACHED
 1300: expect bz2 shots > 0
 1310: ei kill
-1700: ifr4new GGC_CC3_COMBINE_OLD expect bz2 status COMBINED_ATTACHED
-1700: ifr4new GGC_CC3_COMBINE_OLD expect bz2 distance sk2 < 1
+1700: ifr4new CSE_CC3_COMBINE_OLD expect bz2 status COMBINED_ATTACHED
+1700: ifr4new CSE_CC3_COMBINE_OLD expect bz2 distance sk2 < 1
 1710: quit

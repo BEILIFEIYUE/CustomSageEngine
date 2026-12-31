@@ -77,7 +77,7 @@ public:
 	Real m_splineRange = 0.0f;
 	Real m_splineGravity = 1.0f;
 
-	// Fallback flight / legacy compatibility switch parameters (GGC_RA3_BOMB_FALL_OLD / GGC_RA3_STRAIGHT_PROJ_OLD)
+	// Fallback flight / legacy compatibility switch parameters (CSE_RA3_BOMB_FALL_OLD / CSE_RA3_STRAIGHT_PROJ_OLD)
 	Real m_firstHeight = 0.0f;
 	Real m_secondHeight = 0.0f;
 	Real m_firstPercentIndent = 0.30f;
@@ -124,7 +124,7 @@ public:
 
 	// CollideModuleInterface: only for a projectile without a physics module, which would hand the collisions on (RA3PhysicsBehavior::onCollide)
 	virtual CollideModuleInterface *getCollide() override { return getObject()->getPhysics() == nullptr && !asksItself() ? this : nullptr; }
-	/// (7D3BE0) it looks for what it hits in its own update: one with a state machine, unless GGC_RA3_BOMB_TOUCH_OLD=1
+	/// (7D3BE0) it looks for what it hits in its own update: one with a state machine, unless CSE_RA3_BOMB_TOUCH_OLD=1
 	Bool asksItself() const;
 	virtual void onCollide(Object *other, const Coord3D *, const Coord3D *) override { projectileHandleCollision(other); }
 	virtual Bool wouldLikeToCollideWith(const Object *) const override { return FALSE; }

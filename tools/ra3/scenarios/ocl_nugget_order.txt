@@ -1,9 +1,9 @@
-# ocl_nugget_order (rules 4, the OCL package 1, E128 12-01; claude_docs/oclpkg1_1201.md; OC-8; GGC_RA3_OCL_NUGGET_ORDER_OLD): the
+# ocl_nugget_order (rules 4, the OCL package 1, E128 12-01; claude_docs/oclpkg1_1201.md; OC-8; CSE_RA3_OCL_NUGGET_ORDER_OLD): the
 # order an OCL's nuggets run in. The original builds an OCL's list CreateObject -> FireWeapon -> Attack -> FlingObject ->
 # StrafeArea -> ParabolicCurve (790AD0, E2: R43B-1); the importer writes StrafeArea, ParabolicCurve, FlingObject, CreateObject.
 # Only the Orbital Refuse's OCLs mix two kinds: OCL_OrbitalRefuse_Level1 (the spawner's death) makes its effect
 # (OrbitalRefuseEffectLvl1, CreateObject) first, then three debris (FlingObject): the effect has the lower object number.
-# Before (GGC_RA3_OCL_NUGGET_ORDER_OLD=1, the o run): the debris first.
+# Before (CSE_RA3_OCL_NUGGET_ORDER_OLD=1, the o run): the debris first.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 faction: Soviet Allies
@@ -23,7 +23,7 @@ every 10: expect objects OrbitalRefuseEffectLvl1+OrbitalRefuseSatteliteDebris_Le
 120: find db OrbitalRefuseSatteliteDebris_Level1 near start 300 600
 120: report ef db
 # (e128oclc4: the spawner 979; new: the effect 988, the debris 989..991; before: the debris 988..990, the effect 991)
-120: ifr4new GGC_RA3_OCL_NUGGET_ORDER_OLD expect ef id = 988
-120: ifr4new GGC_RA3_OCL_NUGGET_ORDER_OLD expect db id > 988
-120: ifr4old GGC_RA3_OCL_NUGGET_ORDER_OLD expect ef id = 991
+120: ifr4new CSE_RA3_OCL_NUGGET_ORDER_OLD expect ef id = 988
+120: ifr4new CSE_RA3_OCL_NUGGET_ORDER_OLD expect db id > 988
+120: ifr4old CSE_RA3_OCL_NUGGET_ORDER_OLD expect ef id = 991
 121: quit

@@ -42,7 +42,7 @@ namespace
 {
 static Bool ra3TechRotatedRangeLinesOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_TECH_ROTATED_RANGE_LINES_OLD");
 	return (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	        !(v != nullptr && v[0] == '1')) ? TRUE : FALSE;
 }
@@ -116,7 +116,7 @@ void RA3TechUpgradeReceiver::loadPostProcess()
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (rules 4, E91 11-29, GD-5 / R42C-11; 4D7C00 / 741E70 / 6F8620 / 79B450 / 79B240 / 79B360 / 79B7D0 / 7ACFD0 / 7AD0D0,
+// CustomSageEngine (rules 4, E91 11-29, GD-5 / R42C-11; 4D7C00 / 741E70 / 6F8620 / 79B450 / 79B240 / 79B360 / 79B7D0 / 7ACFD0 / 7AD0D0,
 // E1; the slots by who calls them, E1: 7AD1A0 built, 727270 (the +8 of what a module's +12 gives); 79B7D0 taken, 779710 (+40); 7ACF20 gone, 7451D0
 // (+36); 7ACFD0, 7AD0D0 disabled and no more, 6DD630, 6DD670 (the +4 and +8 of its +196)) the Allied tech's source (claude_docs/r42_result_C.md three-(b), (continued) six-1; prodq2_1129.md)
 //-------------------------------------------------------------------------------------------------
@@ -136,7 +136,7 @@ template <class F> void eachReceiver(const Object *obj, F f)
 
 Bool RA3TechUpgradeReceiver::ra3TechSourceOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_DEP_TECH_SOURCE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_DEP_TECH_SOURCE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -202,10 +202,10 @@ void RA3TechUpgradeReceiver::collectActiveConnectionLines(std::vector<TechConnec
 	//     draw->isSelected() and adds ONLY its single incoming line (m_sourceID, receiverID); onUnselected 0x006DBD80 removes it.
 	//   * 0x005F3D40 (5F3E01-5F3E48) skips a line if either object is missing or dead (+1137 & 1), or if its first one, the
 	//     source, has status 206 UNDER_FROZEN (+152 & 0x4000) or 141 POWERED_DOWN_EMP (+144 & 0x2000): nothing else, not
-	//     under construction, not sold. GGC_RA3_TECH_LINE_HIDE_OLD=1: those two read as under construction and sold, as before
-	const char *hideOldEnv = GGC_LOGIC_ENV("GGC_RA3_TECH_LINE_HIDE_OLD");
+	//     under construction, not sold. CSE_RA3_TECH_LINE_HIDE_OLD=1: those two read as under construction and sold, as before
+	const char *hideOldEnv = CSE_LOGIC_ENV("CSE_RA3_TECH_LINE_HIDE_OLD");
 	const Bool hideOld = hideOldEnv != nullptr && hideOldEnv[0] == '1';
-	const char *selectOnlyOldEnv = GGC_LOGIC_ENV("GGC_RA3_TECH_LINE_SELECT_ONLY_OLD");
+	const char *selectOnlyOldEnv = CSE_LOGIC_ENV("CSE_RA3_TECH_LINE_SELECT_ONLY_OLD");
 	const Bool selectOnly = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(selectOnlyOldEnv != nullptr && selectOnlyOldEnv[0] == '1');
 	struct PairCollector
@@ -298,7 +298,7 @@ void RA3TechUpgradeReceiver::collectActiveConnectionLines(std::vector<TechConnec
 
 Bool RA3TechUpgradeReceiver::stepRadarForDrawModule( const Object *obj, const char *drawModuleTag, AsciiString &outBone, Real &outAngle )
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_TECH_RADAR_TURN_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_TECH_RADAR_TURN_OLD");
 	if (!obj || !drawModuleTag || !drawModuleTag[0] || !TheGlobalData || !TheGlobalData->m_ra3Only ||
 	    !RA3Pathfinder::ra3Rules4Game() || !TheGameLogic || (v != nullptr && v[0] == '1'))
 		return FALSE;
@@ -418,5 +418,5 @@ void RA3TechUpgradeReceiver::onCapture( Player *oldOwner, Player *newOwner )
 }
 
 //-------------------------------------------------------------------------------------------------
-// GGC_RA3_TECH_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+// CSE_RA3_TECH_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
 #include "RA3TechUpgradeReceiverOld.inl"

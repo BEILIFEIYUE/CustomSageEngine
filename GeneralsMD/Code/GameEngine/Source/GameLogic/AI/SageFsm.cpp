@@ -25,7 +25,7 @@
 #include "GameLogic/SageFsm.h"
 
 #include "Common/GameState.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/RA3Game.h"
 #include "Common/ThingTemplate.h"
 #include "Common/Xfer.h"
@@ -52,11 +52,11 @@ Bool s_registered = false;
 /// the live root machines by their object (xferCRC goes through the objects in the logic's order and asks this)
 std::map<const Object *, SageMachine *> s_machines;
 
-const Bool s_log = getenv( "GGC_FSM_LOG" ) != nullptr && getenv( "GGC_FSM_LOG" )[0] == '1';
+const Bool s_log = getenv( "CSE_FSM_LOG" ) != nullptr && getenv( "CSE_FSM_LOG" )[0] == '1';
 Bool s_crcOff = false;
 std::set<StateID> s_only;
 
-/// (GGC_FSM_LOG) the table condition that fired last
+/// (CSE_FSM_LOG) the table condition that fired last
 const SageFsm::CondDef *s_condFired = nullptr;
 
 void ensureRegistered()
@@ -92,7 +92,7 @@ Bool condTrampoline( State *state, void *userData )
 }
 
 /// a row's state and its conditions (terminated as StateMachine::defineState wants them); nullptr: none made.
-/// (F1) GGC_FSM_ONLY: a native row of a root state not listed is built as the neutral one (Generals' class of its param,
+/// (F1) CSE_FSM_ONLY: a native row of a root state not listed is built as the neutral one (Generals' class of its param,
 /// without its conditions; in a child machine: a gap)
 State *makeRow( StateMachine *machine, const SageFsm::MachineDef *def, const SageFsm::StateDef &row,
 	std::vector<StateConditionInfo> &conds, Bool root )
@@ -117,10 +117,10 @@ State *makeRow( StateMachine *machine, const SageFsm::MachineDef *def, const Sag
 	return state;
 }
 
-/// (SageMachine) the root machine by 1.12's AIStateMachine. GGC_RA3_ROOT_MACHINE_OLD=1, and Command & Conquer 3's games: SageAIStateMachine's
+/// (SageMachine) the root machine by 1.12's AIStateMachine. CSE_RA3_ROOT_MACHINE_OLD=1, and Command & Conquer 3's games: SageAIStateMachine's
 Bool runsAs112()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ROOT_MACHINE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ROOT_MACHINE_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -154,11 +154,11 @@ Bool undefinedTarget( const SageFsm::MachineDef *def, StateID id )
 		id != MACHINE_DONE_STATE_ID && id != INVALID_STATE_ID && rowOf( def, id ) == nullptr;
 }
 
-/// (F2 part 3) GGC_RA3_UNDEFINED_STATE_OLD=1: such a number is the machine's end with success (as F2 part 2 took
+/// (F2 part 3) CSE_RA3_UNDEFINED_STATE_OLD=1: such a number is the machine's end with success (as F2 part 2 took
 /// 802830 Exact's 84)
 Bool undefinedOld()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_UNDEFINED_STATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_UNDEFINED_STATE_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_UNDEFINED_STATE_OLD") && CSE_LOGIC_ENV("CSE_RA3_UNDEFINED_STATE_OLD")[0] == '1';
 	return old;
 }
 
@@ -206,7 +206,7 @@ void SageFsm::registerGame( const GameTable *table )
 }
 
 //-------------------------------------------------------------------------------------------------
-const SageFsm::GameTable *SageFsm::tableFor( OpenCNCRules::RuleSet ruleSet, Int variant )
+const SageFsm::GameTable *SageFsm::tableFor( CustomSageRules::RuleSet ruleSet, Int variant )
 {
 	ensureRegistered();
 	for ( size_t i = 0; i < s_tables.size(); ++i )
@@ -223,12 +223,12 @@ void SageFsm::startGame( Bool networkGame )
 {
 	s_crcOff = false;
 	s_only.clear();
-	const char *crcOff = getenv( "GGC_FSM_CRC_OFF" );
-	const char *only = getenv( "GGC_FSM_ONLY" );
+	const char *crcOff = getenv( "CSE_FSM_CRC_OFF" );
+	const char *only = getenv( "CSE_FSM_ONLY" );
 	if ( networkGame )
 	{
 		if ( ( crcOff && crcOff[0] ) || ( only && only[0] ) )
-			fprintf( stderr, "[fsm] GGC_FSM_CRC_OFF / GGC_FSM_ONLY ignored in a network game\n" );
+			fprintf( stderr, "[fsm] CSE_FSM_CRC_OFF / CSE_FSM_ONLY ignored in a network game\n" );
 	}
 	else
 	{
@@ -242,13 +242,13 @@ void SageFsm::startGame( Bool networkGame )
 				s_only.insert( (StateID)strtoul( tok, nullptr, 10 ) );
 		}
 	}
-	if ( OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ) )
+	if ( CustomSageRules::has( CustomSageRules::FEATURE_RA3_STATE_MACHINE ) )
 	{
-		const GameTable *t = OpenCNCRules::fsmTable( nullptr );
+		const GameTable *t = CustomSageRules::fsmTable( nullptr );
 		fprintf( stderr, "[fsm] on: table %s%s%s%s\n", t ? t->name : "none (the engine's machines)",
-			s_crcOff ? "; the state paths are not in the CRC (GGC_FSM_CRC_OFF)" : "",
-			s_only.empty() ? "" : "; GGC_FSM_ONLY given (F0: no native rows yet, all neutral)",
-			s_log ? "; GGC_FSM_LOG" : "" );
+			s_crcOff ? "; the state paths are not in the CRC (CSE_FSM_CRC_OFF)" : "",
+			s_only.empty() ? "" : "; CSE_FSM_ONLY given (F0: no native rows yet, all neutral)",
+			s_log ? "; CSE_FSM_LOG" : "" );
 	}
 }
 
@@ -267,7 +267,7 @@ AIStateMachine *SageFsm::makeMachine( const GameTable *table, Site site, Object 
 void SageFsm::xferCRC( Xfer *xfer )
 {
 	// (nothing when fsm is off or there is no SageMachine: every other game's CRC stays as it was)
-	if ( !OpenCNCRules::has( OpenCNCRules::FEATURE_RA3_STATE_MACHINE ) || s_crcOff || s_machines.empty() || TheGameLogic == nullptr )
+	if ( !CustomSageRules::has( CustomSageRules::FEATURE_RA3_STATE_MACHINE ) || s_crcOff || s_machines.empty() || TheGameLogic == nullptr )
 		return;
 	AsciiString marker = "MARKER:SageFsm";
 	xfer->xferAsciiString( &marker );
@@ -316,9 +316,9 @@ const char *SageFsm::origName( const GameTable *table, Int mode, StateID id )
 //-------------------------------------------------------------------------------------------------
 Bool SageFsm::onlyNative( StateID root )
 {
-	// (rules 4, M3 item 3) GGC_RA3_YIELD_OLD=1 (one machine only): Red Alert 3's root state 26 (UnitAIMoveOutOfTheWayState)
+	// (rules 4, M3 item 3) CSE_RA3_YIELD_OLD=1 (one machine only): Red Alert 3's root state 26 (UnitAIMoveOutOfTheWayState)
 	// as Generals' (its temporary state, back to the old state after)
-	const Bool yieldOld = GGC_LOGIC_ENV("GGC_RA3_YIELD_OLD") && GGC_LOGIC_ENV("GGC_RA3_YIELD_OLD")[0] == '1';
+	const Bool yieldOld = CSE_LOGIC_ENV("CSE_RA3_YIELD_OLD") && CSE_LOGIC_ENV("CSE_RA3_YIELD_OLD")[0] == '1';
 	if ( yieldOld && root == 26 )
 		return false;
 	return s_only.empty() || s_only.count( root ) != 0;
@@ -352,7 +352,7 @@ Bool SageFsm::nativeRow( const Object *obj, StateID id )
 //-------------------------------------------------------------------------------------------------
 Bool SageFsm::restOf112()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_FSM_REST_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_FSM_REST_OLD");
 	return runsAs112() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -440,12 +440,12 @@ void SageFsm::dumpTables( const char *path )
 		fprintf( stderr, "[fsm] -dumpFsmTables: cannot write %s\n", path );
 		return;
 	}
-	fprintf( f, "# OpenCNC SageFsm tables (-dumpFsmTables, format 1): %d table(s); tools/ra3/fsmtable_check.py\n", (Int)s_tables.size() );
+	fprintf( f, "# CustomSageEngine SageFsm tables (-dumpFsmTables, format 1): %d table(s); tools/ra3/fsmtable_check.py\n", (Int)s_tables.size() );
 	for ( size_t t = 0; t < s_tables.size(); ++t )
 	{
 		const GameTable &g = *s_tables[t];
 		fprintf( f, "table\t%s\truleset=%d:%s\tvariant=%d\tsites=%u\tcommands=%d\n", g.name, (Int)g.ruleSet,
-			OpenCNCRules::ruleSetName( g.ruleSet ), g.variant, g.sites, g.numCommands );
+			CustomSageRules::ruleSetName( g.ruleSet ), g.variant, g.sites, g.numCommands );
 		for ( Int m = 0; m < MODE_COUNT; ++m )
 		{
 			const Int om = g.orig ? g.orig->modeMachine[m] : -1;
@@ -673,7 +673,7 @@ Int SageMachine::getPath( StateID *ids, Int max ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** Only GGC_RA3_PICK_ALWAYS_OLD=1's, and Command & Conquer 3's games: the place picked last, if it was for this very point (1.12 picks anew: pickPlace) */
+/** Only CSE_RA3_PICK_ALWAYS_OLD=1's, and Command & Conquer 3's games: the place picked last, if it was for this very point (1.12 picks anew: pickPlace) */
 Bool SageMachine::getRA3LastAdjust( const Coord3D &from, Coord3D &to ) const
 {
 	const Real dx = from.x - m_ra3AdjustFrom.x;
@@ -757,7 +757,7 @@ StateReturnType SageMachine::enterGameState( StateID machineState )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (GGC_FSM_LOG) the path has changed since it was last written: write it
+/// (CSE_FSM_LOG) the path has changed since it was last written: write it
 void SageMachine::noteChange( const char *reason )
 {
 	char now[sizeof(m_logged)];
@@ -785,10 +785,10 @@ const UnsignedInt TEMPORARY_TILL_ORDER = 0xFFFFFFFE;		// (-2)
 
 /// (8233E0, 8234F0) the kept goal object and point the machine's again, the kept object none; no angle with them (603A70's FLT_MAX), so a move that asks for
 /// the machine's as it ends (808370's) does not turn any more. A move of 803CB0's has its own since it began (609A70); ours is told it a little later, so
-/// here at the latest. GGC_RA3_TEMPORARY_FACING_OLD=1: the angle stays
+/// here at the latest. CSE_RA3_TEMPORARY_FACING_OLD=1: the angle stays
 void SageMachine::giveGoalBack()
 {
-	const char *facingOld = GGC_LOGIC_ENV("GGC_RA3_TEMPORARY_FACING_OLD");
+	const char *facingOld = CSE_LOGIC_ENV("CSE_RA3_TEMPORARY_FACING_OLD");
 	RA3AIUpdateInterface *ai = Sage::isRedAlert3Family() && !( facingOld != nullptr && facingOld[0] == '1' ) ? RA3AIUpdateInterface::of( getOwner() ) : nullptr;
 	Real facing = FLT_MAX;
 	if ( ai != nullptr && ai->getRA3FinalFacing( &facing ) )
@@ -880,7 +880,7 @@ StateReturnType SageMachine::setTemporaryState( StateID newStateID, Int frameLim
 		return SageAIStateMachine::setTemporaryState( newStateID, frameLimit );
 	const StateID machineState = machineStateFor( newStateID );
 	// (ours alone: the original gives no temporary state of the number the machine is in; the same state twice would lose its child)
-	const char *droneIdleOld = GGC_LOGIC_ENV("GGC_RA3_DRONE_DETACH_IDLE_OLD");
+	const char *droneIdleOld = CSE_LOGIC_ENV("CSE_RA3_DRONE_DETACH_IDLE_OLD");
 	if ( !( droneIdleOld != nullptr && droneIdleOld[0] == '1' ) && machineState == getCurrentStateID() )
 	{
 		if ( m_temporaryState != nullptr )
@@ -1040,10 +1040,10 @@ void SageMachine::clear()
 /** 601870 (vtable +52; the AI module's destructor, 796580, calls it before the machine is deleted): unlocked, cleared (8235C0 -> 614950: the state is
 	* left by a reset, 7F3DC0 for a miner at a mine: its place there is free again), locked. Ours comes with the object's onDelete: in our destructor of the
 	* object its AI and its physics are gone already.
-	* GGC_RA3_MACHINE_HALT_OLD=1: the state of an object that goes before its AI was in the dead state is never left */
+	* CSE_RA3_MACHINE_HALT_OLD=1: the state of an object that goes before its AI was in the dead state is never left */
 void SageMachine::leaveForGood()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MACHINE_HALT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MACHINE_HALT_OLD");
 	if ( m_halted || !runsAs112() || ( old != nullptr && old[0] == '1' ) )
 		return;
 	if ( m_calls > 0 )
@@ -1210,7 +1210,7 @@ SageChildMachine::SageChildMachine( Object *owner, const SageFsm::MachineDef *de
 		m_states.push_back( state );
 		if ( state == nullptr )
 			continue;
-		// (F2 part 3) GGC_RA3_UNDEFINED_STATE_OLD=1: a number none of the rows is, the machine's end with success
+		// (F2 part 3) CSE_RA3_UNDEFINED_STATE_OLD=1: a number none of the rows is, the machine's end with success
 		const StateID onSuccess = old && undefinedTarget( def, row.onSuccess ) ? (StateID)EXIT_MACHINE_WITH_SUCCESS : row.onSuccess;
 		const StateID onFailure = old && undefinedTarget( def, row.onFailure ) ? (StateID)EXIT_MACHINE_WITH_SUCCESS : row.onFailure;
 		defineState( row.id, state, onSuccess, onFailure, conds.empty() ? nullptr : &conds[0] );

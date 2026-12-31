@@ -167,7 +167,7 @@ const RA3SpecialDisguiseUpdate *RA3SpecialDisguiseUpdate::of( const Object *obj 
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialDisguiseUpdate::disguiseInstantOn() const
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_DISGUISE_INSTANT_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_DISGUISE_INSTANT_OLD");
 	const Object *self = getObject();
 	return getRA3SpecialDisguiseUpdateModuleData()->m_disguiseInstant && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!( v != nullptr && v[0] == '1' ) && !self->isEffectivelyDead() && !self->testStatus( OBJECT_STATUS_DESTROYED );
@@ -183,10 +183,10 @@ void RA3SpecialDisguiseUpdate::clearStealthed()
 
 //-------------------------------------------------------------------------------------------------
 /// 7CA0D0, 737980 (E1: +1048 against the local player): its owner alone sees what it is; his allies and who only watches see the
-/// disguise. GGC_RA3_DISGUISE_VIEW_OLD=1: they see it too, as before
+/// disguise. CSE_RA3_DISGUISE_VIEW_OLD=1: they see it too, as before
 static Bool ownerAloneSees()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_VIEW_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_DISGUISE_VIEW_OLD" );
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -220,15 +220,15 @@ StealthLookType RA3SpecialDisguiseUpdate::calcStealthedStatusForPlayer( const Ob
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_DISGUISE_TRUNK_OLD=1: a change of looks in steps when it is not at once, its opacity a wave, the engine's STEALTHED looked at
+/// CSE_RA3_DISGUISE_TRUNK_OLD=1: a change of looks in steps when it is not at once, its opacity a wave, the engine's STEALTHED looked at
 /// again each frame (not in a transport), its detection counted
 static Bool changesAtOnce()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_TRUNK_OLD" ) );
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_DISGUISE_TRUNK_OLD" ) );
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (7CA0D0, E1) all of it in this frame, and nothing left to do in the next. (OpenCNC: STEALTHED is how the engine's targeting knows it)
+/// (7CA0D0, E1) all of it in this frame, and nothing left to do in the next. (CustomSageEngine: STEALTHED is how the engine's targeting knows it)
 void RA3SpecialDisguiseUpdate::disguiseNow()
 {
 	if ( !changesAtOnce() )
@@ -330,10 +330,10 @@ void RA3SpecialDisguiseUpdate::markAsDetected( UnsignedInt numFrames )
 #include "RA3SpecialDisguiseUpdateOld.inl"
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_DISGUISE_SHOW_OLD=1: everybody hears and sees it put on, and hears it taken off
+/// CSE_RA3_DISGUISE_SHOW_OLD=1: everybody hears and sees it put on, and hears it taken off
 static Bool showsAs112()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_SHOW_OLD" ) );
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_DISGUISE_SHOW_OLD" ) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -382,7 +382,7 @@ void RA3SpecialDisguiseUpdate::putOn( Bool loaded )
 	if ( m_asProp && asProp >= 0 )
 		self->setModelConditionState( (ModelConditionFlagType)asProp );
 
-	// (OpenCNC) a tree or a rock cannot be picked: who sees through it keeps the unit's own look
+	// (CustomSageEngine) a tree or a rock cannot be picked: who sees through it keeps the unit's own look
 	const Bool ownLook = local != nullptr && seesThrough( local );
 	if ( ownLook && !m_disguiseAsTemplate->isKindOf( KINDOF_SELECTABLE ) )
 	{
@@ -404,10 +404,10 @@ void RA3SpecialDisguiseUpdate::putOn( Bool loaded )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_DISGUISE_DRAW_OLD=1: all the draws of what it looks like; and its script does not hear of a disguise its owner sees through
+/// CSE_RA3_DISGUISE_DRAW_OLD=1: all the draws of what it looks like; and its script does not hear of a disguise its owner sees through
 /*static*/ Bool RA3SpecialDisguiseUpdate::showsOneDraw()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_DRAW_OLD" ) );
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_DISGUISE_DRAW_OLD" ) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -428,7 +428,7 @@ void RA3SpecialDisguiseUpdate::hideOtherDraws()
 void RA3SpecialDisguiseUpdate::tellScript()
 {
 	Object *self = getObject();
-	const char *luaOld = GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_LUA_OLD" );
+	const char *luaOld = CSE_LOGIC_ENV( "CSE_RA3_DISGUISE_LUA_OLD" );
 	if ( !( luaOld != nullptr && luaOld[0] == '1' ) )
 	{
 		char id[16];
@@ -460,7 +460,7 @@ void RA3SpecialDisguiseUpdate::takeOff()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (OpenCNC) 1.12 draws another template through the same drawable (737980); ours is a new drawable in the old one's place. None for one that is
+/// (CustomSageEngine) 1.12 draws another template through the same drawable (737980); ours is a new drawable in the old one's place. None for one that is
 /// destroyed: its machine leaves its state then (601870), at the program's end after TheFramePacer is gone
 void RA3SpecialDisguiseUpdate::lookLike( const ThingTemplate *tmpl, Color color )
 {
@@ -488,10 +488,10 @@ void RA3SpecialDisguiseUpdate::lookLike( const ThingTemplate *tmpl, Color color 
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_DISGUISE_USABLE_OLD=1: only the statuses its power forbids are asked
+/// CSE_RA3_DISGUISE_USABLE_OLD=1: only the statuses its power forbids are asked
 static Bool asksItsPower()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_USABLE_OLD" ) );
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_DISGUISE_USABLE_OLD" ) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -539,7 +539,7 @@ Bool RA3SpecialDisguiseUpdate::busy() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// what it can pass for: a prop of the map (SIMPLE_OBJECT_PROP). (OpenCNC: a tree that is no object of the game is one too)
+/// what it can pass for: a prop of the map (SIMPLE_OBJECT_PROP). (CustomSageEngine: a tree that is no object of the game is one too)
 static Bool isProp( const ThingTemplate *tmpl )
 {
 	if ( tmpl == nullptr )
@@ -551,10 +551,10 @@ static Bool isProp( const ThingTemplate *tmpl )
 //-------------------------------------------------------------------------------------------------
 /// (784E00, E1) within ScanRadiusForPropDisguise, from the nearest on, a prop whose circle is less than twice as wide as its own: the first
 /// that stands on the same class of ground as it does, else the last of them. None: what the data has for the ground it stands on, else
-/// the first of that list. GGC_RA3_PROP_CHOICE_OLD=1: the nearest tree, whatever its size and ground
+/// the first of that list. CSE_RA3_PROP_CHOICE_OLD=1: the nearest tree, whatever its size and ground
 const ThingTemplate *RA3SpecialDisguiseUpdate::propToLookLike() const
 {
-	if ( !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_PROP_CHOICE_OLD" ) ) || s_terrainClassQuery == nullptr )
+	if ( !RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_PROP_CHOICE_OLD" ) ) || s_terrainClassQuery == nullptr )
 		return propToLookLikeOld();
 
 	const RA3SpecialDisguiseUpdateModuleData *d = getRA3SpecialDisguiseUpdateModuleData();
@@ -606,18 +606,18 @@ void RA3SpecialDisguiseUpdate::disguiseAsProp()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (C4AF4C, E1) its order and its frames are the special ability's (73F6E0, 773A60). GGC_RA3_DISGUISE_ABILITY_OLD=1, and with one of the switches of
+/// (C4AF4C, E1) its order and its frames are the special ability's (73F6E0, 773A60). CSE_RA3_DISGUISE_ABILITY_OLD=1, and with one of the switches of
 /// the ability's machine: the unit goes on with what it does, is idle if there is an UnpackTime, and neither turns nor plays its UnpackSound
 Bool RA3SpecialDisguiseUpdate::ownMachine() const
 {
-	return kindsOn() && changesAtOnce() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_ABILITY_OLD" ) );
+	return kindsOn() && changesAtOnce() && RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_DISGUISE_ABILITY_OLD" ) );
 }
 
 //-------------------------------------------------------------------------------------------------
 /** (7CA0D0, E1) the ability's trigger; then it looks like its target, or, without one, like a prop. The original's error, kept: when its target went
 	* while it unpacked, and there is no prop for it (784E00 finds none: the Sudden Transport's data has none), it is DISGUISED, with the sound and
 	* DisguiseFX, but looks what it is, and is taken for its owner's (718500: whose it looks is -1). Uprising has it no longer (7D34D2, E2: DISGUISED goes
-	* again at once); GGC_RAU_DISGUISE_NO_PROP_OLD=1: it has */
+	* again at once); CSE_RAU_DISGUISE_NO_PROP_OLD=1: it has */
 void RA3SpecialDisguiseUpdate::trigger()
 {
 	RA3SpecialAbilityUpdate::trigger();
@@ -628,7 +628,7 @@ void RA3SpecialDisguiseUpdate::trigger()
 	else
 	{
 		markDisguised( TRUE );
-		if (Sage::currentGame() == Sage::Game::Uprising && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RAU_DISGUISE_NO_PROP_OLD" ) ))
+		if (Sage::currentGame() == Sage::Game::Uprising && RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RAU_DISGUISE_NO_PROP_OLD" ) ))
 		{
 			Object *self = getObject();
 			m_disguised = FALSE;
@@ -783,7 +783,7 @@ void RA3SpecialDisguiseUpdate::loadPostProcess()
 //-------------------------------------------------------------------------------------------------
 void RA3SpecialDisguiseUpdate::ra3NoteDisabled( Object *obj, DisabledType type )
 {
-	const char *v = GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_DISABLE_REVEAL_OLD" );
+	const char *v = CSE_LOGIC_ENV( "CSE_RA3_DISGUISE_DISABLE_REVEAL_OLD" );
 	if ( obj == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || ( v != nullptr && v[0] == '1' ) )
 		return;
 	const Bool typeReveals = type == DISABLED_PARALYZED || type == DISABLED_EMP || type == DISABLED_UNMANNED ||
@@ -795,7 +795,7 @@ void RA3SpecialDisguiseUpdate::ra3NoteDisabled( Object *obj, DisabledType type )
 		return;
 	const Bool was = m->isDisguised();
 	m->ra3Undisguise();
-	static const bool log = getenv("GGC_RA3_DISGUISE_LOG") && getenv("GGC_RA3_DISGUISE_LOG")[0] == '1';
+	static const bool log = getenv("CSE_RA3_DISGUISE_LOG") && getenv("CSE_RA3_DISGUISE_LOG")[0] == '1';
 	if ( log && was )
 		fprintf( stderr, "[ra3disguise] f%u %s %u: revealed by its disabling (type %d, 753C70)\n", (unsigned)TheGameLogic->getFrame(),
 			obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (int)type );

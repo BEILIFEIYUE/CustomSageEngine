@@ -1,5 +1,5 @@
 /*
-**	Command & Conquer Generals Zero Hour(tm) / OpenCNC
+**	Command & Conquer Generals Zero Hour(tm) / CustomSageEngine
 **	Navigation redesign, Phase 3 (P3-1): flow fields for large groups.
 **	See FlowFieldCache.h.
 */

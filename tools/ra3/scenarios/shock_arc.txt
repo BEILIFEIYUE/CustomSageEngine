@@ -2,12 +2,12 @@
 # sections 4-3 / 17). A MetaImpact's arc: the vertex where it hit, the axis from the shooter to there (on the shooter: its facing),
 # the half angle ShockWaveArc (ours before: the whole arc about the shooter's facing, a half of it each side). P: a Peacekeeper
 # attacks a conscript e0 20 east of it; its shotgun's blast (5d, radius 40, on the shooter) throws e0 and e1, 35 away 4 degrees off
-# its facing (from 16); e2, 26 degrees off, stands. GGC_RA3_SHOCK_ARC_OLD=1: +-2.5 degrees, e1 stands. K: a King Oni's rush weapon
+# its facing (from 16); e2, 26 degrees off, stands. CSE_RA3_SHOCK_ARC_OLD=1: +-2.5 degrees, e1 stands. K: a King Oni's rush weapon
 # (180d, radius 75 about the hit point, infantry only) fired at an Apocalypse 60 east of it: r2 beside and r3 behind the Apocalypse
 # thrown, r1 50 behind the King Oni (110 from the hit point) not; both ways. Calibrated: e154cald (arc_cal2).
 # (E244 12-13, group 2 no. 19 SHOCK_CENTRE: t50e K = R50T-1 / R50T-2, E3; 7BEF50 E1) rules 4: the rush weapon's victims about the King Oni
 # (its place, each centre within 75), not about the Apocalypse it hit: r1 (50 behind the King Oni) thrown, r3 (110 from it) stands, r2
-# thrown both ways; GGC_RA3_SHOCK_CENTRE_OLD=1: about the Apocalypse, as before (r3 thrown, r1 stands).
+# thrown both ways; CSE_RA3_SHOCK_CENTRE_OLD=1: about the Apocalypse, as before (r3 thrown, r1 stands).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 # (164, 12-26) The rush is fired as the original's ram fires it ("straight": 7C8940, 790F30, 714170: each nugget at the target anew), and at a conscript:
 # a nugget that does not take the target it is fired at does nothing at all (714170, 75AB52, 78CDE0; t50e 7109, E3: at an Apocalypse no wave), so at the
@@ -40,21 +40,21 @@ faction: Allies Soviet
 5: s1 fire RA3_JapanAntiVehicleVehicleTech3RushAttackWeapon t0 straight
 15: expect e0 moved = 0
 15: expect e1 moved = 0
-15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect r1 moved = 0
-15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4old GGC_RA3_SHOCK_QUERY_OLD expect r1 moved > 1
-15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4new GGC_RA3_SHOCK_QUERY_OLD expect r1 moved = 0
+15: ifr4old CSE_RA3_SHOCK_WAVE_OLD ifr4old CSE_RA3_SHOCK_CENTRE_OLD expect r1 moved = 0
+15: ifr4new CSE_RA3_SHOCK_CENTRE_OLD ifr4old CSE_RA3_SHOCK_QUERY_OLD expect r1 moved > 1
+15: ifr4new CSE_RA3_SHOCK_CENTRE_OLD ifr4new CSE_RA3_SHOCK_QUERY_OLD expect r1 moved = 0
 15: expect r2 moved > 1
-15: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect r3 moved > 1
-15: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect r3 moved = 0
+15: ifr4old CSE_RA3_SHOCK_WAVE_OLD ifr4old CSE_RA3_SHOCK_CENTRE_OLD expect r3 moved > 1
+15: ifr4new CSE_RA3_SHOCK_CENTRE_OLD expect r3 moved = 0
 16: expect e0 moved > 1
-16: ifr4new GGC_RA3_SHOCK_ARC_OLD expect e1 moved > 1
-16: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_ARC_OLD expect e1 moved = 0
+16: ifr4new CSE_RA3_SHOCK_ARC_OLD expect e1 moved > 1
+16: ifr4old CSE_RA3_SHOCK_WAVE_OLD ifr4old CSE_RA3_SHOCK_ARC_OLD expect e1 moved = 0
 40: expect e0 moved > 1
-40: ifr4new GGC_RA3_SHOCK_ARC_OLD expect e1 moved > 1
-40: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_ARC_OLD expect e1 moved = 0
+40: ifr4new CSE_RA3_SHOCK_ARC_OLD expect e1 moved > 1
+40: ifr4old CSE_RA3_SHOCK_WAVE_OLD ifr4old CSE_RA3_SHOCK_ARC_OLD expect e1 moved = 0
 40: expect e2 moved = 0
-40: ifr4old GGC_RA3_SHOCK_WAVE_OLD ifr4old GGC_RA3_SHOCK_CENTRE_OLD expect r1 moved = 0
-40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4old GGC_RA3_SHOCK_QUERY_OLD expect r1 moved > 1
-40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD ifr4new GGC_RA3_SHOCK_QUERY_OLD expect r1 moved = 0
-40: ifr4new GGC_RA3_SHOCK_CENTRE_OLD expect r3 moved = 0
+40: ifr4old CSE_RA3_SHOCK_WAVE_OLD ifr4old CSE_RA3_SHOCK_CENTRE_OLD expect r1 moved = 0
+40: ifr4new CSE_RA3_SHOCK_CENTRE_OLD ifr4old CSE_RA3_SHOCK_QUERY_OLD expect r1 moved > 1
+40: ifr4new CSE_RA3_SHOCK_CENTRE_OLD ifr4new CSE_RA3_SHOCK_QUERY_OLD expect r1 moved = 0
+40: ifr4new CSE_RA3_SHOCK_CENTRE_OLD expect r3 moved = 0
 41: quit

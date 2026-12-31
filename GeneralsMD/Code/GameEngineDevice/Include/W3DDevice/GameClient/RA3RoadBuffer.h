@@ -38,7 +38,7 @@ protected:
 	virtual Bool drawMapRoads(CameraClass *camera, Bool loadBuffers) override;
 
 private:
-	/// OpenCNC: the road types of a Red Alert 3 map (Road assets, by the road objects' names)
+	/// CustomSageEngine: the road types of a Red Alert 3 map (Road assets, by the road objects' names)
 	struct RA3Road
 	{
 		AsciiString name;

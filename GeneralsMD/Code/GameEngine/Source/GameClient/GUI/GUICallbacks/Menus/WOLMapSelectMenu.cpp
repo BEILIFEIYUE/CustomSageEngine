@@ -167,7 +167,7 @@ void WOLMapSelectMenuInit( WindowLayout *layout, void *userData )
 		GadgetRadioSetSelection( radioButtonUserMaps, FALSE );
 
 	AsciiString tmpString;
-	// OpenCNC: the layout has SETUP_SLOT_COUNT start position buttons; the other entries stay null.
+	// CustomSageEngine: the layout has SETUP_SLOT_COUNT start position buttons; the other entries stay null.
 	for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
 	{
 		tmpString.format("WOLMapSelectMenu.wnd:ButtonMapStartPosition%d", i);

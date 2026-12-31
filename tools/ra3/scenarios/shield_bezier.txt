@@ -1,7 +1,7 @@
 # shield_bezier (E178 12-06; claude_docs/pkg_shield_1206.md; BOMB-9). Rules 4, as the original (772C40 takes a BezierProjectile's step by
 # 6E1290: its path's points [i - 1, i]; 7B0420 goes off where it is): an enemy V4 launcher's rockets at a Guardian tank inside an
 # Athena's shield are caught on the sphere and go off there: the tank untouched, the catches on the sphere (shieldgap).
-# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): no catch; the rockets come down by the tank, their damage taken by the old absorbs.
+# CSE_RA3_SHIELD_SWEEP_OLD=1 CSE_RA3_SHIELD_ABSORB_OLD=1 CSE_RA3_MAGNET_PULL_OLD=1 (as before): no catch; the rockets come down by the tank, their damage taken by the old absorbs.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor);
 # without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers (cal: e178cal .. e178ca5).
 faction: Allies Soviet
@@ -17,7 +17,7 @@ every 10: report ath gd v4
 12: expect ath status GENERIC_TOGGLE_STATE
 20: v4 attack gd
 200: expect gd healthpct = 100
-200: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches >= 1  # (cal e178cal: 1, frame 160, 0.00 off the sphere)
-200: ifr4new GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldgap < 0.5
-200: ifr4old GGC_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches = 0
+200: ifr4new CSE_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches >= 1  # (cal e178cal: 1, frame 160, 0.00 off the sphere)
+200: ifr4new CSE_RA3_SHIELD_SWEEP_OLD expect ath shieldgap < 0.5
+200: ifr4old CSE_RA3_SHIELD_SWEEP_OLD expect ath shieldcatches = 0
 201: quit

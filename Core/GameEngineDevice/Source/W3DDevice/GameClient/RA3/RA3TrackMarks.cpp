@@ -114,7 +114,7 @@ bool inView(const RA3Render::View &view, const Strip &s)
 
 bool on()
 {
-	static const char *const old = getenv("GGC_RA3_TRACK_MARKS_OLD");
+	static const char *const old = getenv("CSE_RA3_TRACK_MARKS_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 

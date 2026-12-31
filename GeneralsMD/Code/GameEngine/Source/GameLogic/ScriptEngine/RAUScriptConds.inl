@@ -1,7 +1,7 @@
 // RAUScriptConds.inl -- the script conditions only Red Alert 3 Uprising has (ra3ep1_1.0.game; the addresses are its handlers).
 //
 // Included by RA3Scripts.cpp, once, behind RA3ScriptConds.inl, whose helpers it uses. evaluateRawRA3Condition asks
-// rauCondition for a map of Uprising's. GGC_RAU_SCRIPTS_OLD=1: none of these.
+// rauCondition for a map of Uprising's. CSE_RAU_SCRIPTS_OLD=1: none of these.
 
 /// 0x5A8829: a Commander's Challenge is on (the scenario manager 0x4F8BA0 has one, +24)
 Bool condIsChallenge(const RA3ScriptCondition *)

@@ -5,7 +5,7 @@
 # reveal object s4: 2; an engineer en (no onCreate event): 1. And the skirmish's setup kept (game.saveSkirmish / game.skirmishSaved
 # with the tests' own file RA3SkirmishTest.ini in the user's data folder): read back as written. The effects themselves (the chrono
 # ball, the flares): the pictures (the windowed runs). The logic: the seeds live and die as before (no module more: d = o).
-# Expectations: the steps' (the switches' variant GGC_RA3_CREATE_FX_OLD=1 GGC_RA3_SKIRMISH_REMEMBER_OLD=1 (o):
+# Expectations: the steps' (the switches' variant CSE_RA3_CREATE_FX_OLD=1 CSE_RA3_SKIRMISH_REMEMBER_OLD=1 (o):
 # tests/game/v1lookold.lua: every createFx 1, the setup not kept).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as crush.txt's); without
 # graphics: -headless -noFPSLimit.
@@ -19,7 +19,7 @@ faction: Allies Soviet
 0: spawn en me AlliedEngineer near start -300 -140 facing 0
 0: everyone stance HOLD_FIRE
 1: camera s1
-0: ifr4new GGC_RA3_CREATE_FX_OLD lua tests.game.v1look
-0: ifr4old GGC_RA3_CREATE_FX_OLD lua tests.game.v1lookold
+0: ifr4new CSE_RA3_CREATE_FX_OLD lua tests.game.v1look
+0: ifr4old CSE_RA3_CREATE_FX_OLD lua tests.game.v1lookold
 20: report s1 s2 s3 s4 en
 240: quit

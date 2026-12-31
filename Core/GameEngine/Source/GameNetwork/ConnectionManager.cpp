@@ -385,7 +385,7 @@ void ConnectionManager::reset()
 #endif
 	m_packetRouterSlot = -1;
 
-	// OpenCNC: these hold one entry per slot (the history lengths, 30 and 200, overran them).
+	// CustomSageEngine: these hold one entry per slot (the history lengths, 30 and 200, overran them).
 	for (i = 0; i < (UnsignedInt)MAX_SLOTS; ++i) {
 		m_fpsAverages[i] = -1;
 	}
@@ -1068,7 +1068,7 @@ void ConnectionManager::processAck(NetCommandMsg *msg) {
  */
 PlayerLeaveCode ConnectionManager::processPlayerLeave(NetPlayerLeaveCommandMsg *msg) {
 	UnsignedByte playerID = msg->getLeavingPlayerID();
-	// OpenCNC: the leaving player comes off the wire (one byte); don't index past the slots.
+	// CustomSageEngine: the leaving player comes off the wire (one byte); don't index past the slots.
 	if (playerID >= MAX_SLOTS) {
 		DEBUG_LOG(("ConnectionManager::processPlayerLeave - %d is an invalid player number", playerID));
 		return PLAYERLEAVECODE_UNKNOWN;
@@ -1460,7 +1460,7 @@ void ConnectionManager::updateRunAhead(Int oldRunAhead, Int frameRate, Bool didS
 				newMinFps = minFps + 1;
 			}
 			if (newMinFps > LOGICFRAMES_PER_SECOND) {
-				newMinFps = LOGICFRAMES_PER_SECOND; // Cap FPS to 30. (OpenCNC (R11.5 (6)): the logic rate; Red Alert 3's 15)
+				newMinFps = LOGICFRAMES_PER_SECOND; // Cap FPS to 30. (CustomSageEngine (R11.5 (6)): the logic rate; Red Alert 3's 15)
 			}
 			msg2->setRunAhead(newRunAhead);
 			msg2->setFrameRate(newMinFps);
@@ -1817,7 +1817,7 @@ void ConnectionManager::doKeepAlive() {
 
 	time_t numSeconds = (curTime - startTime) / 1000;
 
-	// OpenCNC: the cycle stays RETAIL_SLOT_COUNT seconds long, as with the original 8 slots; a later
+	// CustomSageEngine: the cycle stays RETAIL_SLOT_COUNT seconds long, as with the original 8 slots; a later
 	// slot gets its keep alive in the same second as the slot RETAIL_SLOT_COUNT before it.
 	while ((nextIndex <= numSeconds) && (nextIndex < RETAIL_SLOT_COUNT)) {
 		for (Int slot = nextIndex; slot < MAX_SLOTS; slot += RETAIL_SLOT_COUNT) {
@@ -1893,7 +1893,7 @@ PlayerLeaveCode ConnectionManager::disconnectPlayer(Int slot) {
 			++index;
 		}
 		++index;
-		// OpenCNC: index is MAX_SLOTS when the packet router was not found; don't read past the plan.
+		// CustomSageEngine: index is MAX_SLOTS when the packet router was not found; don't read past the plan.
 		m_packetRouterSlot = (index < MAX_SLOTS) ? m_packetRouterFallback[index] : (UnsignedInt)-1;
 		DEBUG_LOG(("Packet router left.  New packet router is slot %d", m_packetRouterSlot));
 		retval = PLAYERLEAVECODE_PACKETROUTER;
@@ -2031,7 +2031,7 @@ void ConnectionManager::parseUserList(const GameInfo *game)
 		const GameSlot *slot = game->getConstSlot(i);	// badness, but since we cast right back to const, we should be ok
 		if (slot->isHuman())
 		{
-			// OpenCNC: humans can be in any slot (16 bit relay masks, see SlotMask)
+			// CustomSageEngine: humans can be in any slot (16 bit relay masks, see SlotMask)
 			if (game->getLocalSlotNum() == i)
 			{
 				m_localSlot = i;
@@ -2571,7 +2571,7 @@ UnsignedInt ConnectionManager::getNextPacketRouterSlot(UnsignedInt playerID) {
 		++index;
 	}
 	++index;
-	// OpenCNC: index is MAX_SLOTS when playerID was not found; don't read past the plan.
+	// CustomSageEngine: index is MAX_SLOTS when playerID was not found; don't read past the plan.
 	return (index < MAX_SLOTS) ? m_packetRouterFallback[index] : (UnsignedInt)-1;
 }
 

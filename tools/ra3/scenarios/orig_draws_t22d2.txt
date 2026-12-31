@@ -1,5 +1,5 @@
 # orig_draws_t22d2 (rules 4, the random alignment package, E131 12-01; claude_docs/rndpkg_1201.md; the switches
-# GGC_RA3_RANDINT_EQ_OLD, GGC_RA3_START_DRAWS_OLD, GGC_RA3_OBJ_ROLL_OLD, GGC_RA3_LOCO_DRAWS_OLD, GGC_RA3_IDLE_ENTER_DRAW_OLD):
+# CSE_RA3_RANDINT_EQ_OLD, CSE_RA3_START_DRAWS_OLD, CSE_RA3_OBJ_ROLL_OLD, CSE_RA3_LOCO_DRAWS_OLD, CSE_RA3_IDLE_ENTER_DRAW_OLD):
 # the user's original game t22d-2 (11-24: Japanese, alone with a commentator, no computer; claude_docs/t22d2_decode.md) played
 # from its replay's orders (tools/ra3/ref/t22d2_orders.txt: the header's seed and slots, then vrv's orders), its first 300
 # frames, the logic stream's draws against the original's (the t44s trace of t22d-2, ida_exports_round44/
@@ -14,20 +14,20 @@
 # there and unfolds sooner (ours: the order at f130, at the place f130, 76.9 to go at f133, triggered f146; why the
 # original takes 25 frames: E0, its movement / the ability, not the draws).
 # t here is the original's frame (the scenario starts at our logic frame 2). The counts in the d run (every switch new);
-# GGC_RA3_OBJ_ROLL_OLD=1 and the rest (the o run, = the HEAD's) the HEAD's (three draws on frame 0, six for each core).
-# The switches: GGC_RA3_RANDINT_EQ_OLD, _START_DRAWS_OLD, _OBJ_ROLL_OLD, _LOCO_DRAWS_OLD, _IDLE_ENTER_DRAW_OLD,
+# CSE_RA3_OBJ_ROLL_OLD=1 and the rest (the o run, = the HEAD's) the HEAD's (three draws on frame 0, six for each core).
+# The switches: CSE_RA3_RANDINT_EQ_OLD, _START_DRAWS_OLD, _OBJ_ROLL_OLD, _LOCO_DRAWS_OLD, _IDLE_ENTER_DRAW_OLD,
 # _REPLACE_CLEAR_SELF_OLD.
-# The seed's lines as orig_seed_t22d2's (both runs). With GGC_RANDOM_LOG=320 GGC_RANDOM_LOG_WORDS=1 the .err has every draw:
+# The seed's lines as orig_seed_t22d2's (both runs). With CSE_RANDOM_LOG=320 CSE_RANDOM_LOG_WORDS=1 the .err has every draw:
 # claude_docs/seed_tools/cmp_draws.py <the trace.tsv> <.err> --strict --upto 300 --offset 2 compares them one by one.
 # Map: -ra3skirmish map_mp_2_feasel1 (Cabana Republic, the original's; start position 1, the east); without graphics:
 #   -headless -noFPSLimit.
 
-# (E208 12-08, 9-9 ABILITY_APPROACH_SPOT: R47T3-1..-4) with GGC_RA3_ABILITY_APPROACH_SPOT_OLD unset the core walks to 81F800's approach
+# (E208 12-08, 9-9 ABILITY_APPROACH_SPOT: R47T3-1..-4) with CSE_RA3_ABILITY_APPROACH_SPOT_OLD unset the core walks to 81F800's approach
 # spot (5581, 1141), as the original's bent path: #986-988 (989 in all) at f155, the original's frame (the line at 154 behind =1).
 # (rules 4, E147 12-04, the RP11 package: claude_docs/rp11pkg_1204.md; r46_trace_result.md 2, t46c E3) the core no longer
 # unfolds as it gets in range: it slides to the place, turns to the order's angle in 4 steps, then unfolds (7D9670), and its
 # walk starts with the order and its range is looked at after the frame's step: #986-988 at f154 (the original's f155 less
-# the bend of its path, R46T-4: the pathfinding package). GGC_RA3_REPLACE_SLIDE_OLD=1: at f146, as before (lines 146 below).
+# the bend of its path, R46T-4: the pathfinding package). CSE_RA3_REPLACE_SLIDE_OLD=1: at f146, as before (lines 146 below).
 
 timebase: 15
 messages: on
@@ -36,30 +36,30 @@ players: 1
 starts: 1
 original: C:\personal\GeneralsGameCode\tools\ra3\ref\t22d2_orders.txt
 0: money 40000
-0: ifr4new GGC_RA3_ORIG_SEED_OLD expect randomseed -992193069
-0: ifr4new GGC_RA3_ORIG_SEED_OLD expect randomstream -992193069
-0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 0 start 1
-0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 1 start 1
-0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 0 color 4
-0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 1 color 3
-0: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 985
-86: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 985
-87: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 986
-145: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 986
-146: ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4old GGC_RA3_REPLACE_SLIDE_OLD expect logicdraws = 989
-146: ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD expect logicdraws = 986
-153: ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect logicdraws = 986
-154: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect logicdraws = 989
-154: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect logicdraws = 986
-155: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new GGC_RA3_OBJ_ROLL_OLD ifr4new GGC_RA3_REPLACE_SLIDE_OLD ifr4new GGC_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new GGC_RA3_ABILITY_RANGE_POSE_OLD expect logicdraws = 989
-248: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 989
-249: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 990
-299: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 990
-0: ifr4new GGC_RA3_ORIG_SEED_OLD ifr4old GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 3
-86: ifr4new GGC_RA3_ORIG_SEED_OLD ifr4old GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 3
-87: ifr4new GGC_RA3_ORIG_SEED_OLD ifr4old GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 9
-248: ifr4new GGC_RA3_ORIG_SEED_OLD ifr4old GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 9
-249: ifr4new GGC_RA3_ORIG_SEED_OLD ifr4old GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 15
-299: ifr4new GGC_RA3_ORIG_SEED_OLD ifr4old GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 15
-299: ifr4new GGC_RA3_ORIG_SEED_OLD expect randomstream -992193069
+0: ifr4new CSE_RA3_ORIG_SEED_OLD expect randomseed -992193069
+0: ifr4new CSE_RA3_ORIG_SEED_OLD expect randomstream -992193069
+0: ifr4new CSE_RA3_START_DRAWS_OLD expect slot 0 start 1
+0: ifr4new CSE_RA3_START_DRAWS_OLD expect slot 1 start 1
+0: ifr4new CSE_RA3_START_DRAWS_OLD expect slot 0 color 4
+0: ifr4new CSE_RA3_START_DRAWS_OLD expect slot 1 color 3
+0: ifr4new CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 985
+86: ifr4new CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 985
+87: ifr4new CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 986
+145: ifr4new CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 986
+146: ifr4new CSE_RA3_OBJ_ROLL_OLD ifr4old CSE_RA3_REPLACE_SLIDE_OLD expect logicdraws = 989
+146: ifr4new CSE_RA3_OBJ_ROLL_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD expect logicdraws = 986
+153: ifr4new CSE_RA3_OBJ_ROLL_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect logicdraws = 986
+154: ifr4old CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_OBJ_ROLL_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect logicdraws = 989
+154: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_OBJ_ROLL_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect logicdraws = 986
+155: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD ifr4new CSE_RA3_OBJ_ROLL_OLD ifr4new CSE_RA3_REPLACE_SLIDE_OLD ifr4new CSE_RA3_ABILITY_WALK_AT_ORDER_OLD ifr4new CSE_RA3_ABILITY_RANGE_POSE_OLD expect logicdraws = 989
+248: ifr4new CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 989
+249: ifr4new CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 990
+299: ifr4new CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 990
+0: ifr4new CSE_RA3_ORIG_SEED_OLD ifr4old CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 3
+86: ifr4new CSE_RA3_ORIG_SEED_OLD ifr4old CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 3
+87: ifr4new CSE_RA3_ORIG_SEED_OLD ifr4old CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 9
+248: ifr4new CSE_RA3_ORIG_SEED_OLD ifr4old CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 9
+249: ifr4new CSE_RA3_ORIG_SEED_OLD ifr4old CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 15
+299: ifr4new CSE_RA3_ORIG_SEED_OLD ifr4old CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 15
+299: ifr4new CSE_RA3_ORIG_SEED_OLD expect randomstream -992193069
 300: quit

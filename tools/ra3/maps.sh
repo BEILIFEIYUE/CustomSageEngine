@@ -10,7 +10,7 @@ MAPS="$*"
 QUOTED=$(for m in "$@"; do printf "'%s' " "$m"; done)   # (names like "x_(y)")
 cat > $JOB <<EOS
 REPO="\$(cd "\$(dirname "\$0")/.." && pwd)"
-EXE="\$REPO/build/xmake/GeneralsMD/generalszh.exe"
+EXE="\$REPO/build/xmake/GeneralsMD/customsageengine.exe"
 OUT="\$REPO/build/ra3maps"; mkdir -p "\$OUT"
 for m in $QUOTED; do
   RA3_MAP_REPORT_EXIT=1 timeout -k 5 ${RA3_MAPS_TIMEOUT:-60} "\$EXE" -setCwd 'C:\\personal\\GeneralsGameCode\\GeneralsMD\\RA3Base' \\

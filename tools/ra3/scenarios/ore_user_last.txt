@@ -1,4 +1,4 @@
-# ore_user_last (batch 4 no. 1; GGC_RA3_ORE_USER_LAST_OLD). 1.12's 81F620 notes the miner at the dock as the mine's recent user (81F75F ->
+# ore_user_last (batch 4 no. 1; CSE_RA3_ORE_USER_LAST_OLD). 1.12's 81F620 notes the miner at the dock as the mine's recent user (81F75F ->
 # 6D4980: its id and the frame) each time it runs, ahead of the look at the time (81F78B): in the delivery's last frame L too. 72CE80 keeps
 # a user while now - noted < 450 (30 x 15; 812E2D asks). So an ally's miner that looks for a mine at L + 449 passes this one by for the next
 # one it can get to (812D10), and at L + 450 takes it. Ours noted it up to L - 1: at L + 449 it took it already (=1).
@@ -18,9 +18,9 @@ timebase: 15
 476: spawn a me SovietMiner at 1060 1600 facing 270
 550: expect a distance nw > 100
 550: a kill
-# L = 106 (GGC_RA3_DOCK_LOG=1: nw's "crane phase 2"); b, made by line 552, looks at 555 = L + 449
+# L = 106 (CSE_RA3_DOCK_LOG=1: nw's "crane phase 2"); b, made by line 552, looks at 555 = L + 449
 552: spawn b me SovietMiner at 1060 1600 facing 270 nosolid
-633: ifr4new GGC_RA3_ORE_USER_LAST_OLD expect b distance nw > 100
-633: ifr4old GGC_RA3_ORE_USER_LAST_OLD expect b distance nw < 100
+633: ifr4new CSE_RA3_ORE_USER_LAST_OLD expect b distance nw > 100
+633: ifr4old CSE_RA3_ORE_USER_LAST_OLD expect b distance nw < 100
 634: b kill
 635: quit

@@ -2,7 +2,7 @@
 # ReplaceSelfOptions name table BDEC84-BDECB4, E2). Rules 4, as the original: a construction yard packed up into its MCV
 # (ReplaceOptions DISABLE_NEW_OBJECT_DURING_UNPACK, NewObjectUnpackTime 2 s = 30 frames) makes the MCV TEMPORARILY_BUSY (8)
 # for that long: ours frozen (AIUpdateInterface::ra3StartFreeze: its AI not updated, a command given meanwhile kept and run
-# at the end), not a disabled type of ours. Before (GGC_RA3_REPLACE_BUSY_OLD=1, the HEAD): HELD, and the move given then is
+# at the end), not a disabled type of ours. Before (CSE_RA3_REPLACE_BUSY_OLD=1, the HEAD): HELD, and the move given then is
 # lost (the MCV never goes). Frames of the calibration (E79 cal 1, e79ap3c1; logic frames, timebase 15): the MCVs are there
 # at t 4, frozen (=1: HELD) till t 33; the kept move runs at t 37.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start's bay, as deploy); without graphics:
@@ -20,17 +20,17 @@ timebase: 15
 every 15: report mc am
 6: expect objects SovietMCV = 1
 6: expect objects AlliedMCV = 1
-6: ifr4new GGC_RA3_REPLACE_BUSY_OLD expect mc enabled HELD
-6: ifr4new GGC_RA3_REPLACE_BUSY_OLD expect am enabled HELD
-6: ifr4old GGC_RA3_REPLACE_BUSY_OLD expect mc disabled HELD
-6: ifr4old GGC_RA3_REPLACE_BUSY_OLD expect am disabled HELD
+6: ifr4new CSE_RA3_REPLACE_BUSY_OLD expect mc enabled HELD
+6: ifr4new CSE_RA3_REPLACE_BUSY_OLD expect am enabled HELD
+6: ifr4old CSE_RA3_REPLACE_BUSY_OLD expect mc disabled HELD
+6: ifr4old CSE_RA3_REPLACE_BUSY_OLD expect am disabled HELD
 8: mc move near mc 0 -300
 # frozen: the move kept, not run
 32: expect mc moved < 2
 36: expect mc enabled HELD
 36: expect am enabled HELD
 # then it goes (=1: the move was lost under HELD)
-50: ifr4new GGC_RA3_REPLACE_BUSY_OLD expect mc moved > 20
-50: ifr4old GGC_RA3_REPLACE_BUSY_OLD expect mc moved < 2
-150: ifr4new GGC_RA3_REPLACE_BUSY_OLD expect mc displacement > 280
+50: ifr4new CSE_RA3_REPLACE_BUSY_OLD expect mc moved > 20
+50: ifr4old CSE_RA3_REPLACE_BUSY_OLD expect mc moved < 2
+150: ifr4new CSE_RA3_REPLACE_BUSY_OLD expect mc displacement > 280
 151: quit

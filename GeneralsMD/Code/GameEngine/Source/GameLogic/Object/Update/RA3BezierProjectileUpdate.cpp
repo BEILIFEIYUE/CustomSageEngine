@@ -28,7 +28,7 @@
 #include "Common/GameState.h"
 #include "Common/MapObject.h"
 #include "Common/NameKeyGenerator.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/Player.h"
 #include "Common/RandomValue.h"
 #include "Common/SageAssetManager.h"
@@ -85,7 +85,7 @@ Real surfaceAt(Real x, Real y)
 
 bool logSelfFlight()
 {
-	static const bool on = getenv("GGC_RA3_ABILITY") && getenv("GGC_RA3_ABILITY")[0] == '1';
+	static const bool on = getenv("CSE_RA3_ABILITY") && getenv("CSE_RA3_ABILITY")[0] == '1';
 	return on;
 }
 
@@ -100,10 +100,10 @@ void logDetonation(const Object *projectile, const char *why, const Object *othe
 }
 
 /// (7B0420, 4EE150, E1 + E2: one that is only destroyed does not die, and its FXListBehavior, C21714, has no part in that: no FX of its death.
-/// GGC_RA3_SHOT_GONE_FX_OLD=1, and the other games: as for a death by DETONATED)
+/// CSE_RA3_SHOT_GONE_FX_OLD=1, and the other games: as for a death by DETONATED)
 Bool showsDeathWhenGone()
 {
-	return Sage::currentGame() != Sage::Game::RedAlert3 || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_GONE_FX_OLD"));
+	return Sage::currentGame() != Sage::Game::RedAlert3 || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SHOT_GONE_FX_OLD"));
 }
 
 void tellFXOfDeath(Object *obj)
@@ -246,22 +246,22 @@ ProjectileUpdateInterface *RA3BezierProjectileUpdate::getProjectileUpdateInterfa
 DisabledMaskType RA3BezierProjectileUpdate::getDisabledTypesToProcess() const
 {
 	if (ownFlight())
-		// (C376A8: 6EAA50, E2) under none; HELD is ours, a unit in flight has it (takeOff). GGC_RA3_SHOT_MASKS_OLD=1: under all
-		return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_MASKS_OLD")) ? MAKE_DISABLED_MASK(DISABLED_HELD) : DISABLEDMASK_ALL;
+		// (C376A8: 6EAA50, E2) under none; HELD is ours, a unit in flight has it (takeOff). CSE_RA3_SHOT_MASKS_OLD=1: under all
+		return !Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SHOT_MASKS_OLD")) ? MAKE_DISABLED_MASK(DISABLED_HELD) : DISABLEDMASK_ALL;
 	return getObject()->isKindOf(KINDOF_PROJECTILE) ? DISABLEDMASK_NONE : MAKE_DISABLED_MASK(DISABLED_HELD);
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3BezierProjectileUpdate::ra3BiteSplitOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_BITE_SPLIT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_BITE_SPLIT_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3BezierProjectileUpdate::ra3SelfWarheadNowOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELF_WARHEAD_NOW_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SELF_WARHEAD_NOW_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -272,7 +272,7 @@ Bool RA3BezierProjectileUpdate::ra3FlightAxis(const Object *obj, Coord3D &axis)
 	if (self == nullptr || !self->getRA3BezierProjectileUpdateModuleData()->m_orientToFlightPath)
 		return FALSE;
 	// SHOCK_NOSE: placeAlongWay (7B08D0, E1) has turned it, a frame behind its step: its matrix is its nose. Before (=1): the last step
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHOCK_NOSE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SHOCK_NOSE_OLD");
 	if (self->ownFlight() && !(old != nullptr && old[0] == '1'))
 		return FALSE;
 	const Coord3D &s = self->m_ra3Step;
@@ -295,7 +295,7 @@ Bool RA3BezierProjectileUpdate::ownFlight() const
 {
 	if (!Sage::isRedAlert3Family())
 		return FALSE;
-	const char *old = getObject()->isKindOf(KINDOF_PROJECTILE) ? GGC_LOGIC_ENV("GGC_RA3_BEZIER_FLIGHT_OLD") : GGC_LOGIC_ENV("GGC_RA3_SELF_FLIGHT_OLD");
+	const char *old = getObject()->isKindOf(KINDOF_PROJECTILE) ? CSE_LOGIC_ENV("CSE_RA3_BEZIER_FLIGHT_OLD") : CSE_LOGIC_ENV("CSE_RA3_SELF_FLIGHT_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -845,7 +845,7 @@ UpdateSleepTime RA3BezierProjectileUpdate::flightUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// held for FinalStuckTime: only with GGC_RA3_SELF_STUCK_OLD=1 (finishFlight), and Uprising's
+/// held for FinalStuckTime: only with CSE_RA3_SELF_STUCK_OLD=1 (finishFlight), and Uprising's
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3BezierProjectileUpdate::stuckUpdate()
 {
@@ -870,13 +870,13 @@ void RA3BezierProjectileUpdate::letGo()
 /// (791FD0: B52EA0, E2) the dome its launcher belongs to
 static Bool isOwnHive(const Object *launcher, const Object *other)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_OWN_HIVE_SHOT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_OWN_HIVE_SHOT_OLD");
 	return launcher != nullptr && RA3EncloseUpdate::zoneOf(launcher) == other->getID() && !(old != nullptr && old[0] == '1');
 }
 
 /** 791FD0 (E1): whether it runs into that object: only while it flies with a warhead; no HORDE, nothing dead, nothing stuck on it (+1208);
 	* the one it was fired at, and what the warhead collides with (78C900). The mask is the warhead's (+68), not the firing weapon's: in the data it is on the
-	* warheads. GGC_RA3_WARHEAD_COLLIDES_OLD=1: the firing weapon's, as before */
+	* warheads. CSE_RA3_WARHEAD_COLLIDES_OLD=1: the firing weapon's, as before */
 //-------------------------------------------------------------------------------------------------
 Bool RA3BezierProjectileUpdate::runsInto(const Object *other) const
 {
@@ -892,7 +892,7 @@ Bool RA3BezierProjectileUpdate::runsInto(const Object *other) const
 		return FALSE;
 	if (isOwnHive(TheGameLogic->findObjectByID(m_launcherID), other))
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_WARHEAD_COLLIDES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_WARHEAD_COLLIDES_OLD");
 	const RA3WeaponTemplate &weapon = RA3WeaponTemplate::of(m_detonationWeaponTmpl);
 	const RA3WeaponTemplate *asks = old != nullptr && old[0] == '1' ? &weapon : weapon.ra3Warhead();
 	return asks != nullptr && asks->shouldProjectileCollideWith(TheGameLogic->findObjectByID(m_launcherID), getObject(), other, m_victimID);
@@ -1035,9 +1035,9 @@ void RA3BezierProjectileUpdate::finishFlight()
 		return;
 	obj->setOrientation(obj->getOrientation());	// (level again: the original's mover sets it each frame)
 	// (7A02F0 -> 71B640, E1: a command 45, busy for FinalStuckTime, from itself: it still turns its turrets and shoots, and the next order ends it.)
-	// GGC_RA3_SELF_STUCK_OLD=1: held for that long
+	// CSE_RA3_SELF_STUCK_OLD=1: held for that long
 	RA3AIUpdateInterface *ai = Sage::isUprisingData() ? nullptr : RA3AIUpdateInterface::of(obj);
-	if (ai != nullptr && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SELF_STUCK_OLD")))
+	if (ai != nullptr && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SELF_STUCK_OLD")))
 		ai->ra3BusyFor(d->m_finalStuckTime);
 	else if (d->m_finalStuckTime > 0)
 	{
@@ -1178,20 +1178,20 @@ CollideModuleInterface *RA3BezierProjectileUpdate::getCollide()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RAU_COMPAT_OLD=1, GGC_RAU_WEAPON_MISC_OLD=1: without what only Uprising's weapons have
+/// CSE_RAU_COMPAT_OLD=1, CSE_RAU_WEAPON_MISC_OLD=1: without what only Uprising's weapons have
 static Bool uprisingMiscOn()
 {
-	const char *compat = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD"), *misc = GGC_LOGIC_ENV("GGC_RAU_WEAPON_MISC_OLD");
+	const char *compat = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD"), *misc = CSE_LOGIC_ENV("CSE_RAU_WEAPON_MISC_OLD");
 	return !(compat != nullptr && compat[0] == '1') && !(misc != nullptr && misc[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 /// (776C30, 776FCB on) a weapon that throws its shooter to a place throws it to the nearest one where it may stand (690F20), and that is claimed for
-/// it. GGC_RA3_SELF_LAND_OLD=1: to the place itself. Uprising (787A3A, E2: +138 ProjectileSelfUsesPathfinder): the nearest one only for a weapon that
+/// it. CSE_RA3_SELF_LAND_OLD=1: to the place itself. Uprising (787A3A, E2: +138 ProjectileSelfUsesPathfinder): the nearest one only for a weapon that
 /// says so (the Reaper's leap does not: it comes down on who stands there), claimed all the same
 static Bool landsWhereItMayStand()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELF_LAND_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SELF_LAND_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -1223,8 +1223,8 @@ Bool RA3BezierProjectileUpdate::launch(const WeaponTemplate *weapon, const Objec
 	if (lands && (!its.isRA3FromUprising() || its.isRA3ProjectileSelfUsesPathfinder()))	// (776C30: 691120)
 		RA3Pathfinder::get()->adjustGoalNearestRA3(obj, obj->getAI()->getPathfindLocoProps(), &place, FALSE);
 	// (7874A3 to 7875D7, E2) at an object nobody asks for a place: +138 is read at 787A3A alone, and +150, once taken for it, is RevealShroudOnFire
-	// (786D72). GGC_RAU_SELF_VICTIM_OLD=1: to a place beside a vehicle or a building
-	const char *victimOld = GGC_LOGIC_ENV("GGC_RAU_SELF_VICTIM_OLD");
+	// (786D72). CSE_RAU_SELF_VICTIM_OLD=1: to a place beside a vehicle or a building
+	const char *victimOld = CSE_LOGIC_ENV("CSE_RAU_SELF_VICTIM_OLD");
 	const Bool finds = victimOld != nullptr && victimOld[0] == '1' && target != nullptr && its.isRA3ProjectileSelfUsesPathfinder() && !target->isKindOf(KINDOF_INFANTRY) &&
 		!target->isAirborneTarget() && obj->getAI() != nullptr && uprisingMiscOn();
 	if (finds)
@@ -1436,7 +1436,7 @@ void RA3BezierProjectileUpdate::ra3MagnetRelease()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// only with GGC_RA3_MAGNET_PULL_OLD=1 (RA3MagneticEffectUpdate)
+/// only with CSE_RA3_MAGNET_PULL_OLD=1 (RA3MagneticEffectUpdate)
 //-------------------------------------------------------------------------------------------------
 void RA3BezierProjectileUpdate::ra3Redirect(const Object *victim)
 {

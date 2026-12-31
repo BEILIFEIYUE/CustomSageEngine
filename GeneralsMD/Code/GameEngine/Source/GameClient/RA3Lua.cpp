@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Lua.cpp -- OpenCNC (Red Alert 3, R7.1): the Lua runtime of the Red Alert 3 user interface (see RA3Lua.h).
+// RA3Lua.cpp -- CustomSageEngine (Red Alert 3, R7.1): the Lua runtime of the Red Alert 3 user interface (see RA3Lua.h).
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3Lua.h"

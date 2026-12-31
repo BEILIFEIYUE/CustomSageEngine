@@ -5,13 +5,13 @@
 # AI+0x310)). Ours (TOGGLE_FLOW 3b970ed67 + S-A4 / F-21b GIVEBACK_SEGMENT, both RECONSTITUTE toggles with no Unpack / PackTime): at the
 # press ra3StoreCommand (976 = its attack, its source kept: AICommandParmsStorage), the switch, ra3FlowDone -> giveCommandBack (976 over
 # the one slot) -> ra3WakeForGiveBack (the AI update woken) -> the pending branch gives it (aiDoCommand). No code of this package.
-# Calibration e199ca1 (HEAD cf3413ade + the package; GGC_RA3_STORED_LOG=1 GGC_RA3_TOGGLE_LOG=1): the scenario's press at t 40 runs at
+# Calibration e199ca1 (HEAD cf3413ade + the package; CSE_RA3_STORED_LOG=1 CSE_RA3_TOGGLE_LOG=1): the scenario's press at t 40 runs at
 # the end of logic frame 42 (after the AI updates: the original's next frame's command segment, togglegive's note); "976 over the one
 # slot (command 11)" there; "command 11 given back" by the AI update of logic frame 43 = t 41, the first AI update after the press, as
 # the original's same-frame 7DA0D9: no frame difference (R48T-15 holds; check only). The same for the beam off at t 70 (given t 71).
 # h1 (a Hammer, SovietAntiVehicleVehicleTech1) attacks the Guardian e1 (HOLD_FIRE), its leech beam on at 40 and off at 70;
 # j1 (a Javelin soldier, AlliedAntiVehicleInfantry) attacks the Hammer e2 (HOLD_FIRE), its laser lock (RA3_SpecialPower_RadarLock) on at
-# 40. (174: no longer both ways the same: at t 40 h1, whose toggle is over at once, remembers nothing, GGC_RA3_ABILITY_KINDS_OLD=1 the 85 as below.)
+# 40. (174: no longer both ways the same: at t 40 h1, whose toggle is over at once, remembers nothing, CSE_RA3_ABILITY_KINDS_OLD=1 the 85 as below.)
 # e199ca2: at t 40 h1 / j1 in 96 (7:96), remembered 0x10055 (the 85); at t 41 7:10>91, remembered 11, attacking.
 # Logic frames (timebase 15; the stored log's frame = t + 2).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); without graphics: -headless -noFPSLimit.
@@ -37,8 +37,8 @@ every 5: report h1 j1 e1 e2
 40: j1 ability RA3_SpecialPower_RadarLock
 40: expect h1 fsm 7:96   # (the press: into 96 at once, as the original's 85 in its command segment)
 # (174) the toggle is over in the frame of the press, and 773E10 -> 76D5D0 forgets the command remembered (AI+1188 = -1; E1)
-40: ifr4new GGC_RA3_ABILITY_KINDS_OLD expect h1 remembered -1
-40: ifr4old GGC_RA3_ABILITY_KINDS_OLD ifr4new GGC_RA3_DUPCMD_OLD expect h1 remembered 65621   # (the 85 remembered: 0x10000 + 85, ra3DupNote85)
+40: ifr4new CSE_RA3_ABILITY_KINDS_OLD expect h1 remembered -1
+40: ifr4old CSE_RA3_ABILITY_KINDS_OLD ifr4new CSE_RA3_DUPCMD_OLD expect h1 remembered 65621   # (the 85 remembered: 0x10000 + 85, ra3DupNote85)
 40: expect j1 fsm 7:96
 41: expect h1 attacking e1   # (given back at the first AI update after the press: the original's 16969 / 17052)
 41: expect h1 fsm 7:10   # (e199ca2: 7:10>91)

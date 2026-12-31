@@ -1,4 +1,4 @@
-# minetog (rules 4, the miner toggle package, E51 11-27; GGC_RA3_STORED_ONESLOT_OLD; claude_docs/minetog_1127.md): F-21c corrected
+# minetog (rules 4, the miner toggle package, E51 11-27; CSE_RA3_STORED_ONESLOT_OLD; claude_docs/minetog_1127.md): F-21c corrected
 # (the user 11-27 11:2x; R39-03 / R39A-8 / R39A-20 / R39A-21, E3: t22d-2 992 / 995 / 996, t22c 1021 / 1024). The original's 787500
 # keeps every command run in AI+0x370 whatever the unit does, an exit path (cmd 10) as cmd 9 with no point; a miner's ore loop
 # does not go through it, so a working miner's is the cmd 9 of its birth. A toggle (RECONSTITUTE) gives that back: root 6 with
@@ -7,7 +7,7 @@
 # (1581, 1521), it stood there 560 frames, not unloaded; t22d-2 995 (the Japanese miner's gun on its way to the mine): on to the
 # mine's entrance (5141, 1481), stopped there. Here: m1 (the Soviet refinery's free miner) armour on as it drives loaded to the
 # refinery (logic ~138), off at 700; m3 (the Japanese one) gun out on its way back to its mine (logic ~430), away at 1000.
-# GGC_RA3_STORED_ONESLOT_OLD=1 (R6.1, S-A4b): both stop at once (the status idles them), back to work when it goes.
+# CSE_RA3_STORED_ONESLOT_OLD=1 (R6.1, S-A4b): both stop at once (the status idles them), back to work when it goes.
 # The numbers: E51's calibration (minetog_cal, 11-27, d / o / w1 / w2 of 67079611c + the package). "moving" is not looked at
 # after a toggle: the move's look (MODELCONDITION_MOVING) went with the move state, the mover goes on (the distances say it).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -25,36 +25,36 @@ every 100: report m1 m3
 260: expect m1 cargo = 250
 260: expect m1 mining
 272: m1 ability RA3_SpecialPower_ToggleArmorUp
-320: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m1 distance rf < 110
-320: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m1 distance rf > 135
-400: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m1 distance rf < 85
-400: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m1 distance rf > 135
+320: ifr4new CSE_RA3_STORED_ONESLOT_OLD expect m1 distance rf < 110
+320: ifr4old CSE_RA3_STORED_ONESLOT_OLD expect m1 distance rf > 135
+400: ifr4new CSE_RA3_STORED_ONESLOT_OLD expect m1 distance rf < 85
+400: ifr4old CSE_RA3_STORED_ONESLOT_OLD expect m1 distance rf > 135
 680: expect m1 cargo = 250
 680: expect m1 notmining
 680: expect money = 0
-680: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m1 distance rf < 85
+680: ifr4new CSE_RA3_STORED_ONESLOT_OLD expect m1 distance rf < 85
 700: m1 ability RA3_SpecialPower_ToggleArmorUp
-1000: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m1 notmining
-1000: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m1 cargo = 250
-1000: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m1 distance rf < 85
-1000: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m1 mining
-1400: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect money = 0
-1400: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect money >= 250
+1000: ifr4new CSE_RA3_STORED_ONESLOT_OLD expect m1 notmining
+1000: ifr4new CSE_RA3_STORED_ONESLOT_OLD expect m1 cargo = 250
+1000: ifr4new CSE_RA3_STORED_ONESLOT_OLD expect m1 distance rf < 85
+1000: ifr4old CSE_RA3_STORED_ONESLOT_OLD expect m1 mining
+1400: ifr4new CSE_RA3_STORED_ONESLOT_OLD expect money = 0
+1400: ifr4old CSE_RA3_STORED_ONESLOT_OLD expect money >= 250
 # m3: empty, on its way back to its mine (two loads taken: 118 left), 177 from the mine when its gun comes out
 840: expect m3 mining
 840: expect nj ore = 118
 856: m3 ability RA3_SpecialPower_ToggleDeployWeapon
 # (191, 12-27) a turn step further back at 900 (110.4; < 90 at 940 unchanged)
-900: ifr4new GGC_RA3_ROTATE_PATH_OLD ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 distance nj < 115
-900: ifr4old GGC_RA3_ROTATE_PATH_OLD ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 distance nj < 105
-900: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m3 distance nj > 165
-940: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 distance nj < 90
-940: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m3 distance nj > 165
+900: ifr4new CSE_RA3_ROTATE_PATH_OLD ifr4new CSE_RA3_STORED_ONESLOT_OLD expect m3 distance nj < 115
+900: ifr4old CSE_RA3_ROTATE_PATH_OLD ifr4new CSE_RA3_STORED_ONESLOT_OLD expect m3 distance nj < 105
+900: ifr4old CSE_RA3_STORED_ONESLOT_OLD expect m3 distance nj > 165
+940: ifr4new CSE_RA3_STORED_ONESLOT_OLD expect m3 distance nj < 90
+940: ifr4old CSE_RA3_STORED_ONESLOT_OLD expect m3 distance nj > 165
 980: expect m3 notmining
 1000: m3 ability RA3_SpecialPower_ToggleDeployWeapon
-1300: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 notmining
-1300: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 distance nj < 90
-1300: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect nj ore = 118
-1300: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m3 mining
-1300: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect nj ore = 117
+1300: ifr4new CSE_RA3_STORED_ONESLOT_OLD expect m3 notmining
+1300: ifr4new CSE_RA3_STORED_ONESLOT_OLD expect m3 distance nj < 90
+1300: ifr4new CSE_RA3_STORED_ONESLOT_OLD expect nj ore = 118
+1300: ifr4old CSE_RA3_STORED_ONESLOT_OLD expect m3 mining
+1300: ifr4old CSE_RA3_STORED_ONESLOT_OLD expect nj ore = 117
 1401: quit

@@ -783,7 +783,7 @@ MetaMapRec *MetaMap::getMetaMapRec(GameMessage::Type t)
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (R11.3): Red Alert 3's keys (GameClient/RA3HotKeys.cpp)
+// CustomSageEngine (R11.3): Red Alert 3's keys (GameClient/RA3HotKeys.cpp)
 void MetaMap::claimKey(MappableKeyType key, MappableKeyModState modState, GameMessage::Type keep)
 {
 	if (key == MK_NONE)

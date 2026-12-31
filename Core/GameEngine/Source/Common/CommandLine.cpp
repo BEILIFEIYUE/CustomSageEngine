@@ -486,7 +486,7 @@ Int parseXRes(char *args[], int num)
 	return 1;
 }
 
-// TheSuperHackers @feature OpenCNC: -renderFps N draws N frames a second while the logic keeps
+// TheSuperHackers @feature CustomSageEngine: -renderFps N draws N frames a second while the logic keeps
 // its rate (render interpolation); 0 draws once per logic frame.
 Int parseRenderFps(char *args[], int num)
 {
@@ -498,7 +498,7 @@ Int parseRenderFps(char *args[], int num)
 	return 1;
 }
 
-// OpenCNC: -renderScale <0.33 .. 1 | native | quality | balanced | performance | ultra> draws the 3D
+// CustomSageEngine: -renderScale <0.33 .. 1 | native | quality | balanced | performance | ultra> draws the 3D
 // scene at this fraction of the window's size; the upscaler (with -aa taa) brings it up to the window's
 // size (overrides RenderScale in Options.ini).
 Int parseRenderScale(char *args[], int num)
@@ -511,7 +511,7 @@ Int parseRenderScale(char *args[], int num)
 	return 1;
 }
 
-// OpenCNC: -upscaler <taau | fsr | dlss>: the upscaler used with temporal AA (overrides Upscaler in
+// CustomSageEngine: -upscaler <taau | fsr | dlss>: the upscaler used with temporal AA (overrides Upscaler in
 // Options.ini); one this computer cannot use falls back to taau.
 Int parseUpscaler(char *args[], int num)
 {
@@ -523,7 +523,7 @@ Int parseUpscaler(char *args[], int num)
 	return 1;
 }
 
-// OpenCNC: -frameGen <off | fsr | dlss>: a frame made up between every two drawn, with temporal AA
+// CustomSageEngine: -frameGen <off | fsr | dlss>: a frame made up between every two drawn, with temporal AA
 // (overrides FrameGeneration in Options.ini); one this computer cannot use is off.
 Int parseFrameGeneration(char *args[], int num)
 {
@@ -535,7 +535,7 @@ Int parseFrameGeneration(char *args[], int num)
 	return 1;
 }
 
-// OpenCNC: -lowLatency <off | on | boost>: NVIDIA Reflex or AMD Anti-Lag 2, whichever the GPU has
+// CustomSageEngine: -lowLatency <off | on | boost>: NVIDIA Reflex or AMD Anti-Lag 2, whichever the GPU has
 // (overrides LowLatency in Options.ini); boost is Reflex's (on with Anti-Lag).
 Int parseLowLatency(char *args[], int num)
 {
@@ -547,7 +547,7 @@ Int parseLowLatency(char *args[], int num)
 	return 1;
 }
 
-// OpenCNC: -aa <none|fxaa|smaa|taa|msaa2|msaa4|msaa8> selects the anti-aliasing of the 3D scene (overrides Options.ini).
+// CustomSageEngine: -aa <none|fxaa|smaa|taa|msaa2|msaa4|msaa8> selects the anti-aliasing of the 3D scene (overrides Options.ini).
 Int parseAntiAliasing(char *args[], int num)
 {
 	if (num > 1)
@@ -907,9 +907,9 @@ Int parseNoLogo(char *args[], int)
 }
 
 // -ra3steering, -ra3navmesh, -ra3navquery, -ra3flowfield: parts of the new pathfinding, for tests on one machine: they
-// turn the rules' FEATURE_NEW_PATHFINDING on with just the parts named (OpenCNCRules::startGame); ignored in a network
+// turn the rules' FEATURE_NEW_PATHFINDING on with just the parts named (CustomSageRules::startGame); ignored in a network
 // game, and a replay needs the same switches to play back the same.
-// -ra3steering: OpenCNC nav redesign P1, the ORCA continuous steering layer takes over local
+// -ra3steering: CustomSageEngine nav redesign P1, the ORCA continuous steering layer takes over local
 // avoidance of ground units (default off: the exact retail behaviour)
 Int parseRA3Steering(char *args[], int)
 {
@@ -917,7 +917,7 @@ Int parseRA3Steering(char *args[], int)
 	return 1;
 }
 
-// -ra3navmesh: OpenCNC nav redesign P2, the Detour tiled navmesh is built alongside the
+// -ra3navmesh: CustomSageEngine nav redesign P2, the Detour tiled navmesh is built alongside the
 // grid pathfinder (default off; until P2-3 the queries still come from the grid)
 Int parseRA3Navmesh(char *args[], int)
 {
@@ -925,7 +925,7 @@ Int parseRA3Navmesh(char *args[], int)
 	return 1;
 }
 
-// -ra3navquery: OpenCNC nav redesign P2-3, unit pathfinding queries go to the Detour
+// -ra3navquery: CustomSageEngine nav redesign P2-3, unit pathfinding queries go to the Detour
 // navmesh first (with -ra3navmesh), falling back to the grid pathfinder
 Int parseRA3NavQuery(char *args[], int)
 {
@@ -934,7 +934,7 @@ Int parseRA3NavQuery(char *args[], int)
 	return 1;
 }
 
-// -ra3flowfield: OpenCNC nav redesign P3, one backward Dijkstra field steers every unit
+// -ra3flowfield: CustomSageEngine nav redesign P3, one backward Dijkstra field steers every unit
 // of a large group to a shared goal (needs -ra3steering to take effect)
 Int parseRA3FlowField(char *args[], int)
 {
@@ -1394,7 +1394,7 @@ Int parseRA3AIDump(char *args[], Int num)
 	return 1;
 }
 
-// -dumpFsmTables [file]: OpenCNC (rules 4, F0) the SAGE games' state machine tables built in (GameLogic/SageFsm.h),
+// -dumpFsmTables [file]: CustomSageEngine (rules 4, F0) the SAGE games' state machine tables built in (GameLogic/SageFsm.h),
 // written to the file (stdout without one), then quit; tools/ra3/fsmtable_check.py compares them with the IDA tables
 namespace SageFsm { void dumpTables( const char *path ); }
 Int parseDumpFsmTables(char *args[], Int num)
@@ -1412,7 +1412,7 @@ Int parseRA3Test(char *args[], Int num)
 	return 1;
 }
 
-// OpenCNC: -skirmish test launcher (GeneralsMD TestSkirmish.h)
+// CustomSageEngine: -skirmish test launcher (GeneralsMD TestSkirmish.h)
 Int parseTestSkirmish(char *args[], Int num)
 {
 	if (num > 1)
@@ -1556,7 +1556,7 @@ Int parseTestHangAtFrame(char *args[], Int num)
 
 Int parsePerfReport(char *args[], Int num)
 {
-	// OpenCNC: performance statistics every n logic frames and for the whole game (PerfStats.h)
+	// CustomSageEngine: performance statistics every n logic frames and for the whole game (PerfStats.h)
 	if (num > 1)
 	{
 		TheWritableGlobalData->m_perfReport = atoi(args[1]);
@@ -1567,7 +1567,7 @@ Int parsePerfReport(char *args[], Int num)
 
 Int parseTestLogicFps(char *args[], Int num)
 {
-	// OpenCNC: the game speed of a game started by -skirmish, in logic frames a second (30 = normal)
+	// CustomSageEngine: the game speed of a game started by -skirmish, in logic frames a second (30 = normal)
 	if (num > 1)
 	{
 		TheWritableGlobalData->m_testLogicFps = atoi(args[1]);
@@ -1578,7 +1578,7 @@ Int parseTestLogicFps(char *args[], Int num)
 
 Int parseTestLogicFpsUntil(char *args[], Int num)
 {
-	// OpenCNC: -testLogicFps only until this logic frame, then the normal speed
+	// CustomSageEngine: -testLogicFps only until this logic frame, then the normal speed
 	if (num > 1)
 	{
 		TheWritableGlobalData->m_testLogicFpsUntil = atoi(args[1]);
@@ -1599,7 +1599,7 @@ Int parseLanTestAI(char *args[], Int num)
 
 Int parseMultiInstance(char *args[], Int num)
 {
-	// OpenCNC: several game instances on one machine (each with its own local address 127.0.0.<n>),
+	// CustomSageEngine: several game instances on one machine (each with its own local address 127.0.0.<n>),
 	// for testing network games
 	rts::ClientInstance::setMultiInstance(TRUE);
 	return 1;
@@ -1678,7 +1678,7 @@ static CommandLineParam paramsForStartup[] =
 	// You can also include wildcards. The file must be in the replay folder or in a subfolder.
 	{ "-replay", parseReplay },
 
-	// OpenCNC: run several game instances on one machine (network game tests)
+	// CustomSageEngine: run several game instances on one machine (network game tests)
 	{ "-multiInstance", parseMultiInstance },
 
 	// TheSuperHackers @feature helmutbuhler 23/05/2025
@@ -1751,15 +1751,15 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-perfReport", parsePerfReport },
 	{ "-testLogicFps", parseTestLogicFps },
 	{ "-testLogicFpsUntil", parseTestLogicFpsUntil },
-	// OpenCNC: also in release builds, for long test runs (-skirmish with AI players only, -headless):
+	// CustomSageEngine: also in release builds, for long test runs (-skirmish with AI players only, -headless):
 	// no frame rate limit, so the logic runs as fast as it can.  Network games keep the network's pace.
 	{ "-noFPSLimit", parseNoFPSLimit },
 	{ "-noshaders", parseNoShaders },
 	{ "-quickstart", parseQuickStart },
-	{ "-ra3steering", parseRA3Steering }, // OpenCNC nav redesign P1: ORCA steering layer
-	{ "-ra3navmesh", parseRA3Navmesh }, // OpenCNC nav redesign P2: Detour navmesh build
-	{ "-ra3navquery", parseRA3NavQuery }, // OpenCNC nav redesign P2-3: queries via Detour
-	{ "-ra3flowfield", parseRA3FlowField }, // OpenCNC nav redesign P3: flow fields
+	{ "-ra3steering", parseRA3Steering }, // CustomSageEngine nav redesign P1: ORCA steering layer
+	{ "-ra3navmesh", parseRA3Navmesh }, // CustomSageEngine nav redesign P2: Detour navmesh build
+	{ "-ra3navquery", parseRA3NavQuery }, // CustomSageEngine nav redesign P2-3: queries via Detour
+	{ "-ra3flowfield", parseRA3FlowField }, // CustomSageEngine nav redesign P3: flow fields
 	{ "-useWaveEditor", parseUseWaveEditor },
 
 	// TheSuperHackers @feature bobtista 22/07/2026 Load a save game file from the command line.

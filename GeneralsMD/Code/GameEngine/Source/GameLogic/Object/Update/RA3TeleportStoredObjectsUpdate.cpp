@@ -60,7 +60,7 @@ const char *const TelefragNames[] = {"NONE", "HEALTH_SUBTRACTION", "INSTANT_DEAT
 
 bool logTpArrivals()
 {
-	static const bool on = getenv("GGC_RA3_ABILITY") && getenv("GGC_RA3_ABILITY")[0] == '1';
+	static const bool on = getenv("CSE_RA3_ABILITY") && getenv("CSE_RA3_ABILITY")[0] == '1';
 	return on;
 }
 
@@ -79,7 +79,7 @@ void hurtTelefrag(Object *victim, const Object *by, Real amount)
 	if (amount <= 0.0f || victim->isEffectivelyDead())
 		return;
 	DamageInfo di;
-	const char *crushOld = GGC_LOGIC_ENV("GGC_RA3_RIFT_CRUSH_OLD");
+	const char *crushOld = CSE_LOGIC_ENV("CSE_RA3_RIFT_CRUSH_OLD");
 	const Bool crush = RA3StoreObjectsSpecialPower::ra3TimeOn() && !(crushOld != nullptr && crushOld[0] == '1');
 	di.in.m_damageType = crush ? DAMAGE_CRUSH : DAMAGE_UNRESISTABLE;
 	di.in.m_deathType = crush ? DEATH_CRUSHED : DEATH_NORMAL;
@@ -96,24 +96,24 @@ Real ra3TpSurfaceZ(const Coord3D &p)
 	return TheTerrainLogic->getGroundHeight(p.x, p.y);
 }
 
-/// GGC_RA3_TELEPORT_LAND_OLD=1: all within 250 of each arrival, levelled to its height; the ground's or the water's height, as before
+/// CSE_RA3_TELEPORT_LAND_OLD=1: all within 250 of each arrival, levelled to its height; the ground's or the water's height, as before
 Bool ra3TpLandOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TELEPORT_LAND_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TELEPORT_LAND_OLD");
 	return ra3TpUpdSwitch(old) && !Sage::tiberiumGame();
 }
 
-/// GGC_RA3_TELEPORT_KILLED_OLD=1: what InstaKillObjectFilter kills stays where it died, as before
+/// CSE_RA3_TELEPORT_KILLED_OLD=1: what InstaKillObjectFilter kills stays where it died, as before
 Bool ra3TpKilledGoToo()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TELEPORT_KILLED_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TELEPORT_KILLED_OLD");
 	return ra3TpUpdSwitch(old) && !Sage::tiberiumGame();
 }
 
-/// GGC_RA3_SWAP_REFUND_OLD=1: a swap that finds one of its two dead gives the power back too, as before
+/// CSE_RA3_SWAP_REFUND_OLD=1: a swap that finds one of its two dead gives the power back too, as before
 Bool ra3TpSwapSpent()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWAP_REFUND_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SWAP_REFUND_OLD");
 	return ra3TpUpdSwitch(old) && !Sage::tiberiumGame();
 }
 
@@ -144,13 +144,13 @@ void ra3TpKill(Object *victim, const Object *by)
 
 Bool ra3TpRiftShaderOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_RIFT_SHADER_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_RIFT_SHADER_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 Bool ra3TpRiftPhaseCollideOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -574,10 +574,10 @@ void RA3TeleportStoredObjectsUpdate::landOn(const std::vector<ObjectID> &arrival
 }
 
 /// (7D4FE4, 7D512F, E2: the data's +12) the same effect where one goes as where it comes back, TargetFX, once it is gone; TriggerFX is not read there.
-/// GGC_RA3_CHRONO_GONE_FX_OLD=1: TriggerFX, before it goes
+/// CSE_RA3_CHRONO_GONE_FX_OLD=1: TriggerFX, before it goes
 static Bool goneShowsTargetFX()
 {
-	return ra3TpUpdSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_GONE_FX_OLD")) && !Sage::tiberiumGame();
+	return ra3TpUpdSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONO_GONE_FX_OLD")) && !Sage::tiberiumGame();
 }
 
 Bool RA3TeleportStoredObjectsUpdate::ra3FirstWake(Job &j, UnsignedInt now)
@@ -653,7 +653,7 @@ Bool RA3TeleportStoredObjectsUpdate::ra3FirstWake(Job &j, UnsignedInt now)
 			j.to = *partner->getPosition();
 			j.partner = partner->getID();
 			const Bool after = goneShowsTargetFX();
-			if (!after && ra3TpUpdSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_ra3TriggerFX)
+			if (!after && ra3TpUpdSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONOSWAP_FX_OLD")) && d->m_ra3TriggerFX)
 			{
 				SageFXList::doFXPos(d->m_ra3TriggerFX, partner->getPosition());
 				SageFXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
@@ -666,7 +666,7 @@ Bool RA3TeleportStoredObjectsUpdate::ra3FirstWake(Job &j, UnsignedInt now)
 				SageFXList::doFXPos(d->m_ra3TargetFX, o->getPosition());
 			break;
 		}
-		if (!goneShowsTargetFX() && ra3TpUpdSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")) && d->m_ra3TriggerFX)
+		if (!goneShowsTargetFX() && ra3TpUpdSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONOSWAP_FX_OLD")) && d->m_ra3TriggerFX)
 			SageFXList::doFXPos(d->m_ra3TriggerFX, o->getPosition());
 		ra3Vanish(j, o);
 		if (goneShowsTargetFX() && d->m_ra3TargetFX)
@@ -681,10 +681,10 @@ Bool RA3TeleportStoredObjectsUpdate::ra3FirstWake(Job &j, UnsignedInt now)
 	return TRUE;
 }
 
-/// GGC_RA3_TELEPORT_ARRIVE_OLD=1: all are put back, then all hit what they touch, then all are looked at; bridges and shots as the rest
+/// CSE_RA3_TELEPORT_ARRIVE_OLD=1: all are put back, then all hit what they touch, then all are looked at; bridges and shots as the rest
 Bool RA3TeleportStoredObjectsUpdate::arrivesInTurn()
 {
-	return ra3TpLandOn() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_TELEPORT_ARRIVE_OLD"));
+	return ra3TpLandOn() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_TELEPORT_ARRIVE_OLD"));
 }
 
 /// (7A7FC0) one that cannot stand where it came down is crushed
@@ -729,7 +729,7 @@ void RA3TeleportStoredObjectsUpdate::ra3ComeBack(Job &j, RA3StoreObjectsSpecialP
 		layer = TheTerrainLogic->getHighestLayerForDestination(&to);		// (7CABF0: 85FA40)
 		ra3Appear(o, to, frames, k < j.wasIndestructible.size() ? j.wasIndestructible[k] : FALSE);
 		o->setLayer(layer);
-		if (d->m_ra3TargetFX && ra3TpUpdSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")))
+		if (d->m_ra3TargetFX && ra3TpUpdSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONOSWAP_FX_OLD")))
 			SageFXList::doFXPos(d->m_ra3TargetFX, &to);
 		if (RA3BezierProjectileUpdate *shot = o->isKindOf(KINDOF_PROJECTILE) || o->isKindOf(KINDOF_SMALL_MISSILE) ? RA3BezierProjectileUpdate::of(o) : nullptr)
 		{
@@ -834,7 +834,7 @@ void RA3TeleportStoredObjectsUpdate::ra3SecondWake(Job &j)
 		ra3Appear(o, to, frames, k < j.wasIndestructible.size() ? j.wasIndestructible[k] : FALSE);
 		if (lands)
 			o->setLayer(layer);
-		if (d->m_ra3TargetFX && ra3TpUpdSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_FX_OLD")))
+		if (d->m_ra3TargetFX && ra3TpUpdSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONOSWAP_FX_OLD")))
 			SageFXList::doFXPos(d->m_ra3TargetFX, &to);
 		if (logTpArrivals())
 			fprintf(stderr, "[ra3chrono] frame %u appears %s %u\n", TheGameLogic->getFrame(), o->getTemplate()->getName().str(), (unsigned)o->getID());
@@ -917,8 +917,8 @@ void RA3TeleportStoredObjectsUpdate::ra3Appear(Object *o, const Coord3D &to, Uns
 	{
 		draw->setDrawableHidden(FALSE);
 		RA3DrawableExtension::setRiftShader(draw, nullptr);
-		// (7CABF0 -> 51A170, E1) from nothing to all of it in the frames it is paralyzed. GGC_RA3_CHRONO_FADE_IN_OLD=1: there at once
-		if (frames > 0 && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CHRONO_FADE_IN_OLD")))
+		// (7CABF0 -> 51A170, E1) from nothing to all of it in the frames it is paralyzed. CSE_RA3_CHRONO_FADE_IN_OLD=1: there at once
+		if (frames > 0 && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_CHRONO_FADE_IN_OLD")))
 			draw->fadeIn(frames);
 	}
 	if (BodyModuleInterface *body = o->getBodyModule())
@@ -954,8 +954,8 @@ void RA3TeleportStoredObjectsUpdate::onDelete()
 						body->setIndestructible(k < j.wasIndestructible.size() ? j.wasIndestructible[k] : FALSE);
 				}
 	// (E1: the original's bug, kept) those on their way are lost with this module: nothing of its own runs as it is deleted (its tables C278B0, C27780;
-	// 6EA260 only frees it), and only its update brings anyone back (7D9E50 -> 7D4740 -> 7CABF0). GGC_RA3_CHRONO_RESCUE_OLD=1: they are put back
-	const char *rescueOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RESCUE_OLD");
+	// 6EA260 only frees it), and only its update brings anyone back (7D9E50 -> 7D4740 -> 7CABF0). CSE_RA3_CHRONO_RESCUE_OLD=1: they are put back
+	const char *rescueOld = CSE_LOGIC_ENV("CSE_RA3_CHRONO_RESCUE_OLD");
 	const Bool rescues = Sage::tiberiumGame() || !RA3Pathfinder::ra3Rules4Game() || TheGameLogic->isClearingGameData() ||
 		(rescueOld != nullptr && rescueOld[0] == '1');
 	for (const Job &j : m_jobs)

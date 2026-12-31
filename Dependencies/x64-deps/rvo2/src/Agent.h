@@ -122,8 +122,8 @@ class Agent {
   float radius_;
   float timeHorizon_;
   float timeHorizonObst_;
-  bool active_; /* OpenCNC local change: see RVOSimulator::setAgentActive */
-  std::size_t ignoreAgentNo_; /* OpenCNC local change: see RVOSimulator::setAgentIgnore */
+  bool active_; /* CustomSageEngine local change: see RVOSimulator::setAgentActive */
+  std::size_t ignoreAgentNo_; /* CustomSageEngine local change: see RVOSimulator::setAgentIgnore */
 
   friend class KdTree;
   friend class RVOSimulator;

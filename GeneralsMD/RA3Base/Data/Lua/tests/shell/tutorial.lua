@@ -1,7 +1,7 @@
--- tests/shell/tutorial.lua -- OpenCNC (Tutorial Module, T4): end-to-end automated verification of the front-end
+-- tests/shell/tutorial.lua -- CustomSageEngine (Tutorial Module, T4): end-to-end automated verification of the front-end
 -- Commander Training menu (feg_m_tutorialMenu) and every in-game tutorial / mission HUD widget on TacticalHUD.
 --
---   generalszh.exe -ra3 -ra3data <RA3 folder> -win -xres 1280 -yres 720 -ra3ui tests/shell/tutorial
+--   customsageengine.exe -ra3 -ra3data <RA3 folder> -win -xres 1280 -yres 720 -ra3ui tests/shell/tutorial
 
 local ui = require("ui")
 require("main")

@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3CampaignData5.cpp -- OpenCNC (rules 4, Phase 5): Red Alert 3 (1.12)
+// RA3CampaignData5.cpp -- CustomSageEngine (rules 4, Phase 5): Red Alert 3 (1.12)
 // IntelDB (0x1F9865CE) and MissionHotSpotSettings (0xBD468ACC) binary asset
 // loader + MissionHotSpotWaypointMarker (0x4E3620 / 0x4F5F50 / 0x4F5E30)
 // lifecycle in scripted missions.
@@ -158,7 +158,7 @@ Bool campaignData5On()
 		return FALSE;
 	if (!Sage::tiberiumGame() && !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_DATA_P5_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CAMPAIGN_DATA_P5_OLD");
 	if (old && old[0] == '1')
 		return FALSE;
 	return TRUE;
@@ -168,7 +168,7 @@ Bool campaignMissionR3On()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || (!RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumCampaignMissionsOn()))
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_MISSION_R3_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CAMPAIGN_MISSION_R3_OLD");
 	if (old && old[0] == '1')
 		return FALSE;
 	return TRUE;
@@ -640,7 +640,7 @@ std::string resolveCampaignMapPath(const std::string &rawMap)
 bool startMission(const char *faction, int mission1Based, const char *difficulty, AsciiString &why,
                   const char *commanderOverride)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CAMPAIGN_MISSION_R3_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CAMPAIGN_MISSION_R3_OLD");
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || (old && old[0] == '1'))
 	{
 		why = "campaign mission launcher disabled";

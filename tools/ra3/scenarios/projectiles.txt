@@ -1,7 +1,7 @@
 # Projectiles (R5.3): where they start (WeaponLaunchBone) and how they fly (BezierProjectile arcs,
 # ProjectileUpdate shells).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); screenshots with
-# VK8_DUMP_FRAMES; GGC_RA3_BONES=1 logs each weapon's launch bone.
+# VK8_DUMP_FRAMES; CSE_RA3_BONES=1 logs each weapon's launch bone.
 # Javelin soldiers' missiles, a Guardian tank's shells, a V4 launcher's rocket arcing over, a Hammer tank's
 # shells, all at enemy power plants.
 

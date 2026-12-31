@@ -24,7 +24,7 @@
 #include "GameLogic/RA3Weapon/RA3Weapon.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3InformTargetNugget.h"
 
 #include "Common/GlobalData.h"
@@ -61,26 +61,26 @@ void RA3InformTargetNugget::bind(const Sage::BinaryWeaponEffectSpec &spec)
 	m_maxFudge = SageBinaryBinder::iniQuantizeNum(spec.maxFudge);
 }
 
-// OpenCNC (rules 4, E132 12-01, NBM-5 / NUG-7: r44_result_C 3-(a), E1: 75BD90 (its nugget's call as its weapon fires) -> 742B60,
-// 6DCA80, 75BC70; GGC_RA3_INFORM_TARGET_OLD) Red Alert 3's InformTargetNugget tells its target, and those round where it goes,
+// CustomSageEngine (rules 4, E132 12-01, NBM-5 / NUG-7: r44_result_C 3-(a), E1: 75BD90 (its nugget's call as its weapon fires) -> 742B60,
+// 6DCA80, 75BC70; CSE_RA3_INFORM_TARGET_OLD) Red Alert 3's InformTargetNugget tells its target, and those round where it goes,
 // what is coming, as its weapon fires (RA3WeaponTemplate::fireWeaponTemplate -> WeaponEffect::ra3InformAtFire; at its impact
 // nothing): the time to impact t = |shooter -> point| / WeaponSpeed (a frame's: our logic's frame is the original's; 0 for a
 // speed under 1e-4), arriving from now + (Int)(MinFudge x t) till now + (Int)(t x MaxFudge + 0.99), the damage its weapon would do
 // (an estimate for each); only those with TrackIncomingWeaponFireBehavior keep it (RA3AI::informTarget).
-// OpenCNC (rules 4, Route 1 R1-2 INFORM_TARGET_EXACT: 0x75BD90 vt 0xC2DAA0 -> 0x743400 -> 0x75BC70, E1 + E2):
+// CustomSageEngine (rules 4, Route 1 R1-2 INFORM_TARGET_EXACT: 0x75BD90 vt 0xC2DAA0 -> 0x743400 -> 0x75BC70, E1 + E2):
 // requires victim != nullptr, informs victim unconditionally, then queries nugget's own Radius (+16) scaled by source's
 // AREA_OF_EFFECT (32) (and RANGE when DamageDealtAtSelfPosition) in 3D sphere excluding victim, dead, and KINDOF_INERT (89).
-// GGC_RA3_INFORM_TARGET_EXACT_OLD=1: old primaryDamageRadius & damage > 1e-4 stand-in.
+// CSE_RA3_INFORM_TARGET_EXACT_OLD=1: old primaryDamageRadius & damage > 1e-4 stand-in.
 static Bool ra3InformTargetExactOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_INFORM_TARGET_EXACT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_INFORM_TARGET_EXACT_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
-/// INFORM_PLACE. GGC_RA3_INFORM_PLACE_OLD=1: the target's place when its weapon has no point on it, or will miss
+/// INFORM_PLACE. CSE_RA3_INFORM_PLACE_OLD=1: the target's place when its weapon has no point on it, or will miss
 static Bool informsByWeaponsPlace()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_INFORM_PLACE_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_INFORM_PLACE_OLD"));
 }
 
 /// 742B60, 75BC70 (E1): those round the point within the radius, by PartitionFilterTestType, alive and not INERT, that the weapon may be fired at
@@ -98,9 +98,9 @@ void RA3InformTargetNugget::onWeaponFired(const RA3WeaponTemplate *w, const Obje
 {
 	if (!RA3AI::informTargetNew())
 		return;
-	// 75BD90 at an object, 75BE70 at a place (E1). GGC_RA3_INFORM_AROUND_OLD=1: at an object alone, and round it everybody
+	// 75BD90 at an object, 75BE70 at a place (E1). CSE_RA3_INFORM_AROUND_OLD=1: at an object alone, and round it everybody
 	if (ra3InformTargetExactOn() && source != nullptr && landsOwn() && !Sage::isUprisingData() &&
-			RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_INFORM_AROUND_OLD")))
+			RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_INFORM_AROUND_OLD")))
 	{
 		RA3WeaponHitContext hit;
 		hit.weapon = w;
@@ -146,8 +146,8 @@ void RA3InformTargetNugget::onWeaponFired(const RA3WeaponTemplate *w, const Obje
 	else if (victim == nullptr && pos == nullptr)
 		return;
 	const Coord3D point = victim != nullptr ? *victim->getPosition() : *pos;
-	// (742B60, E1) WeaponSpeed as written, whatever its projectile does. GGC_RA3_INFORM_SPEED_OLD=1: the projectile's
-	const char *speedOld = GGC_LOGIC_ENV("GGC_RA3_INFORM_SPEED_OLD");
+	// (742B60, E1) WeaponSpeed as written, whatever its projectile does. CSE_RA3_INFORM_SPEED_OLD=1: the projectile's
+	const char *speedOld = CSE_LOGIC_ENV("CSE_RA3_INFORM_SPEED_OLD");
 	const Bool written = Sage::isRedAlert3Family() && !(speedOld != nullptr && speedOld[0] == '1');
 	const Real speed = written ? w->getRA3SpeedAsWritten() : w->getWeaponSpeed();
 	Real t = 0.0f;

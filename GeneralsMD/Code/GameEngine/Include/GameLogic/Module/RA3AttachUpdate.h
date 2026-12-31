@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3AttachUpdate.h -- OpenCNC (Red Alert 3, R5.9): Red Alert 3's AttachUpdate. A weapon's Attach effect (Red Alert 3's
+// RA3AttachUpdate.h -- CustomSageEngine (Red Alert 3, R5.9): Red Alert 3's AttachUpdate. A weapon's Attach effect (Red Alert 3's
 // AttachNugget) puts the object that fired it onto its target, the parent: the terror drone into a vehicle, the burst
 // drone onto one. While attached it stays where the parent is (STICK_TO_PARENT), the parent has ParentStatus
 // (VEHICLE_ATTACHED BOOBY_TRAPPED), it has AttachedStatus and ATTACHED (Red Alert 3's statuses: RA3WeaponStatuses; its
@@ -80,11 +80,11 @@
 //     AllowTriggerOnAllies = Yes
 //   End
 //
-// OpenCNC (rules 4, E214 12-08, the 12-07 order's 9-2a: R48B-2 att48, E1 + E2) Red Alert 3's other flags, by the XSD's bits (RA3Flags, the
+// CustomSageEngine (rules 4, E214 12-08, the 12-07 order's 9-2a: R48B-2 att48, E1 + E2) Red Alert 3's other flags, by the XSD's bits (RA3Flags, the
 // importer's): LEECH_DAMAGE_FROM_PARENT (16) / ABSORB_ALL_DAMAGE (22) -- the parent's leech list, its hits copied to the attachment two
-// frames later or taken by it whole (GGC_RA3_ATTACH_ABSORB_OLD); DIE_WHEN_DETACH_ALWAYS (13), DIE_WHEN_DETACH_FROM_PARENT_HEAL (14),
+// frames later or taken by it whole (CSE_RA3_ATTACH_ABSORB_OLD); DIE_WHEN_DETACH_ALWAYS (13), DIE_WHEN_DETACH_FROM_PARENT_HEAL (14),
 // ParentDeathTypeToListenFor (15), ForbiddenParentStatusDieDeathType (23), NoDieIfStatusActive, TELEPORT_AND_ALIGN_WITH_PARENT (18),
-// ADD_BOUNCE_TO_PARENT (20), TRANSFER_ON_REPLACE_SELF (21), DEFECT_WHEN_PARENT_DEFECTS (24), ParentStatusToCopy (GGC_RA3_ATTACH_FLAGS2_OLD).
+// ADD_BOUNCE_TO_PARENT (20), TRANSFER_ON_REPLACE_SELF (21), DEFECT_WHEN_PARENT_DEFECTS (24), ParentStatusToCopy (CSE_RA3_ATTACH_FLAGS2_OLD).
 //
 //   Behavior = RA3AttachUpdate ModuleTag_RA3Attach
 //     ...
@@ -93,8 +93,8 @@
 //     RA3NotLeechDeath = NONE +DETONATED
 //   End
 //
-// OpenCNC (rules 4, E215 12-08, the 12-07 order's 9-2b ASSIGN_SLAVES: R48B-1 asl48, E1) RA3AssignSlavesPower (below): the factories' Repair
-// Vehicle button tells each of their repair drones to take the vehicle clicked (ra3Assign), GGC_RA3_ASSIGN_SLAVES_OLD.
+// CustomSageEngine (rules 4, E215 12-08, the 12-07 order's 9-2b ASSIGN_SLAVES: R48B-1 asl48, E1) RA3AssignSlavesPower (below): the factories' Repair
+// Vehicle button tells each of their repair drones to take the vehicle clicked (ra3Assign), CSE_RA3_ASSIGN_SLAVES_OLD.
 //
 //   Behavior = RA3AssignSlavesPower ModuleTag_RA3AssignSlaves
 //     SpecialPowerTemplate = RA3_SpecialPower_TargetedRepairVehicle
@@ -108,7 +108,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/UpdateModule.h"
 #include "GameLogic/WeaponEffect.h"
-#include "GameLogic/Damage.h"	// OpenCNC (rules 4, E214 12-08, 9-2a) the leech's damage / death masks
+#include "GameLogic/Damage.h"	// CustomSageEngine (rules 4, E214 12-08, 9-2a) the leech's damage / death masks
 
 #include <vector>
 
@@ -137,7 +137,7 @@ public:
 		UNCONTAINED_ONLY = 1 << 12,
 		USE_GEOMETRY = 1 << 13,
 		// (rules 4, M-36) TELEPORT: put on its parent (all of Red Alert 3's but the repair drones); a STICK_TO_PARENT one
-		// without it flies after its parent (GGC_RA3_ATTACH_MOVEGATE_OLD)
+		// without it flies after its parent (CSE_RA3_ATTACH_MOVEGATE_OLD)
 		TELEPORT = 1 << 14,
 	};
 
@@ -159,7 +159,7 @@ public:
 	UnsignedInt m_initialAttachDelay = 0;   ///< frames
 	UnsignedInt m_idleScanDelay = 10;       ///< frames
 	UnsignedInt m_ra3IdleScanFrames = 10;   ///< (rules 4, M-36) IdleScanDelay's frames cut down (7A9D30), not rounded up
-	/// OpenCNC (rules 4, E154 12-05, the package 10 B1: AM-13 / R43B-19; 7227A0, E1) RA3LeechModifier: its ModifierToLeechFromParent
+	/// CustomSageEngine (rules 4, E154 12-05, the package 10 B1: AM-13 / R43B-19; 7227A0, E1) RA3LeechModifier: its ModifierToLeechFromParent
 	/// (the point defence drone's: the two target painters' modifiers)
 	std::vector<AsciiString> m_ra3LeechModifiers;
 	/// (multi-game 1.3.17c2) a booby trap: what it fires, the parent's statuses that set it off, the one it gives the parent
@@ -168,8 +168,8 @@ public:
 	std::vector<AsciiString> m_fireConditionsOnParent;
 	std::vector<AsciiString> m_preventEnteringStatusOnParent;
 	Bool m_allowTriggerOnAllies = FALSE;
-	/// OpenCNC (rules 4, E214 12-08, the 12-07 order's 9-2a: R48B-2 att48 1, E2) Red Alert 3's Flags by the XSD's bits (data +264; RA3Flags, the
-	/// importer's: read only by GGC_RA3_ATTACH_ABSORB_OLD's / GGC_RA3_ATTACH_FLAGS2_OLD's new ways)
+	/// CustomSageEngine (rules 4, E214 12-08, the 12-07 order's 9-2a: R48B-2 att48 1, E2) Red Alert 3's Flags by the XSD's bits (data +264; RA3Flags, the
+	/// importer's: read only by CSE_RA3_ATTACH_ABSORB_OLD's / CSE_RA3_ATTACH_FLAGS2_OLD's new ways)
 	enum RA3Bit
 	{
 		RA3_SAME_PLAYER_ONLY = 2,
@@ -228,7 +228,7 @@ public:
 	Bool attachTo(Object *parent);
 	/// (820CB0, from 820DB0, E1) a move starts (83 UnitAIStartMoveState): one with a parent bumps into nothing for 1.5 s; with
 	/// MOVE_ORDER_FORCES_DETACH (the burst drone) it looks past its parent till its path is there (AI+0x184), neither does the parent
-	/// bump into anything for 1.5 s, and it lets go now. GGC_RA3_ATTACHMOVE_OLD=1: only that it lets go once it moves, as before
+	/// bump into anything for 1.5 s, and it lets go now. CSE_RA3_ATTACHMOVE_OLD=1: only that it lets go once it moves, as before
 	static void ra3StartMove(Object *obj);
 	static Bool ra3StartMoveOn();
 	/// Uprising SlavesAttackNugget: detach from current parent when retargeted
@@ -236,16 +236,16 @@ public:
 	/// (776A20) it flies itself as a projectile: with MOVE_ORDER_FORCES_DETACH (the burst drone) it lets go of its parent first
 	void letGoToFly();
 	/** (7457F0, the end of 745940 and 7AE770; E1) that object was put where it is now, at once: its trail starts anew there (LineSegmentDamageUpdate,
-		7DEB20), and what is attached to it goes along in the same moment, a DRONE lets go of it (76F8F0). GGC_RA3_PLACED_TELLS_OLD=1: nobody hears of it */
+		7DEB20), and what is attached to it goes along in the same moment, a DRONE lets go of it (76F8F0). CSE_RA3_PLACED_TELLS_OLD=1: nobody hears of it */
 	static void placedAtOnce(Object *obj);
 	/// (70D990) where it would stick on that one
 	void stickPlace(const Object *parent, Coord3D &out) const;
 	ObjectID getParentID() const { return m_parent; }
-	/// 6DE1B0: that is the one obj was told to attach to (+48), by an order or by its weapon. GGC_RA3_ASSIGNED_INSIDE_OLD=1: never
+	/// 6DE1B0: that is the one obj was told to attach to (+48), by an order or by its weapon. CSE_RA3_ASSIGNED_INSIDE_OLD=1: never
 	static Bool ra3ToldToTake(const Object *obj, const Object *target);
 	/// (R6.6 (3)) on its way to a parent it chose
 	Bool isGoingTo() const { return m_goingTo != INVALID_ID; }
-	/// OpenCNC (rules 4, M-36 / V-03; IDA round 39 B R39B-19 / R39B-34, E1 + E3) the original's status 102 (7980F0 / 7A9BE0):
+	/// CustomSageEngine (rules 4, M-36 / V-03; IDA round 39 B R39B-19 / R39B-34, E1 + E3) the original's status 102 (7980F0 / 7A9BE0):
 	/// a parent chosen (going to it) or attached
 	Bool ra3HasParent() const { return m_parent != INVALID_ID || m_goingTo != INVALID_ID; }
 	/// (rules 4, M-36; 73B730) attached, within CloseEnoughRange of its parent (their bounding spheres in 3D)
@@ -253,35 +253,35 @@ public:
 	/// (multi-game 1.3.17c2) whether a booby trap on that container keeps the rider out (it goes off: the trap's status on
 	/// the container); FALSE at once for a container without BOOBY_TRAPPED
 	static Bool trapKeepsOut(Object *container, const Object *rider);
-	/// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: R48B-2 4; 7D2310's first step, E1) Object::attemptDamage's first: the victim's leech
+	/// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: R48B-2 4; 7D2310's first step, E1) Object::attemptDamage's first: the victim's leech
 	/// list (RA3WeaponStatuses::ra3Leechers) in order; TRUE: an absorber took the hit (the victim takes nothing). FALSE at once without a list
-	/// or with GGC_RA3_ATTACH_ABSORB_OLD=1
+	/// or with CSE_RA3_ATTACH_ABSORB_OLD=1
 	static Bool ra3LeechDamage(Object *victim, DamageInfo *damageInfo);
-	/// OpenCNC (Empire Playtest-2 E1, IDA 0x005389D0 -> 0x00538890 Object_scanFlag400000): first living attached child with
+	/// CustomSageEngine (Empire Playtest-2 E1, IDA 0x005389D0 -> 0x00538890 Object_scanFlag400000): first living attached child with
 	/// RA3_ABSORB_ALL_DAMAGE (bit 22, 0x400000, e.g. JapanPointDefenseDrone), returning health / maxHealth (> 0) for the second health bar.
 	static Bool activeAbsorbDroneRatioOf(const Object *obj, Real &outRatio);
-	static Bool ra3AbsorbOn();	///< (E214) a Red Alert 3 game of rules 4, GGC_RA3_ATTACH_ABSORB_OLD not 1
-	/// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0, E1) replaceSelf: the replaced one's attachments with
+	static Bool ra3AbsorbOn();	///< (E214) a Red Alert 3 game of rules 4, CSE_RA3_ATTACH_ABSORB_OLD not 1
+	/// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0, E1) replaceSelf: the replaced one's attachments with
 	/// TRANSFER_ON_REPLACE_SELF told to take the new one (ra3Assign), in the object list's order (7D8FA0: in that of the replaced one's list of
 	/// them, +1208; what the data gives that flag, the chrono marker, the vision observer and the kickback helper, does the same either way)
 	static void ra3TransferOnReplace(Object *oldObj, Object *newObj);
-	/// OpenCNC (Phase 1B-3, GGC_RA3_ATTACH_PARITY_1B3_OLD: 7AEDB0 -> 7B7CA0, E1 + E2) synchronous defection of attached/chosen DEFECT_WHEN_PARENT_DEFECTS children
+	/// CustomSageEngine (Phase 1B-3, CSE_RA3_ATTACH_PARITY_1B3_OLD: 7AEDB0 -> 7B7CA0, E1 + E2) synchronous defection of attached/chosen DEFECT_WHEN_PARENT_DEFECTS children
 	static Bool ra3FollowsDefect();		///< only with its parent's defecting, not with every change of its team
 	static void ra3OnParentDefected( Object *parent, Team *newTeam, UnsignedInt detectionTime, Bool evenInside, Bool along, Bool turnsOut );
 	static void ra3OnParentTeamChanged(Object *parent, Team *newTeam);
-	/// OpenCNC (Route 1 Batch R1-3, GGC_RA3_ATTACH_DIE_SYNC_OLD: 79ECB0 -> 73BBC0 -> 7A9BE0(0), E1 + E2) synchronous parent-death detach/kill
+	/// CustomSageEngine (Route 1 Batch R1-3, CSE_RA3_ATTACH_DIE_SYNC_OLD: 79ECB0 -> 73BBC0 -> 7A9BE0(0), E1 + E2) synchronous parent-death detach/kill
 	static Bool ra3AttachDieSyncOn();
 	static void ra3OnParentDied(Object *parent, const DamageInfo *damageInfo);
-	/// OpenCNC (rules 4, E214 12-08, 9-2a: R48B-1 2; 73B5E0, E1) told to take that parent: kept (+0x30), the parent's ParentStatus on at once;
+	/// CustomSageEngine (rules 4, E214 12-08, 9-2a: R48B-1 2; 73B5E0, E1) told to take that parent: kept (+0x30), the parent's ParentStatus on at once;
 	/// one that has none, chosen or taken, runs its update at once, and then not again this frame; else taken at its next update (ra3PickAssigned).
-	/// GGC_RA3_ATTACH_AT_ONCE_OLD=1: always at its next update
+	/// CSE_RA3_ATTACH_AT_ONCE_OLD=1: always at its next update
 	void ra3Assign(Object *target);
-	/// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 2; 73B5E0, E1) ra3Assign, and one without a chosen parent (+0x2C) takes it at
+	/// CustomSageEngine (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 2; 73B5E0, E1) ra3Assign, and one without a chosen parent (+0x2C) takes it at
 	/// once: 73B5E0 runs its update then, whose first step (7980F0 -> 797AF0's assigned way) is ra3PickAssigned, run here alone; its update
-	/// not run again this frame (setWakeTick(next frame): m_ra3PickedAtOnce). The same as ra3Assign now; GGC_RA3_ATTACH_AT_ONCE_OLD=1: only the
+	/// not run again this frame (setWakeTick(next frame): m_ra3PickedAtOnce). The same as ra3Assign now; CSE_RA3_ATTACH_AT_ONCE_OLD=1: only the
 	/// picking at once, the rest of that update (the follow's first order) at its next frame's
 	void ra3AssignAtOnce(Object *target);
-	Bool ra3Flags2On() const;	///< (E214) RA3Flags given, a Red Alert 3 game of rules 4, GGC_RA3_ATTACH_FLAGS2_OLD not 1
+	Bool ra3Flags2On() const;	///< (E214) RA3Flags given, a Red Alert 3 game of rules 4, CSE_RA3_ATTACH_FLAGS2_OLD not 1
 
 	virtual UpdateSleepTime update() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override;
@@ -302,7 +302,7 @@ private:
 	UpdateSleepTime afterDetach();
 	UpdateSleepTime lookNext();
 	void takeWhomTold();
-	// (rules 4, M-36) the original's scan and approach (GGC_RA3_ATTACH_SCAN_OLD), its follow (GGC_RA3_ATTACH_MOVEGATE_OLD)
+	// (rules 4, M-36) the original's scan and approach (CSE_RA3_ATTACH_SCAN_OLD), its follow (CSE_RA3_ATTACH_MOVEGATE_OLD)
 	Bool ra3ScanOn() const;
 	Bool ra3GateOn() const;
 	UpdateSleepTime ra3Scan();
@@ -311,13 +311,13 @@ private:
 	Bool ra3HealedDetach(const Object *target) const;
 	void ra3Follow(Object *target);
 	void ra3HeightBack();
-	// (rules 4, E154 12-05, the package 10 B1: AM-13; 7227A0) its parent's leeched modifiers (GGC_RA3_ATTACH_LEECHMOD_OLD)
+	// (rules 4, E154 12-05, the package 10 B1: AM-13; 7227A0) its parent's leeched modifiers (CSE_RA3_ATTACH_LEECHMOD_OLD)
 	void ra3Leech(Object *parent);
 	// (multi-game 1.3.17c2) a booby trap
 	Bool allows(const Object *who) const;
 	Bool setOffBy(const Object *parent) const;
 	void goOff(Object *parent);
-	// OpenCNC (rules 4, E214 12-08, 9-2a: R48B-2) the choice's part (7980F0), the leech list's out (76F780), the death at a detach (73BC40),
+	// CustomSageEngine (rules 4, E214 12-08, 9-2a: R48B-2) the choice's part (7980F0), the leech list's out (76F780), the death at a detach (73BC40),
 	// the follow's part (73B7F0 / 6F0860), the assigned parent (797AF0), the defect (7B7CA0)
 	void ra3Select(Object *target);
 	void ra3Unregister(Object *parent);
@@ -340,12 +340,12 @@ private:
 	Coord3D m_ra3LastOrder;     ///< (rules 4, M-36: 73B7F0's +0x38) where its last follow order sent it
 	Bool m_ra3HasOrder;         ///< (rules 4, M-36) m_ra3LastOrder holds one (else its AI's goal is taken)
 	UnsignedInt m_ra3ChoseFrame; ///< (rules 4, M-36: 7980F0's +0x48) the frame it chose its parent
-	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2) (saved, version 5)
+	// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2) (saved, version 5)
 	ObjectID m_ra3Assigned = INVALID_ID;  ///< (73B5E0's +0x30) the parent it was told to take (ra3Assign)
 	UnsignedInt m_ra3BounceTimer = 0;     ///< (6F0860's +0x44) the bounce's frames left
 	UnsignedInt m_ra3BounceFrame = 0;     ///< the frame + 1 of its last bounce step (one a frame)
 	Bool m_ra3DieLater = FALSE;           ///< (73BC40's +0x4D) a death NoDieIfStatusActive holds off
 	UnsignedInt m_ra3ParentTeam = 0;      ///< (7B7CA0) its parent's team id as last seen (0: none yet)
 	Bool m_ra3ParentAirborne = FALSE;     ///< (Phase 1B-3: 7A9D30's +0x4E) parent had AIRBORNE_TARGET on last attached update
-	UnsignedInt m_ra3PickedAtOnce = 0;	///< OpenCNC (rules 4, E215 12-08, 9-2b) the frame + 1 of ra3AssignAtOnce's pick (its update off that frame); not saved (a frame's)
+	UnsignedInt m_ra3PickedAtOnce = 0;	///< CustomSageEngine (rules 4, E215 12-08, 9-2b) the frame + 1 of ra3AssignAtOnce's pick (its update off that frame); not saved (a frame's)
 };

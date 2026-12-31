@@ -50,7 +50,7 @@ Bool ra3HdTopOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_TOP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HEIGHT_DIE_TOP_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -58,7 +58,7 @@ Bool ra3HdCircleOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_CIRCLE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HEIGHT_DIE_CIRCLE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 }
@@ -103,14 +103,14 @@ RA3HeightDieUpdate *RA3HeightDieUpdate::of( const Object *obj )
 //-------------------------------------------------------------------------------------------------
 Bool RA3HeightDieUpdate::ra3HeightDieOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_HEIGHT_DIE_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3HeightDieUpdate::fallsByMover()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_BALLOON_MOVER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_BALLOON_MOVER_OLD");
 	return ra3HeightDieOn() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
@@ -187,7 +187,7 @@ static Real tallestAround(const Object *obj, const Coord3D &pos)
 /** (7AAAE0, E1) from InitialDelay after its first look on, unless something carries it: below TargetHeight over the floor (the ground, the water, with
 	* TargetHeightIncludesStructures a bridge), or below the top of the tallest building that touches it when that is over TargetHeight, it dies, set down
 	* on the floor when it is under it or SnapToGroundOnDeath. OnlyWhenMovingDown (no data): only when it is lower than at its last look; one it has not
-	* looked at yet was at -1 (GGC_RA3_HEIGHT_DIE_LAST_OLD=1: looked at while InitialDelay runs too). TRUE: it died */
+	* looked at yet was at -1 (CSE_RA3_HEIGHT_DIE_LAST_OLD=1: looked at while InitialDelay runs too). TRUE: it died */
 Bool RA3HeightDieUpdate::evaluateHeightDie()
 {
 	if (!ra3HeightDieOn())
@@ -196,7 +196,7 @@ Bool RA3HeightDieUpdate::evaluateHeightDie()
 	Object *obj = getObject();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const Coord3D pos = *obj->getPosition();
-	const char *lastOld = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_LAST_OLD");
+	const char *lastOld = CSE_LOGIC_ENV("CSE_RA3_HEIGHT_DIE_LAST_OLD");
 	const Bool looksEarly = lastOld != nullptr && lastOld[0] == '1';
 	if (!m_started)
 	{
@@ -226,7 +226,7 @@ Bool RA3HeightDieUpdate::evaluateHeightDie()
 		down.z = floor;
 		obj->setPosition(&down);
 	}
-	static const Bool log = getenv("GGC_RA3_BALLOON_LOG") && getenv("GGC_RA3_BALLOON_LOG")[0] == '1';
+	static const Bool log = getenv("CSE_RA3_BALLOON_LOG") && getenv("CSE_RA3_BALLOON_LOG")[0] == '1';
 	if (log)
 		fprintf(stderr, "[ra3balloon] f%u %s %u heightdie z %.4f ground %.4f threshold %.4f tallest %.4f kill\n", now,
 			obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (double)pos.z, (double)floor, (double)least, (double)tallest);

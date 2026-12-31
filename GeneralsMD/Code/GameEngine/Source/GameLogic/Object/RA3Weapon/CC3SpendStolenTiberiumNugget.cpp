@@ -38,7 +38,7 @@ void CC3SpendStolenTiberiumNugget::bind(const Sage::BinaryWeaponEffectSpec &spec
 void CC3SpendStolenTiberiumNugget::onWeaponFired(const RA3WeaponTemplate * /*weapon*/, const Object *source,
 	Object * /*victim*/, const Coord3D * /*targetPos*/, const WeaponBonus & /*bonus*/) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_TIBERIUM_THIEF_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_TIBERIUM_THIEF_OLD");
 	if (old != nullptr && old[0] == '1')
 		return;
 	if (source == nullptr || m_amountToSpend == 0)

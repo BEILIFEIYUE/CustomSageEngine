@@ -37,7 +37,7 @@
 #include "Common/RA3Player.h"
 #include "Common/PlayerList.h"
 #include "GameLogic/GameLogic.h"
-#include "GameLogic/RA3Pathfinder.h"	// OpenCNC (E260 12-14, EVA_DETECTED) RA3Pathfinder::ra3Rules4Game
+#include "GameLogic/RA3Pathfinder.h"	// CustomSageEngine (E260 12-14, EVA_DETECTED) RA3Pathfinder::ra3Rules4Game
 #include "Common/BuildAssistant.h"
 #include "Common/AudioHandleSpecialValues.h"
 #include "Common/SageAssetManager.h"
@@ -87,7 +87,7 @@ RA3Eva::RA3Eva()
 	m_quietUntil = 0;
 	DrawableExtension::setSeenHook(drawableSeen);
 
-	// OpenCNC (Red Alert 3, R6.10 (3))
+	// CustomSageEngine (Red Alert 3, R6.10 (3))
 	m_ra3AvailableEvaKnown = FALSE;
 	m_ra3LastLook = 0;
 	m_ra3LookedFor = nullptr;
@@ -117,7 +117,7 @@ void RA3Eva::reset()
 	m_ra3Asked = 0;
 	m_ra3ClockFrame = 0;
 
-	// OpenCNC (Red Alert 3, R6.10 (3))
+	// CustomSageEngine (Red Alert 3, R6.10 (3))
 	m_ra3Sighted.clear();
 	m_ra3Detected.clear();
 	m_ra3Available.clear();
@@ -137,7 +137,7 @@ void RA3Eva::reset()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, R6.8 (2)): the announcement Red Alert 3 makes for one of the engine's messages, if any
+/// CustomSageEngine (Red Alert 3, R6.8 (2)): the announcement Red Alert 3 makes for one of the engine's messages, if any
 void RA3Eva::playMessage(EvaMessage messageToTest, UnsignedInt currentFrame)
 {
 	if (m_ra3ForMessage[messageToTest].isNotEmpty())
@@ -145,10 +145,10 @@ void RA3Eva::playMessage(EvaMessage messageToTest, UnsignedInt currentFrame)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_EVA_QUEUE_OLD=1 (and Command & Conquer 3, Kane's Wrath): the announcements wait and are blocked as before
+/// CSE_RA3_EVA_QUEUE_OLD=1 (and Command & Conquer 3, Kane's Wrath): the announcements wait and are blocked as before
 static Bool evaQueueOn()
 {
-	static const Bool s_old = getenv("GGC_RA3_EVA_QUEUE_OLD") != nullptr && getenv("GGC_RA3_EVA_QUEUE_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_EVA_QUEUE_OLD") != nullptr && getenv("CSE_RA3_EVA_QUEUE_OLD")[0] == '1';
 	return !s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
@@ -258,7 +258,7 @@ void RA3Eva::beginToWait(RA3EvaCheckInfo *event, const Coord3D *place)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R6.8 (2)): a Red Alert 3 announcement defined from its data (RA3Game::importAudio) */
+/** CustomSageEngine (Red Alert 3, R6.8 (2)): a Red Alert 3 announcement defined from its data (RA3Game::importAudio) */
 //-------------------------------------------------------------------------------------------------
 RA3EvaCheckInfo *RA3Eva::newRA3Event(const AsciiString &name)
 {
@@ -272,16 +272,16 @@ RA3EvaCheckInfo *RA3Eva::newRA3Event(const AsciiString &name)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_EVA_LOOKS_OLD=1 (and Command & Conquer 3, Kane's Wrath): twice a second a look at every object there is, every template and the
+/// CSE_RA3_EVA_LOOKS_OLD=1 (and Command & Conquer 3, Kane's Wrath): twice a second a look at every object there is, every template and the
 /// spell book's data
 static Bool evaLooksOn()
 {
-	static const Bool s_old = getenv("GGC_RA3_EVA_LOOKS_OLD") != nullptr && getenv("GGC_RA3_EVA_LOOKS_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_EVA_LOOKS_OLD") != nullptr && getenv("CSE_RA3_EVA_LOOKS_OLD")[0] == '1';
 	return !s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_EVA_QUEUE_OLD=1: what waits is in m_checks
+/// CSE_RA3_EVA_QUEUE_OLD=1: what waits is in m_checks
 Bool RA3Eva::isTellingResult() const
 {
 	if (isSpeaking() || endLineWaits())
@@ -294,11 +294,11 @@ Bool RA3Eva::isTellingResult() const
 
 //-------------------------------------------------------------------------------------------------
 /// 5361B0 (E1) puts the EvaEventArray into a map by type, from its last entry to its first, and 840D40 keeps what is there already: of two of one type
-/// the last counts (a construction yard's own after BaseStructure's). Empty: it has none. GGC_RA3_EVA_LAST_ENTRY_OLD=1: the first, and playRA3Of says them all
+/// the last counts (a construction yard's own after BaseStructure's). Empty: it has none. CSE_RA3_EVA_LAST_ENTRY_OLD=1: the first, and playRA3Of says them all
 static AsciiString templatesAnnouncement(const ThingTemplate *tt, const char *type)
 {
 	const std::vector<std::pair<AsciiString, AsciiString> > &events = RA3GameObjectTemplate::of(tt).getEva();
-	const Bool last = RA3ObjectExtension::isNew(getenv("GGC_RA3_EVA_LAST_ENTRY_OLD"));
+	const Bool last = RA3ObjectExtension::isNew(getenv("CSE_RA3_EVA_LAST_ENTRY_OLD"));
 	for (size_t i = 0; i < events.size(); ++i)
 	{
 		const std::pair<AsciiString, AsciiString> &e = events[last ? events.size() - 1 - i : i];
@@ -378,7 +378,7 @@ static void drawableSeen(Drawable *draw)
 //-------------------------------------------------------------------------------------------------
 /** 6C9880 (E1), LocalBuildListMonitor: what the player's objects can make, by their command sets and what each needs; what was not there the
 	* time before is called out. Whether it has power is not asked (84A0E0 with 0: its +8): it is no news when the power is back.
-	* GGC_RA3_BUILDLIST_POWER_OLD=1: it is. The first times of a game, and after he watches another player, it only takes note. 542DF0: every 8th client
+	* CSE_RA3_BUILDLIST_POWER_OLD=1: it is. The first times of a game, and after he watches another player, it only takes note. 542DF0: every 8th client
 	* frame (TimeBetweenUpdates less the fraction, then one more), 30 a second */
 void RA3Eva::watchBuildList(UnsignedInt frame)
 {
@@ -406,7 +406,7 @@ void RA3Eva::watchBuildList(UnsignedInt frame)
 			const RA3LogicCommandSet *set = TheRA3LogicCommandSetStore != nullptr ? TheRA3LogicCommandSetStore->findForObject(obj) : nullptr;
 			if (set == nullptr)
 				return;
-			const Bool power = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_BUILDLIST_POWER_OLD"));
+			const Bool power = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_BUILDLIST_POWER_OLD"));
 			for (const RA3LogicCommand *command : set->getCommands())
 			{
 				const ThingTemplate *made = command != nullptr && command->isUnitOrStructureBuild() ? command->getThingTemplate() : nullptr;
@@ -475,7 +475,7 @@ void RA3Eva::updateLooks(UnsignedInt frame)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R6.9 (3)): an object's own announcements of a type (Eva.h) */
+/** CustomSageEngine (Red Alert 3, R6.9 (3)): an object's own announcements of a type (Eva.h) */
 //-------------------------------------------------------------------------------------------------
 void RA3Eva::playRA3Of(const ThingTemplate *tt, const char *type, const Player *owner, const Coord3D *place)
 {
@@ -484,7 +484,7 @@ void RA3Eva::playRA3Of(const ThingTemplate *tt, const char *type, const Player *
 	if (owner && owner != rts::getObservedOrLocalPlayer())
 		return;
 	// (every one of that type, as before)
-	if (!RA3ObjectExtension::isNew(getenv("GGC_RA3_EVA_LAST_ENTRY_OLD")))
+	if (!RA3ObjectExtension::isNew(getenv("CSE_RA3_EVA_LAST_ENTRY_OLD")))
 	{
 		for (const std::pair<AsciiString, AsciiString> &e : RA3GameObjectTemplate::of(tt).getEva())
 			if (e.first.compareNoCase(type) == 0)
@@ -500,13 +500,13 @@ void RA3Eva::playRA3Upgrade(const RA3UpgradeTemplate *upgrade, const char *type,
 {
 	if (!upgrade || !type || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return;
-	const char *oldEnv = getenv("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD");
+	const char *oldEnv = getenv("CSE_RA3_UPGRADE_UI_EVA_BAR_OLD");
 	if (oldEnv && oldEnv[0] == '1')
 		return;
 	if (owner && owner != rts::getObservedOrLocalPlayer())
 		return;
 	// (E2: the schema's three are empty unless given, and 1.12 has no name of its own for them) an empty one says nothing
-	const char *defaultOld = getenv("GGC_RA3_UPGRADE_EVA_DEFAULT_OLD");
+	const char *defaultOld = getenv("CSE_RA3_UPGRADE_EVA_DEFAULT_OLD");
 	const Bool named = Sage::tiberiumGame() || (defaultOld != nullptr && defaultOld[0] == '1');
 	AsciiString ev;
 	if (_stricmp(type, "productionStarted") == 0)
@@ -696,7 +696,7 @@ void RA3Eva::playRA3(const AsciiString &name, const Coord3D *place)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_EVA_AFTER_END_OLD=1: she goes on when the game is over
+/// CSE_RA3_EVA_AFTER_END_OLD=1: she goes on when the game is over
 void RA3Eva::playRA3End(const char *event)
 {
 	const std::map<AsciiString, AsciiString>::const_iterator it = m_ra3Misc.find(AsciiString(event));

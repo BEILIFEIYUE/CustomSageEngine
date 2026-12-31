@@ -1,4 +1,4 @@
--- tests/window/loading.lua -- OpenCNC (R7.7): the load screen with twelve made-up players, to look at
+-- tests/window/loading.lua -- CustomSageEngine (R7.7): the load screen with twelve made-up players, to look at
 -- (-ra3ui tests/window/loading): game.loadInfo() is replaced by one that gives twelve players of two teams, their
 -- progress going up; the screen shows two boxes of six. Then the game ends.
 

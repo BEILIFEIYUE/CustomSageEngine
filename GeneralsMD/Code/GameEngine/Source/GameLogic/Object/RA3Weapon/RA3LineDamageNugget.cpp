@@ -22,7 +22,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3LineDamageNugget.h"
 
 #include "Common/GlobalData.h"
@@ -69,7 +69,7 @@ void RA3LineDamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 		RA3DamageNugget::executeOnImpact(hit);
 		return;
 	}
-	// the original's, its dynamic length (all three of Red Alert 3's): GGC_RA3_LINEDMG_OLD=0, rules 4; the fixed length (7262D0) no data
+	// the original's, its dynamic length (all three of Red Alert 3's): CSE_RA3_LINEDMG_OLD=0, rules 4; the fixed length (7262D0) no data
 	// uses: as before
 	if (m_dynamic && ra3DamageRules4() && ra3LineDamageNew())
 		applyExact(hit);
@@ -79,13 +79,13 @@ void RA3LineDamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 
 /** 726090, 7262D0 -> 7AD680 -> 75B330 (E1 + E2): the line's walk never writes the request's victim word, so its scalars ask the one it was fired at, for
 	* everybody on the line; fired at a place, nobody is asked and the first counts. The original's, kept. Uprising mended it (770D76: an argument of its
-	* own, 7F1D7D, E2): each is asked. GGC_RA3_LINE_SCALAR_OLD=1: so too */
+	* own, 7F1D7D, E2): each is asked. CSE_RA3_LINE_SCALAR_OLD=1: so too */
 const Object *RA3LineDamageNugget::scalarsAsk(const RA3WeaponHitContext &hit, const Object *victim) const
 {
-	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LINE_SCALAR_OLD")) ? TheGameLogic->findObjectByID(hit.namedVictimID()) : victim;
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_LINE_SCALAR_OLD")) ? TheGameLogic->findObjectByID(hit.namedVictimID()) : victim;
 }
 
-/** (rules 4, e13_dmgc; IDA round 31 C p1 4 / 4.1, E2: 742CE0 / 726090 / 9974A0 / 994920 / 996D30; GGC_RA3_LINEDMG_OLD=0)
+/** (rules 4, e13_dmgc; IDA round 31 C p1 4 / 4.1, E2: 742CE0 / 726090 / 9974A0 / 994920 / 996D30; CSE_RA3_LINEDMG_OLD=0)
 	* the original's LineDamage of a dynamic length: a segment in 3-D from the shooter's position (no shooter: nothing) to
 	* the target point (a target: its position, 6F9EB0), OverShoot further along it when OverShoot > 0 and the two are
 	* more than 1 apart; each object about it measured at its projection on the segment (clamped to its ends; a segment
@@ -119,17 +119,17 @@ void RA3LineDamageNugget::applyExact(const RA3WeaponHitContext &hit) const
 	}
 	const Real dx = end.x - start.x, dy = end.y - start.y, dz = end.z - start.z;
 	const Real len2 = dx * dx + dy * dy + dz * dz;
-	// (72614E - 726171, E2) half its LineWidth, whatever the charge: that is the damage's alone (7AD680). GGC_RA3_LINE_CHARGE_WIDTH_OLD=1: the
+	// (72614E - 726171, E2) half its LineWidth, whatever the charge: that is the damage's alone (7AD680). CSE_RA3_LINE_CHARGE_WIDTH_OLD=1: the
 	// width too, as before
-	const char *widthOld = GGC_LOGIC_ENV("GGC_RA3_LINE_CHARGE_WIDTH_OLD");
+	const char *widthOld = CSE_LOGIC_ENV("CSE_RA3_LINE_CHARGE_WIDTH_OLD");
 	const Bool chargedWidth = !Sage::isRedAlert3Family() || (widthOld != nullptr && widthOld[0] == '1');
 	const Real chargeWidthScale = chargedWidth && RA3Weapon::ra3ChargeScalarOn() && m_damageType != DAMAGE_HEALING ? RA3Weapon::ra3FireScalarNow() : 1.0f;
 	const Real w2 = m_width * 0.5f * chargeWidthScale;
 	const ObjectID creditID = creditOf(source, hit.sourceID);
-	const Bool areaAntiOld = GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD") && GGC_LOGIC_ENV("GGC_RA3_AREAANTI_OLD")[0] == '1';
+	const Bool areaAntiOld = CSE_LOGIC_ENV("CSE_RA3_AREAANTI_OLD") && CSE_LOGIC_ENV("CSE_RA3_AREAANTI_OLD")[0] == '1';
 	const Bool byAnti = !areaAntiOld && hit.weapon  && TheGlobalData->m_ra3Only;
 	const Real blastRadius = ra3BlastRadius(hit, m_radius);
-	static const bool logVictims = getenv("GGC_RA3_EFFECTS") && getenv("GGC_RA3_EFFECTS")[0] == '2';
+	static const bool logVictims = getenv("CSE_RA3_EFFECTS") && getenv("CSE_RA3_EFFECTS")[0] == '2';
 	Coord3D mid;
 	mid.x = (start.x + end.x) * 0.5f;
 	mid.y = (start.y + end.y) * 0.5f;

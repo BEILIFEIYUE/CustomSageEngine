@@ -1,9 +1,9 @@
 # route1_b4_movement_parity: Route 1 Batch R1-4 positive/negative matrix verification
 # Covers all 4 IDA-verified retail RA3 1.12 contracts in Batch R1-4:
-# 1. GGC_RA3_EXIT_RALLY_REACH_OLD (0x7B6A00 + 0x76C880 + 0x73A380 + 0x8026D0)
-# 2. GGC_RA3_ENTER_DISABLED_HARVESTER_OLD (0x7F5850 lines 499-516 + 0x6D9B20 + 0x8022B0)
-# 3. GGC_RA3_AIR_SPREAD_FALLBACK_OLD (0x6114D0 -> 0x693A00 -> 0x6ACF10 -> 0x6B1B40)
-# 4. GGC_RA3_ABILITY_POST_TARGET_EXACT_OLD (0x787500 + 0x830470 + 0x7EED50 + 0x7AD200 + 0x75A460)
+# 1. CSE_RA3_EXIT_RALLY_REACH_OLD (0x7B6A00 + 0x76C880 + 0x73A380 + 0x8026D0)
+# 2. CSE_RA3_ENTER_DISABLED_HARVESTER_OLD (0x7F5850 lines 499-516 + 0x6D9B20 + 0x8022B0)
+# 3. CSE_RA3_AIR_SPREAD_FALLBACK_OLD (0x6114D0 -> 0x693A00 -> 0x6ACF10 -> 0x6B1B40)
+# 4. CSE_RA3_ABILITY_POST_TARGET_EXACT_OLD (0x787500 + 0x830470 + 0x7EED50 + 0x7AD200 + 0x75A460)
 # Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
 
 timebase: 15
@@ -12,7 +12,7 @@ faction: Allies Soviet
 0: anchor at 1520 1980
 0: money 100000
 0: money 100000 enemy
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips
 
 0: spawn sw1 me SovietWarFactory at 1100 1720 facing 0
 0: spawn blk1 me SovietPowerPlant at 1620 1720 facing 0
@@ -35,10 +35,10 @@ faction: Allies Soviet
 89: expect em2 still
 89: expect em2 distance nw < 40
 90: con2 enter em2
-140: ifr4new GGC_RA3_ENTER_DISABLED_HARVESTER_OLD expect con2 gone
-140: ifr4new GGC_RA3_ENTER_DISABLED_HARVESTER_OLD expect em2 enabled
-140: ifr4old GGC_RA3_ENTER_DISABLED_HARVESTER_OLD expect con2 distance em2 > 40
-140: ifr4old GGC_RA3_ENTER_DISABLED_HARVESTER_OLD expect em2 disabled UNMANNED
+140: ifr4new CSE_RA3_ENTER_DISABLED_HARVESTER_OLD expect con2 gone
+140: ifr4new CSE_RA3_ENTER_DISABLED_HARVESTER_OLD expect em2 enabled
+140: ifr4old CSE_RA3_ENTER_DISABLED_HARVESTER_OLD expect con2 distance em2 > 40
+140: ifr4old CSE_RA3_ENTER_DISABLED_HARVESTER_OLD expect em2 disabled UNMANNED
 
 0: spawn af001 me AlliedSupportAircraft at 1961 2761 facing 0
 0: spawn af002 me AlliedSupportAircraft at 1961 2801 facing 0
@@ -515,16 +515,16 @@ faction: Allies Soviet
 66: report cv1 cv2 cv3
 # (12-26) the end of 96 takes no target away (7EEA00, 7EEA40, E1: it calls off the power's modules and nothing else), and one that is HELD keeps the one it
 # has (746380, all that 837E90 asks of it, does not ask that). That it had none was our reading of 830470
-66: ifr4new GGC_RA3_ABILITY_POST_TARGET_EXACT_OLD ifr4old GGC_RA3_ABILITY_END_LEAVES_OLD expect cv1 attacking none
-66: ifr4new GGC_RA3_ABILITY_POST_TARGET_EXACT_OLD ifr4new GGC_RA3_ABILITY_END_LEAVES_OLD expect cv1 attacking e1
-66: ifr4old GGC_RA3_ABILITY_POST_TARGET_EXACT_OLD expect cv1 attacking e1
+66: ifr4new CSE_RA3_ABILITY_POST_TARGET_EXACT_OLD ifr4old CSE_RA3_ABILITY_END_LEAVES_OLD expect cv1 attacking none
+66: ifr4new CSE_RA3_ABILITY_POST_TARGET_EXACT_OLD ifr4new CSE_RA3_ABILITY_END_LEAVES_OLD expect cv1 attacking e1
+66: ifr4old CSE_RA3_ABILITY_POST_TARGET_EXACT_OLD expect cv1 attacking e1
 66: expect cv2 attacking e2
 66: expect cv3 attacking none
 170: find hm1 SovietAntiVehicleVehicleTech1 near sw1 0 0
 170: find hm2 SovietAntiVehicleVehicleTech1 near sw2 0 0
 210: report bd1 probe1 con1 em1
-210: ifr4new GGC_RA3_AIR_SPREAD_FALLBACK_OLD expect probe1 distance at 3001 3041 < 5
-210: ifr4old GGC_RA3_AIR_SPREAD_FALLBACK_OLD expect probe1 distance at 3001 3001 < 5
+210: ifr4new CSE_RA3_AIR_SPREAD_FALLBACK_OLD expect probe1 distance at 3001 3041 < 5
+210: ifr4old CSE_RA3_AIR_SPREAD_FALLBACK_OLD expect probe1 distance at 3001 3001 < 5
 # (12-26) the miner beside the node, where it docks: put in the middle of it, as before, it has no way to it and no goal, so there is nothing for him to pass
 # by. The Conscript gets in and it is his, whatever the switch (the switch: con2 and em2, above)
 210: expect con1 gone
@@ -532,6 +532,6 @@ faction: Allies Soviet
 220: expect e3 healthpct = 100
 360: report hm1 hm2
 360: expect hm1 distance at 1620 1720 < 130
-360: ifr4new GGC_RA3_EXIT_RALLY_REACH_OLD expect hm2 distance at 1221 2021 < 30
-360: ifr4old GGC_RA3_EXIT_RALLY_REACH_OLD expect hm2 distance at 1221 2021 > 400
+360: ifr4new CSE_RA3_EXIT_RALLY_REACH_OLD expect hm2 distance at 1221 2021 < 30
+360: ifr4old CSE_RA3_EXIT_RALLY_REACH_OLD expect hm2 distance at 1221 2021 > 400
 370: quit

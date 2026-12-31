@@ -3,7 +3,7 @@
 # d074b0897: claude_docs/diag_1206.md 2 B). Rules 4, as the original: a refinery's turntable is set each frame to its base (0 or 180,
 # turned only when a turn ends) + 180 x the turn's share; a miner called off half-way leaves the table where it got to, and the
 # next miner's turn starts from the base again (the table "set straight"). The free miner m is called off the refinery's table at
-# 115 (E167: turned 54 of 180 by then), the second miner m2 docks next (260, 411, 562). GGC_RA3_TABLE_RESET_OLD=1 (as before): the
+# 115 (E167: turned 54 of 180 by then), the second miner m2 docks next (260, 411, 562). CSE_RA3_TABLE_RESET_OLD=1 (as before): the
 # 54 stays in the table's angle, every later turn starts from it (-126, 54, -126). Drawing only (d = h).
 # "expect <unit> table | tableskew": its turntable as drawn now, and how far that is off the nearest half turn (RA3Game.cpp).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_6_feasel1 (the original's test19-2 refinery, as miner_t19); without
@@ -23,11 +23,11 @@ every 15: report m m2
 130: expect rf tableskew > 45
 # (the user, 12-26: the table does not go back as the miner drives off) nothing sets it while nobody unloads here: 7B1790 has two callers, the unloading
 # (7F3AD0) and an ore node's delivery, which has the node's own table (81F620), E1. m2 comes at 505: from the base again at its first step
-300: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect rf tableskew > 45
-450: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect rf tableskew > 45
-510: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect rf tableskew < 30
-600: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect rf tableskew < 1
+300: ifr4new CSE_RA3_QUEUE_DOCK_OLD expect rf tableskew > 45
+450: ifr4new CSE_RA3_QUEUE_DOCK_OLD expect rf tableskew > 45
+510: ifr4new CSE_RA3_QUEUE_DOCK_OLD expect rf tableskew < 30
+600: ifr4new CSE_RA3_QUEUE_DOCK_OLD expect rf tableskew < 1
 # the old dock: m2's turns from the base, or (TABLE_RESET_OLD) from the 54
-600: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_TABLE_RESET_OLD expect rf tableskew < 1
-600: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_TABLE_RESET_OLD expect rf tableskew > 45
+600: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_TABLE_RESET_OLD expect rf tableskew < 1
+600: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4old CSE_RA3_TABLE_RESET_OLD expect rf tableskew > 45
 601: quit

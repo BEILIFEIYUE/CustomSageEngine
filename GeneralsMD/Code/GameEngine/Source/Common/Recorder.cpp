@@ -71,16 +71,16 @@ typedef int32_t replay_time_t;
 
 static time_t startTime;
 
-// OpenCNC (the recorder's writes, the coordinator 11-14): the replay file was flushed (fflush -> WriteFile) every frame
+// CustomSageEngine (the recorder's writes, the coordinator 11-14): the replay file was flushed (fflush -> WriteFile) every frame
 // that wrote a network message, with stdio's 512-byte buffer: the game waited on the disk then (logic frames of 29-73 ms,
 // "commands" / "recorder" in -perfReport, by every rule set). Now the file has a 64 KiB buffer and what is waiting is
 // flushed every 150 frames (10 s), and at once before a save (GameState::saveGame) and on a crash (ReleaseCrash /
 // ReleaseCrashLocalized and the unhandled exception filter, through g_ggcReleaseCrashFlush); stopping, resetting and
 // closing the recorder close the file as before (fclose writes the rest). The bytes written are the same, in the same
-// order: only when they reach the disk changes (no logic, no CRC). GGC_RECORDER_FLUSH_OLD=1: as before (getenv: I/O only)
+// order: only when they reach the disk changes (no logic, no CRC). CSE_RECORDER_FLUSH_OLD=1: as before (getenv: I/O only)
 static Bool recorderFlushOld()
 {
-	static const Bool old = getenv("GGC_RECORDER_FLUSH_OLD") && getenv("GGC_RECORDER_FLUSH_OLD")[0] == '1';
+	static const Bool old = getenv("CSE_RECORDER_FLUSH_OLD") && getenv("CSE_RECORDER_FLUSH_OLD")[0] == '1';
 	return old;
 }
 static const UnsignedInt RECORDER_FLUSH_FRAMES = 150;
@@ -477,7 +477,7 @@ void RecorderClass::updatePlayback() {
  * reaching the end of the playback file.
  */
 void RecorderClass::stopPlayback() {
-	// OpenCNC (R11.1): the gap log of the replay that ends
+	// CustomSageEngine (R11.1): the gap log of the replay that ends
 	if (m_file != nullptr && !m_doingAnalysis)
 		GameLogicExtension::current().onReplayEnd();
 	if (m_file != nullptr) {
@@ -546,7 +546,7 @@ void RecorderClass::updateRecord()
 		DEBUG_ASSERTCRASH(m_file != nullptr, ("RecorderClass::updateRecord() - unexpected call to fflush(m_file)"));
 		s_recorderPending = TRUE;
 	}
-	// (OpenCNC, the recorder's writes) each frame as before (GGC_RECORDER_FLUSH_OLD=1), else every RECORDER_FLUSH_FRAMES
+	// (CustomSageEngine, the recorder's writes) each frame as before (CSE_RECORDER_FLUSH_OLD=1), else every RECORDER_FLUSH_FRAMES
 	if (s_recorderPending && m_file != nullptr &&
 		(recorderFlushOld() || TheGameLogic->getFrame() - s_recorderFlushFrame >= RECORDER_FLUSH_FRAMES)) {
 		m_file->flush();
@@ -555,7 +555,7 @@ void RecorderClass::updateRecord()
 	}
 }
 
-/** OpenCNC (the recorder's writes): what is waiting of the replay goes to the file now (a save, a crash) */
+/** CustomSageEngine (the recorder's writes): what is waiting of the replay goes to the file now (a save, a crash) */
 void RecorderClass::flushReplay()
 {
 	if (m_mode == RECORDERMODETYPE_RECORD && m_file != nullptr) {
@@ -583,7 +583,7 @@ void RecorderClass::startRecording(GameDifficulty diff, GameMode originalGameMod
 	m_fileName = getLastReplayFileName();
 	m_fileName.concat(getReplayExtention());
 	filepath.concat(m_fileName);
-	// (OpenCNC, the recorder's writes) a buffer for 10 s of messages (GGC_RECORDER_FLUSH_OLD=1: stdio's, as before)
+	// (CustomSageEngine, the recorder's writes) a buffer for 10 s of messages (CSE_RECORDER_FLUSH_OLD=1: stdio's, as before)
 	m_file = TheFileSystem->openFile(filepath.str(), File::WRITE | File::BINARY,
 		recorderFlushOld() ? (size_t)File::BUFFERSIZE : RECORDER_BUFFER_BYTES);
 	s_recorderPending = FALSE;
@@ -594,7 +594,7 @@ void RecorderClass::startRecording(GameDifficulty diff, GameMode originalGameMod
 		return;
 	}
 	// TheSuperHackers @info the null terminator needs to be ignored to maintain retail replay file layout
-	// OpenCNC: the magic is OCNREP, followed by the format version and the slot count.
+	// CustomSageEngine: the magic is OCNREP, followed by the format version and the slot count.
 	m_file->writeFormat("%s", s_ocnrep);
 	UnsignedInt formatVersion = REPLAY_FORMAT_CURRENT;
 	UnsignedInt slotCount = MAX_SLOTS;
@@ -1078,12 +1078,12 @@ void RecorderClass::handleCRCMessage(UnsignedInt newCRC, Int playerIndex, Bool f
 	if (isLocalPlayer)
 	{
 		UnsignedInt playbackCRC = m_crcInfo.readCRC();
-		// GGC_CRC_LOG=1: print every logic CRC compared during playback, so two builds can be
+		// CSE_CRC_LOG=1: print every logic CRC compared during playback, so two builds can be
 		// checked for identical game logic by comparing their output.
 		// During playback the CRC this build computed is the one queued with fromPlayback (popped
 		// above as playbackCRC) and newCRC is the one recorded in the replay; "game" is always
 		// the computed one (until 2026-10-30 the two were printed the other way round).
-		static const Bool s_crcLog = getenv("GGC_CRC_LOG") != nullptr;
+		static const Bool s_crcLog = getenv("CSE_CRC_LOG") != nullptr;
 		if (s_crcLog)
 		{
 			const Bool playback = isPlaybackMode();

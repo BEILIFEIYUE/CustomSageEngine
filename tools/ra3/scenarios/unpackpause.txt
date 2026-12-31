@@ -1,7 +1,7 @@
 # unpackpause (E10 11-20, S-A3c, the coordinator; r35 B R35-07: 705F00 / 741020 / 7410F0 / 6F70A0 / 6F7160, E1 + E2). Rules 4:
 # a building's unpack pauses while it is disabled by any type but UNDERPOWERED (TEMPORARILY_BUSY: no bit of ours) and,
 # resumed, finishes the frames it was paused later; its model conditions: STRUCTURE_UNPACKING only (not PARTIALLY_ /
-# ACTIVELY_BEING_CONSTRUCTED). GGC_RA3_UNPACK_PAUSE_OLD=1: as before (ifr4old lines). The disables come from the test
+# ACTIVELY_BEING_CONSTRUCTED). CSE_RA3_UNPACK_PAUSE_OLD=1: as before (ifr4old lines). The disables come from the test
 # cheat "<unit> disable <TYPE> <frames>" (S-A3c, RA3Game.cpp). Logic frames (timebase 15). An Allied yard (timetrunc's
 # places) builds four power plants one after the other (UnpackTime 3 s: 45 frames; finished at P + 45 counting frames,
 # S-A3b), P the frame it is put down. The first run is the calibration of the new lines (a new scenario): the frames of
@@ -26,16 +26,16 @@ every 5: report ap1 ap2 ap3 ap4
 200: ay place ap1 AlliedPowerPlant at 1965 2084 facing 0
 201: expect ap1 status UNDER_CONSTRUCTION
 201: expect ap1 condition STRUCTURE_UNPACKING
-201: ifr4new GGC_RA3_UNPACK_PAUSE_OLD expect ap1 nocondition PARTIALLY_CONSTRUCTED
-201: ifr4new GGC_RA3_UNPACK_PAUSE_OLD expect ap1 nocondition ACTIVELY_BEING_CONSTRUCTED
-201: ifr4old GGC_RA3_UNPACK_PAUSE_OLD expect ap1 condition PARTIALLY_CONSTRUCTED
+201: ifr4new CSE_RA3_UNPACK_PAUSE_OLD expect ap1 nocondition PARTIALLY_CONSTRUCTED
+201: ifr4new CSE_RA3_UNPACK_PAUSE_OLD expect ap1 nocondition ACTIVELY_BEING_CONSTRUCTED
+201: ifr4old CSE_RA3_UNPACK_PAUSE_OLD expect ap1 condition PARTIALLY_CONSTRUCTED
 210: ap1 disable EMP 20
 211: expect ap1 disabled EMP
-225: ifr4new GGC_RA3_UNPACK_PAUSE_OLD expect ap1 constructed < 25
-225: ifr4old GGC_RA3_UNPACK_PAUSE_OLD expect ap1 constructed > 30
-250: ifr4new GGC_RA3_UNPACK_PAUSE_OLD expect ap1 status UNDER_CONSTRUCTION
-250: ifr4old GGC_RA3_UNPACK_PAUSE_OLD expect ap1 nostatus UNDER_CONSTRUCTION
-262: ifr4new GGC_RA3_UNPACK_PAUSE_OLD expect ap1 status UNDER_CONSTRUCTION
+225: ifr4new CSE_RA3_UNPACK_PAUSE_OLD expect ap1 constructed < 25
+225: ifr4old CSE_RA3_UNPACK_PAUSE_OLD expect ap1 constructed > 30
+250: ifr4new CSE_RA3_UNPACK_PAUSE_OLD expect ap1 status UNDER_CONSTRUCTION
+250: ifr4old CSE_RA3_UNPACK_PAUSE_OLD expect ap1 nostatus UNDER_CONSTRUCTION
+262: ifr4new CSE_RA3_UNPACK_PAUSE_OLD expect ap1 status UNDER_CONSTRUCTION
 268: expect ap1 nostatus UNDER_CONSTRUCTION
 268: expect ap1 nocondition STRUCTURE_UNPACKING
 # B
@@ -55,8 +55,8 @@ every 5: report ap1 ap2 ap3 ap4
 721: expect ap3 status UNDER_CONSTRUCTION
 730: ap3 disable HELD 20
 731: expect ap3 disabled HELD
-770: ifr4new GGC_RA3_UNPACK_PAUSE_OLD expect ap3 status UNDER_CONSTRUCTION
-770: ifr4old GGC_RA3_UNPACK_PAUSE_OLD expect ap3 nostatus UNDER_CONSTRUCTION
+770: ifr4new CSE_RA3_UNPACK_PAUSE_OLD expect ap3 status UNDER_CONSTRUCTION
+770: ifr4old CSE_RA3_UNPACK_PAUSE_OLD expect ap3 nostatus UNDER_CONSTRUCTION
 788: expect ap3 nostatus UNDER_CONSTRUCTION
 # D (calibration: no expectation on its end yet)
 790: ay build AlliedPowerPlant

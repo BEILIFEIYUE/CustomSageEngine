@@ -25,7 +25,7 @@
 
 namespace RA3Cursor
 {
-	/// OpenCNC: the command modes (R10.2), the Chrono Swap's two picks (2026-10-29) and the rest of the retail MouseCursors.xml
+	/// CustomSageEngine: the command modes (R10.2), the Chrono Swap's two picks (2026-10-29) and the rest of the retail MouseCursors.xml
 	enum Number : Int
 	{
 		SELL_ALLIES = Mouse::NUM_MOUSE_CURSORS,

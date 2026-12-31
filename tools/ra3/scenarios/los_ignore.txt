@@ -3,8 +3,8 @@
 # base2a_1124.md). A Twinblade (SovietAntiGroundAircraft: KindOf LINE_OF_SIGHT_IGNORES_BUILDINGS, its weapons
 # ATTACK_NEEDS_LINE_OF_SIGHT; AIData's AttackUsesLineOfSight true) told to attack a Guardian tank with an enemy power plant (down
 # to 2 % of its health: quicker to kill than to go round, 7F6760) between them. It goes for the tank, and the plant is untouched,
-# BOTH WAYS (GGC_RA3_KINDOF_NAMED_OLD=1 or not): the 250 rule sits in attackViewBlocker, which none of our attacks asks for such
-# an object now (the calibration's GGC_FSM_LOG, 11-24: the Twinblade's 8036B0 starts at 86, never at 83 -> 85 -> 2000; a Spectrum
+# BOTH WAYS (CSE_RA3_KINDOF_NAMED_OLD=1 or not): the 250 rule sits in attackViewBlocker, which none of our attacks asks for such
+# an object now (the calibration's CSE_FSM_LOG, 11-24: the Twinblade's 8036B0 starts at 86, never at 83 -> 85 -> 2000; a Spectrum
 # Tower's attack, mode 5, is root 10 alone). This scenario keeps that; when an attack of theirs asks 2000 (or the spot search),
 # the two ways part here (old: the plant first). Which of 69FED0's callers the original's 250 objects reach: IDA round 39.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay, as air_attack.txt); without graphics.

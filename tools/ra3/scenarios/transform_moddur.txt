@@ -1,11 +1,11 @@
 # transform_moddur (E194 12-07, the playtest package: claude_docs/pkg_playtest_1207.md 2, PT7-2 / R48B-8; tog48 7BBFD0 7BC19C-7BC213,
-# E2 + E1; GGC_RA3_TRIGGER_MODDUR_OLD). Rules 4, as the original: a toggle's TriggerAttributeModifier lasts
+# E2 + E1; CSE_RA3_TRIGGER_MODDUR_OLD). Rules 4, as the original: a toggle's TriggerAttributeModifier lasts
 # trunc(trunc(AttributeModifierDuration s) x 15) frames at the switch (the Japanese transformers' 1.6 / 1.5 / 1.6 s: 15 frames), over
 # the modifier's own Duration (ours before: trunc(15 x 1.6) = 24, 22, 24). The process, each frame: the transformation's modifier
 # (USER_3 TAKING_OFF) on from the switch's frame T, still on at T + 14, off at T + 15 (=1: T + 23 / T + 21 / T + 23 still on, off at
 # T + 24 / T + 22 / T + 24); the switch itself (the flying state, the weapon) on the same frame either way.
 # A Mecha Tengu (JapanAntiAirVehicleTech1, 1.6 s), a Striker-VX (JapanAntiInfantryVehicle, 1.5 s) on the grass, a Sea-wing
-# (JapanAntiAirShip, 1.6 s) on the sea. T = the frame the ability switches (cal: [ra3toggle] lines, GGC_RA3_TOGGLE_LOG=1).
+# (JapanAntiAirShip, 1.6 s) on the sea. T = the frame the ability switches (cal: [ra3toggle] lines, CSE_RA3_TOGGLE_LOG=1).
 # Frames from the calibration e194ca1 / e194ca2 (12-07): d off at 25 (15 frames), o: the Striker-VX off at 32 (22), the Tengu
 # and the Sea-wing off at 34 (24).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor; the sea west of it, as
@@ -37,17 +37,17 @@ every 1: within 9 50 report tg sk sw
 24: expect sk modified AttributeModifier_JapanAntiInfantryVehicleTransformation
 24: expect sw modified AttributeModifier_JapanAntiAirShipTransformation
 # (cal) T + 15: off in the new way, on in the old
-25: ifr4new GGC_RA3_TRIGGER_MODDUR_OLD expect tg unmodified AttributeModifier_JapanAntiAirVehicleTransformation
-25: ifr4new GGC_RA3_TRIGGER_MODDUR_OLD expect tg nocondition USER_3
-25: ifr4new GGC_RA3_TRIGGER_MODDUR_OLD expect sk unmodified AttributeModifier_JapanAntiInfantryVehicleTransformation
-25: ifr4new GGC_RA3_TRIGGER_MODDUR_OLD expect sw unmodified AttributeModifier_JapanAntiAirShipTransformation
-25: ifr4old GGC_RA3_TRIGGER_MODDUR_OLD expect tg modified AttributeModifier_JapanAntiAirVehicleTransformation
-25: ifr4old GGC_RA3_TRIGGER_MODDUR_OLD expect sk modified AttributeModifier_JapanAntiInfantryVehicleTransformation
-25: ifr4old GGC_RA3_TRIGGER_MODDUR_OLD expect sw modified AttributeModifier_JapanAntiAirShipTransformation
+25: ifr4new CSE_RA3_TRIGGER_MODDUR_OLD expect tg unmodified AttributeModifier_JapanAntiAirVehicleTransformation
+25: ifr4new CSE_RA3_TRIGGER_MODDUR_OLD expect tg nocondition USER_3
+25: ifr4new CSE_RA3_TRIGGER_MODDUR_OLD expect sk unmodified AttributeModifier_JapanAntiInfantryVehicleTransformation
+25: ifr4new CSE_RA3_TRIGGER_MODDUR_OLD expect sw unmodified AttributeModifier_JapanAntiAirShipTransformation
+25: ifr4old CSE_RA3_TRIGGER_MODDUR_OLD expect tg modified AttributeModifier_JapanAntiAirVehicleTransformation
+25: ifr4old CSE_RA3_TRIGGER_MODDUR_OLD expect sk modified AttributeModifier_JapanAntiInfantryVehicleTransformation
+25: ifr4old CSE_RA3_TRIGGER_MODDUR_OLD expect sw modified AttributeModifier_JapanAntiAirShipTransformation
 # (cal) the old way's ends: 24 / 22 / 24 frames (T + 23 / 21 / 23 on, the next off); the new way off long before
-31: ifr4old GGC_RA3_TRIGGER_MODDUR_OLD expect sk modified AttributeModifier_JapanAntiInfantryVehicleTransformation
+31: ifr4old CSE_RA3_TRIGGER_MODDUR_OLD expect sk modified AttributeModifier_JapanAntiInfantryVehicleTransformation
 32: expect sk unmodified AttributeModifier_JapanAntiInfantryVehicleTransformation
-33: ifr4old GGC_RA3_TRIGGER_MODDUR_OLD expect tg modified AttributeModifier_JapanAntiAirVehicleTransformation
+33: ifr4old CSE_RA3_TRIGGER_MODDUR_OLD expect tg modified AttributeModifier_JapanAntiAirVehicleTransformation
 34: expect tg unmodified AttributeModifier_JapanAntiAirVehicleTransformation
 34: expect sw unmodified AttributeModifier_JapanAntiAirShipTransformation
 # the switch itself is the same either way

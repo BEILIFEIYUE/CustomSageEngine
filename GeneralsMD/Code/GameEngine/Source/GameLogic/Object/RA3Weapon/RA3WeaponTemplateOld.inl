@@ -131,14 +131,14 @@ Bool ra3CpRay( const std::vector<RA3CpShape> &shapes, const Coord3D &a, Coord3D 
 }
 }
 
-/// GGC_RA3_CONTACT_POINTS_OLD=1, and Uprising's
+/// CSE_RA3_CONTACT_POINTS_OLD=1, and Uprising's
 static Bool ra3PickContactPointOld( const Object *victim, const Coord3D *from, const RA3WeaponTemplate *weapon, Coord3D &local, Bool &fixed )
 {
 	const std::vector<Coord3D> &points = RA3GeometryInfo::of(victim->getTemplate()).getContactPoints();
 	fixed = victim->isKindOf( KINDOF_STRUCTURE ) || victim->isKindOf( KINDOF_IMMOBILE );
-	// OpenCNC (rules 4, E275 12-18, TARGET_BONE: WC16-2, 747810 -> 725D90, E1 + E2) when target is a structure or immobile and the
+	// CustomSageEngine (rules 4, E275 12-18, TARGET_BONE: WC16-2, 747810 -> 725D90, E1 + E2) when target is a structure or immobile and the
 	// weapon specifies PreferredTargetBone (AlliedBaseDefenseAdvancedPrismLink = FX_WeaponA), look up the public bone first; if found,
-	// use it directly and skip the 0..12345678 random draw. GGC_RA3_TARGET_BONE_OLD=1: draw as before
+	// use it directly and skip the 0..12345678 random draw. CSE_RA3_TARGET_BONE_OLD=1: draw as before
 	if ( fixed && weapon != nullptr && weapon->getRA3PreferredTargetBone().isNotEmpty() && RA3WeaponTemplate::ra3TargetBoneOn() )
 	{
 		Coord3D boneWorld;
@@ -148,7 +148,7 @@ static Bool ra3PickContactPointOld( const Object *victim, const Coord3D *from, c
 			return TRUE;
 		}
 	}
-	const char *reacquireGeomOld = GGC_LOGIC_ENV("GGC_RA3_REACQUIRE_GEOM_CP_OLD");
+	const char *reacquireGeomOld = CSE_LOGIC_ENV("CSE_RA3_REACQUIRE_GEOM_CP_OLD");
 	const Bool allowVehicleGeom = !(reacquireGeomOld != nullptr && reacquireGeomOld[0] == '1') && victim->isKindOf( KINDOF_VEHICLE );
 	if ( !fixed && points.empty() && !allowVehicleGeom )
 		return FALSE;
@@ -217,7 +217,7 @@ static Bool ra3PickContactPointOld( const Object *victim, const Coord3D *from, c
 //-------------------------------------------------------------------------------------------------
 /** Zero Hour's standard damage: what a weapon did that has no nugget, or none that we can do. 1.12 has nothing like it (75A5D0 and 7B0420 -> 79F930
 	do a weapon's nuggets and no more, E1). Only for Command & Conquer 3 and Kane's Wrath, a Generals game with these units beside, and
-	GGC_RA3_NO_NUGGET_OLD=1 / GGC_RA3_STANDARD_DAMAGE_OLD=1 */
+	CSE_RA3_NO_NUGGET_OLD=1 / CSE_RA3_STANDARD_DAMAGE_OLD=1 */
 void RA3WeaponTemplate::standardDamageOld(ObjectID sourceID, ObjectID victimID, const Coord3D *pos, const WeaponBonus& bonus, Bool isProjectileDetonation) const
 {
 	Object *source = TheGameLogic->findObjectByID(sourceID);	// might be null...
@@ -282,12 +282,12 @@ void RA3WeaponTemplate::standardDamageOld(ObjectID sourceID, ObjectID victimID, 
 
 		for (; curVictim != nullptr; curVictim = iter ? iter->nextWithNumeric(&curVictimDistSqr) : nullptr)
 		{
-			const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+			const char *riftColOld = CSE_LOGIC_ENV("CSE_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
 			if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(curVictim, "NOT_IN_WORLD"))
 				continue;
 			Bool killSelf = false;
-			// OpenCNC (Red Alert 3, bridges, commit 4b; test15's C2): a Red Alert 3 bridge's part is hurt only as the shot's
+			// CustomSageEngine (Red Alert 3, bridges, commit 4b; test15's C2): a Red Alert 3 bridge's part is hurt only as the shot's
 			// target, not by another's blast (RA3BridgeBuilderBehavior::splashSpares; Generals: never)
 			if (RA3BridgeBuilderBehavior::splashSpares(curVictim, victimID, INVALID_ID, damageType == DAMAGE_HEALING))
 				continue;
@@ -463,8 +463,8 @@ void RA3WeaponTemplate::standardDamageOld(ObjectID sourceID, ObjectID victimID, 
 //-------------------------------------------------------------------------------------------------
 /** what is due of the damage that is no record of its victim's body. Red Alert 3 queues none: a shot hits as it is fired (75A5D0, E1:
 	RA3WeaponTemplate::strikeShot), and a nugget's delay makes records (75B330, 7ADC50, 742E30 -> 78E360: RA3WeaponEffectNugget::fixVictims marks each).
-	Command & Conquer 3's, Uprising's own weapons', and with GGC_RA3_SPEED_DELAY_OLD, GGC_RA3_DELAY_VICTIMS_OLD, GGC_RA3_DELAY_RECORD_OLD or
-	GGC_RA3_DELAY_RECORD_PHASE_OLD at 1 */
+	Command & Conquer 3's, Uprising's own weapons', and with CSE_RA3_SPEED_DELAY_OLD, CSE_RA3_DELAY_VICTIMS_OLD, CSE_RA3_DELAY_RECORD_OLD or
+	CSE_RA3_DELAY_RECORD_PHASE_OLD at 1 */
 void RA3WeaponTemplateStore::dealUnrecorded( UnsignedInt now )
 {
 	for (std::list<DelayedDamage>::iterator next = m_delayed.begin(); next != m_delayed.end(); )

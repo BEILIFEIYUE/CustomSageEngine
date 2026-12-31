@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// VulkanFailure.h -- OpenCNC: the renderer could not start. Without this the game went on without a picture: a black window, the
+// VulkanFailure.h -- CustomSageEngine: the renderer could not start. Without this the game went on without a picture: a black window, the
 // music playing, the buttons working where nobody could see them.
 // ---------------------------------------------------------------------------
 

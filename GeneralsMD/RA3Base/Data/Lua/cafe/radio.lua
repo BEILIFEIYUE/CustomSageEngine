@@ -1,4 +1,4 @@
--- cafe/radio.lua -- OpenCNC (R7.7): Red Alert 3's radio buttons (std_mouseRadioButton and its controller,
+-- cafe/radio.lua -- CustomSageEngine (R7.7): Red Alert 3's radio buttons (std_mouseRadioButton and its controller,
 -- std_mouseRadioButtonController: Cafe2 components), the statistics screen's tabs.
 --
 -- The screens place a controller ("std_mouseRadioButtonControllerSymbol", empty; its construct event's m_name) and the

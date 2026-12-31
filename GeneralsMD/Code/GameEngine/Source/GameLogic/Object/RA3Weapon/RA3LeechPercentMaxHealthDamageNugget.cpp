@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3LeechPercentMaxHealthDamageNugget.h"
 
 #include "Common/GlobalData.h"
@@ -50,7 +50,7 @@ void RA3LeechPercentMaxHealthDamageNugget::bind(const Sage::BinaryWeaponEffectSp
 	m_percentMaxHealthToTake = SageBinaryBinder::percentToReal(spec.ra3HealMaxHealthFraction);
 }
 
-/// nothing with GGC_RA3_LEECHCRUSH_OLD=1 (or not rules 4), as before
+/// nothing with CSE_RA3_LEECHCRUSH_OLD=1 (or not rules 4), as before
 void RA3LeechPercentMaxHealthDamageNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 {
 	if (leechCrushOn())
@@ -66,7 +66,7 @@ void RA3LeechPercentMaxHealthDamageNugget::afterStrike(const RA3WeaponHitContext
 }
 
 /** (NUG-3 / M-47; 7BEEB0, E1 r30 C p1 + the XSD) after the damage the shooter gets the victim's full health times PercentMaxHealthToTake.
-	* 7BEEB0 heals through 6FBB50: a HEALING damage to the shooter's body, as attemptHealing. Here only with GGC_RA3_LEECH_AT_HIT_OLD=1:
+	* 7BEEB0 heals through 6FBB50: a HEALING damage to the shooter's body, as attemptHealing. Here only with CSE_RA3_LEECH_AT_HIT_OLD=1:
 	* 1.12 heals at the hit (afterStrike) */
 void RA3LeechPercentMaxHealthDamageNugget::onDealt(ObjectID creditID, Real, Real victimMaxHealth) const
 {

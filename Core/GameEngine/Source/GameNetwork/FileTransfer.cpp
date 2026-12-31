@@ -80,7 +80,7 @@ static Bool doFileTransfer( AsciiString filename, MapTransferLoadScreen *ls, Slo
 			// get the progress for each player, and take the min for our overall progress
 			fileTransferDone = TRUE;
 			fileTransferPercent = 100;
-			for (i=1; i<MAX_SLOTS; ++i) // OpenCNC: all slots (16 bit masks, see DoAnyMapTransfers)
+			for (i=1; i<MAX_SLOTS; ++i) // CustomSageEngine: all slots (16 bit masks, see DoAnyMapTransfers)
 			{
 				if (TheGameInfo->getConstSlot(i)->isHuman() && !TheGameInfo->getConstSlot(i)->hasMap())
 				{
@@ -246,7 +246,7 @@ Bool DoAnyMapTransfers(GameInfo *game)
 	TheGameInfo = game;
 	SlotMask mask = 0;
 	Int i=0;
-	// OpenCNC: all slots (the file masks are SlotMasks, 16 bits; one byte in the original game)
+	// CustomSageEngine: all slots (the file masks are SlotMasks, 16 bits; one byte in the original game)
 	for (i=1; i<MAX_SLOTS; ++i)
 	{
 		if (TheGameInfo->getConstSlot(i)->isHuman() && !TheGameInfo->getConstSlot(i)->hasMap())

@@ -1,10 +1,10 @@
 # draws_toggle_cut (E203 12-07, the 12-07 order's 8c: TOGGLE_FIRE_CUT; diag/e203/dr/s_draws8c.py). R47T-17 / R47T-19 (t26-j), E3: a
 # switch while the Fire is under way leaves it at once (989 f4044 / 4842 / 5004: the Fire left after 3 / 7 / 1 of its 8-9 frames), into
 # the Reload; 75A4C0 (the Fire's exit) takes IS_FIRING_WEAPON (14) off, E1. Ours (TOGGLE_RELOAD, E145): the reload from the switch, 14
-# kept to the shot's own deadline (10D). GGC_RA3_TOGGLE_FIRE_CUT_OLD. Rules 4. Loaded clips (loadclips, TEST-ONLY).
+# kept to the shot's own deadline (10D). CSE_RA3_TOGGLE_FIRE_CUT_OLD. Rules 4. Loaded clips (loadclips, TEST-ONLY).
 #  tk the Tank Bounty Hunter (its bazooka's Fire 0.50-0.54 s = 8..9 frames) at h3: its first shot at S (T_TK_SHOT), dug in at S + 2
 #     (T_TK_DIG): new: 14 off at the switch; old: on to S + F. Its reload from the switch both ways (toggle_reload).
-# The values: E203's calibrations e203ca2..e203ca4 (GGC_RA3_FIRING_LOG=1 / GGC_RA3_DRAW_ENTER_LOG=1): the shot at logic f16 = t 14 (seen from
+# The values: E203's calibrations e203ca2..e203ca4 (CSE_RA3_FIRING_LOG=1 / CSE_RA3_DRAW_ENTER_LOG=1): the shot at logic f16 = t 14 (seen from
 # t 15), its Fire 8 frames (to f24); the switch at t 16.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -20,8 +20,8 @@ every 2: within 10 60 report tk
 15: expect tk shots = 1
 15: expect tk status IS_FIRING_WEAPON   # (S + 1: its Fire)
 16: tk ability RA3_SpecialPower_ToggleSpiderHole   # (S + 2)
-17: ifr4new GGC_RA3_TOGGLE_FIRE_CUT_OLD expect tk nostatus IS_FIRING_WEAPON   # (S + 3: cut at the switch)
-17: ifr4old GGC_RA3_TOGGLE_FIRE_CUT_OLD expect tk status IS_FIRING_WEAPON   # (on to S + F)
+17: ifr4new CSE_RA3_TOGGLE_FIRE_CUT_OLD expect tk nostatus IS_FIRING_WEAPON   # (S + 3: cut at the switch)
+17: ifr4old CSE_RA3_TOGGLE_FIRE_CUT_OLD expect tk status IS_FIRING_WEAPON   # (on to S + F)
 17: expect tk status IS_RELOADING_WEAPON   # (the toggle's reload, both)
 22: expect tk nostatus IS_FIRING_WEAPON   # (S + F: off both ways)
 60: expect tk status IN_SPIDER_HOLE

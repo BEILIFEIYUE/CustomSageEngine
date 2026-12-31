@@ -136,7 +136,7 @@ static GameWindow *comboBoxPlayerTemplate[MAX_SLOTS] = {0};
 
 static GameWindow *comboBoxTeam[MAX_SLOTS] = {0};
 
-// OpenCNC: the screen shows the rows of slots 1-8 or of slots 9-16 (GameClient/WindowSlotRows.h)
+// CustomSageEngine: the screen shows the rows of slots 1-8 or of slots 9-16 (GameClient/WindowSlotRows.h)
 static NameKeyType buttonSlotPageID = NAMEKEY_INVALID;
 static GameWindow *buttonSlotPage = nullptr;
 static Int s_slotPage = 0;
@@ -199,7 +199,7 @@ static void playerTooltip(GameWindow *window,
 {
 	Int idx = -1;
 	Int i=0;
-	// OpenCNC: only the slots with a row have a combo box (GadgetComboBoxGetEditBox needs one).
+	// CustomSageEngine: only the slots with a row have a combo box (GadgetComboBoxGetEditBox needs one).
 	for (; i<LAN_SETUP_SLOT_COUNT; ++i)
 	{
 		if (window && window == GadgetComboBoxGetEditBox(comboBoxPlayer[i]))
@@ -675,7 +675,7 @@ void lanUpdateSlotList()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC: show the rows of the current page (slots 1-8 or 9-16).  The page button is shown when
+/** CustomSageEngine: show the rows of the current page (slots 1-8 or 9-16).  The page button is shown when
 	* the map has room for more than 8 players or a slot after the 8th is open or in use. */
 //-------------------------------------------------------------------------------------------------
 static void applySlotPage()
@@ -690,7 +690,7 @@ static void applySlotPage()
 		comboBoxTeam, buttonAccept, buttonSlotPage, morePages && !s_mapListShown);
 }
 
-/// OpenCNC: the map list (LanMapSelectMenu) opens over the screen or closes
+/// CustomSageEngine: the map list (LanMapSelectMenu) opens over the screen or closes
 void lanShowSlotRowsForMapList( Bool mapListShown )
 {
 	s_mapListShown = mapListShown;
@@ -752,7 +752,7 @@ void InitLanGameGadgets()
 	//Tooltip function is being set for techBuildings, and supplyDocks
 	windowMap->winSetTooltipFunc(MapSelectorTooltip);
 
-	// OpenCNC: LAN_SETUP_SLOT_COUNT rows (those of slots 9-16 are added when the layout is read,
+	// CustomSageEngine: LAN_SETUP_SLOT_COUNT rows (those of slots 9-16 are added when the layout is read,
 	// GameClient/WindowSlotRows.h); a layout without them leaves those windows null.
 	for (Int i = 0; i < LAN_SETUP_SLOT_COUNT; i++)
 	{
@@ -1205,7 +1205,7 @@ WindowMsgHandledType LanGameOptionsMenuSystem( GameWindow *window, UnsignedInt m
         }
         else
         {
-				  // OpenCNC: only the slots with a row have window ids (the others are NAMEKEY_INVALID).
+				  // CustomSageEngine: only the slots with a row have window ids (the others are NAMEKEY_INVALID).
 				  for (Int i = 0; i < LAN_SETUP_SLOT_COUNT; i++)
 				  {
 					  if (controlID == comboBoxColorID[i])
@@ -1484,7 +1484,7 @@ void PostToLanGameOptions( PostToLanGameType post )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC: -lanTest (Common/TestSkirmish.h): the host picks the map (as with the map list) and
+/** CustomSageEngine: -lanTest (Common/TestSkirmish.h): the host picks the map (as with the map list) and
 	* fills open slots with hard AI players. */
 //-------------------------------------------------------------------------------------------------
 Bool LanTestScreenReady()

@@ -88,9 +88,9 @@ RA3SpawnCrateUpdate::RA3SpawnCrateUpdate(Thing *thing, const ModuleData *moduleD
 	: UpdateModule(thing, moduleData)
 {
 	const UnsignedInt freq = std::max<UnsignedInt>(1, getRA3SpawnCrateUpdateModuleData()->m_createFrequency);
-	// (7734D0, E1) in a match without random crates it does nothing, ever. GGC_RA3_CRATE_PLACE_OLD=1: not asked
+	// (7734D0, E1) in a match without random crates it does nothing, ever. CSE_RA3_CRATE_PLACE_OLD=1: not asked
 	const Bool wanted = TheGameInfo != nullptr && TheGameInfo->hasRandomCrates();
-	if (!wanted && !Sage::tiberiumGame() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRATE_PLACE_OLD")))
+	if (!wanted && !Sage::tiberiumGame() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_CRATE_PLACE_OLD")))
 		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 	else
 		setWakeFrame(getObject(), UPDATE_SLEEP(freq));
@@ -98,10 +98,10 @@ RA3SpawnCrateUpdate::RA3SpawnCrateUpdate(Thing *thing, const ModuleData *moduleD
 
 RA3SpawnCrateUpdate::~RA3SpawnCrateUpdate() {}
 
-/// (6F5E30, 758310, E1) the dying are in nobody's way, and a crate counts till it is gone. GGC_RA3_CRATE_LIVING_OLD=1: they are, and it does till it dies
+/// (6F5E30, 758310, E1) the dying are in nobody's way, and a crate counts till it is gone. CSE_RA3_CRATE_LIVING_OLD=1: they are, and it does till it dies
 static Bool livingBlock()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRATE_LIVING_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_CRATE_LIVING_OLD"));
 }
 
 /** (773890, 690AD0, 6F5DB0, 6F5E30, 7734D0; E1) whether a crate may fall there: the ground's cell is open ground; it is not nearer than
@@ -141,7 +141,7 @@ UpdateSleepTime RA3SpawnCrateUpdate::update()
 	const RA3SpawnCrateUpdateModuleData *d = getRA3SpawnCrateUpdateModuleData();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const UnsignedInt freq = std::max<UnsignedInt>(1, d->m_createFrequency);
-	const char *crateOld = GGC_LOGIC_ENV("GGC_RA3_CRATE_PARITY_OLD");
+	const char *crateOld = CSE_LOGIC_ENV("CSE_RA3_CRATE_PARITY_OLD");
 	const Bool ra3Crate = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(crateOld != nullptr && crateOld[0] == '1');
 
 	for (size_t i = 0; i < m_crates.size();)
@@ -174,15 +174,15 @@ UpdateSleepTime RA3SpawnCrateUpdate::update()
 		{
 			if (ra3Crate)
 			{
-				// OpenCNC (Phase 1B-3: 773890 / 7736F0, E1 + E2) draw (x, y) first, validate passable ground cell + start pos + units;
+				// CustomSageEngine (Phase 1B-3: 773890 / 7736F0, E1 + E2) draw (x, y) first, validate passable ground cell + start pos + units;
 				// blocked -> retry next frame (return 1) without consuming CrateList draw
 				Coord3D pos;
 				pos.x = GameLogicRandomValueReal(minX, maxX);
 				pos.y = GameLogicRandomValueReal(minY, maxY);
 				pos.z = TheTerrainLogic->getGroundHeight(pos.x, pos.y);
 				Bool blocked = FALSE;
-				// GGC_RA3_CRATE_PLACE_OLD=1: the tests below
-				const Bool asked = !Sage::tiberiumGame() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_CRATE_PLACE_OLD"));
+				// CSE_RA3_CRATE_PLACE_OLD=1: the tests below
+				const Bool asked = !Sage::tiberiumGame() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_CRATE_PLACE_OLD"));
 				if (asked)
 					blocked = !mayFallAt(d, getObject(), pos);
 				else if (TheAI && TheAI->pathfinder())

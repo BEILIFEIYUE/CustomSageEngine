@@ -8,7 +8,7 @@
 #   uses it ("WarnIronCurtainActivated": its SpecialPowerTemplate's EvaEventToPlayOnInitiateEnemy); that it is ready,
 #   not (only its owner hears that).
 # expect eva|evaasked <EvaEvent> <cmp> <n>: played to the local player / asked for (to wait its turn) since the start;
-# expect <unit> charged <power> <cmp> <percent>. GGC_RA3_EVA=1: each announcement asked for and played, in the log.
+# expect <unit> charged <power> <cmp> <percent>. CSE_RA3_EVA=1: each announcement asked for and played, in the log.
 # One announcement at a time: the next waits until the one being said is over (in a window without a frame limit that is
 # many frames, the speech going at its own speed), and one that waits longer than its ExpirationTime is dropped; so
 # after the first only what is asked for is expected.
@@ -24,8 +24,8 @@ faction: Allies Soviet
 0: spawn eic enemy SovietSuperWeapon near start 900 300 facing 180
 # the enemy's superweapon announced; none ready yet
 # (174) 877550 (E1): two frames after it was made and not before frame 7; and nothing is said in the first half second (539510)
-10: ifr4old GGC_RA3_EVA_ANNOUNCE_CREATE_OLD expect eva WarnIronCurtainDetected = 1
-20: ifr4new GGC_RA3_EVA_ANNOUNCE_CREATE_OLD expect eva WarnIronCurtainDetected = 1
+10: ifr4old CSE_RA3_EVA_ANNOUNCE_CREATE_OLD expect eva WarnIronCurtainDetected = 1
+20: ifr4new CSE_RA3_EVA_ANNOUNCE_CREATE_OLD expect eva WarnIronCurtainDetected = 1
 10: expect ic nocondition SPECIALPOWER1_READY
 10: expect ic charged RA3_SpecialPowerIronCurtain < 1
 # low on power (the plants gone, the two superweapons need 150): the charge stops

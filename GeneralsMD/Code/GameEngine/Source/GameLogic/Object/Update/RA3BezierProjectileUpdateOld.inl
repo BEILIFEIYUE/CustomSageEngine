@@ -17,7 +17,7 @@
 */
 
 // RA3BezierProjectileUpdateOld.inl: the flight as it was before the 1.12 one. Command & Conquer 3 and Kane's Wrath still fly this way;
-// Red Alert 3 and Uprising only with GGC_RA3_BEZIER_FLIGHT_OLD=1 (projectiles) or GGC_RA3_SELF_FLIGHT_OLD=1 (units).
+// Red Alert 3 and Uprising only with CSE_RA3_BEZIER_FLIGHT_OLD=1 (projectiles) or CSE_RA3_SELF_FLIGHT_OLD=1 (units).
 
 namespace
 {
@@ -28,31 +28,31 @@ Real circle2D(const Object *o)
 
 bool thrownOld()
 {
-	const bool old = GGC_LOGIC_ENV("GGC_RA3_THROWN_OLD") && GGC_LOGIC_ENV("GGC_RA3_THROWN_OLD")[0] == '1';
+	const bool old = CSE_LOGIC_ENV("CSE_RA3_THROWN_OLD") && CSE_LOGIC_ENV("CSE_RA3_THROWN_OLD")[0] == '1';
 	return old;
 }
 
 bool bezierOld()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_BEZIER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_BEZIER_OLD");
 	return old != nullptr && old[0] == '1';
 }
 
 Bool ra3BezierTargetOffsetOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_BEZIER_TARGET_OFFSET_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_BEZIER_TARGET_OFFSET_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1');
 }
 
 Bool ra3DetonateKillFlag()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PROJ_BODY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PROJ_BODY_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3MaxDistOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PROJ_MAXDIST_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PROJ_MAXDIST_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -60,7 +60,7 @@ Bool ra3BezierAdjustOn(const RA3BezierProjectileUpdateModuleData *d)
 {
 	if (d->m_ra3FlightPathAdjustRaw < 0.0f || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_BEZIER_ADJUST_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_BEZIER_ADJUST_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -68,25 +68,25 @@ Bool ra3SelfAdjustOn(const RA3BezierProjectileUpdateModuleData *d)
 {
 	if (d->m_ra3FlightPathAdjustRaw < 0.0f || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELF_ADJUST_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SELF_ADJUST_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3ContactEndOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CONTACT_END_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CONTACT_END_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3BezierAdjustLog()
 {
-	static const Bool on = getenv("GGC_RA3_BEZIER_ADJUST_LOG") && getenv("GGC_RA3_BEZIER_ADJUST_LOG")[0] == '1';
+	static const Bool on = getenv("CSE_RA3_BEZIER_ADJUST_LOG") && getenv("CSE_RA3_BEZIER_ADJUST_LOG")[0] == '1';
 	return on;
 }
 
 bool ra3BiteSplitLog()
 {
-	static const bool on = getenv("GGC_RA3_BITE_SPLIT_LOG") && getenv("GGC_RA3_BITE_SPLIT_LOG")[0] == '1';
+	static const bool on = getenv("CSE_RA3_BITE_SPLIT_LOG") && getenv("CSE_RA3_BITE_SPLIT_LOG")[0] == '1';
 	return on;
 }
 
@@ -299,7 +299,7 @@ void RA3BezierProjectileUpdate::ra3PickAimOld(const Object *victim, const Weapon
 	m_ra3AimFixed = fixed;
 	m_ra3LocalAim = local;
 	ra3ContactLocalToWorld(victim, local, aim);
-	if (getenv("GGC_RA3_CONTACT_LOG") != nullptr)
+	if (getenv("CSE_RA3_CONTACT_LOG") != nullptr)
 		fprintf(stderr, "[contact] f%u %s %u -> %s %u (%zu points%s): from %.1f %.1f %.1f, local %.1f %.1f %.1f, at %.1f %.1f %.1f (victim at %.1f %.1f %.1f)\n",
 			TheGameLogic->getFrame(), getObject()->getTemplate()->getName().str(), (unsigned)getObject()->getID(),
 			victim->getTemplate()->getName().str(), (unsigned)victim->getID(), RA3GeometryInfo::of(victim->getTemplate()).getContactPoints().size(),
@@ -358,7 +358,7 @@ Bool RA3BezierProjectileUpdate::calcFlightPathOld(Bool recalcNumSegments)
 	else
 	{
 		const Bool rawIndent = d->m_ra3FirstPercentIndentRaw >= 0.0f && d->m_ra3SecondPercentIndentRaw >= 0.0f &&
-			RA3Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD") && GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD")[0] == '1');
+			RA3Pathfinder::ra3Rules4Game() && !(CSE_LOGIC_ENV("CSE_RA3_RAWPCT_INDENT_OLD") && CSE_LOGIC_ENV("CSE_RA3_RAWPCT_INDENT_OLD")[0] == '1');
 		firstIndent = rawIndent ? d->m_ra3FirstPercentIndentRaw : d->m_firstPercentIndent;
 		secondIndent = rawIndent ? d->m_ra3SecondPercentIndentRaw : d->m_secondPercentIndent;
 	}
@@ -475,7 +475,7 @@ Bool RA3BezierProjectileUpdate::projectileHandleCollisionOld(Object *other)
 
 	// IDA 0x007D8670 -> 0x006E0E70: Type == MISSILE (!m_torpedo) ignores terrain/water mid-curve;
 	// Type == TORPEDO only detonates if !isUnderwater.
-	const char *bezierGroundOld = GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD");
+	const char *bezierGroundOld = CSE_LOGIC_ENV("CSE_RA3_BEZIER_GROUND_IMPACT_OLD");
 	const Bool ra3BezierGroundNew = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(bezierGroundOld != nullptr && bezierGroundOld[0] == '1');
 	if (other == nullptr && ra3BezierGroundNew && d->m_ra3FlightPathAdjustRaw >= 0.0f && !m_flightPath.empty())
@@ -487,7 +487,7 @@ Bool RA3BezierProjectileUpdate::projectileHandleCollisionOld(Object *other)
 			return true;
 	}
 
-	const Bool torpedoOld = GGC_LOGIC_ENV("GGC_RA3_TORPEDO_OLD") && GGC_LOGIC_ENV("GGC_RA3_TORPEDO_OLD")[0] == '1';
+	const Bool torpedoOld = CSE_LOGIC_ENV("CSE_RA3_TORPEDO_OLD") && CSE_LOGIC_ENV("CSE_RA3_TORPEDO_OLD")[0] == '1';
 	if (other == nullptr && d->m_torpedo && !torpedoOld && TheGlobalData->m_ra3Only)
 	{
 		const Coord3D *p = getObject()->getPosition();
@@ -616,7 +616,7 @@ void RA3BezierProjectileUpdate::detonateProjectileOld()
 
 	const RA3BezierProjectileUpdateModuleData *d = getRA3BezierProjectileUpdateModuleData();
 	Object *obj = getObject();
-	const char *hitLifeOldEnv = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+	const char *hitLifeOldEnv = CSE_LOGIC_ENV("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 	const Bool ra3HitLifeNew = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1');
 
@@ -628,13 +628,13 @@ void RA3BezierProjectileUpdate::detonateProjectileOld()
 			const Bool isRauObj = SageAssetManager::gameForEngineName(obj->getTemplate()->getName().str()) == Sage::Game::Uprising;
 			if (isRauObj)
 			{
-				const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+				const char *rauCompatOld = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
 				if (!(rauCompatOld != nullptr && rauCompatOld[0] == '1'))
 					ra3HitLifeNew ? SageFXList::doFXObj(groundFX, obj) : SageFXList::doFXPos(groundFX, obj->getPosition());
 			}
 			else
 			{
-				const char *bezierGroundOld = GGC_LOGIC_ENV("GGC_RA3_BEZIER_GROUND_IMPACT_OLD");
+				const char *bezierGroundOld = CSE_LOGIC_ENV("CSE_RA3_BEZIER_GROUND_IMPACT_OLD");
 				if (TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(bezierGroundOld != nullptr && bezierGroundOld[0] == '1'))
 					ra3HitLifeNew ? SageFXList::doFXObj(groundFX, obj) : SageFXList::doFXPos(groundFX, obj->getPosition());
 			}
@@ -1048,8 +1048,8 @@ Bool RA3BezierProjectileUpdate::launchOld(const WeaponTemplate *weapon, const Ob
 	if (target && RA3WeaponTemplate::of(weapon).isRA3ProjectileSelfUsesPathfinder() && RA3Pathfinder::ra3Rules4Game() &&
 		!target->isKindOf(KINDOF_INFANTRY) && !target->isAirborneTarget() && TheAI && TheAI->pathfinder() && obj->getAI())
 	{
-		const char *rauCompatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-		const char *rauWpnOld = GGC_LOGIC_ENV("GGC_RAU_WEAPON_MISC_OLD");
+		const char *rauCompatOld = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
+		const char *rauWpnOld = CSE_LOGIC_ENV("CSE_RAU_WEAPON_MISC_OLD");
 		if (!(rauCompatOld && rauCompatOld[0] == '1') && !(rauWpnOld && rauWpnOld[0] == '1'))
 			RA3Pathfinder::get()->adjustGoalNearestRA3(obj, obj->getAI()->getPathfindLocoProps(), &m_flightPathEnd, FALSE);
 	}
@@ -1122,7 +1122,7 @@ void RA3BezierProjectileUpdate::selfControlPointsOld(Coord3D p[4]) const
 	else
 	{
 		const Bool rawIndent = d->m_ra3FirstPercentIndentRaw >= 0.0f && d->m_ra3SecondPercentIndentRaw >= 0.0f &&
-			RA3Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD") && GGC_LOGIC_ENV("GGC_RA3_RAWPCT_INDENT_OLD")[0] == '1');
+			RA3Pathfinder::ra3Rules4Game() && !(CSE_LOGIC_ENV("CSE_RA3_RAWPCT_INDENT_OLD") && CSE_LOGIC_ENV("CSE_RA3_RAWPCT_INDENT_OLD")[0] == '1');
 		first = rawIndent ? d->m_ra3FirstPercentIndentRaw : d->m_firstPercentIndent;
 		second = rawIndent ? d->m_ra3SecondPercentIndentRaw : d->m_secondPercentIndent;
 	}

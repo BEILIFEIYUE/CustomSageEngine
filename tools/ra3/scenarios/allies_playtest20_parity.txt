@@ -1,25 +1,25 @@
 # allies_playtest20_parity: Allied Playtest-20 (盟军问题2) retail 1.12 parity verification (rules 4, map_mp_2_feasel1).
-# Covers all 20 Allied gameplay/UI/render/special-power fixes (A1..A20) and their GGC_RA3_*_OLD switches:
-#  A1.  GGC_RA3_MIRAGE_FIELD_FADE_OLD (0x008F3850): Mirage Tank F-toggle gap field smooth opacity fade-in & deferred fade-out.
-#  A2.  GGC_RA3_CONTAIN_PIP_UNIFY_OLD (0x0051EDC0): Unified contain pip frame & scale across vehicles and buildings.
-#  A3.  GGC_RA3_CHRONO_STAGE1_CANCEL_OLD (0x007B6240 / 0x0076BA10 / 0x0076BD10): Chronosphere/ChronoSwap stage-1 no cooldown + cancel refund.
-#  A4.  GGC_RA3_RADAR_AIM_PAN_OLD (0x00AA71B0): Minimap left-click while aiming pans camera instead of firing power.
-#  A5.  GGC_RA3_SPECTRUM_SNAP_OLD (0x004E0720 / 0x004D9430): AlliedBaseDefenseAdvanced composite 1x1 cell-center snap (1 cell, not 4).
-#  A6.  GGC_RA3_HUD_CURSOR_RESET_OLD (0x00B0EA90 / 0x00B117A0): Rally/repair cursor resets to Arrow over HUD and restores over world.
-#  A7.  GGC_RA3_SHIELD_BAR_OLD (0x005285A0 / 0x00523F80): Athena Cannon active Aegis Shield remaining shield bar below HP bar.
-#  A8.  GGC_RA3_HELPBOX_ENERGY_BG_OLD (0x00AD8B50 / HelpBox.swf): HelpEnergy block + single non-overlapping full-width cost bar background.
-#  A9.  GGC_RA3_REPAIR_SPEED_OLD (0x006F52E0 / 0x0070E190 / 0x00772480): Stepped 1-credit repair chunks, missing-HP cost scaling, EMP pause.
-#  A10. GGC_RA3_TECH_RADAR_TURN_OLD (0x00741BA0): TechUpgradeReceiver dish rotates toward tech-transmitting building.
-#  A11. GGC_RA3_POWERS_MCV_PACK_GREY_OLD (0x00B20F90 / 0x0070A610): MCV pack keeps protocol buttons visible & greyed out.
-#  A12. GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD (igm_PlayerTechStoreDialog): Chained multi-protocol selection + ` key confirm-on-close.
-#  A13. GGC_RA3_CANAFFECT_HIGHLIGHT_OLD (0x00709FD0 / 0x00AB2450): SpecialPower CanAffectObjectFilter target outline highlighting.
-#  A14. GGC_RA3_MSG_FONT_SCALE_OLD (0x00A8ACA0): 768p-proportional message font scaling.
-#  A15. GGC_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD (0x00B1F430): SubGroupPriority ascending subgroup sort & slot-1 selectedOverlay highlight.
-#  A16. GGC_RA3_CHRONOSWAP_BEACON_OLD (0x0073B5E0): ChronoTargetMarker elevated by target geometry height (USE_GEOMETRY).
-#  A17. GGC_RA3_TIMEBOMB_BAR_OLD (0x00528420 / 0x006DA110): Time Bomb unconditional overhead lifetime countdown bar.
-#  A18. GGC_RA3_CHRONOSWAP_FX_OLD (0x0076BD10 / 0x007A7DF0): ChronoSwap InitiateFX/TriggerFX/TargetFX on stealthed targets.
-#  A19. GGC_RA3_REFINERY_RALLY_OLD (0x00B117A0): Placement ghost RallyPointMarker stays unrotated (no half-cell leftward tilt).
-#  A20. GGC_RA3_TIMER_ZERO_TEXT_OLD (TacticalHUDSpecialPowerTimers): Ready superweapon timer displays "0:00" instead of "准备".
+# Covers all 20 Allied gameplay/UI/render/special-power fixes (A1..A20) and their CSE_RA3_*_OLD switches:
+#  A1.  CSE_RA3_MIRAGE_FIELD_FADE_OLD (0x008F3850): Mirage Tank F-toggle gap field smooth opacity fade-in & deferred fade-out.
+#  A2.  CSE_RA3_CONTAIN_PIP_UNIFY_OLD (0x0051EDC0): Unified contain pip frame & scale across vehicles and buildings.
+#  A3.  CSE_RA3_CHRONO_STAGE1_CANCEL_OLD (0x007B6240 / 0x0076BA10 / 0x0076BD10): Chronosphere/ChronoSwap stage-1 no cooldown + cancel refund.
+#  A4.  CSE_RA3_RADAR_AIM_PAN_OLD (0x00AA71B0): Minimap left-click while aiming pans camera instead of firing power.
+#  A5.  CSE_RA3_SPECTRUM_SNAP_OLD (0x004E0720 / 0x004D9430): AlliedBaseDefenseAdvanced composite 1x1 cell-center snap (1 cell, not 4).
+#  A6.  CSE_RA3_HUD_CURSOR_RESET_OLD (0x00B0EA90 / 0x00B117A0): Rally/repair cursor resets to Arrow over HUD and restores over world.
+#  A7.  CSE_RA3_SHIELD_BAR_OLD (0x005285A0 / 0x00523F80): Athena Cannon active Aegis Shield remaining shield bar below HP bar.
+#  A8.  CSE_RA3_HELPBOX_ENERGY_BG_OLD (0x00AD8B50 / HelpBox.swf): HelpEnergy block + single non-overlapping full-width cost bar background.
+#  A9.  CSE_RA3_REPAIR_SPEED_OLD (0x006F52E0 / 0x0070E190 / 0x00772480): Stepped 1-credit repair chunks, missing-HP cost scaling, EMP pause.
+#  A10. CSE_RA3_TECH_RADAR_TURN_OLD (0x00741BA0): TechUpgradeReceiver dish rotates toward tech-transmitting building.
+#  A11. CSE_RA3_POWERS_MCV_PACK_GREY_OLD (0x00B20F90 / 0x0070A610): MCV pack keeps protocol buttons visible & greyed out.
+#  A12. CSE_RA3_TECHSTORE_MULTI_CONFIRM_OLD (igm_PlayerTechStoreDialog): Chained multi-protocol selection + ` key confirm-on-close.
+#  A13. CSE_RA3_CANAFFECT_HIGHLIGHT_OLD (0x00709FD0 / 0x00AB2450): SpecialPower CanAffectObjectFilter target outline highlighting.
+#  A14. CSE_RA3_MSG_FONT_SCALE_OLD (0x00A8ACA0): 768p-proportional message font scaling.
+#  A15. CSE_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD (0x00B1F430): SubGroupPriority ascending subgroup sort & slot-1 selectedOverlay highlight.
+#  A16. CSE_RA3_CHRONOSWAP_BEACON_OLD (0x0073B5E0): ChronoTargetMarker elevated by target geometry height (USE_GEOMETRY).
+#  A17. CSE_RA3_TIMEBOMB_BAR_OLD (0x00528420 / 0x006DA110): Time Bomb unconditional overhead lifetime countdown bar.
+#  A18. CSE_RA3_CHRONOSWAP_FX_OLD (0x0076BD10 / 0x007A7DF0): ChronoSwap InitiateFX/TriggerFX/TargetFX on stealthed targets.
+#  A19. CSE_RA3_REFINERY_RALLY_OLD (0x00B117A0): Placement ghost RallyPointMarker stays unrotated (no half-cell leftward tilt).
+#  A20. CSE_RA3_TIMER_ZERO_TEXT_OLD (TacticalHUDSpecialPowerTimers): Ready superweapon timer displays "0:00" instead of "准备".
 # Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
 
 timebase: 15
@@ -27,7 +27,7 @@ messages: on
 faction: Allies Soviet
 0: anchor at 1520 1980
 0: money 50000
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips
 
 # Isolate cy_land as our single AlliedConstructionYard so packing it at t=140 tests A11 cleanly
 0: remove AlliedConstructionYard
@@ -75,17 +75,17 @@ faction: Allies Soviet
 5: expect radar
 
 # --- A5: AlliedBaseDefenseAdvanced (Spectrum Tower) snaps to 1x1 cell center (foot 1), not 2x2 ---
-8: ifr4new GGC_RA3_SPECTRUM_SNAP_OLD placegrid cy_land AlliedBaseDefenseAdvanced 1420 2080 -135 foot 1
+8: ifr4new CSE_RA3_SPECTRUM_SNAP_OLD placegrid cy_land AlliedBaseDefenseAdvanced 1420 2080 -135 foot 1
 
 # --- A9: Building repair stepped 1-credit chunks + EMP pause ---
 8: bar_rep health 80
 9: bar_rep repair
 # On frame 11 (after message executes on frame 10), m_owed < 1.0 so stepped repair has NOT healed yet (old mode healed every frame!)
-11: ifr4new GGC_RA3_REPAIR_SPEED_OLD expect bar_rep healthpct < 80.05
-11: ifr4old GGC_RA3_REPAIR_SPEED_OLD expect bar_rep healthpct > 80.05
+11: ifr4new CSE_RA3_REPAIR_SPEED_OLD expect bar_rep healthpct < 80.05
+11: ifr4old CSE_RA3_REPAIR_SPEED_OLD expect bar_rep healthpct > 80.05
 # EMP disables repair in new mode (0x0070E190: DISABLED_UNDERPOWERED only) for 15 frames (t=12..27)
 12: bar_rep disable EMP 15
-25: ifr4new GGC_RA3_REPAIR_SPEED_OLD expect bar_rep healthpct < 80.05
+25: ifr4new CSE_RA3_REPAIR_SPEED_OLD expect bar_rep healthpct < 80.05
 
 # Select bar_tech at t=34 for Lua A6 cursor test
 34: select bar_tech
@@ -94,23 +94,23 @@ faction: Allies Soviet
 98: expect bar_rep healthpct > 81.0
 
 # Verify A12 chained protocol purchase from Lua techstore session
-98: ifr4new GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD expect protocol PlayerTech_Allied_HighTechnology
-98: ifr4new GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD expect protocol PlayerTech_Allied_ChronoSwap
-98: ifr4new GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD expect protocol PlayerTech_Allied_TimeBomb_Rank1
+98: ifr4new CSE_RA3_TECHSTORE_MULTI_CONFIRM_OLD expect protocol PlayerTech_Allied_HighTechnology
+98: ifr4new CSE_RA3_TECHSTORE_MULTI_CONFIRM_OLD expect protocol PlayerTech_Allied_ChronoSwap
+98: ifr4new CSE_RA3_TECHSTORE_MULTI_CONFIRM_OLD expect protocol PlayerTech_Allied_TimeBomb_Rank1
 
 # --- A16 & A18: ChronoSwap on stealthed unit inside Mirage field -> elevated ChronoTargetMarker + swap with Mirage Tank ---
 99: expect mir_cloak status STEALTHED
 100: spellbook charge RA3_SpecialPowerChronoSwapSelect
 100: spellbook charge RA3_SpecialPowerChronoSwapTeleport
 101: spellbook uiability RA3_SpecialPowerChronoSwapSelect mir_cloak
-104: ifr4new GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD expect objects ChronoTargetMarker = 1
-104: ifr4new GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD find ctm1 ChronoTargetMarker near mir_cloak 0 0
+104: ifr4new CSE_RA3_TECHSTORE_MULTI_CONFIRM_OLD expect objects ChronoTargetMarker = 1
+104: ifr4new CSE_RA3_TECHSTORE_MULTI_CONFIRM_OLD find ctm1 ChronoTargetMarker near mir_cloak 0 0
 # Toggle Mirage field off at t=109 to exercise A1 fade-out transition (deferClearModel) and swap at t=110
 109: mir1 ability RA3_SpecialPower_ToggleMirageField
 110: spellbook uiability RA3_SpecialPowerChronoSwapTeleport mir1
-130: ifr4new GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD expect mir_cloak distance at 1420 1760 < 5
-130: ifr4new GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD expect mir1 distance at 1460 1760 < 5
-130: ifr4new GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD expect objects ChronoTargetMarker = 0
+130: ifr4new CSE_RA3_TECHSTORE_MULTI_CONFIRM_OLD expect mir_cloak distance at 1420 1760 < 5
+130: ifr4new CSE_RA3_TECHSTORE_MULTI_CONFIRM_OLD expect mir1 distance at 1460 1760 < 5
+130: ifr4new CSE_RA3_TECHSTORE_MULTI_CONFIRM_OLD expect objects ChronoTargetMarker = 0
 
 # --- A11: Pack sole AlliedConstructionYard into AlliedMCV; Lua checks at t=148..158 that protocols remain visible & greyed out ---
 140: cy_land ability RA3_SpecialPower_PackReplaceSelf

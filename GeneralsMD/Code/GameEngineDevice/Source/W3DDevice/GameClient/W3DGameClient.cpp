@@ -111,11 +111,11 @@ void W3DGameClient::reset()
 
 //-------------------------------------------------------------------------------------------------
 /** Factory split for TheInGameUI: SAGE 2.0 (-ra3only) uses SageInGameUI without WW3DAssetManager;
-	* Zero Hour (or GGC_RA3_WW3D_ASSETMGR_SPLIT_OLD=1) uses legacy W3DInGameUI. */
+	* Zero Hour (or CSE_RA3_WW3D_ASSETMGR_SPLIT_OLD=1) uses legacy W3DInGameUI. */
 //-------------------------------------------------------------------------------------------------
 InGameUI *W3DGameClient::createInGameUI()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_WW3D_ASSETMGR_SPLIT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_WW3D_ASSETMGR_SPLIT_OLD");
 	if (TheGlobalData && TheGlobalData->m_ra3Only && !(old != nullptr && old[0] == '1'))
 		return NEW SageInGameUI;
 	return NEW W3DInGameUI;

@@ -67,10 +67,10 @@ RA3PlayerUpgradeSpecialPower::~RA3PlayerUpgradeSpecialPower()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_PLAYERUPGRADE_POWER_OLD=1, and Command & Conquer 3's games: an ordinary power, that gives them besides
+/// CSE_RA3_PLAYERUPGRADE_POWER_OLD=1, and Command & Conquer 3's games: an ordinary power, that gives them besides
 static Bool ownSteps()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PLAYERUPGRADE_POWER_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_PLAYERUPGRADE_POWER_OLD" );
 	return TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -110,7 +110,7 @@ void RA3PlayerUpgradeSpecialPower::doSpecialPowerAtLocation( const Coord3D *loc,
 		RA3SpecialPowerModule::doSpecialPowerAtLocation( loc, angle, commandOptions );
 }
 
-/// GGC_RA3_PLAYERUPGRADE_POWER_OLD=1: when the ordinary power goes off, those he has not got
+/// CSE_RA3_PLAYERUPGRADE_POWER_OLD=1: when the ordinary power goes off, those he has not got
 void RA3PlayerUpgradeSpecialPower::onTriggerSpecialPower( const Coord3D * /*location*/ )
 {
 	if( ownSteps() )

@@ -53,7 +53,7 @@ local steps = {
       memo.log = string.format("ok1=%s ok2=%s event=%s node=%d sample=%d",
         tostring(ok1), tostring(ok2), tostring(ms.event), ms.node or -1, ms.sample or -1)
       scenario.log("allies_playtest9 music: " .. memo.log)
-      if swNew("GGC_RA3_PATHMUSIC_DECODE_OLD") then
+      if swNew("CSE_RA3_PATHMUSIC_DECODE_OLD") then
         return ms.node >= 0 and ms.sample >= 0 and ms.sample < 732
       end
       return ok1 == true and ok2 == true
@@ -68,7 +68,7 @@ local steps = {
       local boxes = game.rangeBoxes()
       game.ghost()
       memo.log = "boxes=" .. tostring(#boxes)
-      if swNew("GGC_RA3_BUILD_CLOUD_BOX_ADD_OLD") then
+      if swNew("CSE_RA3_BUILD_CLOUD_BOX_ADD_OLD") then
         local foundSquare = false
         local dims = {}
         for _, b in ipairs(boxes) do
@@ -92,7 +92,7 @@ local steps = {
     end, 200 },
 
   { "ChronoSwap step 1 and step 2 cursors with 0 units selected", function()
-      if not swNew("GGC_RA3_TACTICAL_CURSOR_CHAIN_OLD") then
+      if not swNew("CSE_RA3_TACTICAL_CURSOR_CHAIN_OLD") then
         return true
       end
       if #game.selection() ~= 0 then
@@ -132,7 +132,7 @@ local steps = {
       if not gt then
         return false
       end
-      if not swNew("GGC_RA3_TACTICAL_CURSOR_CHAIN_OLD") then
+      if not swNew("CSE_RA3_TACTICAL_CURSOR_CHAIN_OLD") then
         game.select({ gt.id })
         game.attackMove(gt.x + 260, gt.y)
         return true

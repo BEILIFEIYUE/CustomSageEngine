@@ -39,41 +39,41 @@ faction: Soviet Allies
 21: find db SovietSupportBomber near start 0 0
 21: find nb Soviet_BombingRun near start 400 500
 # (rules 4, E146 12-04, the chrono package: spec A / R46A-1, 746C60 / 73D8E0, E1 + E2) made at (-200, -200, 0), not masked, till
-# their first update (InitialDelay: logic 10 + 22 / 52 / 105); GGC_RA3_PP_CURVE_OLD=1: as before
-21: ifr4old GGC_RA3_PP_CURVE_OLD expect pb distance at 1820 2380 < 1
-21: ifr4new GGC_RA3_PP_CURVE_OLD expect pb distance at -200 -200 < 1
-21: ifr4old GGC_RA3_PP_CURVE_OLD expect pb status MASKED
-21: ifr4new GGC_RA3_PP_CURVE_OLD expect pb nostatus MASKED
-21: ifr4old GGC_RA3_PP_CURVE_OLD expect db status MASKED
-21: ifr4new GGC_RA3_PP_CURVE_OLD expect db distance at -200 -200 < 1
-21: ifr4old GGC_RA3_PP_CURVE_OLD expect nb status MASKED
-21: ifr4new GGC_RA3_PP_CURVE_OLD expect nb distance at -200 -200 < 1
+# their first update (InitialDelay: logic 10 + 22 / 52 / 105); CSE_RA3_PP_CURVE_OLD=1: as before
+21: ifr4old CSE_RA3_PP_CURVE_OLD expect pb distance at 1820 2380 < 1
+21: ifr4new CSE_RA3_PP_CURVE_OLD expect pb distance at -200 -200 < 1
+21: ifr4old CSE_RA3_PP_CURVE_OLD expect pb status MASKED
+21: ifr4new CSE_RA3_PP_CURVE_OLD expect pb nostatus MASKED
+21: ifr4old CSE_RA3_PP_CURVE_OLD expect db status MASKED
+21: ifr4new CSE_RA3_PP_CURVE_OLD expect db distance at -200 -200 < 1
+21: ifr4old CSE_RA3_PP_CURVE_OLD expect nb status MASKED
+21: ifr4new CSE_RA3_PP_CURVE_OLD expect nb distance at -200 -200 < 1
 # the Precision Strike: in after 1.5 s, the tank and the conscript dead
-64: ifr4old GGC_RA3_PP_CURVE_OLD expect pb status MASKED
-62: ifr4new GGC_RA3_PP_CURVE_OLD expect pb distance at -200 -200 < 1
+64: ifr4old CSE_RA3_PP_CURVE_OLD expect pb status MASKED
+62: ifr4new CSE_RA3_PP_CURVE_OLD expect pb distance at -200 -200 < 1
 67: expect pb nostatus MASKED
 67: expect pb height > 300
 # (2026-11-02: two frames later than before: the bomb comes down at logic frame 55-56 since round 14's weapon timing)
 116: expect b1 gone
 116: expect b2 dead
 # Natasha's bomber: in after 3.5 s; the tank (gone from where she pointed) dead
-124: ifr4old GGC_RA3_PP_CURVE_OLD expect nb status MASKED
-122: ifr4new GGC_RA3_PP_CURVE_OLD expect nb distance at -200 -200 < 1
+124: ifr4old CSE_RA3_PP_CURVE_OLD expect nb status MASKED
+122: ifr4new CSE_RA3_PP_CURVE_OLD expect nb distance at -200 -200 < 1
 # (rules 4, E154 12-06, the package 10D: BHR-11; 771170, E1; t26a part N, E3) Natasha does not fire (HOLD_FIRE, the power used
 # straight): her OCLMonitorUpdate lets the bomber go at once, it dies at its first update (spec A) and drops nothing;
-# GGC_RA3_OCLMONITOR_OLD=1: it comes and bombs, as before
-127: ifr4old GGC_RA3_OCLMONITOR_OLD expect nb nostatus MASKED
-127: ifr4new GGC_RA3_OCLMONITOR_OLD expect nb gone
+# CSE_RA3_OCLMONITOR_OLD=1: it comes and bombs, as before
+127: ifr4old CSE_RA3_OCLMONITOR_OLD expect nb nostatus MASKED
+127: ifr4new CSE_RA3_OCLMONITOR_OLD expect nb gone
 150: expect c1 alive
-# 150: rules 4: voided (package C, the user 11-17): E3 (R33-10 3): the original's level-1 zones are 218 against 196, the goal unreachable; '> 200' was our old behaviour, not the original's (a numeric check when an original recording comes). Rules 2 / 3 keep it (rules 3 frozen, the coordinator 11-17), by the rules version: r4g2 (rules 2, the physics forced) is not a rules-4 game either (Pathfinder::ra3Rules4Game), so not GGC_RULES_ON
-150: ifenv GGC_NEW_GAME_RULES=2 expect c1 distance at 2420 2680 > 200
-150: ifenv GGC_NEW_GAME_RULES=3 expect c1 distance at 2420 2680 > 200
-200: ifr4old GGC_RA3_OCLMONITOR_OLD expect c1 gone
-200: ifr4new GGC_RA3_OCLMONITOR_OLD expect c1 alive	# (E154 12-06, 10D: let go, see 127)
+# 150: rules 4: voided (package C, the user 11-17): E3 (R33-10 3): the original's level-1 zones are 218 against 196, the goal unreachable; '> 200' was our old behaviour, not the original's (a numeric check when an original recording comes). Rules 2 / 3 keep it (rules 3 frozen, the coordinator 11-17), by the rules version: r4g2 (rules 2, the physics forced) is not a rules-4 game either (Pathfinder::ra3Rules4Game), so not CSE_RULES_ON
+150: ifenv CSE_NEW_GAME_RULES=2 expect c1 distance at 2420 2680 > 200
+150: ifenv CSE_NEW_GAME_RULES=3 expect c1 distance at 2420 2680 > 200
+200: ifr4old CSE_RA3_OCLMONITOR_OLD expect c1 gone
+200: ifr4new CSE_RA3_OCLMONITOR_OLD expect c1 alive	# (E154 12-06, 10D: let go, see 127)
 # the Desolator Airstrike: in after 7 s; the Peacekeepers dead, the tank hardly scratched
 # (R11.5 (6): it is masked until logic frame 114 at 15 frames a second -- 230 here: a logic frame either side)
-227: ifr4old GGC_RA3_PP_CURVE_OLD expect db status MASKED
-227: ifr4new GGC_RA3_PP_CURVE_OLD expect db distance at -200 -200 < 1
+227: ifr4old CSE_RA3_PP_CURVE_OLD expect db status MASKED
+227: ifr4new CSE_RA3_PP_CURVE_OLD expect db distance at -200 -200 < 1
 233: expect db nostatus MASKED
 300: expect a1 alive
 340: expect a1 dead
@@ -83,7 +83,7 @@ faction: Soviet Allies
 # off the map, they are gone
 # (R11.5 (6): the last one off by 600 at 15 frames a second)
 # (2026-11-04) by the order of one frame's updates alone (see garrison.txt: the map's objects change it; with
-# GGC_UPDATE_TIEBREAK_ID=1 the run is the same with GGC_RA3_MAPOBJ_OLD=1) Natasha's bomber leaves at -28 degrees, not -32,
+# CSE_UPDATE_TIEBREAK_ID=1 the run is the same with CSE_RA3_MAPOBJ_OLD=1) Natasha's bomber leaves at -28 degrees, not -32,
 # and is off the map at frame 310-315, not 300-305: by 640
 640: expect objects AlliedSupersonicBomber+Soviet_BombingRun = 0
 650: quit

@@ -1,4 +1,4 @@
--- shell/scenariounlocks.lua -- OpenCNC: Uprising Commander's Challenge Tech Tree / Armament Unlocks
+-- shell/scenariounlocks.lua -- CustomSageEngine: Uprising Commander's Challenge Tech Tree / Armament Unlocks
 -- (fes_m_scenarioUnlocks), controller of "fes_m_scenariounlocks".
 --
 -- Screen structure & behaviour (matching fes_m_scenarioUnlocks):

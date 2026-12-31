@@ -1,10 +1,10 @@
-# thrown_slot_drop (E252 12-14 phase A, the fourth cycle's no. 2 "knock-down and the throw": GGC_RA3_THROWN_SLOT_DROP_OLD; R51-17 =
+# thrown_slot_drop (E252 12-14 phase A, the fourth cycle's no. 2 "knock-down and the throw": CSE_RA3_THROWN_SLOT_DROP_OLD; R51-17 =
 # R51B-59..61, r51_result_B-cont 13: 771420 -> 76D5D0 copies the 976 back to the slot, then 71B640 gives itself command 45 (source 2), whose
 # run writes the slot -1 (787CC1) and AI+0x370 = the 45, E2 + E1). Rules 4, as the original: cs, a Conscript told to move 300 east, presses
 # its Molotovs (a toggle that packs up for 1 s, not called off by a throw: knock_cancel's (3)); the move is the command kept to give back
 # (976); pc's shotgun throws it in the packing (about 34). d: the kept move is dropped: once up it stays where it landed (the throw's push
 # only); =1 (the HEAD's): the move is given back (at once, carried out once it may) and it walks on east.
-# The process: GGC_RA3_STORED_LOG=1 "[ra3stored] .. thrown, the slot and 976 dropped (a command) .. (THROWN_SLOT_DROP)" in d; o: "thrown,
+# The process: CSE_RA3_STORED_LOG=1 "[ra3stored] .. thrown, the slot and 976 dropped (a command) .. (THROWN_SLOT_DROP)" in d; o: "thrown,
 # stored -> pending (a command)" then "command .. given back". The frames: knock_cancel's; the calibration confirms them.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -25,7 +25,7 @@ every 1: within 30 80 cs heal
 34: pc stop
 36: expect cs status GENERIC_TOGGLE_STATE
 # long after it is up: d where it landed, =1 walked on east
-250: ifr4new GGC_RA3_THROWN_SLOT_DROP_OLD expect cs displacement < 40
-250: ifr4old GGC_RA3_THROWN_SLOT_DROP_OLD expect cs displacement > 100
+250: ifr4new CSE_RA3_THROWN_SLOT_DROP_OLD expect cs displacement < 40
+250: ifr4old CSE_RA3_THROWN_SLOT_DROP_OLD expect cs displacement > 100
 250: expect cs alive
 255: quit

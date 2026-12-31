@@ -4,7 +4,7 @@
 # Soviet sentry gun (uses 25) fires at an enemy Guardian tank while there is power, not while there is too little:
 # two Tesla coils (75 each) take more than the start makes, a power plant (100) brings it back.
 # (E169 12-06, pwr47; the user's leave of 12-06 13:20 Toronto) under rules 4 the start's yard makes 50 (the original's), not 100: one
-# power plant gives 150 < 175, a second one brings it back (GGC_RA3_START_YARD_POWER_OLD=1, as before: one).
+# power plant gives 150 < 175, a second one brings it back (CSE_RA3_START_YARD_POWER_OLD=1, as before: one).
 # The power of every building is checked by tools/ra3/units.py power (a scenario made from the data).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
@@ -32,14 +32,14 @@ every 30: report sg ev
 # a power plant: enough again
 200: spawn pp me SovietPowerPlant near start -250 600 facing 270
 201: expect power produced = 100
-201: ifr4old GGC_RA3_START_YARD_POWER_OLD expect power enough
-201: ifr4old GGC_RA3_START_YARD_POWER_OLD expect sg enabled
-201: ifr4old GGC_RA3_START_YARD_POWER_OLD expect c1 enabled
-201: ifr4new GGC_RA3_START_YARD_POWER_OLD expect power low
-202: ifr4new GGC_RA3_START_YARD_POWER_OLD spawn pp2 me SovietPowerPlant near start -250 750 facing 270
-203: ifr4new GGC_RA3_START_YARD_POWER_OLD expect power enough
-203: ifr4new GGC_RA3_START_YARD_POWER_OLD expect sg enabled
-203: ifr4new GGC_RA3_START_YARD_POWER_OLD expect c1 enabled
+201: ifr4old CSE_RA3_START_YARD_POWER_OLD expect power enough
+201: ifr4old CSE_RA3_START_YARD_POWER_OLD expect sg enabled
+201: ifr4old CSE_RA3_START_YARD_POWER_OLD expect c1 enabled
+201: ifr4new CSE_RA3_START_YARD_POWER_OLD expect power low
+202: ifr4new CSE_RA3_START_YARD_POWER_OLD spawn pp2 me SovietPowerPlant near start -250 750 facing 270
+203: ifr4new CSE_RA3_START_YARD_POWER_OLD expect power enough
+203: ifr4new CSE_RA3_START_YARD_POWER_OLD expect sg enabled
+203: ifr4new CSE_RA3_START_YARD_POWER_OLD expect c1 enabled
 300: expect ev health < 480
 # the power plant's turbines: 10 more (Upgrade_PowerPlantTurbine is not in the game's data, only its hash: the
 # mechanism only)

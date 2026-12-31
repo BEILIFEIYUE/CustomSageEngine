@@ -1,11 +1,11 @@
 # pack_refund_trigger (E238 12-12, the third cycle's group 2 no. 11 L5b PACK_REFUND_TRIGGER: R50-24 = claude_docs/r50_result_D.md R50-24 1
 # (R50D-28): ReplaceSelfSpecialAbility's trigger 7DB8D0, its step 1 (7DB930-7DB98A, before the room test): the unit's 7 production
-# queues, each C3F8C8+0x4C = 6DA9A0 cancel and refund, E2; diag/e238/dl/s_e238.py; GGC_RA3_PACK_REFUND_TRIGGER_OLD under PACK_REFUND).
+# queues, each C3F8C8+0x4C = 6DA9A0 cancel and refund, E2; diag/e238/dl/s_e238.py; CSE_RA3_PACK_REFUND_TRIGGER_OLD under PACK_REFUND).
 # Rules 4: an Allied construction yard ay building a power plant (paid step by step from t 2: YARD_UNPACK) told to pack up at t 30.
 # new: what was paid given back in the trigger's frame (e238sk1: t 31, the [ra3ability] "its queue given back at its trigger" line;
 #   the money 10000 again then); the yard becomes its MCV in our stage's next frame (t 32: "becomes"), as before;
 # =1 (the HEAD's): given back at the swap (t 32): at t 31 still less than 10000.
-# Process (rule 11-3): the [ra3ability] lines (GGC_RA3_ABILITY=1: "triggered", "its queue given back", "becomes"), the money each frame.
+# Process (rule 11-3): the [ra3ability] lines (CSE_RA3_ABILITY=1: "triggered", "its queue given back", "becomes"), the money each frame.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (as construction.txt); without graphics: -headless -noFPSLimit.
 timebase: 15
 faction: Allies Allies
@@ -17,8 +17,8 @@ faction: Allies Allies
 29: expect money < 10000
 29: expect ay construct AlliedPowerPlant building
 30: ay ability RA3_SpecialPower_PackReplaceSelf
-31: ifr4new GGC_RA3_PACK_REFUND_TRIGGER_OLD expect money = 10000
-31: ifr4old GGC_RA3_PACK_REFUND_TRIGGER_OLD expect money < 10000
+31: ifr4new CSE_RA3_PACK_REFUND_TRIGGER_OLD expect money = 10000
+31: ifr4old CSE_RA3_PACK_REFUND_TRIGGER_OLD expect money < 10000
 32: expect money = 10000
 60: expect ay gone
 60: expect objects AlliedMCV = 1

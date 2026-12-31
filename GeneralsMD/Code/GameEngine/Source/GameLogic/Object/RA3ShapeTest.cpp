@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3ShapeTest.cpp -- OpenCNC (rules 4): see GameLogic/RA3ShapeTest.h.
+// RA3ShapeTest.cpp -- CustomSageEngine (rules 4): see GameLogic/RA3ShapeTest.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameLogic/RA3ShapeTest.h"
@@ -96,12 +96,12 @@ void placeForLine( const Object *obj, Int i, Placed &out )
 }
 
 /// (988110, 9881D0, E1) the heights as it adds them up: high, the place's and (the measure and the offset); low, the place's less (a sphere's radius less the
-/// offset unscaled). GGC_RA3_SHAPE_SCALE_OLD=1: from the offset scaled
+/// offset unscaled). CSE_RA3_SHAPE_SCALE_OLD=1: from the offset scaled
 void placeShape( const GeometryInfo &g, const Coord3D &at, Real angle, Int i, Placed &out )
 {
 	placeScaled( g, at, angle, i, out );
 	const std::vector<RA3GeometryShape> *shapes = RA3GeometryInfo::shapesOf(g);
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHAPE_SCALE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SHAPE_SCALE_OLD");
 	if ( shapes == nullptr || shapes->empty() || (old != nullptr && old[0] == '1') )
 		return;
 	const RA3GeometryShape &r = (*shapes)[i];

@@ -44,7 +44,7 @@
 /** command 0x1E: +328, 7222D0 (E1): may it be sent, and not a projectile; an object is guarded: the second kind (AI+92) while that is NONE, else
 	the first (AI+88); how (AI+84); whom (AI+108); the root cleared; AI+80; state 80. Only the machine of mode 0 has an 80 (816990), and Uprising's:
 	with none the root is left without a state (609B20): it stands, and is idle (76C560).
-	GGC_RA3_GUARD_OBJECT80_OLD=1: state 16 with the object, as before */
+	CSE_RA3_GUARD_OBJECT80_OLD=1: state 16 with the object, as before */
 void RA3AIUpdateInterface::privateGuardObject( Object *objectToGuard, GuardMode guardMode, CommandSourceType cmdSource )
 {
 	if (objectToGuard == nullptr || !mayBePosted())
@@ -53,7 +53,7 @@ void RA3AIUpdateInterface::privateGuardObject( Object *objectToGuard, GuardMode 
 	m_guardMode = guardMode;
 	m_objectToGuard = objectToGuard->getID();
 	getStateMachine()->clear();
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_GUARD_OBJECT80_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_GUARD_OBJECT80_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
 	{
 		startRoot( AI_GUARD, cmdSource );

@@ -98,10 +98,10 @@ const Sage::Asset *assetOf(const char *type, const char *dataName)
 }
 
 /// the data's name of a weapon: a weapon has its game's prefix even where the objects have none (dataObjectName leaves it then).
-/// GGC_RA3_AI_WEAPON_DATA_OLD=1: with it, so that no weapon's data was found and none could hurt anything
+/// CSE_RA3_AI_WEAPON_DATA_OLD=1: with it, so that no weapon's data was found and none could hurt anything
 std::string dataWeaponName(const WeaponTemplate *weapon)
 {
-	const char *name = weapon->getName().str(), *old = GGC_LOGIC_ENV("GGC_RA3_AI_WEAPON_DATA_OLD");
+	const char *name = weapon->getName().str(), *old = CSE_LOGIC_ENV("CSE_RA3_AI_WEAPON_DATA_OLD");
 	return old != nullptr && old[0] == '1' ? Sage::dataObjectName(name) : std::string(Sage::stripDefinitionPrefix(name));
 }
 

@@ -151,7 +151,7 @@ static void doSetRallyPoint( Object *obj, const Coord3D& pos )
 	//
 	NameKeyType key = NAMEKEY( "BasicHumanLocomotor" );
 	LocomotorSet locomotorSet;
-	// OpenCNC (R10.11): a game's data may have no BasicHumanLocomotor (the user's issue 14: a Locomotor made of none
+	// CustomSageEngine (R10.11): a game's data may have no BasicHumanLocomotor (the user's issue 14: a Locomotor made of none
 	// crashed the game at every rally point); without it the point is set wherever it is put (Zero Hour's has it: as
 	// before)
 	const LocomotorTemplate *human = TheLocomotorStore->findLocomotorTemplate( key );
@@ -375,8 +375,8 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 		return;
 	}
 
-	// OpenCNC (R10.1): GGC_MSG_LOG=1: the players' commands as the logic gets them (not the frame ticks), in the log
-	static const Bool s_logMessages = getenv("GGC_MSG_LOG") != nullptr;
+	// CustomSageEngine (R10.1): CSE_MSG_LOG=1: the players' commands as the logic gets them (not the frame ticks), in the log
+	static const Bool s_logMessages = getenv("CSE_MSG_LOG") != nullptr;
 	if (s_logMessages && msg->getType() != GameMessage::MSG_FRAME_TICK && msg->getType() != GameMessage::MSG_LOGIC_CRC)
 		fprintf(stderr, "[msg] frame %u player %d %s (%d arguments)\n", getFrame(), msgPlayer->getPlayerIndex(),
 		        msg->getCommandAsString(), (Int)msg->getArgumentCount());
@@ -396,8 +396,8 @@ void GameLogic::logicMessageDispatcher( GameMessage *msg, void *userData )
 			{
 				currentlySelectedGroup = TheAI->createGroup(); // can't do this outside a game - it'll cause sync errors galore.
 				{
-					// OpenCNC: with GGC_AIGROUP_TRACE=1 (AI::createGroup) also print the message
-					static const Bool s_trace = getenv("GGC_AIGROUP_TRACE") != nullptr;
+					// CustomSageEngine: with CSE_AIGROUP_TRACE=1 (AI::createGroup) also print the message
+					static const Bool s_trace = getenv("CSE_AIGROUP_TRACE") != nullptr;
 					if (s_trace)
 					{
 						printf("aigroup %u for message %d from player %d, frame %u\n",

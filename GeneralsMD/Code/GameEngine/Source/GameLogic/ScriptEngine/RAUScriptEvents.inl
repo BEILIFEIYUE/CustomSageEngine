@@ -2,7 +2,7 @@
 // (ra3ep1_1.0.game). A script of the map format's version 5 and up names its event (0x59F950); the script engine lists those
 // of a map (0x5BB540), leaves them out of the frame's scripts (0x57C550) and runs them where the event happens (0x5AD9A0).
 //
-// Included by RA3Scripts.cpp, once, behind TeamContext. GGC_RAU_SCRIPTS_OLD=1: asked every frame, as Red Alert 3's.
+// Included by RA3Scripts.cpp, once, behind TeamContext. CSE_RAU_SCRIPTS_OLD=1: asked every frame, as Red Alert 3's.
 
 /// 0x5BB540: the scripts of a list and its groups that wait for the event, whatever their groups' marks say
 void eventScriptsIn(RA3Script *first, RA3ScriptGroup *groups, Int event, std::vector<RA3Script *> &out)

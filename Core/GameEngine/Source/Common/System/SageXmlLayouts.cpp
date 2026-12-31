@@ -17,7 +17,7 @@
 */
 
 
-// SageXmlLayouts.cpp -- OpenCNC: the compiled layouts of each game's "Xml"-group asset types, for Sage::XmlView:
+// SageXmlLayouts.cpp -- CustomSageEngine: the compiled layouts of each game's "Xml"-group asset types, for Sage::XmlView:
 // all but the Tokenized ones (GameObject, WeaponTemplate, ArmorTemplate) of Red Alert 3 and Uprising. The tables are
 // generated from each game's SDK schemas by tools/sage/gen_xml_layout.py (SageXmlLayout_RA3.inl, _UPRISING): only
 // the format, no data of the game.

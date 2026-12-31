@@ -292,5 +292,5 @@ void RA3SubObjectsUpgrade::loadPostProcess()
 }
 
 //-------------------------------------------------------------------------------------------------
-// GGC_RA3_UPGRADE_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+// CSE_RA3_UPGRADE_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
 #include "RA3SubObjectsUpgradeOld.inl"

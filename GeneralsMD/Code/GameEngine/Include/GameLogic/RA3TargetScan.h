@@ -39,13 +39,13 @@ Bool on();
 Object *find( const Object *me, Real range, UnsignedInt qualifiers, PartitionFilter *extra );
 
 /** A unit's own look (836A80): not at who has the status INSIDE_GARRISON (61) or NON_AUTOACQUIRABLE (176).
-	GGC_RA3_SCAN_STATUS_OLD=1: at them too */
+	CSE_RA3_SCAN_STATUS_OLD=1: at them too */
 Object *findByItself( const Object *me, Real range, UnsignedInt qualifiers, PartitionFilter *extra );
-/// a map script's priorities are nothing to that look. GGC_RA3_SCAN_PRIORITY_OLD=1: they are (AI::findClosestEnemy)
+/// a map script's priorities are nothing to that look. CSE_RA3_SCAN_PRIORITY_OLD=1: they are (AI::findClosestEnemy)
 Bool ignoresPriorities();
 
 /** 814480, the attack of an area: the highest priority, less 1 for each 80 of the way (at least 1 is left); of two alike the one that had
-	more; its passengers' priorities count for a container; 0 is never attacked. GGC_RA3_AREA_PRIORITY_OLD=1: AI::findClosestEnemy */
+	more; its passengers' priorities count for a container; 0 is never attacked. CSE_RA3_AREA_PRIORITY_OLD=1: AI::findClosestEnemy */
 Object *findByPriority( const Object *me, Real range, const AttackPriorityInfo &priorities, PartitionFilter *extra );
 
 /** 814480 whole (E1): of the enemies in the area that it can attack and sees through no disguise nor hiding, that run off no map (the status
@@ -53,11 +53,11 @@ Object *findByPriority( const Object *me, Real range, const AttackPriorityInfo &
 	one that had more, then the one that comes first in the queries' trees; its passengers' priorities count for a container; 0 is never
 	attacked. Without priorities the nearest. A man's unit takes no building but a defence or one that is manned and armed (746E80); what a
 	unit does not take by itself (NOT_AUTOACQUIRABLE) is nothing to this look.
-	GGC_RA3_AREA_PICK_OLD=1: by findByPriority or the nearest, the ones alike by their distance, with a unit's own rule for buildings */
+	CSE_RA3_AREA_PICK_OLD=1: by findByPriority or the nearest, the ones alike by their distance, with a unit's own rule for buildings */
 Object *findInArea( const Object *me, const AttackPriorityInfo *priorities, const PolygonTrigger *area );
 
 /// (81BD30, E2: 81BDFE) for the attack of an area, state 31: without priorities, whatever the unit's script set is.
-/// GGC_RA3_AREA_PICK_OLD=1: with them
+/// CSE_RA3_AREA_PICK_OLD=1: with them
 Object *findForAreaAttack( const Object *me, const AttackPriorityInfo *priorities, const PolygonTrigger *area );
 
 /// 7F75F0 (E1), who is a foe to be looked at: alive, on the map, not flung about (6F4620), no UNATTACKABLE (55), no HORDE (106), an enemy; and in the

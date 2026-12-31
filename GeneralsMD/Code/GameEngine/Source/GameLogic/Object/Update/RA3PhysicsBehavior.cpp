@@ -44,7 +44,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/RA3Locomotor.h"
 #include "GameLogic/RA3CrushRules.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/LogicRandomValue.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
@@ -190,7 +190,7 @@ namespace
 {
 Bool ra3BallisticLog()
 {
-	static const Bool on = getenv("GGC_RA3_BALLISTICLOG") != nullptr && getenv("GGC_RA3_BALLISTICLOG")[0] == '1';
+	static const Bool on = getenv("CSE_RA3_BALLISTICLOG") != nullptr && getenv("CSE_RA3_BALLISTICLOG")[0] == '1';
 	return on;
 }
 
@@ -241,8 +241,8 @@ void ra3LerpMatrix(const Matrix3D &a, const Matrix3D &b, Real t, Matrix3D &out)
 		cosT = -cosT;
 		flip = TRUE;
 	}
-	// (8F6680, 8F10A0, 8EB770, E1) less than 5 degrees apart: straight from the one to the other, then made one long. GGC_RA3_THROWN_LERP_OLD=1: as any
-	if ((double)cosT > 0.996194697663642 && RA3PhysicsBehavior::ra3Own(GGC_LOGIC_ENV("GGC_RA3_THROWN_LERP_OLD")))
+	// (8F6680, 8F10A0, 8EB770, E1) less than 5 degrees apart: straight from the one to the other, then made one long. CSE_RA3_THROWN_LERP_OLD=1: as any
+	if ((double)cosT > 0.996194697663642 && RA3PhysicsBehavior::ra3Own(CSE_LOGIC_ENV("CSE_RA3_THROWN_LERP_OLD")))
 	{
 		if (flip)
 		{
@@ -307,7 +307,7 @@ RA3PhysicsBehavior::RA3PhysicsBehavior(Thing *thing, const ModuleData *moduleDat
 	m_crushKillFrame = 0;
 	m_crushKiller = INVALID_ID;
 	// (70F01C, E2) asleep till something throws it: awake for its first frame alone it left a gap in the updates' list, which its last entry filled, so of two
-	// planes that ask in the same frame the later came first. GGC_RA3_FIRST_WAKE_OLD=1: awake for a frame
+	// planes that ask in the same frame the later came first. CSE_RA3_FIRST_WAKE_OLD=1: awake for a frame
 	if (ra3NewUpdate() && RA3ObjectExtension::looksWhenMade())
 		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
@@ -322,7 +322,7 @@ RA3PhysicsBehavior::~RA3PhysicsBehavior()
 //-------------------------------------------------------------------------------------------------
 /*static*/ Bool RA3PhysicsBehavior::ra3NewUpdate()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PHYS_UPDATE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PHYS_UPDATE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -340,12 +340,12 @@ const RA3PhysicsBehavior *RA3PhysicsBehavior::of(const Object *obj)
 //-------------------------------------------------------------------------------------------------
 /// (P2) Red Alert 3's ballistic flight: what is thrown (a shock wave, Yuriko's lift let go, the Magnetic Satellite, a
 /// FlingObject) goes along a precomputed cubic Bezier, a sample a logic frame (ra3LaunchCurve; the spec
-/// claude/P2 ballistic motion spec). Red Alert 3's objects only (C&C 3 and 4 not checked yet). GGC_RA3_BALLISTIC_OLD=1: as before
+/// claude/P2 ballistic motion spec). Red Alert 3's objects only (C&C 3 and 4 not checked yet). CSE_RA3_BALLISTIC_OLD=1: as before
 /// (straight FlingObjects, the satellite's steady lift, the 225 units/s^2 fall, the shock wave's integrated velocity)
 static Bool ballisticFlight(const Object *obj)
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_BALLISTIC_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_BALLISTIC_OLD")[0] == '1';
-	return !old && OpenCNCRules::ruleSetOf(obj) == OpenCNCRules::RULESET_RA3;
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_BALLISTIC_OLD") != nullptr && CSE_LOGIC_ENV("CSE_RA3_BALLISTIC_OLD")[0] == '1';
+	return !old && CustomSageRules::ruleSetOf(obj) == CustomSageRules::RULESET_RA3;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -404,7 +404,7 @@ void RA3PhysicsBehavior::ra3BuildCurve(Bool recount, Real apex)
 	{
 		Real lo = 0.0f, hi = 0.0f;
 		Coord2D loAt, hiAt;
-		const char *old = GGC_LOGIC_ENV("GGC_RA3_CURVE_GROUND_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_RA3_CURVE_GROUND_OLD");
 		if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 			terrainMax = RA3BezierProjectileUpdate::highestOnTheWay(f.start, f.end);
 		else if (ThePartitionManager && ThePartitionManager->estimateTerrainExtremesAlongLine(f.start, f.end, &lo, &hi, &loAt, &hiAt))
@@ -422,7 +422,7 @@ void RA3PhysicsBehavior::ra3BuildCurve(Bool recount, Real apex)
 	double length = 0.0;
 	if (recount)
 	{
-		length = RA3Ballistic::approximateLength(cp, 1.0, !ra3Own( GGC_LOGIC_ENV( "GGC_RA3_CURVE_SPLIT_OLD" ) ));
+		length = RA3Ballistic::approximateLength(cp, 1.0, !ra3Own( CSE_LOGIC_ENV( "CSE_RA3_CURVE_SPLIT_OLD" ) ));
 		f.count = RA3Ballistic::sampleCount(length, f.speed);
 	}
 	else if (f.count < 3)
@@ -498,10 +498,10 @@ void RA3PhysicsBehavior::ra3StepOfCurve()
 
 //-------------------------------------------------------------------------------------------------
 /// (757840, E1) its two steps are two whole updates (7D64E0): one that lies or gets up counts in each, and one disabled by anything but PARALYZED
-/// and FREEFALL (+240) stays where it is, till that is over. GGC_RA3_LAUNCH_HALTED_OLD=1: two points of the curve on whatever disables it
+/// and FREEFALL (+240) stays where it is, till that is over. CSE_RA3_LAUNCH_HALTED_OLD=1: two points of the curve on whatever disables it
 void RA3PhysicsBehavior::ra3LaunchStep()
 {
-	if (ra3Own(GGC_LOGIC_ENV("GGC_RA3_LAUNCH_HALTED_OLD")) && ra3Halted())
+	if (ra3Own(CSE_LOGIC_ENV("CSE_RA3_LAUNCH_HALTED_OLD")) && ra3Halted())
 		return;
 	if (ra3StunKeepsFrames())
 		ra3StunStep();
@@ -510,7 +510,7 @@ void RA3PhysicsBehavior::ra3LaunchStep()
 
 //-------------------------------------------------------------------------------------------------
 /** 757840 (E1): thrown along a curve to that point: from where it is, that high, that fast; who threw it (+232), what it fires as it lands (+236).
-	Inside something (but a HORDE's) it is not, and its update sleeps on. GGC_RA3_LAUNCH_INSIDE_OLD=1: its update as it was */
+	Inside something (but a HORDE's) it is not, and its update sleeps on. CSE_RA3_LAUNCH_INSIDE_OLD=1: its update as it was */
 Bool RA3PhysicsBehavior::ra3LaunchCurve(const Coord3D &target, Real apex, Real speed, Object *launcher, const WeaponTemplate *landWeapon)
 {
 	Object *me = getObject();
@@ -521,7 +521,7 @@ Bool RA3PhysicsBehavior::ra3LaunchCurve(const Coord3D &target, Real apex, Real s
 		setWakeFrame(me, UPDATE_SLEEP_NONE);
 		return TRUE;
 	}
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_LAUNCH_INSIDE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_LAUNCH_INSIDE_OLD");
 	if (ra3NewUpdate() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1') && m_crushKillFrame == 0)
 		setWakeFrame(me, UPDATE_SLEEP_FOREVER);
 	return FALSE;
@@ -552,7 +552,7 @@ static Bool ra3HdAfterStepOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HEIGHT_DIE_AFTER_STEP_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -567,7 +567,7 @@ void RA3PhysicsBehavior::ra3LaunchFlung(const Coord3D &to, Real speed, UnsignedI
 	f.killOnLand = TRUE;
 	f.descendActive = FALSE;
 
-	const Bool delayOld = GGC_LOGIC_ENV("GGC_RA3_FLINGDELAY_OLD") && GGC_LOGIC_ENV("GGC_RA3_FLINGDELAY_OLD")[0] == '1';
+	const Bool delayOld = CSE_LOGIC_ENV("CSE_RA3_FLINGDELAY_OLD") && CSE_LOGIC_ENV("CSE_RA3_FLINGDELAY_OLD")[0] == '1';
 	f.flungWaitUntil = (delayFrames > 0 && !delayOld) ? (TheGameLogic->getFrame() + delayFrames) : 0;
 	f.flungBallistic = !straightOnly && ra3Ballistic(obj);
 
@@ -693,7 +693,7 @@ UpdateSleepTime RA3PhysicsBehavior::ra3SpecialFlightUpdate()
 			m_accel.zero();
 			m_velMag = RA3_INVALID_VEL_MAG;
 
-			static const Bool log = getenv("GGC_RA3_BALLOON_LOG") && getenv("GGC_RA3_BALLOON_LOG")[0] == '1';
+			static const Bool log = getenv("CSE_RA3_BALLOON_LOG") && getenv("CSE_RA3_BALLOON_LOG")[0] == '1';
 			if (log)
 			{
 				fprintf(stderr, "[ra3balloon] f%u %s %u descend z %.4f goal %.4f step %.4f base %.4f data %g %g %g %g %g %g\n",
@@ -789,12 +789,12 @@ UpdateSleepTime RA3PhysicsBehavior::ra3SpecialFlightUpdate()
 
 static void ra3KnockCancelAbilities(Object *obj)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_KNOCK_CANCEL_ABILITY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_KNOCK_CANCEL_ABILITY_OLD");
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return;
 	const Bool sa = RA3SpecialAbilityUpdate::ra3CancelForFreeze(obj);
 	const Bool tg = RA3ToggleAbilityUpdate::ra3FlowCancelForFreeze(obj);
-	static const Bool log = getenv("GGC_RA3_KNOCK_LOG") != nullptr && getenv("GGC_RA3_KNOCK_LOG")[0] == '1';
+	static const Bool log = getenv("CSE_RA3_KNOCK_LOG") != nullptr && getenv("CSE_RA3_KNOCK_LOG")[0] == '1';
 	if (log && (sa || tg))
 		fprintf(stderr, "[ra3knock] frame %u %s %u: thrown: abilities called off:%s%s\n", TheGameLogic->getFrame(),
 			obj->getTemplate()->getName().str(), (unsigned)obj->getID(), sa ? " ability" : "", tg ? " toggle" : "");
@@ -805,12 +805,12 @@ static void ra3KnockCancelAbilities(Object *obj)
 	drawn, its abilities are called off, its AI is told. From its height over its layer, its speed and its gravity how long and how high it flies; down
 	on a cell it may be on (6A75A0), on that place's layer, but wherever there is water on the water, under a bridge too (7717FC: 85A780 writes over it).
 	randomYaw: turning to a heading drawn. Then 757840.
-	GGC_RA3_THROWN_STEPS_OLD=1: one inside something stays awake, and the turning is drawn last. GGC_RA3_THROWN_BRIDGE_OLD=1: on the bridge */
+	CSE_RA3_THROWN_STEPS_OLD=1: one inside something stays awake, and the turning is drawn last. CSE_RA3_THROWN_BRIDGE_OLD=1: on the bridge */
 Coord3D RA3PhysicsBehavior::ra3LaunchWithVelocity(const Coord3D &v, Object *launcher, const WeaponTemplate *landWeapon, Bool randomYaw)
 {
 	Object *obj = getObject();
 	const Coord3D pos = *obj->getPosition();
-	const Bool steps = ra3Own(GGC_LOGIC_ENV("GGC_RA3_THROWN_STEPS_OLD"));
+	const Bool steps = ra3Own(CSE_LOGIC_ENV("CSE_RA3_THROWN_STEPS_OLD"));
 	if (!steps && ra3HeldInside(obj))
 		return pos;
 	// (771420) no aircraft alive
@@ -842,7 +842,7 @@ Coord3D RA3PhysicsBehavior::ra3LaunchWithVelocity(const Coord3D &v, Object *laun
 	if (RA3Pathfinder::ra3ThrowLandCellOn() && RA3Pathfinder::get() != nullptr)
 		RA3Pathfinder::get()->ra3ThrowLanding(obj, pos, tgt);
 	// (771420 asks nothing about the map's edge) =1: never over it
-	if (!ra3Own(GGC_LOGIC_ENV("GGC_RA3_THROW_MAP_EDGE_OLD")))
+	if (!ra3Own(CSE_LOGIC_ENV("CSE_RA3_THROW_MAP_EDGE_OLD")))
 	{
 		Region3D extent;
 		TheTerrainLogic->getExtent(&extent);
@@ -853,7 +853,7 @@ Coord3D RA3PhysicsBehavior::ra3LaunchWithVelocity(const Coord3D &v, Object *laun
 	// (771420 -> 85A780) on the water, not on its floor
 	Real waterZ = 0.0f;
 	if (ra3NewUpdate() && TheTerrainLogic->isUnderwater(tgt.x, tgt.y, &waterZ) &&
-		(waterZ > tgt.z || ra3Own(GGC_LOGIC_ENV("GGC_RA3_THROWN_BRIDGE_OLD"))))
+		(waterZ > tgt.z || ra3Own(CSE_LOGIC_ENV("CSE_RA3_THROWN_BRIDGE_OLD"))))
 		tgt.z = waterZ;
 	if (randomYaw)
 	{
@@ -897,7 +897,7 @@ Bool RA3PhysicsBehavior::ra3SetUnderChute()
 {
 	Object *obj = getObject();
 	const RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHUTE_STATE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CHUTE_STATE_OLD");
 	if (ai == nullptr || !ra3NewUpdate() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1') || !ai->ra3HasChuteState())
 		return FALSE;
 	ra3Flight().nearEnd = TRUE;
@@ -1113,7 +1113,7 @@ void RA3PhysicsBehavior::ra3StunStep()
 		obj->setModelConditionState(MODELCONDITION_STUNNED_STANDING_UP);
 		m_ra3StunFrames = (Int)getRA3PhysicsBehaviorModuleData()->m_shockStandingTime;
 		// (7D64E0) with a ShockStandingTime of 0 nothing counts any more, and it gets up for good: no object of the data's
-		if (ra3Own(GGC_LOGIC_ENV("GGC_RA3_STUN_NO_CURVE_OLD")))
+		if (ra3Own(CSE_LOGIC_ENV("CSE_RA3_STUN_NO_CURVE_OLD")))
 			return;
 		RA3ObjectExtension::setStandUpFrame(obj, 0);	// (it may fire again: RA3ObjectExtension::knockHoldsFire)
 	}
@@ -1129,7 +1129,7 @@ Bool RA3PhysicsBehavior::ra3Own(const char *old)
 
 Bool RA3PhysicsBehavior::ra3StunKeepsFrames()
 {
-	return ra3Own(GGC_LOGIC_ENV("GGC_RA3_STUN_KEEPS_FRAMES_OLD"));
+	return ra3Own(CSE_LOGIC_ENV("CSE_RA3_STUN_KEEPS_FRAMES_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1193,9 +1193,9 @@ void RA3PhysicsBehavior::ra3Bounce()
 	Coord3D to;
 	to.x = half * dx + at->x;
 	to.y = dy * half + at->y;
-	// (7CDF30 -> 5C64C0 -> 85FA40, E2) on the highest layer that is not above where it lies now. GGC_RA3_BOUNCE_LAYER_OLD=1: on the nearest
+	// (7CDF30 -> 5C64C0 -> 85FA40, E2) on the highest layer that is not above where it lies now. CSE_RA3_BOUNCE_LAYER_OLD=1: on the nearest
 	const Coord3D under = { to.x, to.y, at->z };
-	to.z = ra3Own(GGC_LOGIC_ENV("GGC_RA3_BOUNCE_LAYER_OLD")) ?
+	to.z = ra3Own(CSE_LOGIC_ENV("CSE_RA3_BOUNCE_LAYER_OLD")) ?
 		TheTerrainLogic->getLayerHeight(to.x, to.y, TheTerrainLogic->getHighestLayerForDestination(&under, TRUE), nullptr, true) :
 		ra3LayerGround(to.x, to.y, at->z);
 	if (ra3BallisticLog())
@@ -1212,7 +1212,7 @@ void RA3PhysicsBehavior::ra3Bounce()
 	it (+232; 79EA50, UNRESISTABLE, NORMAL). The weapon of its landing (+236), the thrower's, at it. Its FREEFALL off (745A50). Then, unless
 	IMMOBILE or without an AI: on ground no locomotor of its set can go on, it is killed too, by the same (70CEB0). The thrower forgotten.
 	One thrown out with a parachute (+228: ra3SetUnderChute) is told to come down by it (command 0x59).
-	GGC_RA3_FLIGHT_ABORT_OLD=1: one taken out of its flight is spared all from SPLATTED on. GGC_RA3_FALL_KILLER_OLD=1: nobody killed it */
+	CSE_RA3_FLIGHT_ABORT_OLD=1: one taken out of its flight is spared all from SPLATTED on. CSE_RA3_FALL_KILLER_OLD=1: nobody killed it */
 void RA3PhysicsBehavior::ra3Finish(Bool keepMatrix)
 {
 	RA3Flight &f = *m_flight;
@@ -1237,7 +1237,7 @@ void RA3PhysicsBehavior::ra3Finish(Bool keepMatrix)
 		f.releaseHeld = FALSE;
 		obj->clearDisabled(DISABLED_HELD);
 		RA3WeaponStatuses::set(obj, "LIFTED_INTO_AIR", FALSE);
-		const char *flailClearOld = GGC_LOGIC_ENV("GGC_RA3_YURIKO_DROP_FLAIL_CLEAR_OLD");
+		const char *flailClearOld = CSE_LOGIC_ENV("CSE_RA3_YURIKO_DROP_FLAIL_CLEAR_OLD");
 		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(flailClearOld != nullptr && flailClearOld[0] == '1'))
 		{
@@ -1245,7 +1245,7 @@ void RA3PhysicsBehavior::ra3Finish(Bool keepMatrix)
 			obj->clearModelConditionState(MODELCONDITION_IMPENDING_DOOM);
 		}
 	}
-	const char *abortOld = GGC_LOGIC_ENV("GGC_RA3_FLIGHT_ABORT_OLD"), *killerOld = GGC_LOGIC_ENV("GGC_RA3_FALL_KILLER_OLD");
+	const char *abortOld = CSE_LOGIC_ENV("CSE_RA3_FLIGHT_ABORT_OLD"), *killerOld = CSE_LOGIC_ENV("CSE_RA3_FALL_KILLER_OLD");
 	const Bool spared = keepMatrix && (ra3KeepsForces() || (abortOld != nullptr && abortOld[0] == '1'));
 	if (!spared)
 	{
@@ -1281,8 +1281,8 @@ void RA3PhysicsBehavior::ra3Finish(Bool keepMatrix)
 	}
 	if (original && obj->isDisabledByType(DISABLED_FREEFALL))
 		obj->clearDisabled(DISABLED_FREEFALL);
-	// (7BA340: command 0x59, whoever ordered it last; taken out of its flight as well) GGC_RA3_CHUTE_ABORT_OLD=1: only where it lands
-	if (f.nearEnd && (!keepMatrix || ra3Own(GGC_LOGIC_ENV("GGC_RA3_CHUTE_ABORT_OLD"))) && !obj->isDestroyed() && !obj->isEffectivelyDead())
+	// (7BA340: command 0x59, whoever ordered it last; taken out of its flight as well) CSE_RA3_CHUTE_ABORT_OLD=1: only where it lands
+	if (f.nearEnd && (!keepMatrix || ra3Own(CSE_LOGIC_ENV("CSE_RA3_CHUTE_ABORT_OLD"))) && !obj->isDestroyed() && !obj->isEffectivelyDead())
 		if (RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj))
 			ai->ra3ComeDownByChute(ai->getLastCommandSource());
 	if (!spared && TheAI && !obj->isDestroyed() && !obj->isEffectivelyDead())
@@ -1292,13 +1292,13 @@ void RA3PhysicsBehavior::ra3Finish(Bool keepMatrix)
 
 //-------------------------------------------------------------------------------------------------
 /// (7BA340 with 0 and 1, from 7D6100 and 7D6370) taken out of its flight; its update sleeps on from here, and with it what is left of its lying.
-/// GGC_RA3_THROWN_STEPS_OLD=1: that goes on
+/// CSE_RA3_THROWN_STEPS_OLD=1: that goes on
 void RA3PhysicsBehavior::ra3AbortFlight()
 {
 	if (!ra3InFlight())
 		return;
 	ra3Finish(TRUE);
-	if (ra3Own(GGC_LOGIC_ENV("GGC_RA3_THROWN_STEPS_OLD")) && m_crushKillFrame == 0 && !getObject()->isEffectivelyDead())
+	if (ra3Own(CSE_LOGIC_ENV("CSE_RA3_THROWN_STEPS_OLD")) && m_crushKillFrame == 0 && !getObject()->isEffectivelyDead())
 		setWakeFrame(getObject(), UPDATE_SLEEP_FOREVER);
 }
 
@@ -1366,7 +1366,7 @@ Real RA3PhysicsBehavior::floorHeight(Object *obj, Real x, Real y, Real oldZ)
 	{
 		groundZ += obj->getCarrierDeckHeight();
 	}
-	// OpenCNC (Red Alert 3): a ship's floor is the sea (the submarines' under its surface); a sunk one goes down.
+	// CustomSageEngine (Red Alert 3): a ship's floor is the sea (the submarines' under its surface); a sunk one goes down.
 	// Below that height (a submarine coming up, at its locomotor's pace), the floor is where it is
 	if (obj->getLayer() == LAYER_GROUND && !obj->isEffectivelyDead())
 	{
@@ -1374,7 +1374,7 @@ Real RA3PhysicsBehavior::floorHeight(Object *obj, Real x, Real y, Real oldZ)
 		const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::fromAI(ai);
 		const RA3Locomotor *ra3Loco = ra3Ai ? ra3Ai->getRA3CurLocomotor() : nullptr;
 		Real seaZ;
-		// OpenCNC (rules 4, E210 12-08, the 12-07 order's 9-8 SEA_Z744; 744630 changes z directly, t33c E's steps exact: E3) one stepping as
+		// CustomSageEngine (rules 4, E210 12-08, the 12-07 order's 9-8 SEA_Z744; 744630 changes z directly, t33c E's steps exact: E3) one stepping as
 		// the original's (RA3Locomotor::ra3SeaStepOn) stands where it is above the sea's level too (no fall to it); else as before
 		if (ra3Loco && ra3Loco->getSeaLevelZ(x, y, &seaZ) && seaZ > groundZ)
 		{
@@ -1388,15 +1388,15 @@ Real RA3PhysicsBehavior::floorHeight(Object *obj, Real x, Real y, Real oldZ)
 			groundZ = RA3BuildabilityGrid::floatHeight(obj, seaZ);
 		// Falling aircraft wrecks (KillWhenRestingOnGround, e.g. SovietAntiGroundAircraft_Dying) impact at the water surface
 		else if (!ra3Loco && RA3Pathfinder::ra3Rules4Game() &&
-		         !(GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD")[0] == '1') &&
+		         !(CSE_LOGIC_ENV("CSE_RA3_FALLING_WRECK_WATER_OLD") && CSE_LOGIC_ENV("CSE_RA3_FALLING_WRECK_WATER_OLD")[0] == '1') &&
 		         obj->getPhysics() != nullptr && obj->getPhysics()->getKillWhenRestingOnGround() &&
 		         TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
 			groundZ = seaZ;
 		// (V3 of the comparison with the original) an aircraft down at its airfield stands on its pad: the pad's bone
 		// (Runway<c>Park<r>Han, 5 over the airfield's floor). It fell to the ground under it -- on a floating airfield
 		// the sea's floor, under the water: the parked aircraft were not seen, a landing one sank out of sight, one
-		// taking off came up through the water 10-19 frames late (the original's test2). GGC_RA3_PAD_OLD=1: as before
-		const char *kirovZOld = GGC_LOGIC_ENV("GGC_RA3_KIROV_KINEMATIC_Z_OLD");
+		// taking off came up through the water 10-19 frames late (the original's test2). CSE_RA3_PAD_OLD=1: as before
+		const char *kirovZOld = CSE_LOGIC_ENV("CSE_RA3_KIROV_KINEMATIC_Z_OLD");
 		const LocomotorSurfaceTypeMask legalSurf = ai ? ai->getCurLocomotorLegalSurfaces() : NO_SURFACES;
 		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(kirovZOld != nullptr && kirovZOld[0] == '1') &&
@@ -1404,7 +1404,7 @@ Real RA3PhysicsBehavior::floorHeight(Object *obj, Real x, Real y, Real oldZ)
 		    (legalSurf & LOCOMOTORSURFACE_WATER) == 0 &&
 		    TheTerrainLogic->isUnderwater(x, y, &seaZ) && seaZ > groundZ)
 			groundZ = seaZ;
-		const Bool padOld = GGC_LOGIC_ENV("GGC_RA3_PAD_OLD") && GGC_LOGIC_ENV("GGC_RA3_PAD_OLD")[0] == '1';
+		const Bool padOld = CSE_LOGIC_ENV("CSE_RA3_PAD_OLD") && CSE_LOGIC_ENV("CSE_RA3_PAD_OLD")[0] == '1';
 		if (!padOld && ai && obj->isKindOf(KINDOF_AIRCRAFT) && ai->getCurLocomotorSetType() == LOCOMOTORSET_TAXIING)
 			if (Object *producer = TheGameLogic->findObjectByID(obj->getProducerID()))
 				for (BehaviorModule **m = producer->getBehaviorModules(); *m; ++m)
@@ -1482,11 +1482,11 @@ Real RA3PhysicsBehavior::getGravity() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// 880710 (E2: C33F88 +92, and the ProjectileUpdate's C1F1BC +4): 2, whatever its object is. GGC_RA3_PHYSICS_PHASE_OLD=1, and Command & Conquer 3's games: a
+/// 880710 (E2: C33F88 +92, and the ProjectileUpdate's C1F1BC +4): 2, whatever its object is. CSE_RA3_PHYSICS_PHASE_OLD=1, and Command & Conquer 3's games: a
 /// PROJECTILE's (of those with a flight of their own: the falling aircraft) before the others'
 Int RA3PhysicsBehavior::getUpdatePhaseSlot() const
 {
-	return getObject()->isKindOf(KINDOF_PROJECTILE) && !ra3Own(GGC_LOGIC_ENV("GGC_RA3_PHYSICS_PHASE_OLD")) ? 1 : 2;
+	return getObject()->isKindOf(KINDOF_PROJECTILE) && !ra3Own(CSE_LOGIC_ENV("CSE_RA3_PHYSICS_PHASE_OLD")) ? 1 : 2;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1549,7 +1549,7 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 	if (!getFlag(UPDATE_EVER_RUN))
 	{
 		setFlag(UPDATE_EVER_RUN, true);
-		const char *raiseOld = GGC_LOGIC_ENV("GGC_RA3_RAISE_FLOOR_OLD");
+		const char *raiseOld = CSE_LOGIC_ENV("CSE_RA3_RAISE_FLOOR_OLD");
 		if (Sage::tiberiumGame() || (raiseOld != nullptr && raiseOld[0] == '1'))
 			ra3RaiseToFloor();
 	}
@@ -1562,8 +1562,8 @@ UpdateSleepTime RA3PhysicsBehavior::update()
 			ra3StepOfCurve();
 	}
 	// (7CE130, E1) one stunned but thrown nowhere (an aircraft in the air) stays as it is, for good: only a curve's end lays it down. Red Alert 3's
-	// data has none such: what flies has a ShockwaveResistance of 90, their waves 89 or less. GGC_RA3_STUN_NO_CURVE_OLD=1: it lies down
-	else if (getIsStunned() && m_ra3StunFrames <= 0 && !ra3Own(GGC_LOGIC_ENV("GGC_RA3_STUN_NO_CURVE_OLD")))
+	// data has none such: what flies has a ShockwaveResistance of 90, their waves 89 or less. CSE_RA3_STUN_NO_CURVE_OLD=1: it lies down
+	else if (getIsStunned() && m_ra3StunFrames <= 0 && !ra3Own(CSE_LOGIC_ENV("CSE_RA3_STUN_NO_CURVE_OLD")))
 		ra3EndFlailing();
 	return calcSleepTime();
 }
@@ -1587,7 +1587,7 @@ Bool RA3PhysicsBehavior::ra3Halted() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// not the original's: 7D64E0 (E1) moves what flies along a curve and nothing else. Only with GGC_RA3_RAISE_FLOOR_OLD=1, and for Command &
+/// not the original's: 7D64E0 (E1) moves what flies along a curve and nothing else. Only with CSE_RA3_RAISE_FLOOR_OLD=1, and for Command &
 /// Conquer 3's games: made below the ground and nothing to move it: put on it, once
 void RA3PhysicsBehavior::ra3RaiseToFloor()
 {
@@ -1745,7 +1745,7 @@ void RA3PhysicsBehavior::ra3CrushTimer()
 //-------------------------------------------------------------------------------------------------
 /*static*/ Bool RA3PhysicsBehavior::ra3AsksModules()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_COLLIDE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_COLLIDE_OLD");
 	return !ra3KeepsForces() && !(old != nullptr && old[0] == '1');
 }
 
@@ -1754,7 +1754,7 @@ void RA3PhysicsBehavior::ra3CrushTimer()
 	modules': the projectile's, the crushed one's SquishCollide (7A34E0: RA3SquishCollide, a module of its own here too) and the AI's (7B78D0).
 	The first and the last are asked from here, one after the other. None of 7B78D0's and 7A34E0's tests is about parachutes, about one that is under
 	water or in the air (their shapes do not touch), or about an obstacle the other does not see.
-	GGC_RA3_COLLIDE_OLD=1, and Command & Conquer 3's games: as before (ra3OldCollide) */
+	CSE_RA3_COLLIDE_OLD=1, and Command & Conquer 3's games: as before (ra3OldCollide) */
 void RA3PhysicsBehavior::onCollide(Object *other, const Coord3D *loc, const Coord3D *normal)
 {
 	if (!ra3AsksModules())
@@ -1784,11 +1784,11 @@ void RA3PhysicsBehavior::onCollide(Object *other, const Coord3D *loc, const Coor
 //-------------------------------------------------------------------------------------------------
 /** 7B78D0's end (E1): this one has no pilot (disabled type 5), and the other's AI has it for its goal (+588): it goes over to the team
 	that player gets things in, or the one of his computer when it has begun (+2236; 7AEDB0; its experience and its healing begin anew there), has a pilot again (745A50), and the other is no more (4EE150).
-	GGC_RA3_RECREW_OLD=1: the pilot does it, where it looks past the vehicle (AI+384), for its own team, and its script name goes along */
+	CSE_RA3_RECREW_OLD=1: the pilot does it, where it looks past the vehicle (AI+384), for its own team, and its script name goes along */
 Bool RA3PhysicsBehavior::ra3NewCrew(Object *pilot)
 {
 	Object *obj = getObject();
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_RECREW_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_RECREW_OLD");
 	if (v != nullptr && v[0] == '1')
 	{
 		const AIUpdateInterface *ai = obj->getAI();
@@ -1803,8 +1803,8 @@ Bool RA3PhysicsBehavior::ra3NewCrew(Object *pilot)
 		return TRUE;
 	}
 	const AIUpdateInterface *his = pilot->getAI();
-	// (vtable +588 = 6F0380: what it is on its way into; GGC_RA3_PUSH_ENTER_OLD=1: its goal, whatever it wants of it)
-	if (!obj->isDisabledByType(DISABLED_UNMANNED) || his == nullptr || (ra3Own(GGC_LOGIC_ENV("GGC_RA3_PUSH_ENTER_OLD")) ?
+	// (vtable +588 = 6F0380: what it is on its way into; CSE_RA3_PUSH_ENTER_OLD=1: its goal, whatever it wants of it)
+	if (!obj->isDisabledByType(DISABLED_UNMANNED) || his == nullptr || (ra3Own(CSE_LOGIC_ENV("CSE_RA3_PUSH_ENTER_OLD")) ?
 		const_cast<AIUpdateInterface *>(his)->getEnterTarget() : const_cast<AIUpdateInterface *>(his)->getGoalObject()) != obj ||
 		pilot->isDestroyed() || pilot->getControllingPlayer() == nullptr)
 		return FALSE;
@@ -1819,10 +1819,10 @@ Bool RA3PhysicsBehavior::ra3NewCrew(Object *pilot)
 
 //-------------------------------------------------------------------------------------------------
 /// (7861C0, 778870, E1) what a crush is reckoned from: how fast it may go now, with its share in reverse and its target's speed in it.
-/// GGC_RA3_CRUSH_CAP_OLD=1: by its wounds and its locomotor's cap (+36) alone
+/// CSE_RA3_CRUSH_CAP_OLD=1: by its wounds and its locomotor's cap (+36) alone
 static Real crushTopSpeed(const RA3AIUpdateInterface *ai, const Object *obj)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_CAP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CRUSH_CAP_OLD");
 	if (!Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
 		return ai->getCurLocomotorSpeed();
 	const BodyModuleInterface *body = obj->getBodyModule();
@@ -1834,14 +1834,14 @@ static Real crushTopSpeed(const RA3AIUpdateInterface *ai, const Object *obj)
 	not below 0, at once if it goes faster, and for a second. No such loss for a vehicle over what is neither a vehicle nor a structure, nor
 	over a SIMPLE_OBJECT_PROP. Not here, as the data has none: the modifiers CRUSH_DECELERATE, CRUSHED_DECELERATE and
 	MIN_CRUSH_VELOCITY_PERCENTAGE, a squad's share, and CrusherInfo's knock (+752, +756).
-	GGC_RA3_CRUSH_SLOW_OLD=1 and Uprising (its own, 0x7E1650): RA3Crush::applyDeceleration */
+	CSE_RA3_CRUSH_SLOW_OLD=1 and Uprising (its own, 0x7E1650): RA3Crush::applyDeceleration */
 void RA3PhysicsBehavior::ra3SlowForCrush(Object *victim)
 {
 	Object *obj = getObject();
 	AudioEventRTS crushing = *obj->getTemplate()->getPerUnitSound("SoundCrushing");
 	crushing.setObjectID(obj->getID());
 	TheAudio->addAudioEvent(&crushing);
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_SLOW_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CRUSH_SLOW_OLD");
 	if (Sage::isUprisingData() || (old != nullptr && old[0] == '1'))
 	{
 		RA3Crush::applyDeceleration(obj, victim);
@@ -1869,14 +1869,14 @@ void RA3PhysicsBehavior::ra3SlowForCrush(Object *victim)
 	Not here: too slow, one with a MeleeWeapon (+303) turns on it (79E630, 747220, 79E0B0: only what crushes standing gets there, and that has
 	none), VEHICLE_CRUSH_CENTER for CrushAnimTime
 	(734FC0: no drawing of the data has a state for it).
-	GGC_RA3_CRUSH_SHIELD_OLD=1: under the Iron Curtain or stunned it is crushed too. GGC_RA3_CRUSH_SLOW_OLD=1: too slow, it goes on as it was */
+	CSE_RA3_CRUSH_SHIELD_OLD=1: under the Iron Curtain or stunned it is crushed too. CSE_RA3_CRUSH_SLOW_OLD=1: too slow, it goes on as it was */
 void RA3PhysicsBehavior::ra3CrushOver(Object *victim)
 {
 	Object *obj = getObject();
 	if (obj->isEffectivelyDead() || victim->isEffectivelyDead() || !RA3Crush::takesCrushing(victim))
 		return;
 	const RA3PhysicsBehavior *its = RA3PhysicsBehavior::of(victim);
-	const char *shieldOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_SHIELD_OLD");
+	const char *shieldOld = CSE_LOGIC_ENV("CSE_RA3_CRUSH_SHIELD_OLD");
 	if (!(shieldOld != nullptr && shieldOld[0] == '1') &&
 		(RA3WeaponStatuses::isOn(victim, "UNDER_IRON_CURTAIN") || (its != nullptr && its->getIsStunned())))
 		return;
@@ -1905,7 +1905,7 @@ void RA3PhysicsBehavior::ra3CrushOver(Object *victim)
 	}
 	if (!RA3Crush::fastEnough(obj))
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_SLOW_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_RA3_CRUSH_SLOW_OLD");
 		RA3AIUpdateInterface *ai = RA3AIUpdateInterface::of(obj);
 		RA3Mover *mover = ai != nullptr && ai->getRA3CurLocomotor() != nullptr ? ai->getRA3Mover() : nullptr;
 		if (!(old != nullptr && old[0] == '1') && mover != nullptr && obj->getRelationship(victim) == ENEMIES)

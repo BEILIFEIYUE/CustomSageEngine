@@ -3,8 +3,8 @@
 # (event 2: died, 0x7E4F40) count the player's tanks in "COUNTER - Your Tanks" (0x59F950, 0x5BB540, 0x57C550, 0x5AD9A0), with
 # IS_OBJECT_OF_TYPE (0x59D2B0) of <This Object>; "Activate Commanders Challenge Scripts" needs GAME_TYPE_IS_COMMANDERS_CHALLENGE
 # (0x5A8829) to switch them on.
-# GGC_RAU_SCRIPTS_OLD=1 (the way before): neither condition is known, nothing is counted.
-#   generalszh.exe ... -raugame <Uprising dir> -headless -noFPSLimit -ra3skirmish map_mp_2_feasel2_ep1 -ra3scenario <this file>
+# CSE_RAU_SCRIPTS_OLD=1 (the way before): neither condition is known, nothing is counted.
+#   customsageengine.exe ... -raugame <Uprising dir> -headless -noFPSLimit -ra3skirmish map_mp_2_feasel2_ep1 -ra3scenario <this file>
 timebase: 15
 challenge: Scenario_08
 faction: Allies Allies

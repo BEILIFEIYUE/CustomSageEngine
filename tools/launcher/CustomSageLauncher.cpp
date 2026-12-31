@@ -1,19 +1,19 @@
-// OpenCNC test launcher.
+// CustomSageEngine test launcher.
 //
 // A small native Win32 program for testers: pick the game (Red Alert 3, Uprising, Zero Hour, C&C 3, Kane's Wrath,
-// C&C 4), point it at the original game's folder, press Start. It then runs bin\generalszh.exe with the right
+// C&C 4), point it at the original game's folder, press Start. It then runs bin\customsageengine.exe with the right
 // working folder and arguments. Nothing is unpacked, downloaded or installed, and it never asks for administrator
 // rights; the only things it writes are launcher.ini, the logs folder, and (Zero Hour only, when the folder of the
 // original Generals differs from what the registry says) one value under HKEY_CURRENT_USER.
 //
 // Layout it expects (made by scripts/win64/pack-launcher.bat):
-//   OpenCNC-Launcher.exe      this program
-//   bin\generalszh.exe        the game and its DLLs
-//   RA3Base\                  OpenCNC's own base data for the SAGE games (the -setCwd folder)
+//   CustomSageEngine-Launcher.exe      this program
+//   bin\customsageengine.exe        the game and its DLLs
+//   RA3Base\                  CustomSageEngine's own base data for the SAGE games (the -setCwd folder)
 //
-// "All switches on": the engine's new behaviours are on unless a GGC_*_OLD environment variable turns one back
+// "All switches on": the engine's new behaviours are on unless a CSE_*_OLD environment variable turns one back
 // (Common/LogicSwitch.h). With the box ticked (the default) the launcher removes every such variable, and
-// GGC_RULES_OFF / GGC_RULES_ON / GGC_NEW_GAME_RULES, from the game's environment, so a tester's machine cannot
+// CSE_RULES_OFF / CSE_RULES_ON / CSE_NEW_GAME_RULES, from the game's environment, so a tester's machine cannot
 // silently run an old behaviour.
 //
 // Build: scripts/win64/pack-launcher.bat (cl /utf-8 /MT; version_gen.h is generated there).
@@ -89,7 +89,7 @@ int g_dpi = 96;
 int g_current = 0;						// the game the path box shows
 std::wstring g_paths[GAME_COUNT];
 std::wstring g_rootDir;					// the launcher's folder, no trailing backslash
-std::wstring g_dataDir;					// where launcher.ini and logs go: the root, or %LOCALAPPDATA%\OpenCNC
+std::wstring g_dataDir;					// where launcher.ini and logs go: the root, or %LOCALAPPDATA%\CustomSageEngine
 std::wstring g_iniFile;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -167,7 +167,7 @@ std::string utf8(const std::wstring &s)
 
 std::wstring versionLine()
 {
-	std::wstring v = L"版本 " OCN_W(OCN_VER_STR) L"  ·  构建 " OCN_W(OCN_BUILD_STR) L"  ·  提交 " OCN_W(OCN_COMMIT) L"  ·  " OCN_W(OCN_DATE);
+	std::wstring v = L"版本 " OCN_W(CSE_VER_STR) L"  ·  构建 " OCN_W(OCN_BUILD_STR) L"  ·  提交 " OCN_W(OCN_COMMIT) L"  ·  " OCN_W(OCN_DATE);
 	return v;
 }
 
@@ -235,7 +235,7 @@ void chooseDataDir()
 		wchar_t local[MAX_PATH];
 		if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, local)))
 		{
-			g_dataDir = std::wstring(local) + L"\\OpenCNC";
+			g_dataDir = std::wstring(local) + L"\\CustomSageEngine";
 			CreateDirectoryW(g_dataDir.c_str(), nullptr);
 		}
 		h = CreateFileW((g_dataDir + L"\\launcher.ini").c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS,
@@ -378,9 +378,9 @@ std::vector<wchar_t> switchesOnEnvironment(std::wstring &removed)
 		std::wstring name = eq ? std::wstring(p, eq) : std::wstring(p);
 		for (wchar_t &c : name)
 			c = (wchar_t)towupper(c);
-		const bool ours = name.compare(0, 4, L"GGC_") == 0 || name.compare(0, 4, L"RA3_") == 0 || name.compare(0, 8, L"OPENCNC_") == 0;
+		const bool ours = name.compare(0, 4, L"CSE_") == 0 || name.compare(0, 4, L"RA3_") == 0 || name.compare(0, 8, L"CSE_") == 0;
 		const bool old = name.size() > 4 && name.compare(name.size() - 4, 4, L"_OLD") == 0;
-		const bool rules = name == L"GGC_RULES_OFF" || name == L"GGC_RULES_ON" || name == L"GGC_NEW_GAME_RULES";
+		const bool rules = name == L"CSE_RULES_OFF" || name == L"CSE_RULES_ON" || name == L"CSE_NEW_GAME_RULES";
 		if ((ours && old) || rules)
 		{
 			removed += removed.empty() ? L"" : L" ";
@@ -397,7 +397,7 @@ std::vector<wchar_t> switchesOnEnvironment(std::wstring &removed)
 
 void fail(const std::wstring &text)
 {
-	MessageBoxW(g_window, text.c_str(), L"OpenCNC 启动器", MB_OK | MB_ICONWARNING);
+	MessageBoxW(g_window, text.c_str(), L"CustomSageEngine 启动器", MB_OK | MB_ICONWARNING);
 }
 
 void startGame()
@@ -416,7 +416,7 @@ void startGame()
 	}
 
 	const std::wstring binDir = g_rootDir + L"\\bin";
-	const std::wstring exe = binDir + L"\\generalszh.exe";
+	const std::wstring exe = binDir + L"\\customsageengine.exe";
 	const std::wstring baseDir = g_rootDir + L"\\RA3Base";
 	if (!fileExists(exe))
 	{
@@ -493,7 +493,7 @@ void startGame()
 			FILE_ATTRIBUTE_NORMAL, nullptr);
 		if (log != INVALID_HANDLE_VALUE)
 		{
-			std::wstring head = L"[launcher] OpenCNC " OCN_W(OCN_VER_STR) L" build " OCN_W(OCN_BUILD_STR) L" commit " OCN_W(OCN_COMMIT) L" " OCN_W(OCN_DATE) L"\r\n";
+			std::wstring head = L"[launcher] CustomSageEngine " OCN_W(CSE_VER_STR) L" build " OCN_W(OCN_BUILD_STR) L" commit " OCN_W(OCN_COMMIT) L" " OCN_W(OCN_DATE) L"\r\n";
 			head += L"[launcher] " + cmd + L"\r\n";
 			head += L"[launcher] working folder: " + cwd + L"\r\n";
 			head += allOn ? (L"[launcher] all switches on; removed from the environment: " + (removed.empty() ? std::wstring(L"(none set)") : removed) + L"\r\n")
@@ -611,7 +611,7 @@ void createControls()
 	g_titleFont = CreateFontIndirectW(&big);
 
 	const int L = 18, X = 122, W = CLIENT_W - X - 18, B = 84;
-	const HWND title = make(L"STATIC", L"OpenCNC 测试启动器", SS_LEFT, L, 14, CLIENT_W - 2 * L, 28, -1);
+	const HWND title = make(L"STATIC", L"CustomSageEngine 测试启动器", SS_LEFT, L, 14, CLIENT_W - 2 * L, 28, -1);
 	SendMessageW(title, WM_SETFONT, (WPARAM)g_titleFont, TRUE);
 	make(L"STATIC", versionLine().c_str(), SS_LEFT, L, 46, CLIENT_W - 2 * L, 20, -1);
 
@@ -636,7 +636,7 @@ void createControls()
 	for (int i = 0; i < RESOLUTION_COUNT; ++i)
 		SendMessageW(g_resolution, CB_ADDSTRING, 0, (LPARAM)RESOLUTIONS[i]);
 
-	g_switches = make(L"BUTTON", L"新做法开关全部打开（默认；取消后沿用本机已设的 GGC_*_OLD 环境变量）", BS_AUTOCHECKBOX | WS_TABSTOP,
+	g_switches = make(L"BUTTON", L"新做法开关全部打开（默认；取消后沿用本机已设的 CSE_*_OLD 环境变量）", BS_AUTOCHECKBOX | WS_TABSTOP,
 		X, 264, W, 22, ID_SWITCHES);
 	g_log = make(L"BUTTON", L"保存运行日志到 logs 文件夹（反馈问题时请附上）", BS_AUTOCHECKBOX | WS_TABSTOP, X, 290, W, 22, ID_LOG);
 
@@ -737,14 +737,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
 	wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
 	wc.hbrBackground = GetSysColorBrush(COLOR_WINDOW);
-	wc.lpszClassName = L"OpenCNCLauncher";
+	wc.lpszClassName = L"CustomSageLauncher";
 	RegisterClassExW(&wc);
 
 	const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 	RECT r = { 0, 0, px(CLIENT_W), px(CLIENT_H) };
 	AdjustWindowRectEx(&r, style, FALSE, 0);
 	const int w = r.right - r.left, h = r.bottom - r.top;
-	g_window = CreateWindowExW(0, wc.lpszClassName, L"OpenCNC 启动器 " OCN_W(OCN_VER_STR), style,
+	g_window = CreateWindowExW(0, wc.lpszClassName, L"CustomSageEngine 启动器 " OCN_W(CSE_VER_STR), style,
 		(GetSystemMetrics(SM_CXSCREEN) - w) / 2, (GetSystemMetrics(SM_CYSCREEN) - h) / 2, w, h, nullptr, nullptr, instance, nullptr);
 	if (!g_window)
 		return 1;

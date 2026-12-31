@@ -52,11 +52,11 @@
 #define RA3_NONE_SPAWNED_YET (0xffffffff)
 #define RA3_SPAWN_DELAY_MIN_FRAMES (16)
 
-/// Red Alert 3's own steps (7B1AC0, 77CC40, 6E5510, 7A2B80, 72D4E0 and the slots of C37C38); GGC_RA3_SPAWN_STEPS_OLD=1, Command & Conquer 3 and
+/// Red Alert 3's own steps (7B1AC0, 77CC40, 6E5510, 7A2B80, 72D4E0 and the slots of C37C38); CSE_RA3_SPAWN_STEPS_OLD=1, Command & Conquer 3 and
 /// Kane's Wrath: RA3SpawnBehaviorOld.inl
 static Bool ownStepsOn()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_SPAWN_STEPS_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_SPAWN_STEPS_OLD" );
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -72,10 +72,10 @@ static SlavedUpdateInterface *slavery( const Object *slave )
 /** (77CC40 -> 7C1C90 -> 6D9220, E1) the constructor puts it where its maker is and starts its AI there, before the exit puts it where it comes out. A
 	* refinery's own miner has chosen its mine and the way to it from the refinery's middle: too far from the mine for the way straight to the dock (81F0F0:
 	* P 61 away, more than 40), so its first trip goes by the entry (t33c 989 and 999, t33c E 995 and 999, E3: the first goal is the entry's cell, the
-	* dock's place the second). GGC_RA3_SPAWN_BEGINS_OLD=1: at its first update, from where it came out, straight to the dock */
+	* dock's place the second). CSE_RA3_SPAWN_BEGINS_OLD=1: at its first update, from where it came out, straight to the dock */
 static void minerBegins( Object *slave )
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_SPAWN_BEGINS_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_SPAWN_BEGINS_OLD" );
 	if ( old != nullptr && old[0] == '1' )
 		return;
 	AIUpdateInterface *ai = RA3OreMinerBehavior::of( slave ) != nullptr ? slave->getAI() : nullptr;
@@ -97,7 +97,7 @@ namespace
 {
 bool ra3SpawnLog()
 {
-	static const bool on = getenv( "GGC_RA3_SPAWN_LOG" ) && getenv( "GGC_RA3_SPAWN_LOG" )[0] == '1';
+	static const bool on = getenv( "CSE_RA3_SPAWN_LOG" ) && getenv( "CSE_RA3_SPAWN_LOG" )[0] == '1';
 	return on;
 }
 }
@@ -106,7 +106,7 @@ bool ra3SpawnLog()
 Bool RA3SpawnBehavior::killOn()
 {
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-		!( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_KILL_OLD" ) && GGC_LOGIC_ENV( "GGC_RA3_SPAWN_KILL_OLD" )[0] == '1' );
+		!( CSE_LOGIC_ENV( "CSE_RA3_SPAWN_KILL_OLD" ) && CSE_LOGIC_ENV( "CSE_RA3_SPAWN_KILL_OLD" )[0] == '1' );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -292,10 +292,10 @@ UpdateSleepTime RA3SpawnBehavior::update()
 	const RA3SpawnBehaviorModuleData *d = getRA3SpawnBehaviorModuleData();
 	const UnsignedInt now = TheGameLogic->getFrame();
 	// (Uprising's KillSpawnsWhenObjectInvalid, its 1.0: 0x7F3320, E2: they die with its status; made as any others are.
-	// GGC_RAU_SPAWN_CADENCE_OLD=1: and made as soon as they are due)
-	const char *rauOld = GGC_LOGIC_ENV( "GGC_RAU_COMPAT_OLD" ), *streamOld = GGC_LOGIC_ENV( "GGC_RAU_STREAM_SLAVE_OLD" );
+	// CSE_RAU_SPAWN_CADENCE_OLD=1: and made as soon as they are due)
+	const char *rauOld = CSE_LOGIC_ENV( "CSE_RAU_COMPAT_OLD" ), *streamOld = CSE_LOGIC_ENV( "CSE_RAU_STREAM_SLAVE_OLD" );
 	const Bool byStatus = d->m_killWhenInvalid && !( rauOld != nullptr && rauOld[0] == '1' ) && !( streamOld != nullptr && streamOld[0] == '1' );
-	const char *cadenceOld = GGC_LOGIC_ENV( "GGC_RAU_SPAWN_CADENCE_OLD" );
+	const char *cadenceOld = CSE_LOGIC_ENV( "CSE_RAU_SPAWN_CADENCE_OLD" );
 	const Bool atOnce = byStatus && cadenceOld != nullptr && cadenceOld[0] == '1';
 	const Bool statusFirst = byStatus && !atOnce && !statusAllows();	// (0x7F333A)
 	if ( !statusFirst && ( getObject()->isDisabledByType( DISABLED_EMP ) || getObject()->isDisabledByType( DISABLED_UNDERPOWERED ) ) )
@@ -443,7 +443,7 @@ Bool RA3SpawnBehavior::canAnySlavesAttack()
 /// 77CC40 (E1): the next of its templates, made where it stands and of its team, through its exit when it has one and that has a door for it. Its
 /// player is told, its price is kept (SetPurchasePrice), it may stand inside the building (SpawnInsideBuilding: the building is no obstacle to
 /// it), it fades in, it is this one's from now on, it goes out, and its creation is done. It is not one his player has built in the tally
-/// (7B1AC0 -> 839AF0; GGC_RA3_SPAWN_SCORED_OLD=1: it is). (RespectCommandLimit, ExitByBudding, CombineOnCreate,
+/// (7B1AC0 -> 839AF0; CSE_RA3_SPAWN_SCORED_OLD=1: it is). (RespectCommandLimit, ExitByBudding, CombineOnCreate,
 /// PassExperienceToSpawned: nothing in the data has them)
 Bool RA3SpawnBehavior::createSpawn()
 {
@@ -469,7 +469,7 @@ Bool RA3SpawnBehavior::createSpawn()
 
 	Player *player = slave->getControllingPlayer();
 	player->onUnitCreated( us, slave );
-	if ( Sage::isRedAlert3Family() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_SPAWN_SCORED_OLD" ) ) )
+	if ( Sage::isRedAlert3Family() && RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_SPAWN_SCORED_OLD" ) ) )
 		player->getScoreKeeper()->removeObjectBuilt( slave );
 	if ( d->m_setPurchasePrice && RA3ObjectExtension::purchasePriceOn() )
 		RA3ObjectExtension::setPurchasePrice( slave, (Real)m_spawnTemplate->calcCostToBuild( player ) );
@@ -644,5 +644,5 @@ void RA3SpawnBehavior::loadPostProcess()
 }
 
 //-------------------------------------------------------------------------------------------------
-// GGC_RA3_SPAWN_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+// CSE_RA3_SPAWN_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
 #include "RA3SpawnBehaviorOld.inl"

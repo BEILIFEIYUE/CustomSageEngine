@@ -16,8 +16,8 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3PropBodyOld.inl -- a prop that is hurt like a unit: Command & Conquer 3's, and with GGC_RA3_PROP_DIE_ONLY_OLD,
-// GGC_RA3_PROPBODY_OLD or GGC_RA3_PROJ_BODY_OLD=1. Included by RA3PropBody.cpp.
+// RA3PropBodyOld.inl -- a prop that is hurt like a unit: Command & Conquer 3's, and with CSE_RA3_PROP_DIE_ONLY_OLD,
+// CSE_RA3_PROPBODY_OLD or CSE_RA3_PROJ_BODY_OLD=1. Included by RA3PropBody.cpp.
 
 #pragma once
 
@@ -93,7 +93,7 @@ void RA3PropBody::attemptDamageOld(DamageInfo *damageInfo)
 					d->onBodyDamageStateChange(damageInfo, oldState, m_curDamageState);
 		}
 
-		const char *hitLifeOld = GGC_LOGIC_ENV("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+		const char *hitLifeOld = CSE_LOGIC_ENV("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 		if (TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(hitLifeOld != nullptr && hitLifeOld[0] == '1'))
 		{
 			doDamageFX(damageInfo);

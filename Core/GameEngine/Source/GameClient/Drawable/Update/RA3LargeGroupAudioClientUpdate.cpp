@@ -97,8 +97,8 @@ void RA3LargeGroupAudioClientUpdate::clientUpdate()
 	if (!draw || !TheAudio)
 		return;
 	// (878A30, 877690, E1) every FramesBetweenUpdatesMin (3) + 1 frames and up to FramesBetweenUpdatesVariation (2) more: no object of the data
-	// has others. (That it says nothing while nothing changed makes no difference here.) GGC_RA3_LARGE_GROUP_PACE_OLD=1: every client frame
-	static const Bool s_old = getenv("GGC_RA3_LARGE_GROUP_PACE_OLD") != nullptr && getenv("GGC_RA3_LARGE_GROUP_PACE_OLD")[0] == '1';
+	// has others. (That it says nothing while nothing changed makes no difference here.) CSE_RA3_LARGE_GROUP_PACE_OLD=1: every client frame
+	static const Bool s_old = getenv("CSE_RA3_LARGE_GROUP_PACE_OLD") != nullptr && getenv("CSE_RA3_LARGE_GROUP_PACE_OLD")[0] == '1';
 	if (!s_old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame())
 	{
 		const UnsignedInt now = TheGameLogic->getFrame();

@@ -29,7 +29,7 @@
 
 static Bool ra3ChargeOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CHARGE_WEAPON_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CHARGE_WEAPON_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 

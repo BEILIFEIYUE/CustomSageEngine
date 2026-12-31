@@ -67,7 +67,7 @@ void RA3EnergyDisablingBehavior::applyDisable(Player *p, Bool disable)
 {
 	if (!p || !p->getEnergy())
 		return;
-	const char *infOld = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_HELPER_OLD");
+	const char *infOld = CSE_LOGIC_ENV("CSE_RA3_INFILTRATE_HELPER_OLD");
 	const Bool ra3Inf = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(infOld != nullptr && infOld[0] == '1');
 	const UnsignedInt myId = getObject() ? (UnsignedInt)getObject()->getID() : 0u;
 	if (ra3Inf)

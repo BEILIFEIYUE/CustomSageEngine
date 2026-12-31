@@ -113,10 +113,10 @@ void applyTemplateModelConditions(Object *obj, const RA3ExperienceLevelTemplate 
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_RANK_STEPS_OLD=1: straight to the highest rank the points reach, one grant for all of it
+/// CSE_RA3_RANK_STEPS_OLD=1: straight to the highest rank the points reach, one grant for all of it
 static Bool risesByRanks()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RANK_STEPS_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_RANK_STEPS_OLD"));
 }
 
 #include "RA3ExperienceTrackerOld.inl"
@@ -126,7 +126,7 @@ Bool RA3ExperienceTracker::floatXPOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_VET_FLOAT_XP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_VET_FLOAT_XP_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -135,7 +135,7 @@ Bool RA3ExperienceTracker::grantDeferOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_VET_GRANT_DEFER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_VET_GRANT_DEFER_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -163,11 +163,11 @@ void RA3ExperienceTracker::applyLevelGrant(Object *obj, Int oldRank, Int newRank
 	const std::vector<const RA3ExperienceLevelTemplate *> *levels =
 		TheRA3ExperienceLevelStore ? TheRA3ExperienceLevelStore->findLevelsForTemplate(tt) : nullptr;
 	SageAttributeModifierPool *pool = RA3ObjectExtension::attributeModifierPool(obj);
-	// (4DB240, whose one caller is the frame's list, 4DE030) up by one: what that rank gives, and only that. (OpenCNC: down, or over several
+	// (4DB240, whose one caller is the frame's list, 4DE030) up by one: what that rank gives, and only that. (CustomSageEngine: down, or over several
 	// at once, all of them are looked at)
 	const Bool one = newRank - oldRank <= 1 && newRank >= oldRank && risesByRanks();
-	// (4DB240, E1) its look is the last thing of a rank gained. GGC_RA3_RANK_LOOK_OLD=1: before the effects
-	const Bool lookLast = newRank > oldRank && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RANK_LOOK_OLD"));
+	// (4DB240, E1) its look is the last thing of a rank gained. CSE_RA3_RANK_LOOK_OLD=1: before the effects
+	const Bool lookLast = newRank > oldRank && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_RANK_LOOK_OLD"));
 	std::vector<const RA3ExperienceLevelTemplate *> looks;
 
 	if (levels && !levels->empty())
@@ -181,8 +181,8 @@ void RA3ExperienceTracker::applyLevelGrant(Object *obj, Int oldRank, Int newRank
 			if (one && lt->getRank() != newRank)
 				continue;
 			const Bool active = (lt->getRank() <= newRank);
-			// (4D7990, E1) GGC_RA3_RANK_BACK_OLD=1: the ranks kept are given once more
-			if (newRank < oldRank && (active || lt->getRank() > oldRank) && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RANK_BACK_OLD")))
+			// (4D7990, E1) CSE_RA3_RANK_BACK_OLD=1: the ranks kept are given once more
+			if (newRank < oldRank && (active || lt->getRank() > oldRank) && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_RANK_BACK_OLD")))
 				continue;
 			if (pool)
 			{
@@ -276,7 +276,7 @@ void RA3ExperienceTracker::flushGrants()
 			[](const PendingGrant &a, const PendingGrant &b) { return a.seq < b.seq; });
 		s_grantsUnsorted = FALSE;
 	}
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RANKS_BACK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RANKS_BACK_OLD");
 	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 		std::stable_partition(s_pendingGrants.begin(), s_pendingGrants.end(), [](const PendingGrant &g) { return g.newLevel >= g.oldLevel; });
 	for (size_t i = 0; i < s_pendingGrants.size(); ++i)		// (one granted may ask for another)
@@ -405,7 +405,7 @@ Int RA3ExperienceTracker::computeVetLevelCap() const
 {
 	if (!m_parent || !m_parent->getTemplate() || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return -1;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_VET_MISSING_RANK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_VET_MISSING_RANK_OLD");
 	if (old != nullptr && old[0] == '1')
 		return -1;
 
@@ -453,7 +453,7 @@ Int RA3ExperienceTracker::computeHighestLevelForXP(Int xp) const
 			break;
 		rank = next->getRank();
 	}
-	return cap < 0 && rank - 1 > (Int)LEVEL_LAST ? (Int)LEVEL_LAST : rank - 1;		// (cap < 0: GGC_RA3_VET_MISSING_RANK_OLD=1)
+	return cap < 0 && rank - 1 > (Int)LEVEL_LAST ? (Int)LEVEL_LAST : rank - 1;		// (cap < 0: CSE_RA3_VET_MISSING_RANK_OLD=1)
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -469,10 +469,10 @@ Int RA3ExperienceTracker::getExperienceValue(const Object *killer) const
 
 //-------------------------------------------------------------------------------------------------
 /// (75C200, 4F7680, 743920, E1) at least that rank: the points each rank up to it lacks, not scaled, and each is granted.
-/// GGC_RA3_LEVEL_SET_OLD=1: the rank is just set, one that is not trainable too
+/// CSE_RA3_LEVEL_SET_OLD=1: the rank is just set, one that is not trainable too
 void RA3ExperienceTracker::setMinVeterancyLevel(VeterancyLevel newLevel, Bool provideFeedback)
 {
-	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LEVEL_SET_OLD")))
+	if (!RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_LEVEL_SET_OLD")))
 	{
 		setMinVeterancyLevelOld(newLevel, provideFeedback);
 		return;
@@ -530,7 +530,7 @@ Bool RA3ExperienceTracker::gainRanks(Int ranks, Bool canScaleForBonus, Bool prov
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_RANK_STEPS_OLD=1 (and Command & Conquer 3): all of it at once
+/// CSE_RA3_RANK_STEPS_OLD=1 (and Command & Conquer 3): all of it at once
 Bool RA3ExperienceTracker::gainExpForLevel(Int levelsToGain, Bool canScaleForBonus)
 {
 	if (risesByRanks() && floatXPOn())
@@ -639,10 +639,10 @@ void RA3ExperienceTracker::rise(Bool provideFeedback)
 
 //-------------------------------------------------------------------------------------------------
 /// (743920, 591520, E1) a script's UNIT_SET_MAX_LEVEL: one that has the rank gains no more. The points of one gain may still take it past.
-/// GGC_RA3_MAX_LEVEL_OLD=1: the script does nothing
+/// CSE_RA3_MAX_LEVEL_OLD=1: the script does nothing
 Bool RA3ExperienceTracker::isAtMaxRank() const
 {
-	return m_maxRank > 0 && m_currentRank >= m_maxRank && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_MAX_LEVEL_OLD"));
+	return m_maxRank > 0 && m_currentRank >= m_maxRank && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_MAX_LEVEL_OLD"));
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -733,11 +733,11 @@ void RA3ExperienceTracker::gainOneRankDirect(Bool provideFeedback)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (77DD90 and 777350 alike) its scalar 1, its experience its own again (no sink), the points of the first rank. GGC_RA3_RUBBLE_SINK_OLD=1:
+/// (77DD90 and 777350 alike) its scalar 1, its experience its own again (no sink), the points of the first rank. CSE_RA3_RUBBLE_SINK_OLD=1:
 /// the sink stays
 void RA3ExperienceTracker::forgetAll()
 {
-	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RUBBLE_SINK_OLD")))
+	if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_RUBBLE_SINK_OLD")))
 		m_experienceSink = INVALID_ID;
 	m_experienceScalar = 1.0f;
 	m_currentRank = 1;
@@ -749,13 +749,13 @@ void RA3ExperienceTracker::forgetAll()
 //-------------------------------------------------------------------------------------------------
 /** (77DD90 -> 7437E0 with 1, E2; its one caller is 77E269: a building in ruins) it has learned nothing, and the first rank is given it anew.
 	* What the higher ranks gave is not taken back: only 777350 puts them on that list (4E2A50). (Not to be seen: the
-	* frame's list passes over the dead, 4DE030, and no building of the data has a rank above the first.) GGC_RA3_RUBBLE_RANKS_OLD=1: they are taken back */
+	* frame's list passes over the dead, 4DE030, and no building of the data has a rank above the first.) CSE_RA3_RUBBLE_RANKS_OLD=1: they are taken back */
 void RA3ExperienceTracker::resetToRankOne()
 {
 	const VeterancyLevel before = m_currentLevel;
 	const Bool hadRisen = m_currentRank != 1;
 	forgetAll();
-	if (grantDeferOn() && Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RUBBLE_RANKS_OLD")))
+	if (grantDeferOn() && Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_RUBBLE_RANKS_OLD")))
 	{
 		if (levelOfRank(1) != nullptr)
 			queueGrant(m_parent, static_cast<VeterancyLevel>(LEVEL_REGULAR - 1), LEVEL_REGULAR, TRUE);

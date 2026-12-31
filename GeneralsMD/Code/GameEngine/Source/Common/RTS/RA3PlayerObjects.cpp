@@ -162,7 +162,7 @@ void RA3Player::initFromDict( const Dict *d )
 }
 
 //=============================================================================
-/// (GGC_RA3_SIDES_OLD=1, and the other games) his own teams go, those of the skirmish side come, each with his place's number behind its name and its
+/// (CSE_RA3_SIDES_OLD=1, and the other games) his own teams go, those of the skirmish side come, each with his place's number behind its name and its
 /// scripts'. Red Alert 3's own way: RA3GameLogic's giveSkirmishSides
 void RA3Player::takeSkirmishTeams( Int skirmishNdx, const AsciiString &pname )
 {
@@ -226,7 +226,7 @@ void RA3Player::qualifyScript( Dict &teamDict, NameKeyType key ) const
 
 //=============================================================================
 /** (78DBB0: 7191D0(object, joins), E1) its power, unless it is being built; what a captured one brings (7AEDB0's). The original has no
-	* battle plans here. (OpenCNC: the engine's list of idle workers, for its own button only) */
+	* battle plans here. (CustomSageEngine: the engine's list of idle workers, for its own button only) */
 void RA3Player::becomingTeamMember( Object *obj, Bool yes )
 {
 	if (!obj)
@@ -265,7 +265,7 @@ void RA3Player::showDisguise( Object *disguised ) const
 //=============================================================================
 /** (849E50, E1) each object of the world: who a garrisoned one seems to belong to (its container's +88), then a disguised one's colour. The
 	* radar takes either of them anew. (Not here: 716E00 marks a CLONED one's drawable, +332's 0x10, for its friends; our Drawable has no
-	* such mark. OpenCNC: the team's colour and the control bar are our client's) */
+	* such mark. CustomSageEngine: the team's colour and the control bar are our client's) */
 void RA3Player::becomingLocalPlayer( Bool yes )
 {
 	if (!yes)
@@ -305,10 +305,10 @@ void RA3Player::addLastingParalysis( const Object *building, const WeaponObjectF
 	m_ra3LastingParalysis.push_back( LastingParalysis{ building->getTemplate()->getName(), units, until } );
 }
 
-/// GGC_RA3_SPY_DARK_OLD=1: what he gets meanwhile is stopped but does not show it, and one without energy is not told apart
+/// CSE_RA3_SPY_DARK_OLD=1: what he gets meanwhile is stopped but does not show it, and one without energy is not told apart
 static Bool lateOnesShow()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_SPY_DARK_OLD" ) );
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_SPY_DARK_OLD" ) );
 }
 
 /// (7B4770, E1)
@@ -319,11 +319,11 @@ void RA3Player::addLastingDark( const Object *building, const WeaponObjectFilter
 }
 
 /** (84A020 -> 7B4A30, E1) what joins him while a spy's paralysis lasts (its kinds 6 and 7) stops as long as the others, unless it is stopped for
-	* longer already; what is over leaves the list. GGC_RA3_LASTING_PARALYSIS_OLD=1: only those he had when the spy went in.
+	* longer already; what is over leaves the list. CSE_RA3_LASTING_PARALYSIS_OLD=1: only those he had when the spy went in.
 	* (Its kind 4, the energy's: the status 0x1B3 only, INFILTRATED_ENERGY's display) */
 void RA3Player::applyLastingEffects( Object *joined )
 {
-	if (joined == nullptr || !isNew( GGC_LOGIC_ENV( "GGC_RA3_LASTING_PARALYSIS_OLD" ) ))
+	if (joined == nullptr || !isNew( CSE_LOGIC_ENV( "CSE_RA3_LASTING_PARALYSIS_OLD" ) ))
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	const DisabledType stopped = RA3InfiltratorContain::stoppedBy();
@@ -396,7 +396,7 @@ void RA3Player::xferLastingEffects( Xfer *xfer )
 //=============================================================================
 Bool RA3Player::countsWhenPaid()
 {
-	return isNew( GGC_LOGIC_ENV( "GGC_RA3_SPENT_WHEN_PAID_OLD" ) );
+	return isNew( CSE_LOGIC_ENV( "CSE_RA3_SPENT_WHEN_PAID_OLD" ) );
 }
 
 /// (849220: its +8 in the tally)
@@ -431,7 +431,7 @@ void RA3Player::gain( Player *player, UnsignedInt money, Bool playSound, Bool tr
 //=============================================================================
 /// (84A0B0, E1) what lasts on him takes the building too. (842660, the red alert's part: RA3RedAlertManager works on all he has, new or not.)
 /// The area effect of his threat level is a new unit's alone (83C6A0, called by 84D460; 552920 tells the two apart by KindOf STRUCTURE): a building has it only from
-/// the next change of the level on (83C530). GGC_RA3_THREAT_BUILDING_OLD=1: at once
+/// the next change of the level on (83C530). CSE_RA3_THREAT_BUILDING_OLD=1: at once
 void RA3Player::onStructureCreated( Object *builder, Object *structure )
 {
 	Player::onStructureCreated( builder, structure );
@@ -439,15 +439,15 @@ void RA3Player::onStructureCreated( Object *builder, Object *structure )
 	if (m_ra3RedAlertManager)
 	{
 		m_ra3RedAlertManager->onStructureCreated( structure );		// (842660)
-		// (83C6A0, E1: called from 84D460 only) his threat level's modifier is for units. GGC_RA3_THREAT_BUILT_OLD=1 / GGC_RA3_THREAT_BUILDING_OLD=1: buildings had it too
-		if (!isNew( GGC_LOGIC_ENV( "GGC_RA3_THREAT_BUILT_OLD" ) ) || !isNew( GGC_LOGIC_ENV( "GGC_RA3_THREAT_BUILDING_OLD" ) ))
+		// (83C6A0, E1: called from 84D460 only) his threat level's modifier is for units. CSE_RA3_THREAT_BUILT_OLD=1 / CSE_RA3_THREAT_BUILDING_OLD=1: buildings had it too
+		if (!isNew( CSE_LOGIC_ENV( "CSE_RA3_THREAT_BUILT_OLD" ) ) || !isNew( CSE_LOGIC_ENV( "CSE_RA3_THREAT_BUILDING_OLD" ) ))
 			m_ra3RedAlertManager->onObjectCreated( structure );
 	}
 }
 
 //=============================================================================
 /** (84D460, E1) the scripts are told, then his engine AI (+28), his skirmish AI (890BF0), and last what lasts on him (84A020). (83C6A0 gives it the
-	* modifier of his threat level: RA3RedAlertManager::getThreatModifier is asked for all he has. OpenCNC: the original counts it for the score in
+	* modifier of his threat level: RA3RedAlertManager::getThreatModifier is asked for all he has. CustomSageEngine: the original counts it for the score in
 	* the object's constructor, 79DCC0 -> 8513A0) */
 void RA3Player::onUnitCreated( Object *factory, Object *unit )
 {
@@ -476,10 +476,10 @@ void RA3Player::onUnitCreated( Object *factory, Object *unit )
 
 //=============================================================================
 /** (838AB0, 775270, E1: no call of the pathfinder's 7EF570 / 7EF540 in either; 552920 calls 7EF540 where the building is placed)
-	* GGC_RA3_BUILT_FOOTPRINT_OLD=1: taken out and put in again when it is complete, as before */
+	* CSE_RA3_BUILT_FOOTPRINT_OLD=1: taken out and put in again when it is complete, as before */
 Bool RA3Player::footprintWhenBuilt()
 {
-	return !isNew( GGC_LOGIC_ENV( "GGC_RA3_BUILT_FOOTPRINT_OLD" ) );
+	return !isNew( CSE_LOGIC_ENV( "CSE_RA3_BUILT_FOOTPRINT_OLD" ) );
 }
 
 //=============================================================================
@@ -583,10 +583,10 @@ static void killTeamOf( Team *team )
 
 //=============================================================================
 /** (84D4E0, 84AAB0, E1) he is dead first of all; his teams are emptied, then killed; his money goes. No exception for a mission's
-	* computer player. (A computer's map teams come after his own there; ours are in one list.) GGC_RA3_KILL_PLAYER_OLD=1: as before */
+	* computer player. (A computer's map teams come after his own there; ours are in one list.) CSE_RA3_KILL_PLAYER_OLD=1: as before */
 void RA3Player::killPlayer()
 {
-	if (isNew( GGC_LOGIC_ENV( "GGC_RA3_KILL_PLAYER_OLD" ) ))
+	if (isNew( CSE_LOGIC_ENV( "CSE_RA3_KILL_PLAYER_OLD" ) ))
 	{
 		m_isPlayerDead = TRUE;
 		forEachTeam( m_playerTeamPrototypes, []( Team *team ) { RA3Team::empty( team ); } );
@@ -621,22 +621,22 @@ void RA3Player::noteDeath()
 
 //=============================================================================
 /** (852670 -> 8460C0, E1) all of his but the KindOf 89 INERT, 132 MOVE_ONLY and 48 IGNORED_IN_GUI, each one's first queue given up while it is
-	* still his (73E2F0; GGC_RA3_TRANSFER_QUEUE_OLD=1: it goes on); his finished upgrades; his money. (Not here: the status 83
+	* still his (73E2F0; CSE_RA3_TRANSFER_QUEUE_OLD=1: it goes on); his finished upgrades; his money. (Not here: the status 83
 	* INHERITED_FROM_ALLY_TEAM each gets: nothing reads it. +0x125C, how many EMOTION_DISSIDENT ones he has, 8387F0, added to mine: nothing
 	* puts that condition on; one with the status 65 TEMPORARILY_DEFECTED goes back to its team instead,
-	* 7D0A00, after the others) GGC_RA3_TRANSFER_ALL_OLD=1: as before (all but his beacons, and the money).
+	* 7D0A00, after the others) CSE_RA3_TRANSFER_ALL_OLD=1: as before (all but his beacons, and the money).
 	* (8526C3-8526E5, E2: both calls of 8460C0 are given his +176, his own list, never the one his engine AI holds, +140's +20, 854400) what is in a
 	* computer's teams of the map stays his. (846359, E2: the list's +4, here +172) mine go into my default team, in a mission too.
-	* GGC_RA3_TRANSFER_LISTS_OLD=1: all his teams' things, into the team getSpareTeam gives */
+	* CSE_RA3_TRANSFER_LISTS_OLD=1: all his teams' things, into the team getSpareTeam gives */
 void RA3Player::transferAssetsFromThat( Player *that )
 {
 	Team *mine = getSpareTeam();
 	if (!mine)
 		return;
-	if (isNew( GGC_LOGIC_ENV( "GGC_RA3_TRANSFER_ALL_OLD" ) ))
+	if (isNew( CSE_LOGIC_ENV( "CSE_RA3_TRANSFER_ALL_OLD" ) ))
 	{
 		RA3Player *giver = RA3Player::of( that );
-		const Bool ownList = isNew( GGC_LOGIC_ENV( "GGC_RA3_TRANSFER_LISTS_OLD" ) );
+		const Bool ownList = isNew( CSE_LOGIC_ENV( "CSE_RA3_TRANSFER_LISTS_OLD" ) );
 		const Bool mapsStay = ownList && giver->m_ai != nullptr;
 		if (ownList)
 			mine = getDefaultTeam();
@@ -656,7 +656,7 @@ void RA3Player::transferAssetsFromThat( Player *that )
 						all.push_back( obj );
 				}
 		} );
-		const Bool queuesStop = isNew( GGC_LOGIC_ENV( "GGC_RA3_TRANSFER_QUEUE_OLD" ) );
+		const Bool queuesStop = isNew( CSE_LOGIC_ENV( "CSE_RA3_TRANSFER_QUEUE_OLD" ) );
 		for (Object *obj : all)
 		{
 			if (queuesStop)
@@ -759,7 +759,7 @@ void RA3Player::processCreateTeamGameMessage( Int hotkeyNum, const GameMessage *
 /// (83EDD0, E1) each living member is one of the selected, and is then selected as any other is: that may refuse it, but it stays among them
 void RA3Player::processAddTeamGameMessage( Int hotkeyNum )
 {
-	if (!isNew( GGC_LOGIC_ENV( "GGC_RA3_GROUP_ADD_OLD" ) ))
+	if (!isNew( CSE_LOGIC_ENV( "CSE_RA3_GROUP_ADD_OLD" ) ))
 	{
 		Player::processAddTeamGameMessage( hotkeyNum );
 		return;
@@ -779,10 +779,10 @@ void RA3Player::processAddTeamGameMessage( Int hotkeyNum )
 
 //=============================================================================
 /** (83ECC0 -> 4D54A0, E1) nothing for an empty one: what is selected stays; else its live ones one by one, the first as a new selection,
-	* a building only when it is the first. GGC_RA3_SQUAD_SELECT_OLD=1: Generals' (an empty one deselects all, the buildings too) */
+	* a building only when it is the first. CSE_RA3_SQUAD_SELECT_OLD=1: Generals' (an empty one deselects all, the buildings too) */
 void RA3Player::processSelectTeamGameMessage( Int hotkeyNum )
 {
-	if (!isNew( GGC_LOGIC_ENV( "GGC_RA3_SQUAD_SELECT_OLD" ) ))
+	if (!isNew( CSE_LOGIC_ENV( "CSE_RA3_SQUAD_SELECT_OLD" ) ))
 	{
 		Player::processSelectTeamGameMessage( hotkeyNum );
 		return;

@@ -42,25 +42,25 @@ namespace
 {
 Bool ra3WreckDetonateOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_WRECK_DETONATE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_WRECK_DETONATE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3WreckLog()
 {
-	static const Bool on = getenv("GGC_RA3_ABILITY") != nullptr && getenv("GGC_RA3_ABILITY")[0] == '1';
+	static const Bool on = getenv("CSE_RA3_ABILITY") != nullptr && getenv("CSE_RA3_ABILITY")[0] == '1';
 	return on;
 }
 
 Bool ra3WreckRedrawOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_WRECK_REDRAW_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_WRECK_REDRAW_OLD");
 	return ra3WreckDetonateOn() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3WreckFallOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_WRECK_FALL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_WRECK_FALL_OLD");
 	return ra3WreckDetonateOn() && !(old != nullptr && old[0] == '1');
 }
 
@@ -112,13 +112,13 @@ RA3ShipSlowDeathBehavior::~RA3ShipSlowDeathBehavior()
 //-------------------------------------------------------------------------------------------------
 Bool RA3ShipSlowDeathBehavior::ra3ShipOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHIP_SLOWDEATH_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SHIP_SLOWDEATH_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 /** (7D1DE0, E1) a slow death that turns over: a quarter turn about two axes in its time (a second without one), each way by
-	* chance, the first axis first. Begun again: the two chances are taken again (GGC_RA3_WRECK_REDRAW_OLD=1: not) */
+	* chance, the first axis first. Begun again: the two chances are taken again (CSE_RA3_WRECK_REDRAW_OLD=1: not) */
 void RA3ShipSlowDeathBehavior::beginSlowDeath(const DamageInfo *damageInfo)
 {
 	const Bool again = isSlowDeathActivated();
@@ -173,8 +173,8 @@ UpdateSleepTime RA3ShipSlowDeathBehavior::update()
 		wreckFallStep();
 	if (!isSlowDeathActivated())
 		return UPDATE_SLEEP_FOREVER;
-	// (7D1EB0, E1) the slow death's own step first. GGC_RA3_SHIP_TURN_LAST_OLD=1: after the turn
-	if (!RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHIP_TURN_LAST_OLD")))
+	// (7D1EB0, E1) the slow death's own step first. CSE_RA3_SHIP_TURN_LAST_OLD=1: after the turn
+	if (!RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SHIP_TURN_LAST_OLD")))
 	{
 		shipTurn();
 		return RA3SlowDeathBehavior::update();
@@ -216,7 +216,7 @@ void RA3ShipSlowDeathBehavior::wreckFallStep()
 		return;
 	const Real least = 0.0001f;	// (squared)
 	const auto still = [this, least]() { return m_fallVelX * m_fallVelX + m_fallVelY * m_fallVelY < least; };
-	const Bool ends = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WRECK_STOP_OLD"));
+	const Bool ends = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_WRECK_STOP_OLD"));
 	Object *obj = getObject();
 	Coord3D to = *obj->getPosition();
 	m_fallSpeed = min(m_fallSpeed + d->m_wreckFallAccel, d->m_wreckFallTerminal);
@@ -253,8 +253,8 @@ void RA3ShipSlowDeathBehavior::ra3WreckInherit(Object *wreck, const Object *sour
 	if (d->m_wreckDetonate < 0.0f || d->m_wreckFallAccel < 0.0f)
 		return;
 	// (7BF320, 777400, 7BB7D0, E1) VelocityScale times the speed its maker goes at (its locomotor's +56), 0.1 when that is nothing, along its
-	// front. (Its part up or down is not kept: a Kirov flies level.) GGC_RA3_WRECK_SPEED_OLD=1: the speed its maker could go at
-	const Bool goesAt = RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_WRECK_SPEED_OLD"));
+	// front. (Its part up or down is not kept: a Kirov flies level.) CSE_RA3_WRECK_SPEED_OLD=1: the speed its maker could go at
+	const Bool goesAt = RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_WRECK_SPEED_OLD"));
 	Real speed = 0.0f;
 	if (goesAt)
 		speed = velocityScale * RA3PhysicsBehavior::ra3CarrierSpeed(source);

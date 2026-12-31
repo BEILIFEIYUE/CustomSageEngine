@@ -91,15 +91,15 @@ void parseRA3OCLNearestSecondary( INI *ini, void *, void *store, const void * )
 
 Bool ra3ChronoOclSnapOn()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_CHRONO_OCL_SNAP_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_CHRONO_OCL_SNAP_OLD" );
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
-/// 6940E0 -> 692F00 -> 68E310 (E1) on the cells of 20 themselves. GGC_RA3_OCL_CELL20_OLD=1: by ours of 10 in them, as before
+/// 6940E0 -> 692F00 -> 68E310 (E1) on the cells of 20 themselves. CSE_RA3_OCL_CELL20_OLD=1: by ours of 10 in them, as before
 Bool ra3SnapCells20()
 {
 	const RA3Pathfinder *grid = RA3Pathfinder::get();
-	return grid != nullptr && grid->ra3Spot20Cells() && ra3ChronoOclSnapOn() && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_OCL_CELL20_OLD") );
+	return grid != nullptr && grid->ra3Spot20Cells() && ra3ChronoOclSnapOn() && RA3Pathfinder::ra3Search23( CSE_LOGIC_ENV("CSE_RA3_OCL_CELL20_OLD") );
 }
 
 void ra3SnapStartCell( Coord3D *p )
@@ -165,8 +165,8 @@ void ra3SnapStartCell( Coord3D *p )
 				}
 			}
 		}
-		if( best == 0 && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_SNAP_NOWHERE_OLD" ) ) )
-			return;		// (6940E0) no free one as far as it looks: the point stays. GGC_RA3_SNAP_NOWHERE_OLD=1: the middle of its own cell
+		if( best == 0 && RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_SNAP_NOWHERE_OLD" ) ) )
+			return;		// (6940E0) no free one as far as it looks: the point stays. CSE_RA3_SNAP_NOWHERE_OLD=1: the middle of its own cell
 	}
 	p->x = X * 20.0f + 2.0f;
 	p->y = Y * 20.0f + 2.0f;
@@ -258,7 +258,7 @@ void RA3OCLSpecialPower::doSpecialPowerAtPoints( const Coord3D *points, Int coun
 	}
 	const Coord3D edge = start;
 	ra3SnapToPathCell( &start );
-	static const Bool tell = getenv( "GGC_RA3_CMD_LOG" ) != nullptr && getenv( "GGC_RA3_CMD_LOG" )[0] == '1';
+	static const Bool tell = getenv( "CSE_RA3_CMD_LOG" ) != nullptr && getenv( "CSE_RA3_CMD_LOG" )[0] == '1';
 	if( tell )
 		fprintf( stderr, "[ra3power] frame %u: %s: path line %.2f %.2f -> %.2f %.2f: the edge %.2f %.2f, the start %.2f %.2f %.2f\n",
 				 frame, getPowerName().str(), points[0].x, points[0].y, points[1].x, points[1].y, edge.x, edge.y, start.x, start.y, start.z );
@@ -363,7 +363,7 @@ void RA3OCLSpecialPower::ra3SnapToPathCell( Coord3D *p )
 //-------------------------------------------------------------------------------------------------
 Bool RA3OCLSpecialPower::ra3SecondaryOn()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PP_SECONDARY_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_PP_SECONDARY_OLD" );
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -408,7 +408,7 @@ Bool RA3OCLSpecialPower::ra3OffsetStart( const Coord3D &target, Coord3D *start )
 	}
 	const Coord3D raw = at;
 	ra3SnapStartCell( &at );
-	static const Bool tell = getenv( "GGC_RA3_CMD_LOG" ) != nullptr && getenv( "GGC_RA3_CMD_LOG" )[0] == '1';
+	static const Bool tell = getenv( "CSE_RA3_CMD_LOG" ) != nullptr && getenv( "CSE_RA3_CMD_LOG" )[0] == '1';
 	if( tell )
 		fprintf( stderr, "[ra3power] frame %u: %s: offset start: target %.2f %.2f, secondary %u at %.2f %.2f, raw %.2f %.2f -> %.2f %.2f %.2f (PP_SECONDARY)\n",
 				 TheGameLogic->getFrame(), getPowerName().str(), target.x, target.y, found != nullptr ? (unsigned)found->getID() : 0u,
@@ -422,7 +422,7 @@ Bool RA3OCLSpecialPower::ra3OffsetStart( const Coord3D &target, Coord3D *start )
 //-------------------------------------------------------------------------------------------------
 Bool RA3OCLSpecialPower::ownSteps()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_OCL_POWER_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_OCL_POWER_OLD" );
 	return TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 

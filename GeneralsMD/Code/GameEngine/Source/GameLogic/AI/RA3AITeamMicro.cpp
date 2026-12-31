@@ -25,7 +25,7 @@
 //   2. How it stands against the hostile ones (weighTeam), who is free (findFree, 8D2E80), and by that its state (chooseState, 8A4A20).
 //   3. In every state out of the way, abilities, the hurt to be repaired (RA3AITeamMoves.cpp, RA3AIToggles.cpp); then the state's own orders.
 //
-// Its orders are messages, as a player's: by RA3Orders the next frame. GGC_RA3_AI_TEAM_MICRO_OLD=1: updateTeamMicro's old way (RA3AIMicro.cpp).
+// Its orders are messages, as a player's: by RA3Orders the next frame. CSE_RA3_AI_TEAM_MICRO_OLD=1: updateTeamMicro's old way (RA3AIMicro.cpp).
 // ---------------------------------------------------------------------------
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
@@ -123,7 +123,7 @@ Real rangeOf( const Object *o )
 	const Weapon *w = o->getCurrentWeapon();
 	if (w == nullptr)
 		return 0.0f;
-	return microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_OWNER_REACH_OLD")) ? RA3Weapon::orNone(w).getReachOfOwner(o) : w->getAttackRange(o);
+	return microStep112(CSE_LOGIC_ENV("CSE_RA3_AI_OWNER_REACH_OLD")) ? RA3Weapon::orNone(w).getReachOfOwner(o) : w->getAttackRange(o);
 }
 
 Bool canAttack( const Object *o, Object *target, Bool standing )
@@ -139,7 +139,7 @@ Real secondaryPart( const Object *o )
 	const BodyModuleInterface *body = o->getBodyModule();
 	if (tracker == nullptr || body == nullptr)
 		return 0.0f;
-	const RA3ActiveBody *ra3Body = microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_SECONDARY_RAW_MAX_OLD")) ? RA3ActiveBody::ra3Of(o) : nullptr;
+	const RA3ActiveBody *ra3Body = microStep112(CSE_LOGIC_ENV("CSE_RA3_AI_SECONDARY_RAW_MAX_OLD")) ? RA3ActiveBody::ra3Of(o) : nullptr;
 	const Real maxHealth = ra3Body != nullptr ? ra3Body->getDataMaxHealth() : body->getMaxHealth();
 	return maxHealth > 0.0f ? tracker->getAmount() / maxHealth : 0.0f;
 }
@@ -155,7 +155,7 @@ Bool lockedOn( const Object *o )
 /// (888850 -> 6F7E20) one of its own weapons reaches one of them (legal target too)
 Bool reachesOneOf( const Object *o, const std::vector<Object *> &units )
 {
-	if (microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_REACH_LEGAL_OLD")))
+	if (microStep112(CSE_LOGIC_ENV("CSE_RA3_AI_REACH_LEGAL_OLD")))
 	{
 		for (const Object *unit : units)
 			if (RA3WeaponReach::ofAny(o, unit, FALSE))
@@ -194,7 +194,7 @@ struct RA3AIPlayer::MicroLook
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::teamMicroAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_TEAM_MICRO_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_TEAM_MICRO_OLD");
 	return togglesAsOriginal() && minersAsOriginal() && !(old != nullptr && old[0] == '1');
 }
 
@@ -231,7 +231,7 @@ static Bool hasAirLocomotorNow( const Object *o )
 /// (8826E0) one more than 35 above a member that does not fire up cliffs: only with a way there
 static Bool canGoFor( Object *member, const Object *o )
 {
-	const Bool go112 = microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_CAN_GO_FOR_OLD"));
+	const Bool go112 = microStep112(CSE_LOGIC_ENV("CSE_RA3_AI_CAN_GO_FOR_OLD"));
 	const RA3AI::SkAIInfo &info = RA3AI::skaiOf(member->getTemplate());
 	if (!info.present || info.canFireUpCliffs ||
 	    (go112 ? (hasAirLocomotorNow(member) || hasAirLocomotorNow(o)) : (member->isAirborneTarget() || o->isAirborneTarget())) ||
@@ -248,7 +248,7 @@ static Bool canGoFor( Object *member, const Object *o )
 Bool RA3AIPlayer::canDealWith( const std::vector<Object *> &members, Object *o ) const
 {
 	static const Int spared = RA3WeaponStatuses::statusIndex("SKIRMISH_AI_DO_NOT_ATTACK"), crate = RA3GameObjectTemplate::kindOfBit("CRATE");
-	const Bool go112 = microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_CAN_GO_FOR_OLD"));
+	const Bool go112 = microStep112(CSE_LOGIC_ENV("CSE_RA3_AI_CAN_GO_FOR_OLD"));
 	return !RA3WeaponStatuses::isOn(o, spared) && std::any_of(members.begin(), members.end(), [&](Object *m) {
 		return (hasKind(o, crate) && !(go112 ? hasAirLocomotorNow(m) : m->isAirborneTarget())) ||
 			TheActionManager->canEnterObject(m, o, CMD_FROM_PLAYER, CHECK_CAPACITY) || damageRate(m, o) > 0.0f;
@@ -402,10 +402,10 @@ void RA3AIPlayer::testWalls( MicroLook &look )
 //--- who is free, and the state
 //-------------------------------------------------------------------------------------------------
 
-/// GGC_RA3_AI_ROOT_STATE_OLD=1: whether it is idle is asked instead, as before
+/// CSE_RA3_AI_ROOT_STATE_OLD=1: whether it is idle is asked instead, as before
 Bool RA3AIPlayer::asksRootState()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_ROOT_STATE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_ROOT_STATE_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -430,7 +430,7 @@ Bool RA3AIPlayer::hasNothingToDo( const TeamMicro &ms, const RA3AI::MicroDef &mi
 	if (standsIdle(unit) || state == 16 || state == 77 || state == 1011)
 		return TRUE;
 	const auto still = ms.still.find(unit->getID());
-	const Real moved2 = microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_STILL_FLAT_OLD"))
+	const Real moved2 = microStep112(CSE_LOGIC_ENV("CSE_RA3_AI_STILL_FLAT_OLD"))
 		? flat2(still != ms.still.end() ? still->second.pos : *unit->getPosition(), *unit->getPosition())
 		: space2(still != ms.still.end() ? still->second.pos : *unit->getPosition(), *unit->getPosition());
 	return (ms.state == GATHER || ms.state == HARVEST || ms.state == IDLE) && still != ms.still.end() && still->second.stood > micro.unitIdleTime &&
@@ -461,10 +461,10 @@ void RA3AIPlayer::timeStanding( MicroLook &look, Real passed )
 		ms.still.insert({m->getID(), {*m->getPosition(), TheGameLogic->getFrame(), 0.0f}});
 }
 
-/// GGC_RA3_AI_MINER_BACK_OLD=1: a miner that is done with something else waits till it counts as idle, as before
+/// CSE_RA3_AI_MINER_BACK_OLD=1: a miner that is done with something else waits till it counts as idle, as before
 static Bool minersGoBackAtOnce()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_MINER_BACK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_MINER_BACK_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -521,7 +521,7 @@ void RA3AIPlayer::findFree( MicroLook &look )
 		const RA3Weapon *w = RA3Weapon::of(m->getCurrentWeapon());
 		if (w != nullptr && !w->getTemplate()->isRA3ProjectileSelf())
 			ms.maxIdleRange = std::max(ms.maxIdleRange,
-				microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_OWNER_REACH_OLD")) ? w->getReachOfOwner(m) : w->getAttackRange(m));
+				microStep112(CSE_LOGIC_ENV("CSE_RA3_AI_OWNER_REACH_OLD")) ? w->getReachOfOwner(m) : w->getAttackRange(m));
 	}
 }
 
@@ -621,7 +621,7 @@ Bool RA3AIPlayer::sendAt( Team &team, const RA3AI::MicroDef &micro, Object *unit
 	const UnsignedInt keep = framesOf(GameLogicRandomValueReal(micro.keepTargetMin, micro.keepTargetMax));
 	ms.assigned[id] = {target->getID(), TheGameLogic->getFrame() + keep, FALSE};
 	const Object *at = nullptr;
-	if (microStep112(GGC_LOGIC_ENV("GGC_RA3_AI_SEND_AT_GIVEN_OLD")))
+	if (microStep112(CSE_LOGIC_ENV("CSE_RA3_AI_SEND_AT_GIVEN_OLD")))
 	{
 		// (8C5850 -> 6DDC10 -> 8266D0(..., 1), E1) only an explicitly commanded target counts as already at it
 		const RA3AIUpdateInterface *ra3Ai = RA3AIUpdateInterface::of(unit);

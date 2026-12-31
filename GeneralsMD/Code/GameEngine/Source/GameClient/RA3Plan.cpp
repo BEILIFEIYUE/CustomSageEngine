@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Plan.cpp -- OpenCNC (Red Alert 3, R11.3): see RA3Plan.h.
+// RA3Plan.cpp -- CustomSageEngine (Red Alert 3, R11.3): see RA3Plan.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3Plan.h"
@@ -86,7 +86,7 @@ Bool g_soundLooked = FALSE;
 
 void say(const char *fmt, const char *arg, Int n)
 {
-	static const Bool log = getenv("GGC_RA3_PLAN_LOG") != nullptr;
+	static const Bool log = getenv("CSE_RA3_PLAN_LOG") != nullptr;
 	if (!log)
 		return;
 	fprintf(stderr, "[ra3plan] ");
@@ -399,8 +399,8 @@ Bool planning()
 
 Bool chainMode()
 {
-	static const Bool old = (getenv("GGC_RA3_PLAN_UI_OLD") && getenv("GGC_RA3_PLAN_UI_OLD")[0] == '1') ||
-	                        (getenv("GGC_RA3_ORDERCHAIN_OLD") && getenv("GGC_RA3_ORDERCHAIN_OLD")[0] == '1');
+	static const Bool old = (getenv("CSE_RA3_PLAN_UI_OLD") && getenv("CSE_RA3_PLAN_UI_OLD")[0] == '1') ||
+	                        (getenv("CSE_RA3_ORDERCHAIN_OLD") && getenv("CSE_RA3_ORDERCHAIN_OLD")[0] == '1');
 	return TheGlobalData && TheGlobalData->m_ra3Only && !old;
 }
 

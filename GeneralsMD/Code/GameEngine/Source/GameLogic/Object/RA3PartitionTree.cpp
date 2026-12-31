@@ -34,10 +34,10 @@
 
 //-------------------------------------------------------------------------------------------------
 /// (985060, E1: controlfp( _PC_24 ), at the start and each frame) what the original's FPU works out it rounds to a float at each step.
-/// GGC_RA3_PART_X87_OLD=1: it is worked out in doubles
+/// CSE_RA3_PART_X87_OLD=1: it is worked out in doubles
 static Bool inFloats()
 {
-	return Sage::isRedAlert3Family() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_PART_X87_OLD") );
+	return Sage::isRedAlert3Family() && RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_PART_X87_OLD") );
 }
 
 /// the cell of a place in cells from the edge, those outside in the cells at the edge
@@ -78,7 +78,7 @@ RA3PartitionTree::~RA3PartitionTree()
 //-------------------------------------------------------------------------------------------------
 /** 6FCE50 (E1; this = the object + 0x6C): a prop's tree is the last; that of nobody's: no owner, a defector not found out, a mine; else
 	* its player's. TREE_TEAM: one of a team with a relationship of its own to a team or a player (a map's scripts give it: 83CBB0, 83CBD0, 84ED60, E1) is
-	* nobody's there too, so it is found before every player's. GGC_RA3_TREE_TEAM_OLD=1, and the other games: in its player's */
+	* nobody's there too, so it is found before every player's. CSE_RA3_TREE_TEAM_OLD=1, and the other games: in its player's */
 //-------------------------------------------------------------------------------------------------
 Int RA3PartitionTree::treeOf( const Object *object )
 {
@@ -90,7 +90,7 @@ Int RA3PartitionTree::treeOf( const Object *object )
 	if( object->getIsUndetectedDefector() || object->isKindOf( KINDOF_MINE ) )
 		return 0;
 	if( const Team *team = object->getTeam() )
-		if( team->hasOverrideRelationship() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_TREE_TEAM_OLD") ) )
+		if( team->hasOverrideRelationship() && RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_TREE_TEAM_OLD") ) )
 			return 0;
 	const Int tree = player->getPlayerIndex() + 1;
 	return tree > 0 && tree < TREES - 1 ? tree : 0;
@@ -544,7 +544,7 @@ void heapSortFound( Found *first, Found *last, const Before &before )
 }
 
 /// 995A50, 995B10 (E2: 995AE8, 995BA8): with the depth used up what is left is sorted as a heap, however short it is.
-/// GGC_RA3_SORT_SHORT_OLD=1: not what became short by the last step (then GGC_RA3_SORT_DEEP_OLD=1: that too)
+/// CSE_RA3_SORT_SHORT_OLD=1: not what became short by the last step (then CSE_RA3_SORT_DEEP_OLD=1: that too)
 void quickSortFound( Found *first, Found *last, Int depth, const Before &before )
 {
 	const Int given = depth;
@@ -583,8 +583,8 @@ void quickSortFound( Found *first, Found *last, Int depth, const Before &before 
 		quickSortFound( low, last, depth, before );
 		last = low;
 	}
-	if( depth == 0 && ( given == 0 || last - first > RUN || Sage::tiberiumGame() || RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SORT_SHORT_OLD") ) ||
-		!RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SORT_DEEP_OLD") ) ) )
+	if( depth == 0 && ( given == 0 || last - first > RUN || Sage::tiberiumGame() || RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_SORT_SHORT_OLD") ) ||
+		!RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_SORT_DEEP_OLD") ) ) )
 		heapSortFound( first, last, before );
 }
 

@@ -17,9 +17,9 @@ body:
     label: Game Version
     description: Which version(s) of the game does this bug appear in?
     options:
-      - label: "Command & Conquer Generals"
+      - label: "Red Alert 3 1.12"
         required: false
-      - label: "Command & Conquer Generals: Zero Hour"
+      - label: "Uprising (via -raugame)"
         required: false
       - label: "Other (please specify below)"
         required: false

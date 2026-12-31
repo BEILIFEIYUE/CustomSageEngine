@@ -1,4 +1,4 @@
-# magnet_unmanned as 1.12 has it (12-25, number 168; to take the place of tools\ra3\scenarios\magnet_unmanned.txt). GGC_RA3_DISABLED_TELLS_OLD.
+# magnet_unmanned as 1.12 has it (12-25, number 168; to take the place of tools\ra3\scenarios\magnet_unmanned.txt). CSE_RA3_DISABLED_TELLS_OLD.
 # The old one expected the armor to go on pulling for the 40 frames its ship is UNMANNED, from 73D490's mask 0x26 alone. 7AE860 tells each module as a kind of
 # disabling comes on (6DD630), and 7570F0, the armor's, asks that same mask: for the three kinds in it (1 USER_PARALYZED, 2 EMP, 5 UNMANNED) the toggle goes back to
 # its first state (6FBC10 -> 7CBA40 -> 7CB660), so GENERIC_TOGGLE_STATE is gone; its update (7B9C60), which the mask lets run, finds that and lets go of all it had (7B9B70).
@@ -16,17 +16,17 @@ timebase: 15
 every 10: report ad gd v4
 10: ad ability RA3_SpecialPower_ToggleMagneticArmor
 12: expect ad status GENERIC_TOGGLE_STATE
-14: ifr4new GGC_RA3_MAGNET_PULL_OLD expect gd status IN_SHIELD_SPHERE
+14: ifr4new CSE_RA3_MAGNET_PULL_OLD expect gd status IN_SHIELD_SPHERE
 20: v4 attack gd
-149: ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls >= 1
+149: ifr4new CSE_RA3_MAGNET_PULL_OLD expect ad magnetpulls >= 1
 150: ad disable UNMANNED 40
 every 1: within 151 189 expect ad disabled UNMANNED
-152: ifr4new GGC_RA3_DISABLED_TELLS_OLD expect ad nostatus GENERIC_TOGGLE_STATE
-152: ifr4new GGC_RA3_DISABLED_TELLS_OLD expect gd nostatus IN_SHIELD_SPHERE
-220: ifr4new GGC_RA3_DISABLED_TELLS_OLD expect ad nostatus GENERIC_TOGGLE_STATE
-220: ifr4new GGC_RA3_DISABLED_TELLS_OLD expect ad magnetreached = 0
-220: ifr4new GGC_RA3_DISABLED_TELLS_OLD expect ad healthpct = 100
-220: ifr4old GGC_RA3_DISABLED_TELLS_OLD ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad magnetreached >= 1
-220: ifr4old GGC_RA3_DISABLED_TELLS_OLD ifr4new GGC_RA3_MAGNET_PULL_OLD expect ad healthpct < 100
-220: ifr4old GGC_RA3_MAGNET_PULL_OLD expect ad magnetpulls = 0
+152: ifr4new CSE_RA3_DISABLED_TELLS_OLD expect ad nostatus GENERIC_TOGGLE_STATE
+152: ifr4new CSE_RA3_DISABLED_TELLS_OLD expect gd nostatus IN_SHIELD_SPHERE
+220: ifr4new CSE_RA3_DISABLED_TELLS_OLD expect ad nostatus GENERIC_TOGGLE_STATE
+220: ifr4new CSE_RA3_DISABLED_TELLS_OLD expect ad magnetreached = 0
+220: ifr4new CSE_RA3_DISABLED_TELLS_OLD expect ad healthpct = 100
+220: ifr4old CSE_RA3_DISABLED_TELLS_OLD ifr4new CSE_RA3_MAGNET_PULL_OLD expect ad magnetreached >= 1
+220: ifr4old CSE_RA3_DISABLED_TELLS_OLD ifr4new CSE_RA3_MAGNET_PULL_OLD expect ad healthpct < 100
+220: ifr4old CSE_RA3_MAGNET_PULL_OLD expect ad magnetpulls = 0
 221: quit

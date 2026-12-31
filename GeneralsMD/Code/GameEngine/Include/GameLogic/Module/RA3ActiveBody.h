@@ -138,7 +138,7 @@ public:
 	static Bool healNoArmorOn();
 	static void playObjectDamageFX( UnsignedInt damageFX, Int fxType, Real amount, const Object *source,
 		const Object *victim, UnsignedInt &nextFrame, Int &lastType, const Coord3D *fallbackHitPos = nullptr );
-	/// GGC_RA3_HURT_FX_OLD=1 (display only): the hurt effect at a point of the victim's side worked out here (playObjectDamageFX)
+	/// CSE_RA3_HURT_FX_OLD=1 (display only): the hurt effect at a point of the victim's side worked out here (playObjectDamageFX)
 	static Bool ownHurtFX();
 	/// (72F410, 60F310) the hurt effect of the hit being dealt, by the victim's DamageFX
 	static void playHurtFX( UnsignedInt damageFX, Real dealt, const Object *attacker, const Object *victim, UnsignedInt &nextFrame, Int &lastType );
@@ -148,7 +148,7 @@ public:
 	/** VIRTUAL_DAMAGE: the hits on their way here from weapons with VirtualDamage, so that no more shots go at one that will be dead (765270,
 		765360, 74DB90, 74DB30, 74DC10, E1 + E2). A projectile sent at it adds one for each damage of its warhead (776A20, 776950); a hit takes
 		one of the same shooter off, that of its projectile or of its size (765190); one that begins to attack it takes its own off
-		(7F4930); ten seconds take off any. GGC_RA3_VIRTUAL_DAMAGE_OLD=1: none are kept */
+		(7F4930); ten seconds take off any. CSE_RA3_VIRTUAL_DAMAGE_OLD=1: none are kept */
 	static RA3ActiveBody *ra3Of( const Object *obj );
 	static Bool ra3VirtualDamageOn();
 	void ra3ExpectHit( ObjectID shot, const DamageInfoInput &hit );
@@ -158,7 +158,7 @@ public:
 	void ra3ForgetAllHits() { m_ra3OnItsWay.clear(); }		///< 74DAF0 (E1)
 
 	/// KILL_NOTICE (75B330, 7D2310; E1): while one lives, a hit that lands leaves its shooter here to be told of the death, whoever brings it.
-	/// GGC_RA3_KILL_NOTICE_OLD=1: told only of what that hit itself kills
+	/// CSE_RA3_KILL_NOTICE_OLD=1: told only of what that hit itself kills
 	class TellOfDeath
 	{
 	public:

@@ -17,13 +17,13 @@ ATL/MFC 用仓库自带的 `Dependencies/x64-toolchain/atlmfc`，不需要另外
 |---|---|
 | `xmake` | 增量编译全部目标（Release x64） |
 | `xmake -r` | 全部重新编译 |
-| `xmake build z_generals` | 只编译游戏本体（目标名见 `xmake/targets.lua`） |
+| `xmake build z_customsageengine` | 只编译游戏本体（目标名见 `xmake/targets.lua`） |
 | `xmake project -k vsxmake build/xmake/vs` | 生成 Visual Studio 解决方案 |
 | `xmake project -k compile_commands build/xmake` | 生成 VS Code / clangd 用的 `compile_commands.json` |
 
 ## 产物
 
-- `build/xmake/GeneralsMD/`：`generalszh.exe`、`d3d8.dll`、各工具 exe、`z_vk8_smoketest.exe`、FFmpeg DLL
+- `build/xmake/GeneralsMD/`：`customsageengine.exe`、`d3d8.dll`、各工具 exe、`z_vk8_smoketest.exe`、FFmpeg DLL
 - `build/xmake/Core/`：`DebugWindow.dll`、`ParticleEditor.dll`
 
 ## 文件说明

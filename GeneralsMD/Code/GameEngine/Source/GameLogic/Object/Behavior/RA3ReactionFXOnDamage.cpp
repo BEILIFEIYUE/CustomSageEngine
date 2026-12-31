@@ -59,11 +59,11 @@ void parseWeaponFilter(INI *ini, void *, void *store, const void *)
 	static_cast<WeaponObjectFilter *>(store)->parse(ini);
 }
 
-/// Uprising's steps (its 1.0: 0x7AAF80, 0x7AB070, 0x6E6630, 0x6E65A0, E2). GGC_RAU_REACTION_FX_OLD=1: PercentDamagedThreshold taken as a share, not a percentage
+/// Uprising's steps (its 1.0: 0x7AAF80, 0x7AB070, 0x6E6630, 0x6E65A0, E2). CSE_RAU_REACTION_FX_OLD=1: PercentDamagedThreshold taken as a share, not a percentage
 /// (so none was ever crossed), whoever is unknown passes a SourceFilter, and that is not found in the data
 Bool ownSteps()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RAU_REACTION_FX_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RAU_REACTION_FX_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 } // namespace

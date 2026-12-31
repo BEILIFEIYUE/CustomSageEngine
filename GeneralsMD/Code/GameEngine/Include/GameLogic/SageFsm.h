@@ -16,10 +16,10 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// SageFsm.h -- OpenCNC (rules 4, F0): table-driven AI state machines for the SAGE games (the rules 4 design, a project
+// SageFsm.h -- CustomSageEngine (rules 4, F0): table-driven AI state machines for the SAGE games (the rules 4 design, a project
 // doc, section 8, F0).
 //
-// With fsm on (OpenCNCRules::fsmTable) an AI module's machine is built from its game's table instead of in code. The
+// With fsm on (CustomSageRules::fsmTable) an AI module's machine is built from its game's table instead of in code. The
 // engine has only this frame; each game brings its own table (GameTable): its state numbers, child machines, commands,
 // chosen by rule set and variant. Red Alert 3 and Uprising share one (GameLogic/AI/RA3FsmTable.cpp); C&C 3 and Kane's
 // Wrath are to register one each (registerCC3Tables / registerKWTables); C&C 4 has none and keeps AIStateMachine.
@@ -54,11 +54,11 @@
 // path (xferCRC; nothing when there are none, so other games' CRC stays as it was).
 //
 // Debug:
-//   GGC_FSM_LOG=1            every change of a SageMachine's path: frame, object, template, old and new path, reason
+//   CSE_FSM_LOG=1            every change of a SageMachine's path: frame, object, template, old and new path, reason
 //                            (success / failure / done / the condition's name / command <AIStateType> / reset ...)
-//   GGC_FSM_CRC_OFF=1        (one machine only) the paths are not added to the logic CRC, so an older replay can check
+//   CSE_FSM_CRC_OFF=1        (one machine only) the paths are not added to the logic CRC, so an older replay can check
 //                            that the machine alone changes nothing
-//   GGC_FSM_ONLY=<n>,<n>...  (one machine only) the root states to take from the native rows, the rest neutral (F0: read
+//   CSE_FSM_ONLY=<n>,<n>...  (one machine only) the root states to take from the native rows, the rest neutral (F0: read
 //                            and reported; there are no native rows yet)
 //   -dumpFsmTables <file>    writes the tables built in and quits (tools/ra3/fsmtable_check.py compares with IDA's)
 //   UnitTrace's "fsm" layer  the path of each traced object
@@ -66,7 +66,7 @@
 
 #pragma once
 
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/StateMachine.h"
 #include "GameLogic/AIStateMachine.h"
 #include "GameLogic/SageAIStates.h"
@@ -209,7 +209,7 @@ struct OrigTable
 /// one game's table (rule set + variant)
 struct GameTable
 {
-	OpenCNCRules::RuleSet ruleSet;
+	CustomSageRules::RuleSet ruleSet;
 	Int variant;							///< (Int)Sage::Game, or VARIANT_ANY
 	const char *name;
 	const MachineDef *root[MODE_COUNT];	///< each mode's root machine (nullptr: the module's own machine, as before)
@@ -225,15 +225,15 @@ struct GameTable
 
 void registerGame( const GameTable *table );
 /// the table of this rule set and variant (one for the exact variant first, then one for VARIANT_ANY); nullptr: none
-const GameTable *tableFor( OpenCNCRules::RuleSet ruleSet, Int variant );
+const GameTable *tableFor( CustomSageRules::RuleSet ruleSet, Int variant );
 
-/// OpenCNCRules::startGame: reads the test switches (GGC_FSM_CRC_OFF and GGC_FSM_ONLY are ignored in a network game)
+/// CustomSageRules::startGame: reads the test switches (CSE_FSM_CRC_OFF and CSE_FSM_ONLY are ignored in a network game)
 void startGame( Bool networkGame );
 
 /// the machine for an AI module at this site (mode: the module's RA3MachineMode); nullptr: the table builds none there
 AIStateMachine *makeMachine( const GameTable *table, Site site, Object *owner, Int mode, AsciiString name );
 
-/// GameLogic::getCRC: with fsm on, each SageMachine's object and state path (GGC_FSM_CRC_OFF: nothing)
+/// GameLogic::getCRC: with fsm on, each SageMachine's object and state path (CSE_FSM_CRC_OFF: nothing)
 void xferCRC( Xfer *xfer );
 
 /// the state path of this object's SageMachine ("7:1>86"); false: it has none
@@ -242,19 +242,19 @@ Bool describeObject( const Object *obj, char *buf, Int size );
 /// the original's class of a number in a mode's main machine ("" when not known)
 const char *origName( const GameTable *table, Int mode, StateID id );
 
-/// GGC_FSM_ONLY: does this root state come from the native rows (true when the list is empty)
+/// CSE_FSM_ONLY: does this root state come from the native rows (true when the list is empty)
 Bool onlyNative( StateID root );
 
 /// (F1) is this row native: a class of the game's own (not makeGenerals' nor makeGap's)
 Bool rowNative( const StateDef &row );
-/// (F1) does this object's SageMachine run its root state of that number from a native row (GGC_FSM_ONLY counted).
+/// (F1) does this object's SageMachine run its root state of that number from a native row (CSE_FSM_ONLY counted).
 /// The guard of an old patch for a state a native row now has: it is per state, not per object
 Bool nativeRow( const Object *obj, StateID id );
-/// small things of 1.12's machines that ours left out, each at its place. GGC_RA3_FSM_REST_OLD=1, and Command & Conquer 3's games: as before
+/// small things of 1.12's machines that ours left out, each at its place. CSE_RA3_FSM_REST_OLD=1, and Command & Conquer 3's games: as before
 Bool restOf112();
 /// (787500, E1) the AI's root machine is in its own update: an order that comes now waits
 Bool rootIsRunning( const AIUpdateInterface *ai );
-/// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the object's AI module changed (AIUpdateInterface::ra3BecomeObjectsAI): its machine (a
+/// CustomSageEngine (rules 4, E168 12-06, FIRSTMODULE) the object's AI module changed (AIUpdateInterface::ra3BecomeObjectsAI): its machine (a
 /// SageMachine; else nothing) is the object's machine here from now (xferCRC, describeObject, nativeRow). One AI module: never called
 void ra3SetObjectMachine( const Object *obj, AIStateMachine *machine );
 /// (rules 4, F7) the argument of the game command being started (SageMachine::enterGameState; the original's machine+112,
@@ -323,7 +323,7 @@ public:
 
 	/// (F1) the root state of this number: the row it was built from (nullptr: the machine has none)
 	const SageFsm::StateDef *rowFor( StateID id ) const;
-	/// (F1) does the root state of this number come from a native row (GGC_FSM_ONLY counted)
+	/// (F1) does the root state of this number come from a native row (CSE_FSM_ONLY counted)
 	Bool isNative( StateID id ) const;
 	/// (F1) the root state a game command starts (SageFsm::Command) / a stance's idle root, when this machine has it;
 	/// INVALID_STATE_ID otherwise
@@ -338,7 +338,7 @@ public:
 	/// have it (rules 2 / 3 and Generals have no SageMachine)
 	ObjectID getRA3OreNode() const { return m_ra3OreNode; }
 	void setRA3OreNode( ObjectID id ) { m_ra3OreNode = id; }
-	/// (rules 4, the dock package) the last point 83 or 85 picked a place for, and the place: only GGC_RA3_PICK_ALWAYS_OLD=1 reads it; saved with the machine
+	/// (rules 4, the dock package) the last point 83 or 85 picked a place for, and the place: only CSE_RA3_PICK_ALWAYS_OLD=1 reads it; saved with the machine
 	/// (version 2), not in the CRC
 	void setRA3LastAdjust( const Coord3D &from, const Coord3D &to ) { m_ra3AdjustFrom = from; m_ra3AdjustTo = to; m_ra3HasAdjust = TRUE; }
 	/// (the same) FALSE: none for this very point
@@ -381,7 +381,7 @@ private:
 	Int m_mode;
 	std::vector<State *> m_states;	///< the state of each row of m_root (nullptr: its factory made none)
 	Bool m_halted;
-	char m_logged[64];							///< (GGC_FSM_LOG) the path last written
+	char m_logged[64];							///< (CSE_FSM_LOG) the path last written
 	ObjectID m_ra3OreNode;					///< (the dock package W1, see getRA3OreNode)
 	Bool m_ra3HasAdjust;						///< (the dock package: 104, see setRA3LastAdjust)
 	Coord3D m_ra3AdjustFrom;
@@ -547,7 +547,7 @@ protected:
 /// Exact's 84): 609B20 (fsm19.c 144-203) lets the current state leave, leaves the machine with none and goes on (0);
 /// the machine's update with no state fails (6039A0, round 11 fsm_core.c 254-315: -2). Ours: this state under that
 /// number: entered, it goes on; its update fails, and so does the machine (its success and failure:
-/// EXIT_MACHINE_WITH_FAILURE). GGC_RA3_UNDEFINED_STATE_OLD=1: none made, the number the machine's end with success
+/// EXIT_MACHINE_WITH_FAILURE). CSE_RA3_UNDEFINED_STATE_OLD=1: none made, the number the machine's end with success
 class SageEmptyState : public State
 {
 	MEMORY_POOL_GLUE_WITH_USERLOOKUP_CREATE( SageEmptyState, "SageEmptyState" )

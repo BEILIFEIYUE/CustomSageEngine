@@ -83,10 +83,10 @@ RA3CircularDamageUpdate::~RA3CircularDamageUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (C33420: 7062C0, E2) under all: once begun it goes on whatever its ship has. GGC_RA3_SHOT_MASKS_OLD=1: under none
+/// (C33420: 7062C0, E2) under all: once begun it goes on whatever its ship has. CSE_RA3_SHOT_MASKS_OLD=1: under none
 DisabledMaskType RA3CircularDamageUpdate::getDisabledTypesToProcess() const
 {
-	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_MASKS_OLD")) ? DISABLEDMASK_ALL : UpdateModule::getDisabledTypesToProcess();
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SHOT_MASKS_OLD")) ? DISABLEDMASK_ALL : UpdateModule::getDisabledTypesToProcess();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -105,7 +105,7 @@ Bool RA3CircularDamageUpdate::statusesFit() const
 //-------------------------------------------------------------------------------------------------
 Bool RA3CircularDamageUpdate::hasOwnRings()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWEEP_RING_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SWEEP_RING_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -241,7 +241,7 @@ void RA3CircularDamageUpdate::start(UnsignedInt lifetime)
 //-------------------------------------------------------------------------------------------------
 Bool RA3CircularDamageUpdate::sweepFXOld()
 {
-	return GGC_LOGIC_ENV("GGC_RA3_SWEEP_FX_OLD") && GGC_LOGIC_ENV("GGC_RA3_SWEEP_FX_OLD")[0] == '1';
+	return CSE_LOGIC_ENV("CSE_RA3_SWEEP_FX_OLD") && CSE_LOGIC_ENV("CSE_RA3_SWEEP_FX_OLD")[0] == '1';
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -269,8 +269,8 @@ void RA3CircularDamageUpdate::hit(Object *victim)
 	const RA3CircularDamageUpdateModuleData *d = getRA3CircularDamageUpdateModuleData();
 	m_hit.push_back(victim->getID());
 	// (7AA1A0 -> 79F9F0, 790D80, 75A5D0, 713950, E1) RequiredAntiMask is not asked: only one who looks for a target does (7138F0).
-	// GGC_RA3_SWEEP_ANTI_OLD=1: it is
-	const Bool asks = Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SWEEP_ANTI_OLD"));
+	// CSE_RA3_SWEEP_ANTI_OLD=1: it is
+	const Bool asks = Sage::isUprisingData() || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SWEEP_ANTI_OLD"));
 	if (d->m_sweepWeapon && (!asks || RA3WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim, RA3WeaponTemplate::of(d->m_sweepWeapon).getForbiddenAntiMask())))
 		TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, getObject(), victim);
 }

@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3Music.h -- OpenCNC (Red Alert 3, R7.7): Red Alert 3's music played from its data ("Pathfinder",
+// RA3Music.h -- CustomSageEngine (Red Alert 3, R7.7): Red Alert 3's music played from its data ("Pathfinder",
 // Common/SagePathMusic.h): the front end's (MenuTrack on the main menu, StatsWinTrack / StatsLoseTrack after a
 // game, by the local player's faction).
 //

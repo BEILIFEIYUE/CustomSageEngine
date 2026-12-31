@@ -2,7 +2,7 @@
 # 737F00 (AttributeModifierAffects: Rule ALL, Exclude STRUCTURE, StatusBitFlagsExclude SUBMERGED AIRBORNE_TARGET NOT_IN_WORLD; seen by
 # the owner; no relationship), E1; the user's 12-01 test in the original, E3: the enemy's units too): the Emperor's Rage (rank 1,
 # range 100) on a Tsunami tank, a Japanese defence tower and an enemy Guardian tank within 100, another Tsunami tank 300 off. New
-# (GGC_RA3_PP_AREAMOD_FILTER_OLD not 1): the tank and the enemy's tank have it, the tower not. =1: the allies only (the tower too).
+# (CSE_RA3_PP_AREAMOD_FILTER_OLD not 1): the tank and the enemy's tank have it, the tower not. =1: the allies only (the tower too).
 # Expectations: the original's (E3 for the enemy, E1 for the tower) by the rule.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -23,7 +23,7 @@ faction: Japan Allies
 10: spellbook ability RA3_SpecialPowerJapanEmperorsResolve_L1 near start 310 330
 14: expect t1 modified AttributeModifer_JapanEmperorsResolve_L1
 14: expect far unmodified AttributeModifer_JapanEmperorsResolve_L1
-14: ifr4new GGC_RA3_PP_AREAMOD_FILTER_OLD expect e1 modified AttributeModifer_JapanEmperorsResolve_L1
-14: ifr4old GGC_RA3_PP_AREAMOD_FILTER_OLD expect e1 unmodified AttributeModifer_JapanEmperorsResolve_L1
-14: ifr4new GGC_RA3_PP_AREAMOD_FILTER_OLD expect d1 unmodified AttributeModifer_JapanEmperorsResolve_L1
+14: ifr4new CSE_RA3_PP_AREAMOD_FILTER_OLD expect e1 modified AttributeModifer_JapanEmperorsResolve_L1
+14: ifr4old CSE_RA3_PP_AREAMOD_FILTER_OLD expect e1 unmodified AttributeModifer_JapanEmperorsResolve_L1
+14: ifr4new CSE_RA3_PP_AREAMOD_FILTER_OLD expect d1 unmodified AttributeModifer_JapanEmperorsResolve_L1
 20: quit

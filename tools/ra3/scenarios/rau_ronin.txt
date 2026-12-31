@@ -39,7 +39,7 @@ timebase: 15
 110: report sr1 ht1 sr2 ft1 blk rt1 sr3 ut1
 110: expect ht1 dead
 110: expect ft1 health < 550
-110: ifr4new GGC_RAU_LINEAR_FILTER_OLD expect ut1 health < 550
-110: ifr4new GGC_RAU_LINEAR_FILTER_OLD expect rt1 health = 550
-110: ifr4old GGC_RAU_LINEAR_FILTER_OLD expect ut1 health = 550
+110: ifr4new CSE_RAU_LINEAR_FILTER_OLD expect ut1 health < 550
+110: ifr4new CSE_RAU_LINEAR_FILTER_OLD expect rt1 health = 550
+110: ifr4old CSE_RAU_LINEAR_FILTER_OLD expect ut1 health = 550
 115: quit

@@ -56,8 +56,8 @@
 #include "GameLogic/RA3Locomotor.h"	// (M-36: the follow's height)
 #include "GameLogic/TerrainLogic.h"	// (M-36: the follow's height)
 #include "GameLogic/Module/SageAttributeModifierPool.h"	// (rules 4, E154 12-05, B1: AM-13)
-#include "GameLogic/Module/RA3SecondaryDamageTracker.h"	// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: the parent's +0x34)
-#include "GameLogic/Module/SpawnBehavior.h"	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: the slaves' list)
+#include "GameLogic/Module/RA3SecondaryDamageTracker.h"	// CustomSageEngine (rules 4, E238 12-12, L5b COLD_LEECH: the parent's +0x34)
+#include "GameLogic/Module/SpawnBehavior.h"	// CustomSageEngine (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: the slaves' list)
 #include "Common/GlobalData.h"	// (rules 4, E214 12-08, 9-2a: m_ra3Only)
 #include "Common/RandomValue.h"	// (E214: the bounce's draw)
 #include "Common/Team.h"	// (E214: the defect)
@@ -68,10 +68,10 @@
 
 namespace
 {
-/// GGC_RA3_ABILITY=1: the booby traps that go off, and why, in the log
+/// CSE_RA3_ABILITY=1: the booby traps that go off, and why, in the log
 bool logTraps()
 {
-	static const bool on = getenv("GGC_RA3_ABILITY") && getenv("GGC_RA3_ABILITY")[0] == '1';
+	static const bool on = getenv("CSE_RA3_ABILITY") && getenv("CSE_RA3_ABILITY")[0] == '1';
 	return on;
 }
 
@@ -135,7 +135,7 @@ void parseFilter(INI *ini, void *, void *store, const void *)
 }
 
 // IdleScanDelay (msec): its frames rounded up, as INI::parseDurationUnsignedInt; (rules 4, M-36; R39B-19 / R39B-33, E1 + E3:
-// 7A9D30 sleeps int(seconds x 15), 0 -> 1: 0.35 s -> 5) also cut down, for GGC_RA3_ATTACH_SCAN_OLD's new way
+// 7A9D30 sleeps int(seconds x 15), 0 -> 1: 0.35 s -> 5) also cut down, for CSE_RA3_ATTACH_SCAN_OLD's new way
 void parseIdleScanDelay(INI *ini, void *instance, void *store, const void *)
 {
 	const UnsignedInt msec = INI::scanUnsignedInt(ini->getNextToken());
@@ -162,43 +162,43 @@ Real healthRatio(const Object *obj)
 	return body && body->getMaxHealth() > 0 ? body->getHealth() / body->getMaxHealth() : 1.0f;
 }
 
-// OpenCNC (rules 4, E214 12-08, 9-2a) RA3Flags = <the XSD's bits, decimal>: kept, and that it was given
+// CustomSageEngine (rules 4, E214 12-08, 9-2a) RA3Flags = <the XSD's bits, decimal>: kept, and that it was given
 void parseRA3Flags(INI *ini, void *instance, void *store, const void *)
 {
 	*static_cast<UnsignedInt *>(store) = INI::scanUnsignedInt(ini->getNextToken());
 	static_cast<RA3AttachUpdateModuleData *>(instance)->m_ra3HasFlags = TRUE;
 }
 
-/// (E214) GGC_RA3_ATTACH_LOG=1: the leeched hits, the choices, the deaths at a detach, the bounce draws, the defects, the transfers
+/// (E214) CSE_RA3_ATTACH_LOG=1: the leeched hits, the choices, the deaths at a detach, the bounce draws, the defects, the transfers
 bool ra3AttachLog()
 {
-	static const bool on = getenv("GGC_RA3_ATTACH_LOG") && getenv("GGC_RA3_ATTACH_LOG")[0] == '1';
+	static const bool on = getenv("CSE_RA3_ATTACH_LOG") && getenv("CSE_RA3_ATTACH_LOG")[0] == '1';
 	return on;
 }
 
 Bool ra3AttachParity1B3On()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_PARITY_1B3_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ATTACH_PARITY_1B3_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3AttachSparkEvaOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_SPARK_EVA_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ATTACH_SPARK_EVA_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3AttachGeometryTopOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_GEOMETRY_TOP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ATTACH_GEOMETRY_TOP_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 /// (70D990, E1) at the parent's own position, not the middle of its shapes; that is only for a commando on a bridge's gatehouse.
-/// GGC_RA3_ATTACH_SPOT_OLD=1: the middle for every structure
+/// CSE_RA3_ATTACH_SPOT_OLD=1: the middle for every structure
 static Bool sitsInMiddle(const Object *obj, const Object *parent)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_SPOT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ATTACH_SPOT_OLD");
 	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
 		return parent->isKindOf(KINDOF_STRUCTURE);
 	static const Int gatehouse = RA3GameObjectTemplate::kindOfBit("BRIDGE_GATEHOUSE"), commando = RA3GameObjectTemplate::kindOfBit("COMMANDO"),
@@ -209,12 +209,12 @@ static Bool sitsInMiddle(const Object *obj, const Object *parent)
 }
 
 /// (ra3ep1 1.0, 736500 with 526210, 6D7B50; E2) with USE_BONE_POSITION at that bone of its parent's model, as the model stands at rest; a model without it, or
-/// one that is not drawn: as Red Alert 3's. GGC_RAU_ATTACH_BONE_OLD=1: always so
+/// one that is not drawn: as Red Alert 3's. CSE_RAU_ATTACH_BONE_OLD=1: always so
 static Bool atBone(const RA3AttachUpdateModuleData *d, const Object *parent, Coord3D &out)
 {
 	if (d == nullptr || !d->ra3Bit(RA3AttachUpdateModuleData::RAU_USE_BONE_POSITION) || d->m_rauAttachBone.isEmpty())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RAU_ATTACH_BONE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RAU_ATTACH_BONE_OLD");
 	const Drawable *draw = parent->getDrawable();
 	if (draw == nullptr || !Sage::isUprisingData() || (old != nullptr && old[0] == '1'))
 		return FALSE;
@@ -234,7 +234,7 @@ void ra3ComputeStickPos(const RA3AttachUpdateModuleData *d, const Object *obj, c
 	if (!ra3AttachGeometryTopOn())
 		return;
 	const Bool middle = sitsInMiddle(obj, parent);
-	// OpenCNC (Soviet Playtest-20 S19: retail 0x0070D990 + 0x006FDB80 + 0x00985C70):
+	// CustomSageEngine (Soviet Playtest-20 S19: retail 0x0070D990 + 0x006FDB80 + 0x00985C70):
 	// Compute full multi-shape 3D AABB across RA3GeometryInfo::shapesOf() (so multi-shape buildings like
 	// AlliedConstructionYard / SovietConstructionYard whose Shape[0] is a Height=5.0 foundation slab use their true
 	// 3D AABB XY center and full tower top height = 84.9 / 72.9 instead of 5.0!).
@@ -311,32 +311,32 @@ void playAttachParentEva(const Object *parent, const AsciiString &ownerEv, const
 //-------------------------------------------------------------------------------------------------
 namespace
 {
-/// GGC_RA3_ATTACH_PICK_OLD=1: the best by a full order that ends with the nearest and the lowest id, near by their spheres in 3D, as before
+/// CSE_RA3_ATTACH_PICK_OLD=1: the best by a full order that ends with the nearest and the lowest id, near by their spheres in 3D, as before
 Bool ra3AttachPickOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_PICK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ATTACH_PICK_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
-/// GGC_RA3_ATTACH_CHECKS_OLD=1: the parent's modifiers after the checks, reason 3 for all of them, as before
+/// CSE_RA3_ATTACH_CHECKS_OLD=1: the parent's modifiers after the checks, reason 3 for all of them, as before
 Bool ra3AttachChecksOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_CHECKS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ATTACH_CHECKS_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
 /** (73B5E0, 75AD30, 75AD70, 7A9D30, E1) the weapon's effect that attaches it tells it to do nothing: one that was attacking its parent goes on with that, by
-	* the weapon it has once ATTACHED. GGC_RA3_ATTACH_ORDERS_OLD=1: it is stopped then and told to attack its parent, as before */
+	* the weapon it has once ATTACHED. CSE_RA3_ATTACH_ORDERS_OLD=1: it is stopped then and told to attack its parent, as before */
 Bool ra3AttachOrders()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_ORDERS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ATTACH_ORDERS_OLD");
 	return !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1');
 }
 
-/// GGC_RA3_ATTACHED_CHOSEN_OLD=1: ATTACHED only once it is on its parent, as before
+/// CSE_RA3_ATTACHED_CHOSEN_OLD=1: ATTACHED only once it is on its parent, as before
 Bool ra3AttachedWhenChosen()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACHED_CHOSEN_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ATTACHED_CHOSEN_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
@@ -407,7 +407,7 @@ void RA3AttachUpdateModuleData::buildFieldParse(MultiIniFieldParse &p)
 		{ "PreventEnteringStatusOnParent", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_preventEnteringStatusOnParent) },
 		{ "AllowTriggerOnAllies", INI::parseBool, nullptr, offsetof(RA3AttachUpdateModuleData, m_allowTriggerOnAllies) },
 		{ "RA3LeechModifier", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3LeechModifiers) },	// (E154, B1)
-		{ "RA3Flags", parseRA3Flags, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3Flags) },	// OpenCNC (rules 4, E214 12-08, 9-2a)
+		{ "RA3Flags", parseRA3Flags, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3Flags) },	// CustomSageEngine (rules 4, E214 12-08, 9-2a)
 		{ "RA3NotLeechDamage", INI::parseDamageTypeFlags, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3NotLeechDamage) },
 		{ "RA3NotLeechDeath", INI::parseDeathTypeFlags, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3NotLeechDeath) },
 		{ "RA3ParentStatusToCopy", INI::parseAsciiStringVectorAppend, nullptr, offsetof(RA3AttachUpdateModuleData, m_ra3ParentStatusToCopy) },
@@ -440,8 +440,8 @@ RA3AttachUpdate::RA3AttachUpdate( Thing *thing, const ModuleData *moduleData ) :
 	if (d->scans())
 	{
 		m_nextScan = TheGameLogic->getFrame() + d->m_initialAttachDelay;
-		// (6F0700 E1) InitialAttachDelay after it is made, the next frame when there is none. GGC_RA3_ATTACH_FIRST_OLD=1: a frame later
-		const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_FIRST_OLD");
+		// (6F0700 E1) InitialAttachDelay after it is made, the next frame when there is none. CSE_RA3_ATTACH_FIRST_OLD=1: a frame later
+		const char *old = CSE_LOGIC_ENV("CSE_RA3_ATTACH_FIRST_OLD");
 		const Bool late = !RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1');
 		const UnsignedInt delay = d->m_initialAttachDelay;
 		setWakeFrame(getObject(), UPDATE_SLEEP(late ? delay + 1 : delay > 0 ? delay : 1));
@@ -471,10 +471,10 @@ static Bool attachAsOriginal( const char *old )
 
 /// (75AD30 -> 73B5E0, E1) its weapon's effect writes down whom it puts it on (+48), as an order to take one does. It stays there while it is on it, and
 /// 6DE1B0 lets such a one through where it asks whether the target is inside something (7FDA30, 7FE650, 7AC770). Only an order to go takes it off (820CB0,
-/// 776A20, 76F8F0). GGC_RA3_ATTACH_TOLD_KEPT_OLD=1: only an order writes it down
+/// 776A20, 76F8F0). CSE_RA3_ATTACH_TOLD_KEPT_OLD=1: only an order writes it down
 static Bool keepsWhomTold()
 {
-	return attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_TOLD_KEPT_OLD") );
+	return attachAsOriginal( CSE_LOGIC_ENV("CSE_RA3_ATTACH_TOLD_KEPT_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -489,7 +489,7 @@ void RA3AttachUpdate::forceDetach()
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::placedAtOnce(Object *obj)
 {
-	if (obj == nullptr || Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_PLACED_TELLS_OLD")))
+	if (obj == nullptr || Sage::isUprisingData() || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_PLACED_TELLS_OLD")))
 		return;
 	static const NameKeyType trailKey = NAMEKEY("RA3LineSegmentDamageUpdate");
 	if (UpdateModule *trail = obj->findUpdateModule(trailKey))
@@ -546,7 +546,7 @@ RA3AttachUpdate *RA3AttachUpdate::of(const Object *obj)
 //-------------------------------------------------------------------------------------------------
 Bool RA3AttachUpdate::ra3ToldToTake(const Object *obj, const Object *target)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSIGNED_INSIDE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ASSIGNED_INSIDE_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
 		return FALSE;
 	const RA3AttachUpdate *attach = of(obj);
@@ -558,7 +558,7 @@ RA3AttachUpdate *RA3AttachUpdate::ofId(const Object *obj, const AsciiString &sou
 {
 	if (!obj)
 		return nullptr;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIREON_VICTIM_OBJ_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_FIREON_VICTIM_OBJ_OLD");
 	if (sourceId.isNotEmpty() && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old && old[0] == '1'))
 	{
 		for (BehaviorModule **m = obj->getBehaviorModules(); m && *m; ++m)
@@ -577,10 +577,10 @@ RA3AttachUpdate *RA3AttachUpdate::ofId(const Object *obj, const AsciiString &sou
 /// (73B690, 76F780, E1) what is on its host has what its data says and no more: it stays selected, A86A00 (who can be selected) asks for neither ENCLOSED nor
 /// UNATTACKABLE nor HIDDEN, and the box (AC3290 -> AB90A0) goes by its place alone. A click meets a model's boxes (5E5E60 -> 9AE2C0), and the model of
 /// HIDDEN has none: it takes the host. So the player tells it too (12-26). Who may not aim at it: UNATTACKABLE (7AC770, 7FE650). Its orders wait while it has
-/// IGNORE_AI_COMMAND (787500, 6EFEA0). GGC_RA3_ATTACH_SELECTED_OLD=1: MASKED, UNSELECTABLE and NO_COLLISIONS as well, and nobody's selection has it any more
+/// IGNORE_AI_COMMAND (787500, 6EFEA0). CSE_RA3_ATTACH_SELECTED_OLD=1: MASKED, UNSELECTABLE and NO_COLLISIONS as well, and nobody's selection has it any more
 static Bool staysSelected()
 {
-	return attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_SELECTED_OLD") );
+	return attachAsOriginal( CSE_LOGIC_ENV("CSE_RA3_ATTACH_SELECTED_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -597,7 +597,7 @@ void RA3AttachUpdate::setAttached( Object *parent, Bool on )
 			setStatus(parent, st, on);
 			if (!on && st.compareNoCase("IRRADIATED") == 0)
 			{
-				const char *tintOld = GGC_LOGIC_ENV("GGC_RA3_TINTOBJECTS_NUGGET_OLD");
+				const char *tintOld = CSE_LOGIC_ENV("CSE_RA3_TINTOBJECTS_NUGGET_OLD");
 				if (TheGlobalData && TheGlobalData->m_ra3Only && !(tintOld != nullptr && tintOld[0] == '1'))
 					if (Drawable *pdraw = parent->getDrawable())
 						RA3DrawableExtension::clearCustomTint(pdraw);
@@ -643,11 +643,11 @@ void RA3AttachUpdate::setAttached( Object *parent, Bool on )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (6F0AA0, E2: 6F0AC2) a status that lets it stay is its own, not the parent's. GGC_RA3_ATTACH_IGNORE_OWN_OLD=1: the parent's, as before
+/// (6F0AA0, E2: 6F0AC2) a status that lets it stay is its own, not the parent's. CSE_RA3_ATTACH_IGNORE_OWN_OLD=1: the parent's, as before
 Bool RA3AttachUpdate::parentHasForbiddenStatus( const Object *parent ) const
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
-	const Object *whose = attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_IGNORE_OWN_OLD") ) ? getObject() : parent;
+	const Object *whose = attachAsOriginal( CSE_LOGIC_ENV("CSE_RA3_ATTACH_IGNORE_OWN_OLD") ) ? getObject() : parent;
 	for (const AsciiString &st : d->m_ignoreForbiddenParentStatus)
 		if (hasStatus(whose, st))
 			return FALSE;
@@ -680,7 +680,7 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 		m_ra3Assigned = m_parent;
 	m_lastHitMine = FALSE;
 	setAttached(parent, TRUE);
-	// OpenCNC (rules 4, E214 12-08, 9-2a: R48B-2 3 / 7; 73B5E0 -> 7A9D30 at once -> 7980F0, then 73B7F0 -> 6F0860, E1) a parent it had not
+	// CustomSageEngine (rules 4, E214 12-08, 9-2a: R48B-2 3 / 7; 73B5E0 -> 7A9D30 at once -> 7980F0, then 73B7F0 -> 6F0860, E1) a parent it had not
 	// chosen (the Attach effect's): chosen now -- the leech list, 198, the bounce's timer 0 (ATTACH_ABSORB / ATTACH_FLAGS2) -- and its first
 	// bounce draw at once
 	if (!chosen)
@@ -699,7 +699,7 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 		SageFXList::doFXObj(d->m_attachFX, obj);
 	playAttachParentEva(parent, d->m_ra3ParentOwnerAttachEva, d->m_ra3ParentAllyAttachEva, d->m_ra3ParentEnemyAttachEva);
 	// one that fights its parent from inside (the terror drone: its weapon once ATTACHED)
-	// (rules 4, M-36; R39B-19 (5), E1 + E3: 7A9D30) a scanning one's attach gives no order (GGC_RA3_ATTACH_SCAN_OLD)
+	// (rules 4, M-36; R39B-19 (5), E1 + E3: 7A9D30) a scanning one's attach gives no order (CSE_RA3_ATTACH_SCAN_OLD)
 	if (AIUpdateInterface *ai = ra3ScanOn() || !ra3AttachOrders() ? nullptr : obj->getAI())
 	{
 		RA3Orders::aiIdle(ai, RA3Orders::ORIGIN_ATTACH, CMD_FROM_AI);
@@ -714,7 +714,7 @@ Bool RA3AttachUpdate::attachTo( Object *parent )
 Bool RA3AttachUpdate::ra3StartMoveOn()
 {
 	// (detach sends no order of its own then: this is asked from inside a state's enter)
-	return RA3AIUpdateInterface::ra3PathRuleOn( GGC_LOGIC_ENV("GGC_RA3_ATTACHMOVE_OLD") ) && ra3AttachParity1B3On();
+	return RA3AIUpdateInterface::ra3PathRuleOn( CSE_LOGIC_ENV("CSE_RA3_ATTACHMOVE_OLD") ) && ra3AttachParity1B3On();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -748,18 +748,18 @@ void RA3AttachUpdate::detach( Object *parent )
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	Object *obj = getObject();
-	// (7A9BE0 -> 722760, E1) none of the modifiers it had of its parent stays. GGC_RA3_ATTACH_LEECH_KEPT_OLD=1: they do, as before
-	const char *kept = GGC_LOGIC_ENV("GGC_RA3_ATTACH_LEECH_KEPT_OLD");
+	// (7A9BE0 -> 722760, E1) none of the modifiers it had of its parent stays. CSE_RA3_ATTACH_LEECH_KEPT_OLD=1: they do, as before
+	const char *kept = CSE_LOGIC_ENV("CSE_RA3_ATTACH_LEECH_KEPT_OLD");
 	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(kept != nullptr && kept[0] == '1'))
 		if (SageAttributeModifierPool *mine = SageAttributeModifierPool::of(obj))
 			for (const AsciiString &name : d->m_ra3LeechModifiers)
 				if (mine->hasModifier(name))
 					mine->remove(name);
-	ra3Unregister(parent);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: 7A9BE0 -> 76F780, E1) off its parent's leech list
+	ra3Unregister(parent);	// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: 7A9BE0 -> 76F780, E1) off its parent's leech list
 	setAttached(parent && !parent->isDestroyed() ? parent : nullptr, FALSE);
 	m_parent = INVALID_ID;
 	// (rules 4, M-36; R39B-19 (6), E1 + E3: 7A9BE0; t22b-1 983 climbs from the next frame) one that flew onto its parent
-	// stays where it is, its locomotor's height its template's again (GGC_RA3_ATTACH_MOVEGATE_OLD)
+	// stays where it is, its locomotor's height its template's again (CSE_RA3_ATTACH_MOVEGATE_OLD)
 	m_ra3HasOrder = FALSE;
 	if (ra3GateOn())
 		ra3HeightBack();
@@ -777,7 +777,7 @@ void RA3AttachUpdate::detach( Object *parent )
 		SageFXList::doFXObj(d->m_detachFX, obj);
 	// (rules 4, S-B3 B3-1 / B3-3; r35 R35-05, E1 + E2: 7A9BE0 -> 71BB40 cmd 0x59, +88 = 0, source 2) 7A9BE0 sends aiIdle only
 	// when +78 (m_ra3ParentAirborne) is set and the template has KindOf 275 ATTACH_ATTACK (+224 & 0x80000), else resets locomotor
-	// preferred height only (Phase 1B-3: GGC_RA3_ATTACH_PARITY_1B3_OLD; =1: always idles, as before)
+	// preferred height only (Phase 1B-3: CSE_RA3_ATTACH_PARITY_1B3_OLD; =1: always idles, as before)
 	Bool doIdle = TRUE;
 	if (ra3AttachParity1B3On())
 	{
@@ -789,7 +789,7 @@ void RA3AttachUpdate::detach( Object *parent )
 	m_ra3ParentAirborne = FALSE;
 	if (doIdle)
 	{
-		const Bool ra3Entry = RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" );
+		const Bool ra3Entry = RA3AIUpdateInterface::ra3DupModuleOn( "CSE_RA3_DUPCMD_MOD_ATTACH_OLD" );
 		RA3AIUpdateInterface::Ra3DupOrderScope ra3Scope( ra3Entry );
 		RA3AIUpdateInterface::Ra3DupDetachScope ra3As( ra3Entry );
 		if (AIUpdateInterface *ai = obj->getAI())
@@ -800,10 +800,10 @@ void RA3AttachUpdate::detach( Object *parent )
 
 //-------------------------------------------------------------------------------------------------
 /// (73B5E0 -> 7A9D30: 7980F0, 73B730, 73B690, 73B7F0; E1) one that does not look for its parents itself, but was told whom to take, is on it in the same
-/// update. GGC_RA3_ATTACH_TOLD_TAKES_OLD=1: it only notes where it is going, and stays where it is
+/// update. CSE_RA3_ATTACH_TOLD_TAKES_OLD=1: it only notes where it is going, and stays where it is
 static Bool takesWhenTold()
 {
-	return attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_TOLD_TAKES_OLD") );
+	return attachAsOriginal( CSE_LOGIC_ENV("CSE_RA3_ATTACH_TOLD_TAKES_OLD") );
 }
 
 void RA3AttachUpdate::takeWhomTold()
@@ -816,10 +816,10 @@ void RA3AttachUpdate::takeWhomTold()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (C282E8 and those of the modules made from it, slot 8: 702AC0 = 4, E2) it holds on, and lets go, while its object is under EMP. GGC_RA3_ATTACH_EMP_OLD=1: not
+/// (C282E8 and those of the modules made from it, slot 8: 702AC0 = 4, E2) it holds on, and lets go, while its object is under EMP. CSE_RA3_ATTACH_EMP_OLD=1: not
 DisabledMaskType RA3AttachUpdate::getDisabledTypesToProcess() const
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ATTACH_EMP_OLD")) ? MAKE_DISABLED_MASK(DISABLED_EMP) : DISABLEDMASK_NONE;
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_ATTACH_EMP_OLD")) ? MAKE_DISABLED_MASK(DISABLED_EMP) : DISABLEDMASK_NONE;
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -827,15 +827,15 @@ UpdateSleepTime RA3AttachUpdate::update()
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	Object *obj = getObject();
-	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 2; 73B5E0's setWakeTick(next frame), E1) its pick run at once this frame by
+	// CustomSageEngine (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 2; 73B5E0's setWakeTick(next frame), E1) its pick run at once this frame by
 	// ra3AssignAtOnce (the Repair Vehicle button): no update again this frame, the next frame's goes on (its follow)
 	if (m_ra3PickedAtOnce == TheGameLogic->getFrame() + 1)
 		return UPDATE_SLEEP_NONE;
-	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 7A9D30's start, E1) a death held off by NoDieIfStatusActive: once those are
+	// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 7A9D30's start, E1) a death held off by NoDieIfStatusActive: once those are
 	// gone, kill(NORMAL)
 	if (m_ra3DieLater)
 		return ra3DieLaterStep();
-	// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 3; 7980F0, E1) told to take one at this update's start (+0x30): see below
+	// CustomSageEngine (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 3; 7980F0, E1) told to take one at this update's start (+0x30): see below
 	const Bool ra3WasAssigned = m_ra3Assigned != INVALID_ID;
 	// (R48B-1 3 / 4; 7A9D30 -> 7980F0 first, E1) a parent it was told to take (ra3Assign: TRANSFER_ON_REPLACE_SELF): 797AF0's assigned way
 	if (m_ra3Assigned != INVALID_ID)
@@ -844,13 +844,13 @@ UpdateSleepTime RA3AttachUpdate::update()
 		takeWhomTold();
 	if (m_parent == INVALID_ID)
 	{
-		// OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 3 / B-ASL-2; 7980F0 -> 797AF0, E1) told to take one at this update's start:
+		// CustomSageEngine (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 3 / B-ASL-2; 7980F0 -> 797AF0, E1) told to take one at this update's start:
 		// 797AF0 took its assigned way only, no look of its own this time (none taken: kept, as one its Filter turns down -- the original's
 		// B-ASL-2: no look while that one is there --, or forgotten: it looks at its next update), IdleScanDelay on (7A9D30's end,
-		// E1). GGC_RA3_ASSIGN_SLAVES_OLD=1: as 9-2a's (it looks at once)
+		// E1). CSE_RA3_ASSIGN_SLAVES_OLD=1: as 9-2a's (it looks at once)
 		if (ra3WasAssigned && m_goingTo == INVALID_ID && ra3ScanOn() && RA3AssignSlavesPower::ra3On())
 			return UPDATE_SLEEP(d->m_ra3IdleScanFrames > 0 ? d->m_ra3IdleScanFrames : 1);
-		if (ra3ScanOn())	// (rules 4, M-36: the original's scan and approach; GGC_RA3_ATTACH_SCAN_OLD=1: as before)
+		if (ra3ScanOn())	// (rules 4, M-36: the original's scan and approach; CSE_RA3_ATTACH_SCAN_OLD=1: as before)
 			return ra3Scan();
 		return d->scans() ? scan() : afterDetach();
 	}
@@ -864,7 +864,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 	{
 		onParentDiedPayout(parent);
 		// of its doing: it lets go; else (DIE_WHEN_PARENT_DIES_FROM_NOT_ME) it dies with it
-		// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 73BC40 reason 0, E1) DIE_WHEN_DETACH_ALWAYS, or DIE_WHEN_PARENT_DIES_FROM_NOT_ME
+		// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 73BC40 reason 0, E1) DIE_WHEN_DETACH_ALWAYS, or DIE_WHEN_PARENT_DIES_FROM_NOT_ME
 		// by its last hit's death (ParentDeathTypeToListenFor), not by whose hit it was
 		if (ra3Flags2On())
 		{
@@ -893,7 +893,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 		goOff(parent);
 		return UPDATE_SLEEP_FOREVER;
 	}
-	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 7A9BE0 / 73BC40 reason 5, E1) its death ForbiddenParentStatusDieDeathType,
+	// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 7A9BE0 / 73BC40 reason 5, E1) its death ForbiddenParentStatusDieDeathType,
 	// unless NoDieIfStatusActive holds it off
 	if (ra3Flags2On() && (d->m_flags & RA3AttachUpdateModuleData::DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS) && parentHasForbiddenStatus(parent))
 	{
@@ -921,7 +921,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 			return ra3AfterDetach(why, listened);
 		}
 	}
-	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6 / 8; 7A9D30 / 73BC40, E1) unmanned (+620 & 0x20) and idle: reason 5 (dies with
+	// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6 / 8; 7A9D30 / 73BC40, E1) unmanned (+620 & 0x20) and idle: reason 5 (dies with
 	// DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS, the terror drone in an emptied vehicle); a move order: 4 (DIE_WHEN_DETACH_ALWAYS only)
 	if (ra3Flags2On())
 	{
@@ -942,20 +942,20 @@ UpdateSleepTime RA3AttachUpdate::update()
 		return afterDetach();
 	}
 	// (R6.6 (3)) healed; out of its master's reach (but not before it is healed, with PARENT_MUST_BE_FULL_HEALTH_TO_DETACH)
-	// OpenCNC (rules 4, M-36; R39B-19 (5), E1 + E3: 7A9D30) a scanning one with its parent, the original's checks: out of its
+	// CustomSageEngine (rules 4, M-36; R39B-19 (5), E1 + E3: 7A9D30) a scanning one with its parent, the original's checks: out of its
 	// master's Range (3D, less the parent's radius; whatever its health: t22b-3 1010 off the Vindicator at 226.2), inside
-	// something (UNCONTAINED_ONLY), a ForbiddenParentStatus: let go; healed after its follow (below). GGC_RA3_ATTACH_SCAN_OLD=1:
+	// something (UNCONTAINED_ONLY), a ForbiddenParentStatus: let go; healed after its follow (below). CSE_RA3_ATTACH_SCAN_OLD=1:
 	// as before
 	if (!inTurn && ra3ScanOn() && (ra3OutOfSlaveRange(parent) || parentHasForbiddenStatus(parent) ||
 	    ((d->m_flags & RA3AttachUpdateModuleData::UNCONTAINED_ONLY) && parent->isContained())))
 	{
 		detach(parent);
-		return ra3AfterDetach(3);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: 73BC40; GGC_RA3_ATTACH_CHECKS_OLD=1 alone comes here)
+		return ra3AfterDetach(3);	// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: 73BC40; CSE_RA3_ATTACH_CHECKS_OLD=1 alone comes here)
 	}
 	if ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_HEALED) && healed(parent) && !ra3ScanOn())
 	{
 		detach(parent);
-		return ra3AfterDetach(1);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: 73BC40 reason 1, healed)
+		return ra3AfterDetach(1);	// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: 73BC40 reason 1, healed)
 	}
 	if ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE) && !ra3ScanOn())
 	{
@@ -964,7 +964,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 		    (!(d->m_flags & RA3AttachUpdateModuleData::PARENT_MUST_BE_FULL_HEALTH_TO_DETACH) || healed(parent)))
 		{
 			detach(parent);
-			return ra3AfterDetach(3);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: 73BC40)
+			return ra3AfterDetach(3);	// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: 73BC40)
 		}
 	}
 	if (!inTurn)
@@ -972,17 +972,17 @@ UpdateSleepTime RA3AttachUpdate::update()
 	if (parent->getBodyModule())
 		if (const DamageInfo *di = parent->getBodyModule()->getLastDamageInfo())
 			m_lastHitMine = di->in.m_sourceID == obj->getID();
-	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2) m_lastHitMine then says whether the parent's last hit's death is its
+	// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2) m_lastHitMine then says whether the parent's last hit's death is its
 	// ParentDeathTypeToListenFor (for a parent gone before its next look); the defect (7B7CA0)
 	if (ra3Flags2On())
 		ra3EachUpdate(parent);
 	// (rules 4, M-36; R39B-20 / R39B-36, E1 + E3: 73B7F0) without TELEPORT it keeps on its parent by its own flight
-	// (ra3Follow), it is not put there each frame (GGC_RA3_ATTACH_MOVEGATE_OLD)
+	// (ra3Follow), it is not put there each frame (CSE_RA3_ATTACH_MOVEGATE_OLD)
 	if (ra3GateOn())
 		ra3Follow(parent);
 	else if (d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT)
 	{
-		// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 73B7F0, E1) the bounce, ParentStatusToCopy, then put on it when it moved
+		// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 73B7F0, E1) the bounce, ParentStatusToCopy, then put on it when it moved
 		// and (TELEPORT_AND_ALIGN_WITH_PARENT only) its facing
 		if (ra3Flags2On())
 			ra3Stick(parent);
@@ -994,9 +994,9 @@ UpdateSleepTime RA3AttachUpdate::update()
 			obj->setOrientation(parent->getOrientation());
 		}
 	}
-	// (the terror drone keeps at its parent by the attack it came with; 7A9D30, 73B7F0 and 7980F0 give no attack, E1). GGC_RA3_ATTACH_ATTACK_OLD=1: told to
+	// (the terror drone keeps at its parent by the attack it came with; 7A9D30, 73B7F0 and 7980F0 give no attack, E1). CSE_RA3_ATTACH_ATTACK_OLD=1: told to
 	// attack it when it stands idle
-	const char *attackOld = GGC_LOGIC_ENV("GGC_RA3_ATTACH_ATTACK_OLD");
+	const char *attackOld = CSE_LOGIC_ENV("CSE_RA3_ATTACH_ATTACK_OLD");
 	if ((!Sage::isRedAlert3Family() || (attackOld != nullptr && attackOld[0] == '1')) && ai && ai->isIdle() && obj->getWeaponInWeaponSlot(PRIMARY_WEAPON) &&
 	    !(d->m_flags & RA3AttachUpdateModuleData::MOVE_ORDER_FORCES_DETACH))
 		RA3Orders::aiAttackObject(ai, RA3Orders::ORIGIN_ATTACH, parent, NO_MAX_SHOTS_LIMIT, CMD_FROM_AI);
@@ -1004,7 +1004,7 @@ UpdateSleepTime RA3AttachUpdate::update()
 	if (ra3ScanOn() && ra3HealedDetach(parent))
 	{
 		detach(parent);
-		return ra3AfterDetach(1);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: 73BC40 reason 1, healed)
+		return ra3AfterDetach(1);	// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: 73BC40 reason 1, healed)
 	}
 	return UPDATE_SLEEP_NONE;
 }
@@ -1020,7 +1020,7 @@ UpdateSleepTime RA3AttachUpdate::afterDetach()
 		// (7A9D30's end, 7980F0, E1) as long as one is written down it is asked for again each IdleScanDelay: gone, dead or forbidden, it is forgotten
 		return m_ra3Assigned != INVALID_ID && keepsWhomTold() ? UPDATE_SLEEP(d->m_ra3IdleScanFrames) : UPDATE_SLEEP_FOREVER;
 	}
-	// (rules 4, M-36; R39B-35, E3: t22b-1 983's next look 5 frames after) IdleScanDelay cut down (GGC_RA3_ATTACH_SCAN_OLD)
+	// (rules 4, M-36; R39B-35, E3: t22b-1 983's next look 5 frames after) IdleScanDelay cut down (CSE_RA3_ATTACH_SCAN_OLD)
 	const UnsignedInt delay = ra3ScanOn() ? d->m_ra3IdleScanFrames : d->m_idleScanDelay;
 	m_nextScan = TheGameLogic->getFrame() + delay;
 	return UPDATE_SLEEP(delay);
@@ -1028,10 +1028,10 @@ UpdateSleepTime RA3AttachUpdate::afterDetach()
 
 //-------------------------------------------------------------------------------------------------
 /// (7A9D30: 7A9EDB to 7A9EFB, 73BBC0; E2) let go for its master's range, or as the one it was going to died, it looks again in the next frame, not after
-/// IdleScanDelay. GGC_RA3_ATTACH_LOOK_SOON_OLD=1: after IdleScanDelay
+/// IdleScanDelay. CSE_RA3_ATTACH_LOOK_SOON_OLD=1: after IdleScanDelay
 static Bool looksSoon()
 {
-	return attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_LOOK_SOON_OLD") );
+	return attachAsOriginal( CSE_LOGIC_ENV("CSE_RA3_ATTACH_LOOK_SOON_OLD") );
 }
 
 UpdateSleepTime RA3AttachUpdate::lookNext()
@@ -1077,8 +1077,8 @@ Bool RA3AttachUpdate::wanted( const Object *target, const Object *center, Bool m
 	// (rules 4, M-36; R39B-19 (2), E3: t22b-1 987 marked at 193.6 from the factory, not by the looks at about 212.6 / 208.8)
 	// the original's scan (ra3): Range from its master's centre in XY, no edge
 	const Bool rauTeleportExtents = (d->m_flags & RA3AttachUpdateModuleData::TELEPORT) != 0 &&
-		!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
-		!(GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1') &&
+		!(CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD") && CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD")[0] == '1') &&
+		!(CSE_LOGIC_ENV("CSE_RAU_STREAM_SLAVE_OLD") && CSE_LOGIC_ENV("CSE_RAU_STREAM_SLAVE_OLD")[0] == '1') &&
 		Sage::currentGame() == Sage::Game::Uprising;
 	const Real edge = (!ra3 && ((d->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY) || rauTeleportExtents))
 		? target->getGeometryInfo().getBoundingCircleRadius() : 0.0f;
@@ -1126,8 +1126,8 @@ UpdateSleepTime RA3AttachUpdate::scan()
 		else
 		{
 			const Bool rauTeleportExtents = (d->m_flags & RA3AttachUpdateModuleData::TELEPORT) != 0 &&
-				!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
-				!(GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1') &&
+				!(CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD") && CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD")[0] == '1') &&
+				!(CSE_LOGIC_ENV("CSE_RAU_STREAM_SLAVE_OLD") && CSE_LOGIC_ENV("CSE_RAU_STREAM_SLAVE_OLD")[0] == '1') &&
 				Sage::currentGame() == Sage::Game::Uprising;
 			const Real edge = ((d->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY) || rauTeleportExtents)
 				? target->getGeometryInfo().getBoundingCircleRadius() : 0.0f;
@@ -1143,14 +1143,14 @@ UpdateSleepTime RA3AttachUpdate::scan()
 				// (after it as it moves)
 				// (rules 4, S-B3 B3-1; r35 R35-05 / drone35.c 147-160, E1: 73B7F0 -> 54B0A0 cmd 5, then 571D90 cmd 0, source 2)
 				// through 787500: its cmd 5 first (ra3DupNote5; E11's review B), so the move is never the same as the last one.
-				// (Only GGC_RA3_ATTACH_SCAN_OLD=1 comes here: what looks for a parent in the data is the two repair drones.) The idle itself not sent; when ours sends it (idle, every half second) for the original's (its
-				// landing point 20 or more away or its height off by more than 1, R39B-20: rules 4's ra3Follow, GGC_RA3_ATTACH_MOVEGATE_OLD)
+				// (Only CSE_RA3_ATTACH_SCAN_OLD=1 comes here: what looks for a parent in the data is the two repair drones.) The idle itself not sent; when ours sends it (idle, every half second) for the original's (its
+				// landing point 20 or more away or its height off by more than 1, R39B-20: rules 4's ra3Follow, CSE_RA3_ATTACH_MOVEGATE_OLD)
 				if (ra3GateOn())
 				{
 					ra3Follow(target);
 					return UPDATE_SLEEP(STEP);
 				}
-				RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
+				RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "CSE_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
 				if (ra3Entry.m_on && ai && (ai->isIdle() || (now + obj->getID()) % (LOGICFRAMES_PER_SECOND / 2) == 0))
 					RA3AIUpdateInterface::fromAI(ai)->ra3DupNote5();
 				if (ai && (ai->isIdle() || (now + obj->getID()) % (LOGICFRAMES_PER_SECOND / 2) == 0))
@@ -1194,8 +1194,8 @@ UpdateSleepTime RA3AttachUpdate::scan()
 	m_goingTo = best->getID();
 	claim(best, TRUE);
 	if ((d->m_flags & RA3AttachUpdateModuleData::TELEPORT) != 0 &&
-	    !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
-	    !(GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1') &&
+	    !(CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD") && CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD")[0] == '1') &&
+	    !(CSE_LOGIC_ENV("CSE_RAU_STREAM_SLAVE_OLD") && CSE_LOGIC_ENV("CSE_RAU_STREAM_SLAVE_OLD")[0] == '1') &&
 	    Sage::currentGame() == Sage::Game::Uprising)
 	{
 		const Real edge = best->getGeometryInfo().getBoundingCircleRadius();
@@ -1203,14 +1203,14 @@ UpdateSleepTime RA3AttachUpdate::scan()
 			return UPDATE_SLEEP_NONE;
 	}
 	// (rules 4, S-B3 B3-1; r35 R35-05, E1: 73B7F0 -> cmd 5, then cmd 0) through 787500, its cmd 5 first (as above)
-	// (rules 4, M-36) the gate's follow (GGC_RA3_ATTACH_MOVEGATE_OLD)
+	// (rules 4, M-36) the gate's follow (CSE_RA3_ATTACH_MOVEGATE_OLD)
 	if (ra3GateOn())
 	{
 		m_ra3HasOrder = FALSE;
 		ra3Follow(best);
 		return UPDATE_SLEEP(STEP);
 	}
-	RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
+	RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "CSE_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
 	if (ra3Entry.m_on && ai)
 		RA3AIUpdateInterface::fromAI(ai)->ra3DupNote5();
 	if (ai)
@@ -1219,40 +1219,40 @@ UpdateSleepTime RA3AttachUpdate::scan()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, M-36 / V-03; IDA round 39 B R39B-19 / R39B-33 / R39B-35, E1 + E3: 7A9D30 / 7980F0 / 797AF0 / 700610)
+/** CustomSageEngine (rules 4, M-36 / V-03; IDA round 39 B R39B-19 / R39B-33 / R39B-35, E1 + E3: 7A9D30 / 7980F0 / 797AF0 / 700610)
 	* the original's scan and approach: one that looks for new parents (SCAN_FOR_NEW_PARENT_WHEN_DETACHED) without TELEPORT
-	* (the repair drones), unless GGC_RA3_ATTACH_SCAN_OLD=1 */
+	* (the repair drones), unless CSE_RA3_ATTACH_SCAN_OLD=1 */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AttachUpdate::ra3ScanOn() const
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	return (d->m_flags & RA3AttachUpdateModuleData::SCAN_FOR_NEW_PARENT_WHEN_DETACHED) && !(d->m_flags & RA3AttachUpdateModuleData::TELEPORT) &&
-	       RA3Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ATTACH_SCAN_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_SCAN_OLD")[0] == '1');
+	       RA3Pathfinder::ra3Rules4Game() && !(CSE_LOGIC_ENV("CSE_RA3_ATTACH_SCAN_OLD") && CSE_LOGIC_ENV("CSE_RA3_ATTACH_SCAN_OLD")[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
 /** (rules 4, M-36; R39B-20 / R39B-36, E1 + E3: 73B7F0 / 70D990) a STICK_TO_PARENT one without TELEPORT flies after its
-	* parent (ra3Follow) unless GGC_RA3_ATTACH_MOVEGATE_OLD=1 (put on it, as before; DEFERRED 264's name) */
+	* parent (ra3Follow) unless CSE_RA3_ATTACH_MOVEGATE_OLD=1 (put on it, as before; DEFERRED 264's name) */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AttachUpdate::ra3GateOn() const
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	return (d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT) && !(d->m_flags & RA3AttachUpdateModuleData::TELEPORT) &&
-	       RA3Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_ATTACH_MOVEGATE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_MOVEGATE_OLD")[0] == '1');
+	       RA3Pathfinder::ra3Rules4Game() && !(CSE_LOGIC_ENV("CSE_RA3_ATTACH_MOVEGATE_OLD") && CSE_LOGIC_ENV("CSE_RA3_ATTACH_MOVEGATE_OLD")[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E154 12-05, the package 10 B1: AM-13 / R43B-19; 7227A0, E1, called by 7A9D30 each update while its parent is there;
+/** CustomSageEngine (rules 4, E154 12-05, the package 10 B1: AM-13 / R43B-19; 7227A0, E1, called by 7A9D30 each update while its parent is there;
 	* claude_docs/pkg10_1205.md) both with a modifier pool: each ModifierToLeechFromParent the parent has and it has not, added for good
 	* (7181F0 with -1: our 0 frames); one it has and the parent has not, taken off (718300). "Has" is a record of that name (4D73A0 E1:
 	* nothing else is asked); in 7A9D30 before the let-go checks (E1).
-	* GGC_RA3_ATTACH_LEECHMOD_OLD=1 (or not rules 4): nothing, as before */
+	* CSE_RA3_ATTACH_LEECHMOD_OLD=1 (or not rules 4): nothing, as before */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::ra3Leech(Object *parent)
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	if (d->m_ra3LeechModifiers.empty() || parent == nullptr || !RA3Pathfinder::ra3Rules4Game() ||
-		(GGC_LOGIC_ENV("GGC_RA3_ATTACH_LEECHMOD_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_LEECHMOD_OLD")[0] == '1'))
+		(CSE_LOGIC_ENV("CSE_RA3_ATTACH_LEECHMOD_OLD") && CSE_LOGIC_ENV("CSE_RA3_ATTACH_LEECHMOD_OLD")[0] == '1'))
 		return;
 	SageAttributeModifierPool *mine = SageAttributeModifierPool::of(getObject());
 	const SageAttributeModifierPool *theirs = SageAttributeModifierPool::of(parent);
@@ -1270,7 +1270,7 @@ void RA3AttachUpdate::ra3Leech(Object *parent)
 
 //-------------------------------------------------------------------------------------------------
 /** (rules 4, M-36; 73B730) attached and within CloseEnoughRange of its parent: on the ground (7189B0 E1: gapOnGround).
-	* GGC_RA3_ATTACH_PICK_OLD=1: their bounding spheres' distance in 3D */
+	* CSE_RA3_ATTACH_PICK_OLD=1: their bounding spheres' distance in 3D */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AttachUpdate::ra3CloseToParent() const
 {
@@ -1361,7 +1361,7 @@ void RA3AttachUpdate::ra3Follow( Object *target )
 		const Real surface = TheTerrainLogic->isUnderwater(at.x, at.y, &water, &ground) ? water : ground;
 		loco->setPreferredHeight(at.z - surface);
 	}
-	RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
+	RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "CSE_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
 	if (ra3Entry.m_on)
 		RA3AIUpdateInterface::fromAI(ai)->ra3DupNote5();
 	RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ATTACH, &at, CMD_FROM_AI);
@@ -1376,7 +1376,7 @@ void RA3AttachUpdate::ra3Follow( Object *target )
 UpdateSleepTime RA3AttachUpdate::ra3LetGo( Object *target )
 {
 	claim(target, FALSE);
-	ra3Unregister(target);	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: 7A9BE0 -> 76F780, E1)
+	ra3Unregister(target);	// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: 7A9BE0 -> 76F780, E1)
 	m_goingTo = INVALID_ID;
 	m_ra3HasOrder = FALSE;
 	if (ra3GateOn())
@@ -1386,10 +1386,10 @@ UpdateSleepTime RA3AttachUpdate::ra3LetGo( Object *target )
 	return UPDATE_SLEEP(delay);
 }
 
-/// GGC_RA3_ATTACH_SAME_FRAME_OLD=1: the frame it attaches ends there, and one whose parent has died waits IdleScanDelay
+/// CSE_RA3_ATTACH_SAME_FRAME_OLD=1: the frame it attaches ends there, and one whose parent has died waits IdleScanDelay
 static Bool ra3AttachSameFrame()
 {
-	return attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_SAME_FRAME_OLD") );
+	return attachAsOriginal( CSE_LOGIC_ENV("CSE_RA3_ATTACH_SAME_FRAME_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1401,7 +1401,7 @@ static Bool ra3AttachSameFrame()
 	* 102 on (ra3HasParent), and the same update goes on. Chosen, each frame: gone, dead, out of its master's Range (3D, less
 	* its radius), inside something (UNCONTAINED_ONLY), a ForbiddenParentStatus, idle with DETACH_WHEN_IDLE: given up;
 	* within CloseEnoughRange (gapOnGround): attached (t22b-1 f3181); else after it
-	* (ra3Follow; GGC_RA3_ATTACH_MOVEGATE_OLD=1: when idle and every half second, as before); healed: given up */
+	* (ra3Follow; CSE_RA3_ATTACH_MOVEGATE_OLD=1: when idle and every half second, as before); healed: given up */
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3AttachUpdate::ra3Scan()
 {
@@ -1494,7 +1494,7 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 		claim(best, TRUE);
 		m_ra3HasOrder = FALSE;
 		m_ra3ChoseFrame = now;
-		ra3Select(best);	// OpenCNC (rules 4, E214 12-08, 9-2a: 7980F0, E1) the leech list, 198, the bounce's timer
+		ra3Select(best);	// CustomSageEngine (rules 4, E214 12-08, 9-2a: 7980F0, E1) the leech list, 198, the bounce's timer
 	}
 	Object *target = TheGameLogic->findObjectByID(m_goingTo);
 	AIUpdateInterface *ai = obj->getAI();
@@ -1507,7 +1507,7 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 	    ((d->m_flags & RA3AttachUpdateModuleData::UNCONTAINED_ONLY) && target->isContained()) ||
 	    ((d->m_flags & RA3AttachUpdateModuleData::DETACH_WHEN_IDLE) && ai && ai->isIdle()))
 		return ra3LetGo(target);
-	// (GGC_RA3_ATTACH_MOVEGATE_OLD=1: it keeps its height on the way, so the attach as before: XY less the parent's edge)
+	// (CSE_RA3_ATTACH_MOVEGATE_OLD=1: it keeps its height on the way, so the attach as before: XY less the parent's edge)
 	const Real edge = (d->m_flags & RA3AttachUpdateModuleData::USE_GEOMETRY) ? target->getGeometryInfo().getBoundingCircleRadius() : 0.0f;
 	const Bool within = ra3AttachPickOn() ? gapOnGround(obj, target) < d->m_closeEnoughRange : ra3GateOn() ?
 		ThePartitionManager->getDistanceSquared(obj, target, FROM_BOUNDINGSPHERE_3D, nullptr) < d->m_closeEnoughRange * d->m_closeEnoughRange :
@@ -1532,7 +1532,7 @@ UpdateSleepTime RA3AttachUpdate::ra3Scan()
 		ra3Follow(target);
 	else if (ai)
 	{
-		RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
+		RA3AIUpdateInterface::Ra3DupOrderScope ra3Entry( RA3AIUpdateInterface::ra3DupModuleOn( "CSE_RA3_DUPCMD_MOD_ATTACH_OLD" ) );
 		if (ai->isIdle() || (now + obj->getID()) % (LOGICFRAMES_PER_SECOND / 2) == 0)
 		{
 			if (ra3Entry.m_on)
@@ -1620,23 +1620,23 @@ Bool RA3AttachUpdate::trapKeepsOut( Object *container, const Object *rider )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E214 12-08, the 12-07 order's 9-2a) the switches: ATTACH_ABSORB for the leech list, ATTACH_FLAGS2 for the other flags
+/** CustomSageEngine (rules 4, E214 12-08, the 12-07 order's 9-2a) the switches: ATTACH_ABSORB for the leech list, ATTACH_FLAGS2 for the other flags
 	(that one only with RA3Flags given) */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AttachUpdate::ra3AbsorbOn()
 {
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-		   !(GGC_LOGIC_ENV("GGC_RA3_ATTACH_ABSORB_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_ABSORB_OLD")[0] == '1');
+		   !(CSE_LOGIC_ENV("CSE_RA3_ATTACH_ABSORB_OLD") && CSE_LOGIC_ENV("CSE_RA3_ATTACH_ABSORB_OLD")[0] == '1');
 }
 
 Bool RA3AttachUpdate::ra3Flags2On() const
 {
 	return getRA3AttachUpdateModuleData()->m_ra3HasFlags && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-		   !(GGC_LOGIC_ENV("GGC_RA3_ATTACH_FLAGS2_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_FLAGS2_OLD")[0] == '1');
+		   !(CSE_LOGIC_ENV("CSE_RA3_ATTACH_FLAGS2_OLD") && CSE_LOGIC_ENV("CSE_RA3_ATTACH_FLAGS2_OLD")[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E214 12-08, 9-2a: R48B-2 3 / 7; 7980F0, E1) the parent chosen: with LEECH_DAMAGE_FROM_PARENT on its leech list (765410:
+/** CustomSageEngine (rules 4, E214 12-08, 9-2a: R48B-2 3 / 7; 7980F0, E1) the parent chosen: with LEECH_DAMAGE_FROM_PARENT on its leech list (765410:
 	not itself, not twice; ATTACH_ABSORB), with ABSORB_ALL_DAMAGE too status 198 ABSORBED_DAMAGE on (never off: 7A9BE0 leaves it, as the
 	original's); the bounce's timer 0 and the parent's team as of now (ATTACH_FLAGS2); the parent's SecondaryDamageTracker's +0x34
 	is this drone (7981CB E2) */
@@ -1652,7 +1652,7 @@ void RA3AttachUpdate::ra3Select( Object *target )
 	if (d->ra3Bit(RA3AttachUpdateModuleData::RA3_LEECH_DAMAGE_FROM_PARENT) && ra3AbsorbOn())
 	{
 		RA3WeaponStatuses::ra3LeecherAdd(target, obj->getID());
-		// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: R50-21, 7981CB, E2) its tracker's +0x34: this drone, the last one (the cold's way)
+		// CustomSageEngine (rules 4, E238 12-12, L5b COLD_LEECH: R50-21, 7981CB, E2) its tracker's +0x34: this drone, the last one (the cold's way)
 		RA3SecondaryDamageTracker::ra3SetLeechDrone(target, obj->getID());
 		if (d->ra3Bit(RA3AttachUpdateModuleData::RA3_ABSORB_ALL_DAMAGE))
 			RA3WeaponStatuses::set(obj, "ABSORBED_DAMAGE", TRUE);
@@ -1670,27 +1670,27 @@ void RA3AttachUpdate::ra3Select( Object *target )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: 7A9BE0 -> 76F780 -> 74DC80, E1) off that parent's leech list (none: nothing) */
+/** CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: 7A9BE0 -> 76F780 -> 74DC80, E1) off that parent's leech list (none: nothing) */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::ra3Unregister( Object *parent )
 {
 	if (parent && getRA3AttachUpdateModuleData()->ra3Bit(RA3AttachUpdateModuleData::RA3_LEECH_DAMAGE_FROM_PARENT))
 		RA3WeaponStatuses::ra3LeecherRemove(parent, getObject()->getID());
-	// OpenCNC (rules 4, E238 12-12, L5b COLD_LEECH: R50-21, 76F84E, E2) any LEECH drone leaving clears the parent's +0x34, whichever it held
+	// CustomSageEngine (rules 4, E238 12-12, L5b COLD_LEECH: R50-21, 76F84E, E2) any LEECH drone leaving clears the parent's +0x34, whichever it held
 	// (D-B2: the original's, kept)
 	if (parent && getRA3AttachUpdateModuleData()->ra3Bit(RA3AttachUpdateModuleData::RA3_LEECH_DAMAGE_FROM_PARENT))
 		RA3SecondaryDamageTracker::ra3SetLeechDrone(parent, INVALID_ID);
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Empire Playtest-2 E1, IDA 0x005389D0 -> 0x00538890 Object_scanFlag400000): scans parent's attached children for the first
+/** CustomSageEngine (Empire Playtest-2 E1, IDA 0x005389D0 -> 0x00538890 Object_scanFlag400000): scans parent's attached children for the first
 	living child whose AttachUpdateModuleData Flags (+264) has bit 22 (0x400000 = ABSORB_ALL_DAMAGE, JapanPointDefenseDrone.xml) and
-	returns child->getHealth() / child->getMaxHealth() when > 0. GGC_RA3_PDD_HEALTH_BAR_OLD=1: disabled. */
+	returns child->getHealth() / child->getMaxHealth() when > 0. CSE_RA3_PDD_HEALTH_BAR_OLD=1: disabled. */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AttachUpdate::activeAbsorbDroneRatioOf(const Object *obj, Real &outRatio)
 {
 	outRatio = 0.0f;
-	const char *pddOld = GGC_LOGIC_ENV("GGC_RA3_PDD_HEALTH_BAR_OLD");
+	const char *pddOld = CSE_LOGIC_ENV("CSE_RA3_PDD_HEALTH_BAR_OLD");
 	if (!obj || obj->isEffectivelyDead() || !TheGlobalData || !TheGlobalData->m_ra3Only ||
 	    !RA3Pathfinder::ra3Rules4Game() || (pddOld != nullptr && pddOld[0] == '1'))
 		return FALSE;
@@ -1719,22 +1719,22 @@ Bool RA3AttachUpdate::activeAbsorbDroneRatioOf(const Object *obj, Real &outRatio
 	return FALSE;
 }
 
-/// OpenCNC (rules 4, E241 12-13, the third cycle's group 2 no. 15 LEECH_HEAL: R50-06 = R50B-5 / R50B-7; 7D2341-7D2347 skip type 6 only, E2)
-/// GGC_RA3_LEECH_HEAL_OLD: a HEALING hit (a weapon's: the modules' healing never comes through attemptDamage, ours as the original's 745630)
+/// CustomSageEngine (rules 4, E241 12-13, the third cycle's group 2 no. 15 LEECH_HEAL: R50-06 = R50B-5 / R50B-7; 7D2341-7D2347 skip type 6 only, E2)
+/// CSE_RA3_LEECH_HEAL_OLD: a HEALING hit (a weapon's: the modules' healing never comes through attemptDamage, ours as the original's 745630)
 /// goes through the leech list as any other, the drone's DamageTypesToNotLeech deciding (the point defence drone's CRUSH UNRESISTABLE:
 /// taken whole, its parent healed nothing). No Red Alert 3 data reaches it. =1: the HEAD's (not leeched)
 static Bool ra3LeechHealOn()
 {
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-		   !(GGC_LOGIC_ENV("GGC_RA3_LEECH_HEAL_OLD") && GGC_LOGIC_ENV("GGC_RA3_LEECH_HEAL_OLD")[0] == '1');
+		   !(CSE_LOGIC_ENV("CSE_RA3_LEECH_HEAL_OLD") && CSE_LOGIC_ENV("CSE_RA3_LEECH_HEAL_OLD")[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: R48B-2 4; 7D2310 f 590-620 / 6F0B80 / 79EA10 / 78E360, E1): see the header. The hit is
+/** CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_ABSORB: R48B-2 4; 7D2310 f 590-620 / 6F0B80 / 79EA10 / 78E360, E1): see the header. The hit is
 	the victim's as it came (before its armor); a leecher not there skipped; one whose DamageTypesToNotLeech has the hit's type or whose
 	DeathTypesToNotLeech its death skipped; one without 198 makes the hit delayed (+0x40 = 1.0 on the record: every one after it gets it
 	delayed too), delivered at the frame after next (78E360 E1: its count goes 1, 0, -1; ours at its RA3WeaponStatuses update of frame f + 2); one with 198 gets it (at once unless delayed) and the victim nothing more (no shield, no armor, no hit). A HEALING hit is
-	leeched too (7D2310 E1: only UNRESISTABLE is not); GGC_RA3_LEECH_HEAL_OLD=1: not. The absorber dying of it: the rest is not given
+	leeched too (7D2310 E1: only UNRESISTABLE is not); CSE_RA3_LEECH_HEAL_OLD=1: not. The absorber dying of it: the rest is not given
 	back (the original's). (E260 12-14, the 51st round's: R51-64 = r51_result_E-cont2, 7D2341-7D2436: UNRESISTABLE (6) skipped, the two
 	64-bit masks of DamageTypesToNotLeech / DeathTypesToNotLeech, and 6F0B80, E2: the filter E1 -> E2, as ours) */
 //-------------------------------------------------------------------------------------------------
@@ -1782,7 +1782,7 @@ Bool RA3AttachUpdate::ra3LeechDamage( Object *victim, DamageInfo *damageInfo )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 73BC40 / 7A9BE0, E1) whether it dies at this detach (reason 0 the parent gone
+/** CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 73BC40 / 7A9BE0, E1) whether it dies at this detach (reason 0 the parent gone
 	or dead, 1 healed, 3 out of its master's range (0 inside something: 7A9D30 E1), 4 a move order, 5 a
 	ForbiddenParentStatus / idle / unmanned): DIE_WHEN_DETACH_ALWAYS any; 0 with DIE_WHEN_PARENT_DIES_FROM_NOT_ME unless its last hit's death
 	was ParentDeathTypeToListenFor (listened); 1 with DIE_WHEN_DETACH_FROM_PARENT_HEAL; 5 with DIE_WHEN_PARENT_HAS_FORBIDDEN_STATUS, its death
@@ -1815,15 +1815,15 @@ UpdateSleepTime RA3AttachUpdate::ra3AfterDetach( Int reason, Bool listened )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2) the parent gone or dead: its last hit's death (or, gone, as last seen: m_lastHitMine,
+/** CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2) the parent gone or dead: its last hit's death (or, gone, as last seen: m_lastHitMine,
 	ra3EachUpdate's) against ParentDeathTypeToListenFor; detached; reason 0 */
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3AttachUpdate::ra3ParentGone( Object *parent )
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	// (73BC40, E1) gone without a death: nobody to ask what hit it last, DIE_WHEN_PARENT_DIES_FROM_NOT_ME says nothing then.
-	// GGC_RA3_ATTACH_GONE_OLD=1: as it was seen last
-	Bool listened = m_lastHitMine || (parent == nullptr && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ATTACH_GONE_OLD")));
+	// CSE_RA3_ATTACH_GONE_OLD=1: as it was seen last
+	Bool listened = m_lastHitMine || (parent == nullptr && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_ATTACH_GONE_OLD")));
 	if (parent && parent->getBodyModule())
 		if (const DamageInfo *di = parent->getBodyModule()->getLastDamageInfo())
 			listened = d->m_ra3ParentDeath >= 0 && (Int)di->in.m_deathType == d->m_ra3ParentDeath;
@@ -1843,7 +1843,7 @@ Bool RA3AttachUpdate::ra3NoDie() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 7A9D30's start, E1) a death held off: each frame till none of
+/** CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 6; 7A9D30's start, E1) a death held off: each frame till none of
 	NoDieIfStatusActive is on, then kill(NORMAL) */
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3AttachUpdate::ra3DieLaterStep()
@@ -1865,15 +1865,15 @@ UpdateSleepTime RA3AttachUpdate::ra3DieLaterStep()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 6F0860 -> 51AEB0, E1 + E2) ADD_BOUNCE_TO_PARENT, once a frame (STICK_TO_PARENT's follow):
+/** CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 6F0860 -> 51AEB0, E1 + E2) ADD_BOUNCE_TO_PARENT, once a frame (STICK_TO_PARENT's follow):
 	its timer not 0: one less; 0: BounceTimeout's frames again, one logic draw Random(0, 2 pi) (600B10), and kick parent's drawable suspension
-	pitch/roll angular rate (51AEB0: RA3DrawableExtension::applyBounce, Phase 1B-3 GGC_RA3_ATTACH_PARITY_1B3_OLD, 0-CRC). GGC_RA3_ATTACH_BOUNCE_OLD=1: no draw */
+	pitch/roll angular rate (51AEB0: RA3DrawableExtension::applyBounce, Phase 1B-3 CSE_RA3_ATTACH_PARITY_1B3_OLD, 0-CRC). CSE_RA3_ATTACH_BOUNCE_OLD=1: no draw */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::ra3BounceStep( Object *parent )
 {
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
 	if (!d->ra3Bit(RA3AttachUpdateModuleData::RA3_ADD_BOUNCE_TO_PARENT) || !(d->m_flags & RA3AttachUpdateModuleData::STICK_TO_PARENT) ||
-		!ra3Flags2On() || (GGC_LOGIC_ENV("GGC_RA3_ATTACH_BOUNCE_OLD") && GGC_LOGIC_ENV("GGC_RA3_ATTACH_BOUNCE_OLD")[0] == '1'))
+		!ra3Flags2On() || (CSE_LOGIC_ENV("CSE_RA3_ATTACH_BOUNCE_OLD") && CSE_LOGIC_ENV("CSE_RA3_ATTACH_BOUNCE_OLD")[0] == '1'))
 		return;
 	const UnsignedInt now = TheGameLogic->getFrame();
 	if (m_ra3BounceFrame == now + 1)
@@ -1895,7 +1895,7 @@ void RA3AttachUpdate::ra3BounceStep( Object *parent )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 73B7F0, E1) ParentStatusToCopy: the parent has it -> on, has it not -> off */
+/** CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 73B7F0, E1) ParentStatusToCopy: the parent has it -> on, has it not -> off */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::ra3CopyStatus( Object *parent )
 {
@@ -1909,7 +1909,7 @@ void RA3AttachUpdate::ra3CopyStatus( Object *parent )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 73B7F0, E1) STICK_TO_PARENT put on its parent (TELEPORT; GGC_RA3_ATTACH_MOVEGATE_OLD
+/** CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 7; 73B7F0, E1) STICK_TO_PARENT put on its parent (TELEPORT; CSE_RA3_ATTACH_MOVEGATE_OLD
 	=1 every STICK_TO_PARENT one): the bounce, ParentStatusToCopy, then when its place is not the parent's or (TELEPORT_AND_ALIGN_WITH_PARENT)
 	its facing is off (dot < 0.99): put there, with TELEPORT_AND_ALIGN_WITH_PARENT facing as the parent (the others keep their own). The
 	point: ra3ComputeStickPos (70D990) */
@@ -1940,9 +1940,9 @@ void RA3AttachUpdate::ra3Stick( Object *parent )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2) each update with its parent: m_lastHitMine = the parent's last hit's death is its
+/** CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2) each update with its parent: m_lastHitMine = the parent's last hit's death is its
 	ParentDeathTypeToListenFor; (R48B-2 8; 7AEDB0 -> 7B7CA0, E1 + E2) the parent's team changed: with DEFECT_WHEN_PARENT_DEFECTS it goes with it
-	(synchronously forwarded via ra3OnParentTeamChanged for both attached and chosen children under GGC_RA3_ATTACH_DIE_SYNC_OLD). */
+	(synchronously forwarded via ra3OnParentTeamChanged for both attached and chosen children under CSE_RA3_ATTACH_DIE_SYNC_OLD). */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::ra3EachUpdate( Object *parent )
 {
@@ -1968,11 +1968,11 @@ void RA3AttachUpdate::ra3EachUpdate( Object *parent )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E214 12-08, 9-2a: R48B-1 2; 73B5E0, E1): see the header */
+/** CustomSageEngine (rules 4, E214 12-08, 9-2a: R48B-1 2; 73B5E0, E1): see the header */
 //-------------------------------------------------------------------------------------------------
 static Bool ra3AssignRunsAtOnce()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_AT_ONCE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ATTACH_AT_ONCE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
@@ -1996,7 +1996,7 @@ void RA3AttachUpdate::ra3Assign( Object *target )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E214 12-08, 9-2a: R48B-1 3 / 4; 797AF0's assigned way, then 7980F0, E1) the parent it was told to take (+0x30): gone ->
+/** CustomSageEngine (rules 4, E214 12-08, 9-2a: R48B-1 3 / 4; 797AF0's assigned way, then 7980F0, E1) the parent it was told to take (+0x30): gone ->
 	forgotten; its present one, or its Filter turns it down -> nothing (kept); dead, SAME_PLAYER_ONLY not its player's, a ForbiddenParentStatus,
 	inside something (UNCONTAINED_ONLY), itself idle (DETACH_WHEN_IDLE), out of Range of its master in 3D (DETACH_WHEN_PARENT_OUT_OF_SLAVE_RANGE)
 	or whole (PARENT_MUST_BE_FULL_HEALTH_TO_DETACH) -> forgotten; else taken: its parent (attached: the old one not let go, its statuses and
@@ -2046,7 +2046,7 @@ void RA3AttachUpdate::ra3PickAssigned()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0 -> 73B5E0, E1): see the header */
+/** CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_FLAGS2: R48B-2 8; 7D8FA0 -> 73B5E0, E1): see the header */
 //-------------------------------------------------------------------------------------------------
 void RA3AttachUpdate::ra3TransferOnReplace( Object *oldObj, Object *newObj )
 {
@@ -2067,7 +2067,7 @@ Bool RA3AttachUpdate::ra3AttachDieSyncOn()
 {
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ATTACH_DIE_SYNC_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ATTACH_DIE_SYNC_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -2148,10 +2148,10 @@ void RA3AttachUpdate::ra3OnParentDied( Object *parent, const DamageInfo *damageI
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_ATTACH_DEFECT_ARGS_OLD=1: it goes along with every change of team, never undetected
+/// CSE_RA3_ATTACH_DEFECT_ARGS_OLD=1: it goes along with every change of team, never undetected
 Bool RA3AttachUpdate::ra3FollowsDefect()
 {
-	return attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_DEFECT_ARGS_OLD") );
+	return attachAsOriginal( CSE_LOGIC_ENV("CSE_RA3_ATTACH_DEFECT_ARGS_OLD") );
 }
 
 /// (7AEDB0's end, 7B7CA0, E2) its parent, or the one it goes to, defects: with DEFECT_WHEN_PARENT_DEFECTS it does too, in the same way
@@ -2200,15 +2200,15 @@ void RA3AttachUpdate::onDelete()
 {
 	// (its parent's statuses, if it goes while attached; its mark on the one it was going to)
 	const RA3AttachUpdateModuleData *d = getRA3AttachUpdateModuleData();
-	// OpenCNC (rules 4, E214 12-08, 9-2a ATTACH_ABSORB) off its parent's leech list (gone without its detach)
+	// CustomSageEngine (rules 4, E214 12-08, 9-2a ATTACH_ABSORB) off its parent's leech list (gone without its detach)
 	if (m_parent != INVALID_ID)
 		ra3Unregister(TheGameLogic->findObjectByID(m_parent));
 	if (m_parent != INVALID_ID)
 		if (Object *parent = TheGameLogic->findObjectByID(m_parent))
 		{
-			// (788050 -> 76F780, E1) what is heard and seen as it lets go, also when it is shot off. GGC_RA3_ATTACH_GONE_FX_OLD=1: nothing then
+			// (788050 -> 76F780, E1) what is heard and seen as it lets go, also when it is shot off. CSE_RA3_ATTACH_GONE_FX_OLD=1: nothing then
 			if (d->m_detachFX != nullptr && !parent->isDestroyed() && !TheGameLogic->isClearingGameData() &&
-				attachAsOriginal( GGC_LOGIC_ENV("GGC_RA3_ATTACH_GONE_FX_OLD") ))
+				attachAsOriginal( CSE_LOGIC_ENV("CSE_RA3_ATTACH_GONE_FX_OLD") ))
 				SageFXList::doFXObj(d->m_detachFX, getObject());
 			for (const AsciiString &st : d->m_parentStatus)
 				setStatus(parent, st, FALSE);
@@ -2260,7 +2260,7 @@ void RA3AttachUpdate::xfer( Xfer *xfer )
 		xfer->xferBool( &m_ra3HasOrder );
 		xfer->xferUnsignedInt( &m_ra3ChoseFrame );
 	}
-	if (version >= 5)	// OpenCNC (rules 4, E214 12-08, 9-2a)
+	if (version >= 5)	// CustomSageEngine (rules 4, E214 12-08, 9-2a)
 	{
 		xfer->xferObjectID( &m_ra3Assigned );
 		xfer->xferUnsignedInt( &m_ra3BounceTimer );
@@ -2281,7 +2281,7 @@ void RA3AttachUpdate::loadPostProcess()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 2; 73B5E0, E1): see the header. Not inlined: the pick's step alone */
+/** CustomSageEngine (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES: R48B-1 2; 73B5E0, E1): see the header. Not inlined: the pick's step alone */
 //-------------------------------------------------------------------------------------------------
 #if defined(_MSC_VER)
 __declspec(noinline)

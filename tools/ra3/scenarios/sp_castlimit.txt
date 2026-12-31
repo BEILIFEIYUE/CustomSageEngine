@@ -3,7 +3,7 @@
 # MaxCastRange and beyond MinCastRange; at an object the gap between their bounding circles. Only two powers have it: the
 # Bullfrog's EjectPassengers (MinCastRange 15) and TargetedRepairVehicle (MaxCastRange 200; its module not imported). The
 # Bullfrog with two conscripts told to throw them 7 off: refused, still ready, both still in; 400 off: thrown. Commands as
-# the player's (messages: RA3Commands). GGC_RA3_CASTLIMIT_OLD=1: as before (the first carried out).
+# the player's (messages: RA3Commands). CSE_RA3_CASTLIMIT_OLD=1: as before (the first carried out).
 # Expectations: ours, by the rule.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -19,9 +19,9 @@ faction: Soviet Allies
 40: expect bf passengers = 2
 40: expect bf ready RA3_SpecialPower_EjectPassengers
 45: bf ability RA3_SpecialPower_EjectPassengers near bf 5 5
-75: ifr4new GGC_RA3_CASTLIMIT_OLD expect bf ready RA3_SpecialPower_EjectPassengers
-75: ifr4new GGC_RA3_CASTLIMIT_OLD expect bf passengers = 2
-75: ifr4old GGC_RA3_CASTLIMIT_OLD expect bf notready RA3_SpecialPower_EjectPassengers
-80: ifr4new GGC_RA3_CASTLIMIT_OLD bf ability RA3_SpecialPower_EjectPassengers near bf 0 400
+75: ifr4new CSE_RA3_CASTLIMIT_OLD expect bf ready RA3_SpecialPower_EjectPassengers
+75: ifr4new CSE_RA3_CASTLIMIT_OLD expect bf passengers = 2
+75: ifr4old CSE_RA3_CASTLIMIT_OLD expect bf notready RA3_SpecialPower_EjectPassengers
+80: ifr4new CSE_RA3_CASTLIMIT_OLD bf ability RA3_SpecialPower_EjectPassengers near bf 0 400
 150: expect bf passengers = 0
 160: quit

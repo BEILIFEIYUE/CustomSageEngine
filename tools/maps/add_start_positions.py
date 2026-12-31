@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Add start positions (Player_N_Start waypoints) to a Generals / Zero Hour (or Red Alert 3) multiplayer map.
 
-OpenCNC supports games with up to 12 playing slots, but the original maps have at most 8 start
+CustomSageEngine supports games with up to 12 playing slots, but the original maps have at most 8 start
 positions (Red Alert 3's 6).  This makes a copy of a map with more of them, for testing big games:
 
     add_start_positions.py <map> <output dir> [--count 12] [--name "Death Valley 12"]

@@ -9,7 +9,7 @@
 
 faction: Soviet Allies
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips
 0: anchor at 700 950
 # 1. Multi-pod attack against ground structure (rockets + dual grenade pods) and airborne helicopter (anti-air rockets)
 0: spawn rp1 me SovietHeavyWalkerVehicle near start -180 240 facing 0
@@ -28,7 +28,7 @@ timebase: 15
 4: ac1 stop
 
 6: expect rp1 weapon RA3_SovietHeavyWalkerRocketWeapon
-6: ifr4new GGC_RAU_COMPAT_OLD expect rp1 weapon RA3_SovietHeavyWalkerGrenadeWeapon
+6: ifr4new CSE_RAU_COMPAT_OLD expect rp1 weapon RA3_SovietHeavyWalkerGrenadeWeapon
 6: rp2 health 50
 6: rp2 experience 8000
 7: report rp1 rp3 rp2 vic1
@@ -43,22 +43,22 @@ timebase: 15
 55: measure rp1 report
 55: report rp1 pp1 rp3 ac1 vic1
 # Rocket salvo (70 dmg) + dual grenade pod salvos (112.5 dmg) = 182.5 dmg -> 817.5 / 1000 HP
-55: ifr4new GGC_RAU_MULTITURRET_OLD expect pp1 health < 840
-55: ifr4new GGC_RAU_COMPAT_OLD expect pp1 health < 890
+55: ifr4new CSE_RAU_MULTITURRET_OLD expect pp1 health < 840
+55: ifr4new CSE_RAU_COMPAT_OLD expect pp1 health < 890
 55: expect ac1 health < 550
-55: ifr4new GGC_RAU_PROJ_REPLACE_OLD find tur2 SovietHeavyWalkerDeployedTurret near start -20 -310
-56: ifr4new GGC_RAU_PROJ_REPLACE_OLD tur2 stance HOLD_FIRE
-56: ifr4new GGC_RAU_PROJ_REPLACE_OLD report tur2 vic1 pp2
-56: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect vic1 dead
-56: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect tur2 alive
-56: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect tur2 healthpct >= 48
-56: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect tur2 healthpct <= 52
-56: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect tur2 level >= 2
-56: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect tur2 experience >= 8000
-56: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect objects SovietHeavyWalkerTurret_Legs >= 1
+55: ifr4new CSE_RAU_PROJ_REPLACE_OLD find tur2 SovietHeavyWalkerDeployedTurret near start -20 -310
+56: ifr4new CSE_RAU_PROJ_REPLACE_OLD tur2 stance HOLD_FIRE
+56: ifr4new CSE_RAU_PROJ_REPLACE_OLD report tur2 vic1 pp2
+56: ifr4new CSE_RAU_PROJ_REPLACE_OLD expect vic1 dead
+56: ifr4new CSE_RAU_PROJ_REPLACE_OLD expect tur2 alive
+56: ifr4new CSE_RAU_PROJ_REPLACE_OLD expect tur2 healthpct >= 48
+56: ifr4new CSE_RAU_PROJ_REPLACE_OLD expect tur2 healthpct <= 52
+56: ifr4new CSE_RAU_PROJ_REPLACE_OLD expect tur2 level >= 2
+56: ifr4new CSE_RAU_PROJ_REPLACE_OLD expect tur2 experience >= 8000
+56: ifr4new CSE_RAU_PROJ_REPLACE_OLD expect objects SovietHeavyWalkerTurret_Legs >= 1
 
 # After NewObjectUnpackTime finishes, deployed turret attacks pp2 with Elite rocket salvo
-73: ifr4new GGC_RAU_PROJ_REPLACE_OLD tur2 attack pp2
+73: ifr4new CSE_RAU_PROJ_REPLACE_OLD tur2 attack pp2
 145: report rp1 pp1 rp3 ac1 pp2
-145: ifr4new GGC_RAU_PROJ_REPLACE_OLD expect pp2 health < 930
+145: ifr4new CSE_RAU_PROJ_REPLACE_OLD expect pp2 health < 930
 150: quit

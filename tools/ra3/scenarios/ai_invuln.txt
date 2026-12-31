@@ -1,11 +1,11 @@
 # Rules 4, the computer's powers package (E132 12-01; claude_docs/aipwrpkg_1201.md: LCM-1, r44_result_B 2-(d) INVULNERABILITY
 # 897E90, E1): a hard Japanese computer (1JapanBalanced) with three Tsunami tanks by its yard (at 30% health from t 850),
 # attacked by 10 Peacekeepers from t 900. Command_ToggleEnergizedArmorSpecialPower (INVULNERABILITY: LookAhead / LookBehind 1.25
-# s, OutOfRange 0.4, InRange 0.6): GGC_RA3_AI_INVULN_OLD as the original's: the damage coming within ceil(15 x 1.25) frames
+# s, OutOfRange 0.4, InRange 0.6): CSE_RA3_AI_INVULN_OLD as the original's: the damage coming within ceil(15 x 1.25) frames
 # (InformTarget, ai_inform_target) and taken within as many (TrackDamage: the Peacekeepers' shotguns, instant) over its health
 # now; at least 0.6: used; 0.4 .. 0.6: used unless its weapon reaches its target (then 0.6 wanted). t3, in its team
 # (LandEmergencyDefense), switches it on at t 1229. =1: the old rule, at t 1201 (and again at t 1261).
-# GGC_DIAG_AITRACK=1); which unit and when follows the computer's own choices (any change to them may move it).
+# CSE_DIAG_AITRACK=1); which unit and when follows the computer's own choices (any change to them may move it).
 # (t: the logic frame; a line's time below is twice that.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
 # (162_11, 12-26) The soldiers are put down beside t3 and told to shoot at it: the ground east of the yard is a hole from where they did not get out any more, and setting the
@@ -22,5 +22,5 @@ faction: Japan Allies
 1700: expect t3 ready RA3_SpecialPower_ToggleEnergizedArmor
 1700: squad pa p3 AlliedAntiInfantryInfantry 9 near t3 90 0 spacing 20
 1702: pa attack t3
-1770: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect t3 notready RA3_SpecialPower_ToggleEnergizedArmor
+1770: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect t3 notready RA3_SpecialPower_ToggleEnergizedArmor
 1780: quit

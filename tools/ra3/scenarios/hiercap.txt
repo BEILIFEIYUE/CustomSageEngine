@@ -2,11 +2,11 @@
 # a way round only past its ends; a Hammer 600 west of its middle sent to the point 300 east of it, behind the wall. The
 # hierarchical search should hit its cap (500 cells: Red Alert 3's 11 blocks) with its closest (at the wall's west face)
 # 17 cells or more from the start and be cut (6AB980); its lists kept (6ABD90) and an extend asked for at once, which
-# resumes it (6AB380 / 6AB630): GGC_PATH_LOG=<the Hammer's ID> prints "[hier] ... cut, kept" and "resumed".
+# resumes it (6AB380 / 6AB630): CSE_PATH_LOG=<the Hammer's ID> prints "[hier] ... cut, kept" and "resumed".
 # Map: -ra3skirmish map_mp_2_feasel1 (anchor: the flat grass north of the first start position's bay); without graphics.
 # Expectations (ours, 2026-11-10): it gets there
 # (package C, the coordinator 11-17; the user approved 11-15: the original's behaviour) by default the Hammer stops west of
-# the wall, as the original's even unit stops before a dead wall (r31_trace_T6_p2.md T6-3: no net); with GGC_RA3_G20_NET_OLD=1
+# the wall, as the original's even unit stops before a dead wall (r31_trace_T6_p2.md T6-3: no net); with CSE_RA3_G20_NET_OLD=1
 # (the net kept) the old check. The scenario tool has no "x < ..." test: "west of the wall" is written as more than 300 from
 # the point 300 east of it.
 timebase: 15
@@ -58,7 +58,7 @@ messages: on
 3: all stop
 15: h move near start 300 0
 every 60: report h
-2400: ifenv GGC_RA3_G20_NET_OLD!=1 expect h still
-2400: ifenv GGC_RA3_G20_NET_OLD!=1 expect h distance near start 300 0 > 300
-2400: ifenv GGC_RA3_G20_NET_OLD=1 expect h distance near start 300 0 < 60
+2400: ifenv CSE_RA3_G20_NET_OLD!=1 expect h still
+2400: ifenv CSE_RA3_G20_NET_OLD!=1 expect h distance near start 300 0 > 300
+2400: ifenv CSE_RA3_G20_NET_OLD=1 expect h distance near start 300 0 < 60
 2401: quit

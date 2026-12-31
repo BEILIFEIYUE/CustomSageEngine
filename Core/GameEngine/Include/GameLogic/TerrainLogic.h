@@ -250,7 +250,7 @@ public:
 
 	virtual Bool isUnderwater( Real x, Real y, Real *waterZ = nullptr, Real *terrainZ = nullptr );			///< is point under water
 	virtual Bool isCliffCell( Real x, Real y) const;			///< is point cliff cell
-	/// OpenCNC (rules 4, terrain package R40C-3) the map's buildability plane forbids building at that point (the vertex
+	/// CustomSageEngine (rules 4, terrain package R40C-3) the map's buildability plane forbids building at that point (the vertex
 	/// 8E5530 takes; false without the plane: not a map of Red Alert 3 or Uprising)
 	virtual Bool isNoTiberiumCell( Real x, Real y ) const { return false; }	///< no Tiberium crystal may stand there
 	virtual Bool isNoBuildCell( Real x, Real y ) const;

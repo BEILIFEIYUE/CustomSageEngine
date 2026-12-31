@@ -1,4 +1,4 @@
--- tests/game/debugmode.lua -- OpenCNC (R10.13): the debug mode (GameClient/DebugMode.h), as the scenario
+-- tests/game/debugmode.lua -- CustomSageEngine (R10.13): the debug mode (GameClient/DebugMode.h), as the scenario
 -- tools/ra3/scenarios/debugmode.txt sets it up (started with -debugMode, windowed): a Guardian tank and two peacekeepers
 -- sent off, the tank selected.
 --   1. the debug mode is on, its window shows the logic frame;

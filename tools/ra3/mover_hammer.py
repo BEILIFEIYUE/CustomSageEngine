@@ -1,5 +1,5 @@
 """mover_hammer.py <game stderr> <hammer_three_segments_30_steps.tsv>: the engine's steps of the round-15 hammer sample
-(tools/ra3/mover_hammer.txt with GGC_RA3_MOVER_LOG=1: "[mover] f<frame> <id> <name> step pos x y ... head h speed v
+(tools/ra3/mover_hammer.txt with CSE_RA3_MOVER_LOG=1: "[mover] f<frame> <id> <name> step pos x y ... head h speed v
 flags f seg s frac t ...") against the sample's 30 rows: positions relative to the first step's start (the test path's
 first point), the facing, the speed, the braking bit, the segment and its fraction. Prints each step and the largest
 differences; exit code 1 when a position is off by more than 1e-3 or a segment differs."""

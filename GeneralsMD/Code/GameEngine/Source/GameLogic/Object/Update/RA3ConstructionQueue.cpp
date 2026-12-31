@@ -78,10 +78,10 @@
 #include "GameLogic/RA3GameDependency.h"
 #include "GameLogic/RA3Scripts.h"
 
-/// (54E400, 7993D0 -> 6F4AB0, E1) what a sold building was making is called off aloud as any other is. GGC_RA3_SELL_EVA_OLD=1: nothing said
+/// (54E400, 7993D0 -> 6F4AB0, E1) what a sold building was making is called off aloud as any other is. CSE_RA3_SELL_EVA_OLD=1: nothing said
 static Bool saysCancelled(const Object *obj)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELL_EVA_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SELL_EVA_OLD");
 	const Bool original = !(old != nullptr && old[0] == '1') && TheGlobalData != nullptr && TheGlobalData->m_ra3Only &&
 		RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 	return original || !obj->testStatus(OBJECT_STATUS_SOLD);
@@ -92,7 +92,7 @@ Bool RA3ConstructionQueue::ra3YardPayOn()
 {
 	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_YARD_PAY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_YARD_PAY_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -100,7 +100,7 @@ Bool RA3ConstructionQueue::ra3YardUnpackOn()
 {
 	if (!ra3YardPayOn())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_YARD_UNPACK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_YARD_UNPACK_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -108,7 +108,7 @@ Bool RA3ConstructionQueue::instantBuildPlaceOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_INSTANT_BUILD_PLACE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_INSTANT_BUILD_PLACE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -140,11 +140,11 @@ Int ra3Due(UnsignedInt cost, Real p)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// The yard's list in the original's own steps (7BA770, 723F50, 7CE3C0, 7993D0, 7ABA60, 757AD0). GGC_RA3_YARD_STEPS_OLD=1, one of the older switches,
+/// The yard's list in the original's own steps (7BA770, 723F50, 7CE3C0, 7993D0, 7ABA60, 757AD0). CSE_RA3_YARD_STEPS_OLD=1, one of the older switches,
 /// Command & Conquer 3 and Kane's Wrath: as before (RA3ConstructionQueueOld.inl)
 static Bool ownStepsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_YARD_STEPS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_YARD_STEPS_OLD");
 	return Sage::isRedAlert3Family() && RA3ConstructionQueue::ra3YardUnpackOn() && !(old != nullptr && old[0] == '1');
 }
 
@@ -406,7 +406,7 @@ UpdateSleepTime RA3ConstructionQueue::update()
 		if (s.progress >= 1.0f)
 		{
 			s.progress = 1.0f;
-			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+			const char *evaOld = CSE_LOGIC_ENV("CSE_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
 			const Bool deferOnSiteComplete = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!(evaOld != nullptr && evaOld[0] == '1') && (frames <= 0 && ra3YardUnpackOn());
 			if (TheEva && !deferOnSiteComplete)
@@ -602,7 +602,7 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 			}
 			const Real tx = RA3BuildabilityGrid::gridTranslation();
 			static const GeometryInfo cellGeom(GEOMETRY_BOX, FALSE, 1.0f, 14.0f, 14.0f);
-			const Bool yardOld = GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS_YARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS_YARD_OLD")[0] == '1';
+			const Bool yardOld = CSE_LOGIC_ENV("CSE_RA3_FOUNDATIONS_YARD_OLD") && CSE_LOGIC_ENV("CSE_RA3_FOUNDATIONS_YARD_OLD")[0] == '1';
 			for (const std::pair<Int, Int> &ec : exitFoot)
 			{
 				Coord3D cPos;
@@ -612,7 +612,7 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 				MemoryPoolObjectHolder cHold(cIter);
 				for (Object *them = cIter->first(); them; them = cIter->next())
 				{
-					const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+					const char *riftColOld = CSE_LOGIC_ENV("CSE_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
 					if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 					    !(riftColOld != nullptr && riftColOld[0] == '1') && RA3WeaponStatuses::isOn(them, "NOT_IN_WORLD"))
 						continue;
@@ -649,11 +649,11 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 			return "the ground is not free: not flat enough";
 		case LBC_OBJECTS_IN_THE_WAY:
 		{
-			const bool foundations = !GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS") || GGC_LOGIC_ENV("GGC_RA3_FOUNDATIONS")[0] != '0';
+			const bool foundations = !CSE_LOGIC_ENV("CSE_RA3_FOUNDATIONS") || CSE_LOGIC_ENV("CSE_RA3_FOUNDATIONS")[0] != '0';
 			if (foundations && RA3BuildabilityGrid::clearOfObjects(what, pos, angle, yard) &&
 			    TheBuildAssistant->isLocationLegalToBuild(&pos, what, angle, BuildAssistant::TERRAIN_RESTRICTIONS, yard, player) == LBC_OK)
 				return nullptr;
-			static const bool log = getenv("GGC_RA3_PLACELOG") && getenv("GGC_RA3_PLACELOG")[0] == '1';
+			static const bool log = getenv("CSE_RA3_PLACELOG") && getenv("CSE_RA3_PLACELOG")[0] == '1';
 			if (log)
 			{
 				ObjectIterator *iter = ThePartitionManager->iteratePotentialCollisions(&pos, what->getTemplateGeometryInfo(), angle);
@@ -672,7 +672,7 @@ const char *RA3ConstructionQueue::whyNotHere(const ThingTemplate *what, const Co
 	}
 }
 
-/// The pieces of a wall along a line the player draws: OpenCNC's own (the user asked for it, E229). The original has no such order: 521 (A94C30, 7CE3C0)
+/// The pieces of a wall along a line the player draws: CustomSageEngine's own (the user asked for it, E229). The original has no such order: 521 (A94C30, 7CE3C0)
 /// carries more than one place only for a CompositeStructureInfoModule's parts, which nothing of the data has; its wall is put down hub by hub, and
 /// each hub builds the pieces to the others in line with it (793400 -> 77DAF0: RA3WallPiece::autoConnectPlacedHub)
 const char *RA3ConstructionQueue::placeLine(const ThingTemplate *what, const Coord3D &from, const Coord3D &to, Object **first,
@@ -959,7 +959,7 @@ Bool RA3ConstructionQueue::payFor(Slot &s, Real percent, Player *player)
 		return FALSE;
 	}
 	RA3Player::pay(player, part, FALSE);
-	// (70F440 -> 849220 with 15 -> 8878E0, E1) a computer's: out of the account it belongs to. GGC_RA3_AI_YARD_PAID_OLD=1: out of the slush fund
+	// (70F440 -> 849220 with 15 -> 8878E0, E1) a computer's: out of the account it belongs to. CSE_RA3_AI_YARD_PAID_OLD=1: out of the slush fund
 	if (RA3AIPlayer::yardPaysByAccount())
 		RA3AIPlayer::notePayment(player, s.what, FALSE, part);
 	s.ra3Paid += part;
@@ -967,10 +967,10 @@ Bool RA3ConstructionQueue::payFor(Slot &s, Real percent, Player *player)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_YARD_LOST_OLD=1: a building destroyed as it goes up takes its entry with it, as before
+/// CSE_RA3_YARD_LOST_OLD=1: a building destroyed as it goes up takes its entry with it, as before
 Bool RA3ConstructionQueue::keepsLost()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_YARD_LOST_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_YARD_LOST_OLD");
 	return ownStepsOn() && !(old != nullptr && old[0] == '1');
 }
 
@@ -1018,7 +1018,7 @@ void RA3ConstructionQueue::ra3StepPlaced(Slot &s, Player *player)
 	settleDone(s, player);
 	if (percent < 100.0f || (u != nullptr && u->isActive()))
 		return;
-	// (ours: one that does not say so itself, without a StructureUnpackUpdate or with GGC_RA3_UNPACK_STEPS_OLD=1)
+	// (ours: one that does not say so itself, without a StructureUnpackUpdate or with CSE_RA3_UNPACK_STEPS_OLD=1)
 	if (TheEva && !RA3StructureUnpackUpdate::ownStepsOn() && RA3WallPiece::of(b) == nullptr)
 		RA3Eva::get()->playRA3Of(b->getTemplate(), "productionComplete", player);
 	leave(s);
@@ -1184,10 +1184,10 @@ Bool RA3ConstructionQueue::ra3Resume757(const ThingTemplate *what)
 }
 
 /// 7993D0, 7ABA60, 6F4AB0 (E1): whatever is given up is announced to its player, whoever gave it up: he himself, the yard as it goes, or what
-/// it needs being gone. GGC_RA3_CANCEL_SAYS_OLD=1: only his own order
+/// it needs being gone. CSE_RA3_CANCEL_SAYS_OLD=1: only his own order
 static Bool saysCancelled(Int a, Bool ordered)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CANCEL_SAYS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CANCEL_SAYS_OLD");
 	if (ownStepsOn() && !(old != nullptr && old[0] == '1'))
 		return TRUE;
 	return ordered && !(ownStepsOn() && a == 3);
@@ -1357,5 +1357,5 @@ void RA3ConstructionQueue::xfer( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
-// GGC_RA3_YARD_STEPS_OLD=1, the older switches, Command & Conquer 3 and Kane's Wrath
+// CSE_RA3_YARD_STEPS_OLD=1, the older switches, Command & Conquer 3 and Kane's Wrath
 #include "RA3ConstructionQueueOld.inl"

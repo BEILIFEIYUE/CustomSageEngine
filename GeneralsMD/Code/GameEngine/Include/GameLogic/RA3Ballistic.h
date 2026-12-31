@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Ballistic.h -- OpenCNC (the four-line plan, P2): the arithmetic of Red Alert 3's ballistic flight, PhysicsBehavior's
+// RA3Ballistic.h -- CustomSageEngine (the four-line plan, P2): the arithmetic of Red Alert 3's ballistic flight, PhysicsBehavior's
 // precomputed cubic Bezier (1.12: 6F4210 the control points, 870920 the length, 871AB0 + 870450 the samples by forward
 // differences, 771420 the launch by velocity, 6D4010 the gravity). The spec: claude/P2 ballistic motion spec (sec. 1.1, sec. 1.2, sec. 1.3,
 // sec. 1.10, sec. 1.12; IDA round 11, batch 2). PhysicsBehavior (ra3Launch...) uses it; it has no engine types, so the unit test
@@ -76,7 +76,7 @@ inline void halve(const Vec cp[4], Vec left[4], Vec right[4])
 	left[3] = right[0] = { middle(cp[0].x, cp[1].x, cp[2].x, cp[3].x), middle(cp[0].y, cp[1].y, cp[2].y, cp[3].y), middle(cp[0].z, cp[1].z, cp[2].z, cp[3].z) };
 }
 
-/// halve as before (GGC_RA3_CURVE_SPLIT_OLD=1, and Command & Conquer 3's games): half the sum, for the middle too
+/// halve as before (CSE_RA3_CURVE_SPLIT_OLD=1, and Command & Conquer 3's games): half the sum, for the middle too
 inline void halveOld(const Vec cp[4], Vec left[4], Vec right[4])
 {
 	const auto half = [](const Vec &a, const Vec &b) { return Vec{ (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f, (a.z + b.z) * 0.5f }; };
@@ -137,7 +137,7 @@ inline void controlPoints(const Shape &s, const Vec &S, const Vec &E, float h, b
 }
 
 /// 870920 (E1): a curve's length: the mean of the straight way and of the one by its points, once they are within the tolerance; else its halves', the
-/// second one's first (kept as a float). before: GGC_RA3_CURVE_SPLIT_OLD=1
+/// second one's first (kept as a float). before: CSE_RA3_CURVE_SPLIT_OLD=1
 inline double approximateLength(const Vec cp[4], double tolerance = 1.0, bool before = false)
 {
 	using namespace detail;

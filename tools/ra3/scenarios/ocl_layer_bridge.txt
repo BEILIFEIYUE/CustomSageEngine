@@ -1,5 +1,5 @@
 # Rules 4, the OCL package 2 6A (E150 12-05; OC-9: 7C0650, E1): PRESERVE_LAYER. A Hammer tank killed on the Snow Plow bridge 1 (t30_bridge's
-# place): its collapse (SUAntiVehicleVehicleTech1_Die_OCL, LIKE_EXISTING INHERIT_VELOCITY, no PRESERVE_LAYER). New (GGC_RA3_OCL_LAYER_OLD not
+# place): its collapse (SUAntiVehicleVehicleTech1_Die_OCL, LIKE_EXISTING INHERIT_VELOCITY, no PRESERVE_LAYER). New (CSE_RA3_OCL_LAYER_OLD not
 # 1): on the ground layer (the original copies the layer only with that bit); =1: on the bridge's (the engine's default, as before).
 # Map: -ra3skirmish map_mp_2_feasel5 (as t30_bridge.txt); without graphics: -headless -noFPSLimit. The frames by the first calibration run.
 timebase: 15
@@ -12,6 +12,6 @@ players: 1
 303: expect objects SovietAntiVehicleVehicleTech1_Collapse >= 1
 303: find w SovietAntiVehicleVehicleTech1_Collapse at 1001 3641
 303: report w
-303: ifr4new GGC_RA3_OCL_LAYER_OLD expect w layer ground
-303: ifr4old GGC_RA3_OCL_LAYER_OLD expect w layer bridge
+303: ifr4new CSE_RA3_OCL_LAYER_OLD expect w layer ground
+303: ifr4old CSE_RA3_OCL_LAYER_OLD expect w layer bridge
 320: quit

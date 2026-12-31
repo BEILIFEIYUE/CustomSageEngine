@@ -66,12 +66,12 @@ public:
 	static void empty( const Team *team );
 	/** TEAM_ORDER: all its things in the order they joined it (839E90 -> 8311B0 puts each at the end, 8350D0 and 83DBF0 read from the start; E1). Its
 		shots in flight are among them: Red Alert 3 leaves those out where it asks for units (83CE30, 83CFC0: KindOf PROJECTILE), nowhere else.
-		GGC_RA3_TEAM_ORDER_OLD=1, Command & Conquer 3's and Kane's Wrath's: our list as it is, the last one first */
+		CSE_RA3_TEAM_ORDER_OLD=1, Command & Conquer 3's and Kane's Wrath's: our list as it is, the last one first */
 	static std::vector<Object *> membersInOrder( const Team *team );
 
-	/// the map's teams go by step: Red Alert 3's rules and scripts. GGC_RA3_TEAM_STATE_OLD=1: Generals' way
+	/// the map's teams go by step: Red Alert 3's rules and scripts. CSE_RA3_TEAM_STATE_OLD=1: Generals' way
 	static Bool stepsOwnWay();
-	/// they have target. GGC_RA3_TEAM_TARGET_OLD=1: Generals'
+	/// they have target. CSE_RA3_TEAM_TARGET_OLD=1: Generals'
 	static Bool targetsOwnWay();
 
 protected:
@@ -85,7 +85,7 @@ protected:
 private:
 	enum { PLACES = 32 };
 	void takePlace();
-	Int m_place = -1;		///< (84E750, E1; its store at 84E974, E2: the first empty one of 32) -1: GGC_RA3_TEAM_PLACES_OLD=1, the newest is the first
+	Int m_place = -1;		///< (84E750, E1; its store at 84E974, E2: the first empty one of 32) -1: CSE_RA3_TEAM_PLACES_OLD=1, the newest is the first
 
 	static void begin( Team *team );
 	static void runCreated( Team *team );

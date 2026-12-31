@@ -1,4 +1,4 @@
--- shell/engagingload.lua -- OpenCNC: Red Alert 3 EngagingContent Map Load Screen (feg_m_load),
+-- shell/engagingload.lua -- CustomSageEngine: Red Alert 3 EngagingContent Map Load Screen (feg_m_load),
 -- controller of "feg_m_load" for Solo Skirmish, Tutorial, and Campaign Missions.
 --
 -- Screen structure & behaviour (matching original feg_m_load + EngagingContent.xml / EngagingContentCommon.xml):

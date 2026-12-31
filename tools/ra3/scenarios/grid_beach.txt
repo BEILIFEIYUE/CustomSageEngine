@@ -1,4 +1,4 @@
-# Rules 4, terrain package R40C-1 (GGC_RA3_GRID_CELLCHECK_OLD; claude_docs/terrain_1128.md; IDA round 40 AA8B40 / 4F6940 /
+# Rules 4, terrain package R40C-1 (CSE_RA3_GRID_CELLCHECK_OLD; claude_docs/terrain_1128.md; IDA round 40 AA8B40 / 4F6940 /
 # 4EFEC0 / A90830, E1 + E2): the placement grid's cells each judged on their own as the original's (4E7590: out of range,
 # kept out, a corner off the map, the slope, the 30 -> 20 ground), the slope, a refusal and out of range the same red. The
 # power plant the original refused on the beach (test19-1's 18th, (1524.44, 1360.56) facing 315: E3, the user's recording):
@@ -12,10 +12,10 @@ faction: Soviet Allies
 0: reveal
 2: report cy
 2: placegrid cy SovietPowerPlant 1524.44 1360.56 315 place no
-3: ifr4new GGC_RA3_GRID_CELLCHECK_OLD placegrid cy SovietPowerPlant 1524.44 1360.56 315 cell 116 67 FB cell 117 67 FB cell 116 68 FB cell 117 68 FB count FF 0 count FB 4
-4: ifr4new GGC_RA3_GRID_CELLCHECK_OLD placegrid cy SovietPowerPlant 1524.44 1360.56 315 cell 114 64 NB cell 113 65 NB cell 114 65 NB cell 115 65 NB cell 113 66 NB cell 114 66 NB cell 115 66 NB cell 116 66 NB
-4: ifr4new GGC_RA3_GRID_CELLCHECK_OLD placegrid cy SovietPowerPlant 1524.44 1360.56 315 cell 117 66 NB cell 114 67 NB cell 115 67 NB cell 118 67 NB cell 115 68 NB cell 118 68 NB cell 119 68 NB cell 120 68 NB
-4: ifr4new GGC_RA3_GRID_CELLCHECK_OLD placegrid cy SovietPowerPlant 1524.44 1360.56 315 cell 116 69 NB cell 117 69 NB cell 118 69 NB cell 119 69 NB cell 120 69 NB cell 118 70 NB cell 119 70 NB cell 120 70 NB
-5: ifr4old GGC_RA3_GRID_CELLCHECK_OLD placegrid cy SovietPowerPlant 1524.44 1360.56 315 cell 114 64 NF cell 115 65 NF cell 113 66 NF cell 114 66 NF cell 117 66 NF cell 114 67 NF cell 115 67 NF cell 118 67 NF
-5: ifr4old GGC_RA3_GRID_CELLCHECK_OLD placegrid cy SovietPowerPlant 1524.44 1360.56 315 cell 115 68 NF cell 120 68 NF cell 116 69 NF cell 117 69 NF cell 118 69 NF cell 118 70 NF cell 119 70 NF cell 120 70 NF
+3: ifr4new CSE_RA3_GRID_CELLCHECK_OLD placegrid cy SovietPowerPlant 1524.44 1360.56 315 cell 116 67 FB cell 117 67 FB cell 116 68 FB cell 117 68 FB count FF 0 count FB 4
+4: ifr4new CSE_RA3_GRID_CELLCHECK_OLD placegrid cy SovietPowerPlant 1524.44 1360.56 315 cell 114 64 NB cell 113 65 NB cell 114 65 NB cell 115 65 NB cell 113 66 NB cell 114 66 NB cell 115 66 NB cell 116 66 NB
+4: ifr4new CSE_RA3_GRID_CELLCHECK_OLD placegrid cy SovietPowerPlant 1524.44 1360.56 315 cell 117 66 NB cell 114 67 NB cell 115 67 NB cell 118 67 NB cell 115 68 NB cell 118 68 NB cell 119 68 NB cell 120 68 NB
+4: ifr4new CSE_RA3_GRID_CELLCHECK_OLD placegrid cy SovietPowerPlant 1524.44 1360.56 315 cell 116 69 NB cell 117 69 NB cell 118 69 NB cell 119 69 NB cell 120 69 NB cell 118 70 NB cell 119 70 NB cell 120 70 NB
+5: ifr4old CSE_RA3_GRID_CELLCHECK_OLD placegrid cy SovietPowerPlant 1524.44 1360.56 315 cell 114 64 NF cell 115 65 NF cell 113 66 NF cell 114 66 NF cell 117 66 NF cell 114 67 NF cell 115 67 NF cell 118 67 NF
+5: ifr4old CSE_RA3_GRID_CELLCHECK_OLD placegrid cy SovietPowerPlant 1524.44 1360.56 315 cell 115 68 NF cell 120 68 NF cell 116 69 NF cell 117 69 NF cell 118 69 NF cell 118 70 NF cell 119 70 NF cell 120 70 NF
 10: quit

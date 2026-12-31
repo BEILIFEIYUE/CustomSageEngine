@@ -1,4 +1,4 @@
-// RA3BallisticTest.cpp -- OpenCNC (P2): ra3ballistic_test, the unit test of GameLogic/RA3Ballistic.h: the four CPU fixtures
+// RA3BallisticTest.cpp -- CustomSageEngine (P2): ra3ballistic_test, the unit test of GameLogic/RA3Ballistic.h: the four CPU fixtures
 // of IDA round 11 batch 2 (evidence/cpu_results.json, PHYS_CURVE_*: 6F4210 and the sampler run by the original's code)
 // bit for bit, and the launch examples of claude/P2 ballistic motion spec sec. 1.12. Exit code: the number of failures.
 

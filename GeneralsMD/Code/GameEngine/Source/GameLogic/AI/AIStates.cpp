@@ -61,7 +61,7 @@
 #include "GameLogic/ScriptEngine.h"
 #include "GameLogic/Squad.h"
 #include "GameLogic/Weapon.h"
-#include "Common/OpenCNCRules.h"	// OpenCNC (S3-2)
+#include "Common/CustomSageRules.h"	// CustomSageEngine (S3-2)
 
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/BodyModule.h"
@@ -69,8 +69,8 @@
 #include "GameLogic/Module/JetAIUpdate.h"
 #include "GameLogic/Module/PhysicsUpdate.h"
 #include "GameLogic/Module/StealthUpdate.h"
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
-#include "Common/PerfStats.h"	// OpenCNC (e14_s56) -perfReport's counts (reads only)
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
+#include "Common/PerfStats.h"	// CustomSageEngine (e14_s56) -perfReport's counts (reads only)
 
 
 

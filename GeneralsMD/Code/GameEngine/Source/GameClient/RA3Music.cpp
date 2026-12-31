@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Music.cpp -- OpenCNC (Red Alert 3, R7.7): Red Alert 3's music from its data. See RA3Music.h.
+// RA3Music.cpp -- CustomSageEngine (Red Alert 3, R7.7): Red Alert 3's music from its data. See RA3Music.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameLogic/RA3Scripts.h"
@@ -474,7 +474,7 @@ static bool scriptOpParityOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return false;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SCRIPT_OP_PARITY_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SCRIPT_OP_PARITY_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 

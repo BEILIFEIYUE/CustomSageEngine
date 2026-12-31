@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// SageApt.h -- OpenCNC (Red Alert 3, R7.2): the movies of Red Alert 3's user interface (APT).
+// SageApt.h -- CustomSageEngine (Red Alert 3, R7.2): the movies of Red Alert 3's user interface (APT).
 //
 // Each screen of the interface is a stream of Apt.big (and of the patches' archives), data\aptui\<screen>.manifest:
 //   AptAptData:<Screen>_apt        the movie (.apt): characters, timelines, imports and exports
@@ -34,7 +34,7 @@
 // (the import names the other movie, whose last path part is that screen, and one of its exports); an imported
 // character's slot is empty. The format notes are in tools/sage/README.md (apt.py reads the same in Python).
 //
-// OpenCNC does not run the movies' ActionScript: it reads what they draw (the frames' display lists), and Lua does
+// CustomSageEngine does not run the movies' ActionScript: it reads what they draw (the frames' display lists), and Lua does
 // what the scripts did (R7.4). The action code is kept as offsets into the .apt only.
 //
 // The same screens also come as loose files (EA's build output, as Command & Conquer 3's do, R7.8 C2): a folder per

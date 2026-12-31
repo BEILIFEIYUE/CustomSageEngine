@@ -1,7 +1,7 @@
 # Rules 4, the fourth cycle's no. 10 RIFT_SHADER (E260 12-14; R51-87 = r51_result_C-cont2, 7CAA70 7CABC7-7CABE1, E2; the user's 12-13 playtest
 # no. 5): a unit the Chronal Rift (rank 1) takes out of time is drawn with the rift's ShaderOverride (its TeleportStoredObjectsUpdate's Shader,
 # ShaderOverride_ObjectsChronoRift, PlayerSpellBook.xml), not hidden; back in the world it is drawn plain. The Chronosphere's teleport (no
-# Shader): hidden as before. The client's look only (0 CRC; our out of time as before: MASKED, unhurt). GGC_RA3_RIFT_SHADER_OLD=1 (and rules
+# Shader): hidden as before. The client's look only (0 CRC; our out of time as before: MASKED, unhurt). CSE_RA3_RIFT_SHADER_OLD=1 (and rules
 # 2 / 3): the rift's hidden too, as before. The times as pp_chronotime's (the rift at T = 41: r1 out of time 56 .. 130, back at 131; the
 # Chronosphere at T = 130: t1 gone at 131, back at 132).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -30,23 +30,23 @@ faction: Allies Soviet
 30: cs ability RA3_SpecialPowerChronosphereObjectSelect near start 350 -300
 130: cs ability RA3_SpecialPowerChronosphereObjectSpawn near start 350 -900
 # the rift's: drawn, with its shader, while out of time
-40: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 near start 800 300
-40: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftTeleportLvl1 near start 800 300
+40: ifr4old CSE_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 near start 800 300
+40: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftTeleportLvl1 near start 800 300
 50: expect r1 drawn
 50: expect r1 riftshader no
 60: expect r1 status MASKED
-60: ifr4new GGC_RA3_RIFT_SHADER_OLD expect r1 drawn
-60: ifr4new GGC_RA3_RIFT_SHADER_OLD expect r1 riftshader yes
-60: ifr4old GGC_RA3_RIFT_SHADER_OLD expect r1 undrawn
-60: ifr4old GGC_RA3_RIFT_SHADER_OLD expect r1 riftshader no
-130: ifr4new GGC_RA3_RIFT_SHADER_OLD expect r1 riftshader yes
-135: ifr4new GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 dead
-135: ifr4old GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 nostatus MASKED
-135: ifr4old GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 drawn
-135: ifr4old GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 riftshader no
+60: ifr4new CSE_RA3_RIFT_SHADER_OLD expect r1 drawn
+60: ifr4new CSE_RA3_RIFT_SHADER_OLD expect r1 riftshader yes
+60: ifr4old CSE_RA3_RIFT_SHADER_OLD expect r1 undrawn
+60: ifr4old CSE_RA3_RIFT_SHADER_OLD expect r1 riftshader no
+130: ifr4new CSE_RA3_RIFT_SHADER_OLD expect r1 riftshader yes
+135: ifr4new CSE_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 dead
+135: ifr4old CSE_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 nostatus MASKED
+135: ifr4old CSE_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 drawn
+135: ifr4old CSE_RA3_CHRONO_TERRAIN_KILL_OLD expect r1 riftshader no
 # the Chronosphere's (no Shader): hidden either way
-131: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect t1 status MASKED
-131: ifr4new GGC_RA3_PP_CHRONOTIME_OLD expect t1 undrawn
+131: ifr4new CSE_RA3_PP_CHRONOTIME_OLD expect t1 status MASKED
+131: ifr4new CSE_RA3_PP_CHRONOTIME_OLD expect t1 undrawn
 131: expect t1 riftshader no
 135: expect t1 drawn
 200: quit

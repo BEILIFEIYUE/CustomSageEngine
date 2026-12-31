@@ -8,7 +8,7 @@
 # button flashing and its arrows going round, its box at the experience panel's helpSite (bottom left); the store opened: its own
 # box, a protocol's box at its row's helpSite (top left); closed: the HUD's box again. The client only: nothing is ordered (the
 # scenario's own selections, money, upgrades and rank points).
-# Expectations: the blocks, their texts' keys, the boxes' sites as the movies' data; GGC_RA3_APT_HOVER_DISABLED_OLD=1 (o):
+# Expectations: the blocks, their texts' keys, the boxes' sites as the movies' data; CSE_RA3_APT_HOVER_DISABLED_OLD=1 (o):
 # tests/game/uihelp2old.lua (a disabled thing gets no box from the mouse, as before; the hover then handed to the box).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit (with graphics, VK8_DUMP_DIR: help2_<step>.bmp).
 timebase: 15
@@ -28,6 +28,6 @@ faction: Allies Soviet
 2300: select cy
 2300: camera cy
 2400: rankpoints 600
-0: ifr4new GGC_RA3_APT_HOVER_DISABLED_OLD lua tests.game.uihelp2
-0: ifr4old GGC_RA3_APT_HOVER_DISABLED_OLD lua tests.game.uihelp2old
+0: ifr4new CSE_RA3_APT_HOVER_DISABLED_OLD lua tests.game.uihelp2
+0: ifr4old CSE_RA3_APT_HOVER_DISABLED_OLD lua tests.game.uihelp2old
 4600: quit

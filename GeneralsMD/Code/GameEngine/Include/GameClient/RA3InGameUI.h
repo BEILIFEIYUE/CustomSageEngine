@@ -27,7 +27,7 @@ class RA3InGameUI : public InGameUIExtension
 public:
 	static RA3InGameUI *get();			///< nullptr: not Red Alert 3
 
-	static Bool cursorChainOn();		///< rules 4's cursors over the world (GGC_RA3_TACTICAL_CURSOR_CHAIN_OLD=1: Zero Hour's)
+	static Bool cursorChainOn();		///< rules 4's cursors over the world (CSE_RA3_TACTICAL_CURSOR_CHAIN_OLD=1: Zero Hour's)
 	void refreshWorldCursor();			///< the cursor for what is under the mouse now
 	Bool isInReverseMoveMode() const { return m_reverseMoveMode; }
 	void setReverseMoveMode( Bool enabled ) { m_reverseMoveMode = enabled; }
@@ -35,14 +35,14 @@ public:
 	void setPlaceRallyPointMode( Bool enabled ) { m_placeRallyPointMode = enabled; }
 	Bool isInModalForceAttackMode() const { return m_modalForceAttackMode; }
 	void setModalForceAttackMode( Bool enabled ) { m_modalForceAttackMode = enabled; }
-	/// OpenCNC (Soviet Playtest-20 S16/S20: 0x0086A630 / 0x007A6B00 / 0x007524C0) the "+$%d" that rises where money is earned
+	/// CustomSageEngine (Soviet Playtest-20 S16/S20: 0x0086A630 / 0x007A6B00 / 0x007524C0) the "+$%d" that rises where money is earned
 	/// Where it rises: 10 over the thing (ABEC80), at its top (ABEF20), or anywhere about it (ABEF90)
 	enum CashPlace { CASH_OVER, CASH_AT_TOP, CASH_ABOUT };
-	/// whereObj: whose money it is; at: where it rises when not there. (GGC_RA3_SCREEN_TEXT_OLD=1 looks at whereObj alone)
+	/// whereObj: whose money it is; at: where it rises when not there. (CSE_RA3_SCREEN_TEXT_OLD=1 looks at whereObj alone)
 	static void addCashFloatingText( const Object *whereObj, Int amount, const Player *cashOwner, CashPlace place = CASH_OVER, const Object *at = nullptr );
 	/// ABF1B0: what a power of `user` costs (or brings: the same words) rises over `at`, as high as its user is
 	static void addPowerCashText( const Object *user, Int money, const Coord3D &at );
-	static Bool screenTextOn();		///< the messages and the floating texts by 1.12; GGC_RA3_SCREEN_TEXT_OLD=1: as before
+	static Bool screenTextOn();		///< the messages and the floating texts by 1.12; CSE_RA3_SCREEN_TEXT_OLD=1: as before
 
 	virtual Bool takesCursor( Mouse::MouseCursor &cursor ) const override;
 	virtual void updateCursor() override;

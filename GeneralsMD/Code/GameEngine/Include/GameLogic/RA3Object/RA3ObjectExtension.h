@@ -90,7 +90,7 @@ public:
 	/// 757A10 / 771420 call no 7AE860 / 745A50 / 7274C0, E2; they set the model conditions STUNNED_FLAILING / STUNNED / STUNNED_STANDING_UP
 	/// only (+0xBC bits 4..6), lying trunc(+32 x 15), E1; t39b: a move given while it lies runs, E3 (E252 12-14, R51A-21: t39b, t22g-2's
 	/// debris trace, has no knock-down in it: E0)) a Red Alert 3 game of rules 4 with
-	/// GGC_RA3_KNOCKDOWN_NODISABLE_OLD not 1: a knock-down (WeaponEffect's shock) puts no disable; its look runs on its own frames
+	/// CSE_RA3_KNOCKDOWN_NODISABLE_OLD not 1: a knock-down (WeaponEffect's shock) puts no disable; its look runs on its own frames
 	/// (x->m_standUpFrame, x->m_knockdownUntil: checkDisabledStatus, asked by GameLogic's end of the frame: knockTicks)
 	static Bool knockNoDisableOn();
 	/// (E226 12-11) lying or getting up after a knock-down: with knockNoDisableOn its own frames, else DISABLED_PARALYZED (the HEAD's)
@@ -99,7 +99,7 @@ public:
 	static Bool knockTicks(const Object *obj) { return knockdownUntil( obj ) != 0 && knockNoDisableOn(); }
 	/// (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_NOFIRE: R51-05 = R51A-17, r51_result_A-cont 4-2 (a): 759DF0's third gate,
 	/// 759E21-759E36, the shooter's MC 228 STUNNED_FLAILING / 229 STUNNED (+0xBC bits 4 / 5) -> 759E09 returns 0, the exit of "no target" and
-	/// NO_ATTACK, E2, checked again by the analysis session) with knockNoDisableOn, GGC_RA3_KNOCK_NOFIRE_OLD not 1: no fire request while
+	/// NO_ATTACK, E2, checked again by the analysis session) with knockNoDisableOn, CSE_RA3_KNOCK_NOFIRE_OLD not 1: no fire request while
 	/// it is thrown or lies. So E226's "a knock-down fires as ever" was ours, off the original's
 	static Bool knockNoFireOn();
 	/// (E252, KNOCK_NOFIRE) thrown or lying: from the throw (ShockEffect) to its stand-up frame (x->m_standUpFrame set, MC 228 / 229 on;
@@ -107,18 +107,18 @@ public:
 	/// weaponSetFireNow, TurretAI.cpp (AIM, the busy 10), fireIndependentWeapons
 	static Bool knockHoldsFire(const Object *obj);
 	/// (rules 4, E252 12-14, the fourth cycle's no. 2 KNOCK_AI_FREEZE: R51-05 = R51A-18, r51_result_A-cont 4-2 (b): 7A9870-7A99A0,
-	/// called at 7DA106, E2) with knockNoDisableOn, GGC_RA3_KNOCK_AI_FREEZE_OLD not 1: knocked down (its mark, the physics' +0xE0: lying
+	/// called at 7DA106, E2) with knockNoDisableOn, CSE_RA3_KNOCK_AI_FREEZE_OLD not 1: knocked down (its mark, the physics' +0xE0: lying
 	/// and getting up) its AI's machine is not updated (AIUpdateInterface::update). So E226's "its AI runs once it is down" was ours
 	static Bool knockAiFreezeOn();
 	/// (E252, KNOCK_AI_FREEZE) knocked down, its machine held: from the throw to the knock-down's end (x->m_knockdownUntil; in the air
 	/// AIUpdateInterface's ra3InFlightNow holds it as before)
 	static Bool knockFreezesAi(const Object *obj) { return knockdownUntil( obj ) != 0 && knockAiFreezeOn(); }
 	/// (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8 / r28 8.5) a Red Alert 3 game of rules 4 with
-	/// GGC_RA3_FREEZE_TYPE_OLD not 1: the freeze's disable (RA3SecondaryDamageTracker, kept in the SUBDUED slot, which nothing else of Red
+	/// CSE_RA3_FREEZE_TYPE_OLD not 1: the freeze's disable (RA3SecondaryDamageTracker, kept in the SUBDUED slot, which nothing else of Red
 	/// Alert 3 sets) read as the original's type 1 USER_PARALYZED (ours PARALYZED) where ours tells them apart
 	static Bool freezeTypeOn();
 	/// The engine's slot of Red Alert 3's disabled type 1, USER_PARALYZED: SUBDUED, as Red Alert 3 deals no subdual damage; its type 4, PARALYZED,
-	/// has PARALYZED. GGC_RA3_PARALYZED_SPLIT_OLD=1, and any other game: PARALYZED for both
+	/// has PARALYZED. CSE_RA3_PARALYZED_SPLIT_OLD=1, and any other game: PARALYZED for both
 	static DisabledType userParalyzed();
 	static Bool isUserParalyzed(const Object *obj);	///< (+620 bit 1) either slot when they are not apart
 	static void showLowPower(Object *obj, Bool low);	///< (841E40, 7C2E80, 7CE3C0) the model condition 381 UNDERPOWERED on or off
@@ -153,7 +153,7 @@ public:
 	/// (+552, +566) where it will be after its next step, as what moved it in this frame reckons: a locomotor (777DC0, 78D510), a curve it was
 	/// thrown along (7D64E0), a Bezier flight (7D8670). savePose takes it off
 	static void setNextPlace(Object *obj, const Coord3D &next);
-	/// 6FD340 (E1): its speed a frame: to that place; none known: by the pose history. FALSE, v as it was: GGC_RA3_POSE_NEXT_OLD=1
+	/// 6FD340 (E1): its speed a frame: to that place; none known: by the pose history. FALSE, v as it was: CSE_RA3_POSE_NEXT_OLD=1
 	static Bool speedToNext(const Object *obj, Coord3D &v);
 	static Bool nextPlaceOn();
 	/// (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 LOS_CACHE: R49-19 = R49B-15, 6DD370, tu27.c E1 + the callers'
@@ -181,7 +181,7 @@ public:
 	}
 	/// (rules 4, E271 12-16, the fifth cycle's no. 7 DISABLE_EXPIRY: R52-37 = R52B-11, dxp52: 745E10, called by Object_onFrame
 	/// 78E560 (78E5C8) at segment 1's end, before the frame's module updates, E2; t52a: a Guardian EMPed at 47958 till 48108, off in
-	/// 48108, E3) a Red Alert 3 game of rules 4 with GGC_RA3_DISABLE_EXPIRY_OLD not 1: the disabled types whose frame has come go off
+	/// 48108, E3) a Red Alert 3 game of rules 4 with CSE_RA3_DISABLE_EXPIRY_OLD not 1: the disabled types whose frame has come go off
 	/// before the frame's updates (GameLogic::update's pass: expireDisabled), not at the frame's end
 	static Bool disableExpiryOn();
 	/// (E271, DISABLE_EXPIRY) that pass, for this object: each disabled type with now >= its frame cleared (clearDisabled: 745A50). The
@@ -227,7 +227,7 @@ public:
 		Real amount = 0.0f, radius = 0.0f, taperOff = 0.0f, zMult = 1.0f;
 		UnsignedInt frame = 0, order = 0;		///< as a kept hit's
 	};
-	/// (7ADC50 -> 79EA10) one that is UPDATING_AI is pushed as any hit is: two frames later. TRUE: it is kept. GGC_RA3_SHOCK_KEPT_OLD=1: at once
+	/// (7ADC50 -> 79EA10) one that is UPDATING_AI is pushed as any hit is: two frames later. TRUE: it is kept. CSE_RA3_SHOCK_KEPT_OLD=1: at once
 	static Bool keepsShock(Object *obj, const Shock &shock);
 	void hitToDeath(DamageType type, DeathType death);
 	/// (7AE230) without a pilot it is nobody's, for the time being; (7B78D0) it has one again
@@ -308,10 +308,10 @@ public:
 	virtual Bool turretMovesNobody() const override;
 	virtual Bool setSight(Real range) override;
 	void captured(Player *oldOwner, Player *newOwner);
-	/// (7C5990) only a building an engineer takes counts as captured. GGC_RA3_CAPTURE_COUNT_OLD=1: whatever comes to a new owner, but by a script
+	/// (7C5990) only a building an engineer takes counts as captured. CSE_RA3_CAPTURE_COUNT_OLD=1: whatever comes to a new owner, but by a script
 	static Bool engineersCaptureCounts();
 	/// (713950, 7CFBB0, 786C80) in the air: the status, which its locomotor gives it. 1.12 has no height for it, nor Zero Hour's three frames
-	/// of a fall. GGC_RA3_AIRBORNE_STATUS_OLD=1: Zero Hour's
+	/// of a fall. CSE_RA3_AIRBORNE_STATUS_OLD=1: Zero Hour's
 	static Bool isAirborne(const Object *obj);
 	/// (745450) how far the longest of its weapons reaches, -1 without one
 	static Real longestReach(const Object *obj);
@@ -329,19 +329,19 @@ public:
 	Bool lostPilot();
 	void deadChanged();
 	static void unpackingChanged(Object *obj);	///< (775270) it began or ended to unpack: its power anew
-	/// (7AEDB0, 777350) one without a pilot gets a new one: what the last had learned is gone. GGC_RA3_UNMANNED_XP_OLD=1: gone with him
+	/// (7AEDB0, 777350) one without a pilot gets a new one: what the last had learned is gone. CSE_RA3_UNMANNED_XP_OLD=1: gone with him
 	static void newPilot(Object *obj);
 	/// Red Alert 3 and Uprising, the behaviour's switch (its value) not 1
 	static Bool isNew(const char *old);
 	/// (4D7200 leaves an update's frame 0 and 4EE040 makes that the frame it is in, E2) an update whose constructor sets no frame of its own looks for the first time
-	/// in the frame it is made in, in its place at the end of its phase. GGC_RA3_FIRST_WAKE_OLD=1: in the next
+	/// in the frame it is made in, in its place at the end of its phase. CSE_RA3_FIRST_WAKE_OLD=1: in the next
 	static Bool looksWhenMade();
 	/// (7AEDB0) it defects; evenInside: one in a container too; along: those in it go with it, even out of a container that turns them out;
 	/// turnsOut FALSE: such a container leaves them where and whose they are
 	static void defectWith(Object *obj, Team *team, UnsignedInt detectionTime, Bool evenInside, Bool along, Bool turnsOut = TRUE);
-	/// (7C7190, 7B6960) how long one that is captured, or docks at what is, passes for nobody's. GGC_RA3_DEFECT_TIME_OLD=1: not
+	/// (7C7190, 7B6960) how long one that is captured, or docks at what is, passes for nobody's. CSE_RA3_DEFECT_TIME_OLD=1: not
 	static UnsignedInt capturedTime();
-	/// (78DBB0) a change of owner gives no order by itself. GGC_RA3_CAPTURE_ORDER_OLD=1: it stops
+	/// (78DBB0) a change of owner gives no order by itself. CSE_RA3_CAPTURE_ORDER_OLD=1: it stops
 	static Bool keepsItsOrders();
 	Bool hasOwnHelpers() const;
 	Bool hasOwnWeaponHelpers() const;
@@ -349,14 +349,14 @@ public:
 	virtual Int getShotsInRowAt(ObjectID victim) const override { return victim == m_shotVictim ? m_shotsInRow : 0; }
 	virtual ObjectID getLastShotVictim() const override { return m_shotVictim; }
 	virtual Bool seesWhileBuilt(Real &range) const override;
-	/// the frame's end: the model conditions of every object's weapons (GGC_RA3_WEAPON_HELPERS_OLD=1: the helpers' own updates)
+	/// the frame's end: the model conditions of every object's weapons (CSE_RA3_WEAPON_HELPERS_OLD=1: the helpers' own updates)
 	static void lookAtWeapons(Object *first);						///< those whose weapon set does not do it itself
 	static void lookAtWeaponsOf(Object *obj);
 	/// (RA3WeaponSetUpdate) TRUE for the object's first one: it runs the weapons
 	static Bool claimWeapons(Object *obj);
 	/// its weapons are run by a RA3WeaponSetUpdate of its own (claimWeapons)
 	static Bool weaponsAreClaimed(const Object *obj);
-	/// (7B7CA0) what is attached to one that changes hands defects too. GGC_RA3_ATTACH_DEFECT_OLD=1: only its team changes
+	/// (7B7CA0) what is attached to one that changes hands defects too. CSE_RA3_ATTACH_DEFECT_OLD=1: only its team changes
 	static void followTeam(Object *attached, Team *team);
 	virtual void endSpecialConditionAt(UnsignedInt frame) override;
 	virtual void startDefection(UnsignedInt frames, Bool show) override;

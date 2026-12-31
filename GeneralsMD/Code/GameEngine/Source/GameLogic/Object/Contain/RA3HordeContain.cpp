@@ -127,22 +127,22 @@ const UnsignedInt FORCED_IN_AFTER = 5;
 const Real STANDS_FARTHER = 10.0f;
 const Real STANDS_AT_MOST = 150.0f;
 
-/// the squad drives its members itself. GGC_CC3_HORDE_FORM_OLD=1: a move order to each
+/// the squad drives its members itself. CSE_CC3_HORDE_FORM_OLD=1: a move order to each
 Bool hordeFormOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_FORM_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_HORDE_FORM_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
 Bool bannerCarrierOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_BANNER_CARRIER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_BANNER_CARRIER_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
 Bool cc3HordeContainOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_CONTAIN_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_HORDE_CONTAIN_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -417,8 +417,8 @@ void RA3HordeContain::makeMembers()
 		}
 		syncMemberTemplateStatuses();
 	}
-	// (GGC_RA3_DRAWREPORT=1: tools/sage/drawcheck.py counts a squad drawn when its members are)
-	static const bool report = getenv("GGC_RA3_DRAWREPORT") && getenv("GGC_RA3_DRAWREPORT")[0] == '1';
+	// (CSE_RA3_DRAWREPORT=1: tools/sage/drawcheck.py counts a squad drawn when its members are)
+	static const bool report = getenv("CSE_RA3_DRAWREPORT") && getenv("CSE_RA3_DRAWREPORT")[0] == '1';
 	static std::set<const ThingTemplate *> told;
 	if (report && told.insert(squad->getTemplate()).second)
 		fprintf(stderr, "[ra3horde] %s: %d members:%s\n", squad->getTemplate()->getName().str(), (int)m_members.size(), made.c_str());
@@ -696,7 +696,7 @@ void RA3HordeContain::placeMembers()
 //-------------------------------------------------------------------------------------------------
 Bool RA3HordeContain::attackOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_ATTACK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_HORDE_ATTACK_OLD");
 	return hordeFormOn() && !(old != nullptr && old[0] == '1');
 }
 
@@ -1127,7 +1127,7 @@ void RA3HordeContain::replenishFromHealContain(Object *container)
 void RA3HordeContain::membersTeleport(const Coord3D &to, Real heading)
 {
 	// (62DCBF, from 6271B2) places taken anew, then each member at its place as it is
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_TELEPORT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_TELEPORT_OLD");
 	const Bool exact = hordeFormOn() && !(old != nullptr && old[0] == '1');
 	if (exact)
 		rerank();
@@ -1153,7 +1153,7 @@ void RA3HordeContain::membersTeleport(const Coord3D &to, Real heading)
 //-------------------------------------------------------------------------------------------------
 Bool RA3HordeContain::enterOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_ENTER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_HORDE_ENTER_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 

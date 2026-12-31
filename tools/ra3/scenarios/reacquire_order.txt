@@ -1,4 +1,4 @@
-# reacquire_order (E222 12-08, revised 12-12 by R50-28 (2); the 10' leftovers package 10'-b: R47B-17; diag/e222/dl/s_e222.py; GGC_RA3_REACQUIRE_ORDER_OLD). The
+# reacquire_order (E222 12-08, revised 12-12 by R50-28 (2); the 10' leftovers package 10'-b: R47B-17; diag/e222/dl/s_e222.py; CSE_RA3_REACQUIRE_ORDER_OLD). The
 # original (r47_result_B Q6, tu27, E1): 75A070 at the weapon set's update start: the target changed -> each of the 6 slots' weapons
 # 747810 (an object: its contact point drawn again) or +98 / +88 cleared; 75A4C0 (the Fire state's exit) POST_FIRE with an object target;
 # 75A540 (OutOfAmmo's enter, at the Fire's end of a clip's last shot) PER_CLIP. Ours new: the step after the AI's machine (STAND-IN for the
@@ -6,7 +6,7 @@
 # t1 (the Tesla trooper, SovietHeavyAntiVehicleInfantry: TeslaGun PER_CLIP, ClipSize 1, PreAttackDelay 0.5 s = 7, FiringDuration 1.3..1.7
 # s = 20..26 drawn, ClipReloadTime 0.3..0.7 s = 5..11 drawn) attacks s1 (an enemy structure: a contact point is a draw) at 20, then s2 at
 # 100 (the target changes; s2 within its reach, no move).
-#   d: [reacq] (GGC_RA3_REACQUIRE_LOG=1) "the target changed to <s1> ... chosen again (75A070)" in the frame its AI takes s1 (before its
+#   d: [reacq] (CSE_RA3_REACQUIRE_LOG=1) "the target changed to <s1> ... chosen again (75A070)" in the frame its AI takes s1 (before its
 #      PreFire), "its Fire's end, PER_CLIP (75A540)" each Fire's end (= its shot + its FiringDuration; then the Reload's draw), "the target
 #      changed to <s2>" at the change; no reacquire at the shot (PER_CLIP's moved).
 #   o (=1, the HEAD's): no [reacq] lines; the reacquire at the shot (a new victim; PER_CLIP after the shot).
@@ -35,16 +35,16 @@ every 5: report t1 s1 s2
 every 1: within 18 140 report t1
 19: expect t1 shots = 0
 20: t1 attack s1
-31: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD expect t1 shots = 1
-31: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD expect t1 shots = 1
+31: ifr4new CSE_RA3_REACQUIRE_ORDER_OLD expect t1 shots = 1
+31: ifr4old CSE_RA3_REACQUIRE_ORDER_OLD expect t1 shots = 1
 60: expect t1 attacking s1
 # the change of target (d: [reacq] "the target changed to <s2> ... chosen again" at the logic frame 103 = t 101, both weapons; o: none;
 # the shots' frames the same both ways: e222dk2)
 100: t1 attack s2
 110: expect t1 attacking s2
 # (2026-12-25) the third shot is drawn between 99 and 111 (fire 20-26, reload 5-11, aim 7); with the weapon set as its own update (7AD200) it falls on 111
-113: ifr4new GGC_RA3_REACQUIRE_ORDER_OLD expect s2 healthpct < 100
-113: ifr4old GGC_RA3_REACQUIRE_ORDER_OLD expect s2 healthpct < 100
+113: ifr4new CSE_RA3_REACQUIRE_ORDER_OLD expect s2 healthpct < 100
+113: ifr4old CSE_RA3_REACQUIRE_ORDER_OLD expect s2 healthpct < 100
 # C: the weapon set changes, the target stays (R50-28 (2))
 120: h1 attack v3
 150: expect h1 attacking v3

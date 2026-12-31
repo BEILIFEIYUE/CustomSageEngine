@@ -938,7 +938,7 @@ Dict DataChunkInput::readDict()
 				d.setUnicodeString(k, readUnicodeString());
 				break;
 			case 5:
-				// OpenCNC: Red Alert 3 maps also store asset references ("Type:Name"), written like an
+				// CustomSageEngine: Red Alert 3 maps also store asset references ("Type:Name"), written like an
 				// ASCII string
 				d.setAsciiString(k, readAsciiString());
 				break;

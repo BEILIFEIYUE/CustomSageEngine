@@ -3,7 +3,7 @@
 # scripts made indestructible (7D2310); STORE_OBJECT_KILL_COUNT_TO_COUNTER of a pair no one asked to count: -1 (592830);
 # SET_UNIT_HEALTH_PERCENTAGE_TO_COUNTER without the unit leaves the counter alone (5927A0); DAMAGE_MEMBERS_OF_TEAM: less than
 # nothing kills (579EB0); PLAYER_HAS_NO_POWER, PLAYER_EXCESS_POWER_COMPARE_VALUE for a player there is not (587910, 588040);
-# EXIT_SPECIFIC_BUILDING: a transport stops for it (721F70). GGC_RA3_SCRIPT_OPS_OLD=1: as before.
+# EXIT_SPECIFIC_BUILDING: a transport stops for it (721F70). CSE_RA3_SCRIPT_OPS_OLD=1: as before.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -30,20 +30,20 @@ faction: Allies Soviet
 5: campaign5 act SET_COUNTER C_Health 7
 5: campaign5 act SET_UNIT_HEALTH_PERCENTAGE_TO_COUNTER NoSuchUnit C_Health
 6: expect hurt healthpct = 50
-6: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect none health < 1
-6: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect none health = 1
-6: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect hard healthpct < 100
-6: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect hard healthpct = 100
-6: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond COUNTER C_Kills 2 -1 = 1
-6: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond COUNTER C_Kills 2 0 = 1
-6: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond COUNTER C_Health 2 7 = 1
-6: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond COUNTER C_Health 2 0 = 1
-6: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_HAS_NO_POWER NoSuchPlayer = 1
-6: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_HAS_NO_POWER NoSuchPlayer = 0
+6: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect none health < 1
+6: ifr4old CSE_RA3_SCRIPT_OPS_OLD expect none health = 1
+6: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect hard healthpct < 100
+6: ifr4old CSE_RA3_SCRIPT_OPS_OLD expect hard healthpct = 100
+6: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond COUNTER C_Kills 2 -1 = 1
+6: ifr4old CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond COUNTER C_Kills 2 0 = 1
+6: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond COUNTER C_Health 2 7 = 1
+6: ifr4old CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond COUNTER C_Health 2 0 = 1
+6: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_HAS_NO_POWER NoSuchPlayer = 1
+6: ifr4old CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond PLAYER_HAS_NO_POWER NoSuchPlayer = 0
 6: expect campaign5 cond SKIRMISH_PLAYER_HAS_BEEN_ATTACKED_BY_PLAYER @me @enemy = 0
 6: expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @me Human = 1
 6: expect campaign5 cond PLAYER_IS_HUMAN_OR_AI_PERSONALITY @enemy Human = 0
 7: campaign5 act DAMAGE_MEMBERS_OF_TEAM @enemyteam -1
-9: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect tank dead
-9: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect tank alive
+9: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect tank dead
+9: ifr4old CSE_RA3_SCRIPT_OPS_OLD expect tank alive
 9: quit

@@ -55,10 +55,10 @@ public:
 
 	virtual void onCreate() override {}
 	virtual void onBuildComplete() override;
-	/// OpenCNC (rules 4, E91 11-29, GD-5; 79B7D0, E1) taken: its source let go, the upgrade taken off, a source looked for again
+	/// CustomSageEngine (rules 4, E91 11-29, GD-5; 79B7D0, E1) taken: its source let go, the upgrade taken off, a source looked for again
 	virtual void onCapture( Player *oldOwner, Player *newOwner ) override;
 
-	/// OpenCNC (rules 4, E91 11-29, GD-5 / R42C-11) rules 4 and GGC_RA3_DEP_TECH_SOURCE_OLD not set: a receiver notes the source it
+	/// CustomSageEngine (rules 4, E91 11-29, GD-5 / R42C-11) rules 4 and CSE_RA3_DEP_TECH_SOURCE_OLD not set: a receiver notes the source it
 	/// took its upgrade from (79B450 / 79B240), looks again when it is EMP'd or paralysed (7ACFD0) or well again (7AD0D0), loses it
 	/// when it is gone (79B360), and NeededUpgrade's code 6 (4D7C00) passes over what needs it while the source is broken
 	static Bool ra3TechSourceOn();

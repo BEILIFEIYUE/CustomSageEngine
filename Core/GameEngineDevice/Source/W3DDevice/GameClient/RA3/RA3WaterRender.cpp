@@ -141,7 +141,7 @@ const Sage::Asset *findAsset(const char *type, const char *name)
 
 bool cc3WaterRenderOn()
 {
-	static const bool old = getenv("GGC_CC3_WATER_RENDER_OLD") && getenv("GGC_CC3_WATER_RENDER_OLD")[0] == '1';
+	static const bool old = getenv("CSE_CC3_WATER_RENDER_OLD") && getenv("CSE_CC3_WATER_RENDER_OLD")[0] == '1';
 	return !old;
 }
 
@@ -174,7 +174,7 @@ const Material *material(const std::string &shader)
 		}
 	fprintf(stderr, "[ra3water] water %s: %s%s%s\n", shader.c_str(), m.valid ? "effect " : "not found",
 	        m.valid ? m.effect.c_str() : "", error.empty() ? "" : (" (" + error + ")").c_str());
-	if (m.valid && getenv("GGC_RA3_WATER"))
+	if (m.valid && getenv("CSE_RA3_WATER"))
 		for (const Sage::ShaderConstant &c : m.mesh.constants)
 			fprintf(stderr, "[ra3water]   %s = %g %g %g %g%s%s\n", c.name.c_str(), c.values[0], c.values[1], c.values[2], c.values[3],
 			        c.kind == Sage::ShaderConstant::TEXTURE ? " texture " : "", c.texture ? c.texture->instanceName() : "");
@@ -304,9 +304,9 @@ void build()
 						e = k;
 					}
 				}
-				// GGC_RA3_WATER_EDGE=<units>: another longest edge (to compare)
-				static const float maxEdge = getenv("GGC_RA3_WATER_EDGE") && atof(getenv("GGC_RA3_WATER_EDGE")) >= 5
-				                             ? (float)atof(getenv("GGC_RA3_WATER_EDGE")) : MAX_EDGE;
+				// CSE_RA3_WATER_EDGE=<units>: another longest edge (to compare)
+				static const float maxEdge = getenv("CSE_RA3_WATER_EDGE") && atof(getenv("CSE_RA3_WATER_EDGE")) >= 5
+				                             ? (float)atof(getenv("CSE_RA3_WATER_EDGE")) : MAX_EDGE;
 				if (longest > maxEdge * maxEdge && stack.size() < 1u << 22)
 				{
 					// split it in the middle: two triangles, the same winding
@@ -558,7 +558,7 @@ bool reflectionView(CameraClass *camera, float height, unsigned size, const RA3R
 		oblique.m[i][1] = -oblique.m[i][1];     // upside down
 	out = main;
 	out.viewProj = reflectedView * oblique;
-	const char *tibRenderOld = getenv("GGC_CC3_TIBERIUM_RENDER_OLD");
+	const char *tibRenderOld = getenv("CSE_CC3_TIBERIUM_RENDER_OLD");
 	if (Sage::tiberiumGame() && !(tibRenderOld != nullptr && tibRenderOld[0] == '1'))
 	{
 		out.viewMat = reflectedView;
@@ -583,19 +583,19 @@ bool reflectionView(CameraClass *camera, float height, unsigned size, const RA3R
 /// (V3) Where the waves' displacement lies this frame (OceanDisplacement.scrapeh: its own camera, OceanDisplacement).
 /// The blur that shapes the waves (and the wakes' rings) is 21 texels wide: over the whole sea of feasel1 (7100 units, 7 a
 /// texel) it is 150 units, so the sea's crests were washed out and the wakes too weak to be seen. Here it is a square under
-/// the view instead: what the camera sees on the water plane, its side rounded up to 256 (768..GGC_RA3_WAVE_REGION, 4096),
-/// placed on whole texels (no shimmer as the camera moves). GGC_RA3_WAVE_REGION=0: the whole area, as before
-/// (test3, 2026-10-28) the cells a side of the water's grid over the waves' region has (GGC_RA3_WATER_GRID; 0: the areas'
+/// the view instead: what the camera sees on the water plane, its side rounded up to 256 (768..CSE_RA3_WAVE_REGION, 4096),
+/// placed on whole texels (no shimmer as the camera moves). CSE_RA3_WAVE_REGION=0: the whole area, as before
+/// (test3, 2026-10-28) the cells a side of the water's grid over the waves' region has (CSE_RA3_WATER_GRID; 0: the areas'
 /// own triangles placed in the region, as before)
 unsigned gridCells()
 {
-	static const int cells = getenv("GGC_RA3_WATER_GRID") ? atoi(getenv("GGC_RA3_WATER_GRID")) : 128;
+	static const int cells = getenv("CSE_RA3_WATER_GRID") ? atoi(getenv("CSE_RA3_WATER_GRID")) : 128;
 	return cells > 0 ? (unsigned)std::min(cells, 1024) : 0u;
 }
 
 void waveRegion(const RA3Render::View &view, const Area &a, float out[4])
 {
-	static const float most = getenv("GGC_RA3_WAVE_REGION") ? (float)atof(getenv("GGC_RA3_WAVE_REGION")) : 4096.0f;
+	static const float most = getenv("CSE_RA3_WAVE_REGION") ? (float)atof(getenv("CSE_RA3_WAVE_REGION")) : 4096.0f;
 	out[0] = a.x0;
 	out[1] = a.y0;
 	out[2] = a.x1;
@@ -640,8 +640,8 @@ void waveRegion(const RA3Render::View &view, const Area &a, float out[4])
 	float side = std::max(hi[0] - lo[0], hi[1] - lo[1]) * 1.1f;
 	const float wanted = side;
 	side = std::min(std::max(768.0f, side), std::max(768.0f, most));
-	// GGC_RA3_WAVE_SIDE=<units>: always that big (to compare)
-	static const float fixedSide = getenv("GGC_RA3_WAVE_SIDE") ? (float)atof(getenv("GGC_RA3_WAVE_SIDE")) : 0.0f;
+	// CSE_RA3_WAVE_SIDE=<units>: always that big (to compare)
+	static const float fixedSide = getenv("CSE_RA3_WAVE_SIDE") ? (float)atof(getenv("CSE_RA3_WAVE_SIDE")) : 0.0f;
 	if (fixedSide > 0)
 		side = fixedSide;
 	side = ceilf(side / 256.0f) * 256.0f;
@@ -650,7 +650,7 @@ void waveRegion(const RA3Render::View &view, const Area &a, float out[4])
 	// world as the camera moves (no swimming of the waves at them)
 	const float texel = gridCells() ? side / gridCells() : side / DISPLACEMENT_SIZE;
 	static unsigned logged = 0;
-	if (getenv("GGC_RA3_PARTICLES") && (logged++ % 120) == 0)
+	if (getenv("CSE_RA3_PARTICLES") && (logged++ % 120) == 0)
 	{
 		fprintf(stderr, "[ra3water] view on the water %.0f %.0f .. %.0f %.0f (eye %.0f %.0f %.0f): waves' region %.0f wide\n", lo[0], lo[1],
 		        hi[0], hi[1], view.eye[0], view.eye[1], view.eye[2], side);
@@ -720,8 +720,8 @@ bool updateWaves(const RA3Render::View &sceneView, const float box[4])
 		}
 		RA3Render::endTarget();
 	}
-	// 2., 3. the blur across, then down (back into the first texture); GGC_RA3_WATERDBG 512: none (to see where things are)
-	static const int dbgBlur = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
+	// 2., 3. the blur across, then down (back into the first texture); CSE_RA3_WATERDBG 512: none (to see where things are)
+	static const int dbgBlur = getenv("CSE_RA3_WATERDBG") ? atoi(getenv("CSE_RA3_WATERDBG")) : 0;
 	for (int pass = 0; pass < 2 && ok && !(dbgBlur & 512); ++pass)
 	{
 		ok = false;
@@ -746,7 +746,7 @@ bool updateWaves(const RA3Render::View &sceneView, const float box[4])
 /// normal from the position's derivatives). So the floats under the buildings on the water, the hulls of the ships and
 /// whatever else lies below the water darken and turn teal with depth as the sea bed does -- before only the sea bed did
 /// (the terrain drawn again, RA3TerrainRender::drawUnderwater): every building on the water stood in a bright yellow patch,
-/// its floats. GGC_RA3_WATERDBG: 1 no tint, 2 no caustics. false when it cannot (the depth buffer cannot be read)
+/// its floats. CSE_RA3_WATERDBG: 1 no tint, 2 no caustics. false when it cannot (the depth buffer cannot be read)
 /// the scene's depth buffer as view-space depth into g.depthLinear (DepthMap.scrapeh: PostFX_LinearDepth); false when it
 /// cannot (the depth buffer cannot be read)
 bool makeLinearDepth(CameraClass *camera, const RA3Render::View &view)
@@ -813,9 +813,9 @@ bool underwaterDeferred(CameraClass *camera, const RA3Render::View &view, unsign
 	static const float quad[4][5] = {{-1, 1, 0, 0, 0}, {1, 1, 0, 1, 0}, {-1, -1, 0, 0, 1}, {1, -1, 0, 1, 1}};
 	static const uint16_t corners[6] = {0, 1, 2, 2, 1, 3};
 	// 2. the tint, then the caustics: those of the highest shader quality (Caustics_U, in three colours: the light split as
-	// it refracts); GGC_RA3_CAUSTICS=high: High's (Caustics, one colour)
-	static const int dbg = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
-	static const bool highCaustics = getenv("GGC_RA3_CAUSTICS") && _stricmp(getenv("GGC_RA3_CAUSTICS"), "high") == 0;
+	// it refracts); CSE_RA3_CAUSTICS=high: High's (Caustics, one colour)
+	static const int dbg = getenv("CSE_RA3_WATERDBG") ? atoi(getenv("CSE_RA3_WATERDBG")) : 0;
+	static const bool highCaustics = getenv("CSE_RA3_CAUSTICS") && _stricmp(getenv("CSE_RA3_CAUSTICS"), "high") == 0;
 	unsigned drawn = 0;
 	for (const char *technique : {"Tint", highCaustics ? "Caustics" : "Caustics_U"})
 	{
@@ -873,7 +873,7 @@ bool draw(CameraClass *camera)
 	}
 
 	// the waves first (their own render targets, before the scene's copies)
-	static const int dbgWaves = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
+	static const int dbgWaves = getenv("CSE_RA3_WATERDBG") ? atoi(getenv("CSE_RA3_WATERDBG")) : 0;
 	bool waves = false;
 	if (hasOceanArea)
 	{
@@ -914,20 +914,20 @@ bool draw(CameraClass *camera)
 	// set by the script itself; its alpha is the caustics' strength, none deeper than about 45). (V3 of the comparison
 	// with the original, 2026-10-28) R10.6 took the water area's own table (LUTDepthTint.tga, a 24-bit picture: no
 	// alpha, so caustics at full strength at every depth, and far bluer at depth) -- the deep sea came out bright blue
-	// under white streaks where the original's shows its sea bed in dark teal. GGC_RA3_WATERLUT=<a picture under
+	// under white streaks where the original's shows its sea bed in dark teal. CSE_RA3_WATERLUT=<a picture under
 	// Art\Terrain\>: another table, for comparing pictures
 	if (hasOceanArea)
 	{
 		if (!g.depthColorsLooked)
 		{
 			g.depthColorsLooked = true;
-			const char *other = getenv("GGC_RA3_WATERLUT");
+			const char *other = getenv("CSE_RA3_WATERLUT");
 			if (other && *other)
 				g.depthColors = RA3Render::fileTexture((std::string("Art\\Terrain\\") + other).c_str());
 			if (!g.depthColors)
 				g.depthColors = textureNamed("FXDepthLut");
-			// (2026-10-30) GGC_RA3_TEXTURE_DUMP=<folder>: the depth colours and the caustics written there as .dds (to look at them)
-			if (const char *dir = getenv("GGC_RA3_TEXTURE_DUMP"))
+			// (2026-10-30) CSE_RA3_TEXTURE_DUMP=<folder>: the depth colours and the caustics written there as .dds (to look at them)
+			if (const char *dir = getenv("CSE_RA3_TEXTURE_DUMP"))
 				for (const char *name : {"FXDepthLut", "FXCaustics"})
 				{
 					const Sage::Asset *t = findAsset("Texture", name);
@@ -943,11 +943,11 @@ bool draw(CameraClass *camera)
 			fprintf(stderr, "[ra3water] depth colours: %s%s\n", other && *other ? other : "FXDepthLut", g.depthColors ? "" : " (not found)");
 			fflush(stderr);
 		}
-		// (gap table, next step 2) every pixel below the water, from the scene's depth (underwaterDeferred); GGC_RA3_UNDERWATER=
+		// (gap table, next step 2) every pixel below the water, from the scene's depth (underwaterDeferred); CSE_RA3_UNDERWATER=
 		// terrain: the sea bed only, drawn again (as before; also when the depth buffer cannot be read)
-		static const bool terrainOnly = getenv("GGC_RA3_UNDERWATER") && _stricmp(getenv("GGC_RA3_UNDERWATER"), "terrain") == 0;
-		// (2026-10-30, test5: the sea bed's own colours, to compare) GGC_RA3_UNDERWATER=off: nothing below the water
-		static const bool underwaterOff = getenv("GGC_RA3_UNDERWATER") && _stricmp(getenv("GGC_RA3_UNDERWATER"), "off") == 0;
+		static const bool terrainOnly = getenv("CSE_RA3_UNDERWATER") && _stricmp(getenv("CSE_RA3_UNDERWATER"), "terrain") == 0;
+		// (2026-10-30, test5: the sea bed's own colours, to compare) CSE_RA3_UNDERWATER=off: nothing below the water
+		static const bool underwaterOff = getenv("CSE_RA3_UNDERWATER") && _stricmp(getenv("CSE_RA3_UNDERWATER"), "off") == 0;
 		const unsigned long long caustics = textureNamed("FXCaustics");
 		if (underwaterOff || (cc3Water && (!g.depthColors || !caustics)))
 			;
@@ -970,8 +970,8 @@ bool draw(CameraClass *camera)
 		copied = RA3Render::copyScene(view, g.refraction);
 	}
 
-	// 3. the areas (GGC_RA3_WATERDBG: 4 no reflection, 16 no water surface, 32 no foam, 64 no waves, 128 no sun)
-	static const int dbg = getenv("GGC_RA3_WATERDBG") ? atoi(getenv("GGC_RA3_WATERDBG")) : 0;
+	// 3. the areas (CSE_RA3_WATERDBG: 4 no reflection, 16 no water surface, 32 no foam, 64 no waves, 128 no sun)
+	static const int dbg = getenv("CSE_RA3_WATERDBG") ? atoi(getenv("CSE_RA3_WATERDBG")) : 0;
 	unsigned drawn = 0;
 	if (dbg & 16)
 		return true;
@@ -986,7 +986,7 @@ bool draw(CameraClass *camera)
 			buildCC3Mesh(a);
 			if (!a.cc3VertexBuffer || !a.cc3IndexBuffer)
 				continue;
-			static const char *techOverride = getenv("GGC_CC3_WATER_TECH");
+			static const char *techOverride = getenv("CSE_CC3_WATER_TECH");
 			const char *tech = (techOverride && *techOverride) ? techOverride : m->technique.c_str();
 			RA3Render::EffectDraw fx;
 			if (!fx.begin(m->effect.c_str(), tech, view, true))
@@ -1048,12 +1048,12 @@ bool draw(CameraClass *camera)
 		// own pictures show nothing of it -- with it the water under the evening sun is hazed over in orange-grey, without it
 		// the water is the original's colour everywhere, its foam (also the sun's colour) still on the crests. Whatever
 		// leaves it empty in Red Alert 3 (its light-space cube for water black, or the term shadowed off), a black cube
-		// here; GGC_RA3_WATERENV=1: the effect's formula as written.
+		// here; CSE_RA3_WATERENV=1: the effect's formula as written.
 		// (2026-10-30, test5, the user's observation: the original's water is red-brown where it reflects the sky, teal
 		// where it does not) The formula as written, now that the term is shadowed (the shadow map came after R10.6): the
 		// shelf north of the base and the western sea red-brown where the evening sun reaches the water, teal in the
-		// shadows, the bay unchanged (build/v5/view/sb4.jpg, env_bay.jpg). GGC_RA3_WATERENV=0: none, as R10.6
-		static const bool waterEnv = !(getenv("GGC_RA3_WATERENV") && atoi(getenv("GGC_RA3_WATERENV")) == 0);
+		// shadows, the bay unchanged (build/v5/view/sb4.jpg, env_bay.jpg). CSE_RA3_WATERENV=0: none, as R10.6
+		static const bool waterEnv = !(getenv("CSE_RA3_WATERENV") && atoi(getenv("CSE_RA3_WATERENV")) == 0);
 		fx.texture("Water.LightSpaceEnvironmentMap",
 		           waterEnv ? RA3Render::environmentCube(findAsset("Texture", "FXOceanCubeMap"), lights.count ? lights.direction[0] : up)
 		                    : RA3Render::blackCube());
@@ -1079,7 +1079,7 @@ bool draw(CameraClass *camera)
 			continue;
 		}
 		// (test3, 2026-10-28, the user: "the waves still look like jelly") a fine grid over the waves' region, as Ocean.fx's
-		// PositionXY (0..1 over the displacement's region, the displacement read at it) wants: GGC_RA3_WATER_GRID cells a side
+		// PositionXY (0..1 over the displacement's region, the displacement read at it) wants: CSE_RA3_WATER_GRID cells a side
 		// (128: 8-12 units each), those with water at a corner (the area's mask). The area's triangles (up to 100 units)
 		// moved each vertex by the waves far apart from its neighbours: the triangles swung to and fro as the waves went
 		// by, the whole sea wobbling (the original's test3 video: no such motion; optical flow over its sea 0.06 px a frame

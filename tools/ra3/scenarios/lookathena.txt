@@ -1,7 +1,7 @@
 # The Athena cannon (R10.18, the user's issues 23 and 24): its targeting lasers (ConvergingLaserState 301-304 while it
 # shows FIRING_OR_PREATTACK_A: four faint red beams from it to points 100 off the target, turning and closing on it in
 # 1.9 s), then its shield. Pictures look_ath0..7 (the lasers, frames 30-100) and look_shield (the shield up) in
-# VK8_DUMP_DIR; GGC_RA3_BEAMS=1 logs the beams. Windowed, the particles on the logic's clock:
+# VK8_DUMP_DIR; CSE_RA3_BEAMS=1 logs the beams. Windowed, the particles on the logic's clock:
 # -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1.
 
 0: anchor at 1520 1980

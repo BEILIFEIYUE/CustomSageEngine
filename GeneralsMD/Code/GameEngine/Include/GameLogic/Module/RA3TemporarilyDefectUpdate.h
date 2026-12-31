@@ -22,7 +22,7 @@
 // xfer 0x006F77B0, update 0x007D7740, temporarilyDefect 0x007BC870,
 // isDefectionOver 0x00741390, changeHandsOrDefect 0x007C2C60,
 // stopTemporarilyDefecting 0x007D0A00).
-// Gated by GGC_LOGIC_ENV("GGC_RA3_TEMP_DEFECT_OLD").
+// Gated by CSE_LOGIC_ENV("CSE_RA3_TEMP_DEFECT_OLD").
 // ---------------------------------------------------------------------------
 
 #pragma once

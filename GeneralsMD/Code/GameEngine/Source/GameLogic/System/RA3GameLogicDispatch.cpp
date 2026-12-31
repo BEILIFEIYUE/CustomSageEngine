@@ -70,11 +70,11 @@ static AIGroup *pointerOf( AIGroupPtr &group ) { return group.Peek(); }
 #endif
 
 // ------------------------------------------------------------------------------------------------
-/** OpenCNC (IDA round 14, 14.6.1): Red Alert 3's plain move of several units (the original's 532 order: 82B410 lays
+/** CustomSageEngine (IDA round 14, 14.6.1): Red Alert 3's plain move of several units (the original's 532 order: 82B410 lays
 	out an auto formation, 832C20, when the order has more than one participant and no places yet; RA3Formation::
 	layoutMove). Each unit is sent to its place (one no cell took: the place itself). A kept order (RA3OrderChain) is laid
 	out once, for all its participants alive then, and each later carrying out uses those places. FALSE (the group move
-	as before): not Red Alert 3's, a unit in a container among them, fewer than two that move, GGC_RA3_AUTOFORM_OLD=1 */
+	as before): not Red Alert 3's, a unit in a container among them, fewer than two that move, CSE_RA3_AUTOFORM_OLD=1 */
 // ------------------------------------------------------------------------------------------------
 static Bool autoFormationMove( const Coord3D &dest, Bool reverse, AIGroupPtr &group )
 {
@@ -146,9 +146,9 @@ static Bool autoFormationMove( const Coord3D &dest, Bool reverse, AIGroupPtr &gr
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (S-B step 2 = SM-04 W-3a): a player's unit order, one of the original's 787500 commands (filtered by
+/** CustomSageEngine (S-B step 2 = SM-04 W-3a): a player's unit order, one of the original's 787500 commands (filtered by
   * AIUpdateInterface::ra3DupDrops): the order chain's kinds but an ability (RA3OrderChain; MSG_RA3_POWER not), and
-  * waypoints, guard, stop, evacuate, repair / heal (GameClient/RA3Plan's list), scattering (82C320 -> 571D90, E1; GGC_RA3_DUPCMD_SCATTER_OLD=1:
+  * waypoints, guard, stop, evacuate, repair / heal (GameClient/RA3Plan's list), scattering (82C320 -> 571D90, E1; CSE_RA3_DUPCMD_SCATTER_OLD=1:
   * not). Not: an exit (4DDBD0: its +88 is off, never remembered), a stance (7640F0 gives its stop itself), an ability (its module gives its orders) */
 //-------------------------------------------------------------------------------------------------
 static Bool ra3DupOrderMessage( GameMessage::Type t )
@@ -175,7 +175,7 @@ static Bool ra3DupOrderMessage( GameMessage::Type t )
 			return TRUE;
 		case GameMessage::MSG_DO_SCATTER:
 		{
-			const char *old = GGC_LOGIC_ENV("GGC_RA3_DUPCMD_SCATTER_OLD");
+			const char *old = CSE_LOGIC_ENV("CSE_RA3_DUPCMD_SCATTER_OLD");
 			return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 		}
 		default:
@@ -256,7 +256,7 @@ Bool RA3GameLogic::ownsSelection( GameMessage::Type type ) const
 //-------------------------------------------------------------------------------------------------
 /** (4DF0E0, E1) the attacks (525, 526), firing at the ground (527) and stopping (538) go to all that is selected, not his own only, when the first of
 	it is an ally's GARRISON with somebody of his inside. (523, letting one out, too: its case is still the shared one)
-	GGC_RA3_ALLY_GARRISON_ORDER_OLD=1: never */
+	CSE_RA3_ALLY_GARRISON_ORDER_OLD=1: never */
 static Bool goesToAlly( GameMessage::Type type, const Player *player, const std::vector<ObjectID> &ids )
 {
 	switch (type)
@@ -269,7 +269,7 @@ static Bool goesToAlly( GameMessage::Type type, const Player *player, const std:
 		default:
 			return FALSE;
 	}
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ALLY_GARRISON_ORDER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ALLY_GARRISON_ORDER_OLD");
 	if (ids.empty() || (old != nullptr && old[0] == '1'))
 		return FALSE;
 	static const Int s_garrison = RA3GameObjectTemplate::kindOfBit( "GARRISON" );
@@ -301,7 +301,7 @@ static std::vector<ObjectID> selectionFor( const Player *player, AIGroup *group,
 	return ids;
 }
 
-/// (4F23E0 has no such step, E1: neither the attacks, 523 to 527, nor a stop: there are no locks) GGC_RA3_WEAPON_LOCK_OLD=1 and Command & Conquer 3's games
+/// (4F23E0 has no such step, E1: neither the attacks, 523 to 527, nor a stop: there are no locks) CSE_RA3_WEAPON_LOCK_OLD=1 and Command & Conquer 3's games
 static void releaseTemporaryLocks( const std::vector<ObjectID> &ids )
 {
 	if (!RA3WeaponSet::ra3HasLocks())
@@ -311,7 +311,7 @@ static void releaseTemporaryLocks( const std::vector<ObjectID> &ids )
 			obj->releaseWeaponLock( LOCKED_TEMPORARILY );
 }
 
-/// a replay seen through a player's eyes shows what he has selected. (OpenCNC: 4F23E0 selects nothing for the one who looks on; 86B500 tells the client
+/// a replay seen through a player's eyes shows what he has selected. (CustomSageEngine: 4F23E0 selects nothing for the one who looks on; 86B500 tells the client
 /// what each player has selected)
 static void showSelection( const Player *player, const std::vector<ObjectID> &ids )
 {
@@ -326,7 +326,7 @@ static void showSelection( const Player *player, const std::vector<ObjectID> &id
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (S3-1): a kept order of the order chain is for the objects it was kept for, not the selection
+/// CustomSageEngine (S3-1): a kept order of the order chain is for the objects it was kept for, not the selection
 Bool RA3GameLogic::fillGroup( AIGroupPtr &group )
 {
 	if (!RA3OrderChain::carrying())
@@ -358,7 +358,7 @@ static Bool changesSelection( GameMessage::Type type )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (S3-1): the order chain takes the order mode message, and the unit orders of a player in queue or planning mode (they are
+/// CustomSageEngine (S3-1): the order chain takes the order mode message, and the unit orders of a player in queue or planning mode (they are
 /// kept, and carried out later through the dispatcher: GameLogic/RA3OrderChain.h)
 Bool RA3GameLogic::takeMessage( GameMessage *msg, Player *player, AIGroupPtr &group )
 {
@@ -368,7 +368,7 @@ Bool RA3GameLogic::takeMessage( GameMessage *msg, Player *player, AIGroupPtr &gr
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (S-B step 2): a player's unit order goes through the repeated-command filter (the original's 787500 -> 6EFC50)
+/// CustomSageEngine (S-B step 2): a player's unit order goes through the repeated-command filter (the original's 787500 -> 6EFC50)
 static std::vector<Int> s_messageScopeFlags;
 
 Bool RA3GameLogic::beginMessage( GameMessage::Type type )
@@ -418,17 +418,17 @@ static Bool refusedPlace( GameMessage::Type type, GameMessage *msg, const Player
 /// (RA3CommandXlat::noteTarget) where what is meant stood when he last saw it; nullptr: he saw the thing itself
 static const Coord3D *rememberedPlace( GameMessage *msg, Int i )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_FOG_ORDER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_FOG_ORDER_OLD");
 	if (Sage::tiberiumGame() || (old != nullptr && old[0] == '1') || msg->getArgumentCount() <= i || msg->getArgumentDataType( i ) != ARGUMENTDATATYPE_LOCATION)
 		return nullptr;
 	return &msg->getArgument( i )->location;
 }
 
 /// (4F23E0's 529, 4D5A10; A81F30, E1) a crate that is gone: no order. Its message names the crate alone (882870, 8C5850, B0EA50, E2), never a picture of
-/// it, which alone would give a place. GGC_RA3_SALVAGE_GONE_OLD=1: a move to where it was
+/// it, which alone would give a place. CSE_RA3_SALVAGE_GONE_OLD=1: a move to where it was
 static Bool goneCrateIsNothing()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SALVAGE_GONE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SALVAGE_GONE_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -587,10 +587,10 @@ static Bool orderSelection( GameMessage::Type type, GameMessage *msg, const std:
 /** (523 in 4F23E0; 708610, 71F710; E1) MSG_EXIT: who goes out, and of what (a message without that: of the one selected). His own, and only one who
 	* is in it. When he is not there any more, the first of those inside goes instead, told as
 	* by a script (source 1), stopped or not. No weapon lock is let go for it.
-	* GGC_RA3_EXIT_ONE_OLD=1: Zero Hour's onExit. TRUE: done here */
+	* CSE_RA3_EXIT_ONE_OLD=1: Zero Hour's onExit. TRUE: done here */
 static Bool letOneOut( const GameMessage &msg, const Player &player, const std::vector<ObjectID> &selected )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_EXIT_ONE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_EXIT_ONE_OLD");
 	const Bool ra3On = Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 	if (!ra3On || msg.getArgumentCount() < 1)
 		return FALSE;
@@ -626,7 +626,7 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 		return TRUE;
 	switch (type)
 	{
-		// OpenCNC (Red Alert 3, R7.5): Red Alert 3's commands
+		// CustomSageEngine (Red Alert 3, R7.5): Red Alert 3's commands
 		case GameMessage::MSG_RA3_CONSTRUCT:
 		case GameMessage::MSG_RA3_CANCEL_CONSTRUCT:
 		case GameMessage::MSG_RA3_PLACE:
@@ -688,7 +688,7 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 				RA3GroupOrders::send( units, msg->getArgument( 0 )->location, TRUE, CMD_FROM_PLAYER );
 			}
 			break;
-		// OpenCNC (Red Alert 3, R11.3): the reverse move order: what is selected moves there, as MSG_DO_MOVETO; the ones whose
+		// CustomSageEngine (Red Alert 3, R11.3): the reverse move order: what is selected moves there, as MSG_DO_MOVETO; the ones whose
 		// locomotor can (CanReverseMove) drive backwards all the way
 		case GameMessage::MSG_RA3_REVERSE_MOVE:
 		{
@@ -710,11 +710,11 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 			}
 			break;
 		}
-		// OpenCNC (Red Alert 3, S3): a move dragged to face (the original's command 2C): as MSG_DO_MOVETO, then each unit
+		// CustomSageEngine (Red Alert 3, S3): a move dragged to face (the original's command 2C): as MSG_DO_MOVETO, then each unit
 		// turns to the angle once there (AIUpdateInterface::setRA3FinalFacing). A unit whose locomotor can drive backwards
 		// (CanReverseMove) and whose way there is more than 90 degrees from the facing drives there backwards, so it gets
 		// there facing about the right way (test8 f6574: the original's Hammer backs east, its gun to the west, then
-		// drives on at once; the rule is a guess from the video, to ask the original). GGC_RA3_FACING_REVERSE_OLD=1: no
+		// drives on at once; the rule is a guess from the video, to ask the original). CSE_RA3_FACING_REVERSE_OLD=1: no
 		// backing. The original also lays the group out across the facing; not yet (the group keeps its formation)
 		case GameMessage::MSG_RA3_MOVE_FACING:
 		{
@@ -730,7 +730,7 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 				break;
 			}
 			// (IDA round 13, 13.3.2) Red Alert 3's formation: each unit to its own place (GameLogic/RA3Formation.h);
-			// GGC_RA3_FORMATION_OLD=1: a group move, as before
+			// CSE_RA3_FORMATION_OLD=1: a group move, as before
 			Bool formed = FALSE;
 			if( group && RA3Formation::on() )
 			{
@@ -766,9 +766,9 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 			{
 				// (IDA round 13, 13.1 / 13.3) the original's 556: position, angle, formation, flagA, flagB. It drives
 				// backwards only when flagB says so (and it can: Locomotor CanReverseMove, RA3Commands::startReverseMoves);
-				// the final facing is not a wish to reverse. GGC_RA3_FACING_REVERSE_OLD=2: as from 2026-10-31 to 11-01,
+				// the final facing is not a wish to reverse. CSE_RA3_FACING_REVERSE_OLD=2: as from 2026-10-31 to 11-01,
 				// backwards also when the goal is behind the final facing (our guess from test8's video)
-				const char *reverseEnv = GGC_LOGIC_ENV("GGC_RA3_FACING_REVERSE_OLD");
+				const char *reverseEnv = CSE_LOGIC_ENV("CSE_RA3_FACING_REVERSE_OLD");
 				static const Int reverseOld = reverseEnv ? atoi(reverseEnv) : 0;
 				const Coord3D dest = msg->getArgument( 0 )->location;
 				const Real angle = msg->getArgument( 1 )->real;
@@ -818,10 +818,10 @@ Bool RA3GameLogic::executeMessage( GameMessage::Type type, GameMessage *msg, Pla
 
 //-------------------------------------------------------------------------------------------------
 /// (4D54A0, 7462C0, E1) one who is not selected with others (a building) is taken alone, and also when nobody is selected yet.
-/// GGC_RA3_SELECT_FIRST_OLD=1, and the other games: only as a new selection
+/// CSE_RA3_SELECT_FIRST_OLD=1, and the other games: only as a new selection
 static Bool joinsSelection( const Object *obj, const Player *player )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELECT_FIRST_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SELECT_FIRST_OLD");
 	if (obj->isMassSelectable())
 		return TRUE;
 	const RA3Player *owner = RA3Player::of( player );
@@ -830,7 +830,7 @@ static Bool joinsSelection( const Object *obj, const Player *player )
 }
 
 /** (4F23E0's 500, 4D54A0, E1) the first argument: a new selection, not added to the old one; then the objects, and once one was there the rest are
-	* added. What was selected goes first, so a new selection of nothing there is none (GGC_RA3_SELECT_NONE_OLD=1: the old one stays). (Not here: the
+	* added. What was selected goes first, so a new selection of nothing there is none (CSE_RA3_SELECT_NONE_OLD=1: the old one stays). (Not here: the
 	* original's second argument gives those selected before to the owner of the first object, an ally: 4E9D10, the GiftManager; that it tells the client
 	* who is selected, 86B500; and the modules, 7170A0: only a HordeContain listens, their +256, E2) */
 void RA3GameLogic::select( GameMessage *msg, Player *player )
@@ -851,7 +851,7 @@ void RA3GameLogic::select( GameMessage *msg, Player *player )
 		}
 		anew = FALSE;
 	}
-	const char *noneOld = GGC_LOGIC_ENV("GGC_RA3_SELECT_NONE_OLD");
+	const char *noneOld = CSE_LOGIC_ENV("CSE_RA3_SELECT_NONE_OLD");
 	if (anew && Sage::isRedAlert3Family() && RA3GroupOrders::withoutGroups() && !(noneOld != nullptr && noneOld[0] == '1'))
 		player->setCurrentlySelectedAIGroup( nullptr );
 }
@@ -892,7 +892,7 @@ void RA3GameLogic::surrender( Player *player, Bool toAnAlly )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (IDA round 14, 14.6.1): several units: the auto formation
+/// CustomSageEngine (IDA round 14, 14.6.1): several units: the auto formation
 Bool RA3GameLogic::moveGroup( const Coord3D &dest, AIGroupPtr &group )
 {
 	return autoFormationMove( dest, FALSE, group );
@@ -901,7 +901,7 @@ Bool RA3GameLogic::moveGroup( const Coord3D &dest, AIGroupPtr &group )
 //-------------------------------------------------------------------------------------------------
 Bool RA3GameLogic::forceAttackKeepsToPrimaryWeapon() const
 {
-	const char *banzaiOverrideOld = GGC_LOGIC_ENV("GGC_RA3_BANZAI_GROUND_OVERRIDE_OLD");
+	const char *banzaiOverrideOld = CSE_LOGIC_ENV("CSE_RA3_BANZAI_GROUND_OVERRIDE_OLD");
 	return !RA3Pathfinder::ra3Rules4Game() || (banzaiOverrideOld != nullptr && banzaiOverrideOld[0] == '1');
 }
 
@@ -919,7 +919,7 @@ Bool RA3GameLogic::purchaseTech( GameMessage *msg, Player *player, Bool &purchas
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member is selected as its squad, each squad once (an order to a
+/// CustomSageEngine (multi-game 1.3.4): a Command & Conquer 3 squad's member is selected as its squad, each squad once (an order to a
 /// member alone would take it out of its squad's formation). The interface sends the squads; this is for whatever else names
 /// a member (a script, a scenario's messages)
 Object *RA3GameLogic::selectedFor( Object *obj, std::vector<ObjectID> &taken ) const

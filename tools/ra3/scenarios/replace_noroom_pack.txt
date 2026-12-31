@@ -1,5 +1,5 @@
 # replace_noroom_pack (rules 4, E256 12-14, the fourth cycle's no. 6 REPLACE_NOROOM_PACK; diag/e256/dl/s_e256.py;
-# GGC_RA3_REPLACE_NOROOM_PACK_OLD under REPLACE_STRUCT_GATE; R51-23 = R51B-89, r51_result_B-cont2 23: no room at 7DB8D0's trigger, the
+# CSE_RA3_REPLACE_NOROOM_PACK_OLD under REPLACE_STRUCT_GATE; R51-23 = R51B-89, r51_result_B-cont2 23: no room at 7DB8D0's trigger, the
 # ability machine goes on, 102 Pack waits PackTime (the Allied MCV 2 s, the Japanese barracks core 3 s), then 773DD1 calls 784C90(1, 0):
 # the announcer's "no room" (6EB220, the local player's), 162 UNPACKING off, the end; E2 + E1). replace_noroom.txt's set-up: the MCV mc
 # told to unpack 150 north, a Soviet power plant of ours 70 east of the place: no room (e218rk1: the trigger at logic 61, busy till 91).
@@ -7,12 +7,12 @@
 #  new: mc UNPACKING from the trigger through its PackTime (to about logic 91: T_END, the calibration's), the ability on meanwhile (its
 #  unit in 96), then the announcer (the [ra3ability] "its PackTime over" line), UNPACKING off; =1 (the HEAD's): the end in the trigger's
 #  update, UNPACKING on and off in it. No yard either way; m2's yard either way.
-# The process (rule 11-3): GGC_RA3_ABILITY=1's [ra3ability] "no room: its PackTime (30 frames) first" at the trigger and "no room, its
+# The process (rule 11-3): CSE_RA3_ABILITY=1's [ra3ability] "no room: its PackTime (30 frames) first" at the trigger and "no room, its
 # PackTime over" 30 frames later in d; "nothing (the original's: no announcer)" in o.
 # Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1 (replace_noroom's line); without graphics: -headless
 # -noFPSLimit.
 timebase: 15
-# (the sides named: a random one is an Ally's since GGC_RA3_FACTION_ORDER_OLD, whose own yard would count below)
+# (the sides named: a random one is an Ally's since CSE_RA3_FACTION_ORDER_OLD, whose own yard would count below)
 faction: Japan Japan
 messages: on
 0: money 10000
@@ -27,8 +27,8 @@ every 10: report mc m2
 # (7204C0, 7539C0, 720120, 70A1D0, E1: with CHECK_BUILD_ASSISTANT an order to a place with no room is refused: there is room then, and none as it comes)
 25: spawn pp me SovietPowerPlant at 1440 2280 facing 0
 62: expect objects AlliedConstructionYard <= 1
-75: ifr4new GGC_RA3_REPLACE_NOROOM_PACK_OLD ifr4new GGC_RA3_REPLACE_NOROOM_UNPACK_OLD ifr4new GGC_RA3_REPLACE_STRUCT_GATE_OLD expect mc status UNPACKING
-75: ifr4old GGC_RA3_REPLACE_NOROOM_PACK_OLD expect mc nostatus UNPACKING
+75: ifr4new CSE_RA3_REPLACE_NOROOM_PACK_OLD ifr4new CSE_RA3_REPLACE_NOROOM_UNPACK_OLD ifr4new CSE_RA3_REPLACE_STRUCT_GATE_OLD expect mc status UNPACKING
+75: ifr4old CSE_RA3_REPLACE_NOROOM_PACK_OLD expect mc nostatus UNPACKING
 90: expect mc nostatus UNPACKING
 150: expect mc nostatus UNPACKING
 150: expect mc alive

@@ -23,7 +23,7 @@
 #include "GameLogic/Module/PhysicsUpdate.h"
 
 //-------------------------------------------------------------------------------------------------
-/// (GGC_RA3_PHYS_UPDATE_OLD=1 alone reads it: RA3PhysicsBehaviorModuleData::m_old)
+/// (CSE_RA3_PHYS_UPDATE_OLD=1 alone reads it: RA3PhysicsBehaviorModuleData::m_old)
 struct RA3PhysicsOldStepsData
 {
 	Real	m_mass;

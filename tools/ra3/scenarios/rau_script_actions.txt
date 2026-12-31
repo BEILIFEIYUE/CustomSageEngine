@@ -1,7 +1,7 @@
 # rau_script_actions (Uprising, ra3ep1_1.0.game): script actions and conditions only Uprising has, one by one (the handlers'
 # addresses are in RAUScriptOps.inl and RAUScriptConds.inl), and the players' names Player_<start position> (0x62D830).
-# GGC_RAU_SCRIPTS_OLD=1 (the way before): the names are not known and nothing below happens.
-#   generalszh.exe ... -raugame <Uprising dir> -headless -noFPSLimit -ra3skirmish map_mp_2_feasel1_ep1 -ra3scenario <this file>
+# CSE_RAU_SCRIPTS_OLD=1 (the way before): the names are not known and nothing below happens.
+#   customsageengine.exe ... -raugame <Uprising dir> -headless -noFPSLimit -ra3skirmish map_mp_2_feasel1_ep1 -ra3scenario <this file>
 timebase: 15
 faction: Allies Soviet
 

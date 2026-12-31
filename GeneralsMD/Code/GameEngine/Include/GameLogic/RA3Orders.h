@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Orders.h -- OpenCNC: the one entry through which the SAGE games' modules give units AI commands (the four-line
+// RA3Orders.h -- CustomSageEngine: the one entry through which the SAGE games' modules give units AI commands (the four-line
 // plan, S2).
 //
 // Red Alert 3's (and C&C 3's) skirmish AI, abilities, effects, powers, drones, attachments and squads command units
@@ -27,7 +27,7 @@
 // (Origin), and S3 changes what each origin does in one place.
 //
 // For now each function makes exactly the call it replaces (same AICommandInterface method, same arguments, same
-// order): nothing changes. GGC_RA3_ORDERS_LOG=1 prints every command given here (frame, object, template, origin,
+// order): nothing changes. CSE_RA3_ORDERS_LOG=1 prints every command given here (frame, object, template, origin,
 // command, source), to stderr; it does not change the game.
 
 #pragma once
@@ -79,7 +79,7 @@ Bool givingSlaveOrder();
 /// TRUE while a unit's ability gives it an order (ORIGIN_ABILITY), but not its approach, which is no command (73F6E0)
 Bool givingAbilityOrder();
 /// While one is there, an order given is one of those the original builds and hands to 787500 (54B0A0, 571D90 and the like): 6EFC50 looks at
-/// it, and it is the unit's last command. GGC_RA3_DUPCMD_SITES_OLD=1: not
+/// it, and it is the unit's last command. CSE_RA3_DUPCMD_SITES_OLD=1: not
 class AsCommand
 {
 public:
@@ -89,7 +89,7 @@ public:
 	AsCommand &operator=( const AsCommand & ) = delete;
 };
 Bool givingCommand();
-/// While one is there, an order is OpenCNC's own means, and none of the original's
+/// While one is there, an order is CustomSageEngine's own means, and none of the original's
 class NoCommand
 {
 public:
@@ -99,13 +99,13 @@ public:
 	NoCommand &operator=( const NoCommand & ) = delete;
 };
 Bool givingAttachOrSlaveOrder();
-/// OpenCNC (Red Alert 3, 2026-11-04): TRUE while the skirmish AI player (RA3AIPlayer / RA3AIStrategy) gives an order here
+/// CustomSageEngine (Red Alert 3, 2026-11-04): TRUE while the skirmish AI player (RA3AIPlayer / RA3AIStrategy) gives an order here
 /// (ORIGIN_AI_PLAYER): AIUpdateInterface::privateMoveToPosition takes its move as an order, not as a state's own move
 Bool givingAIPlayerOrder();
 /// (rules 4, e21_amove) TRUE while a unit's ability sends it into its range (aiAbilityApproach):
-/// AIUpdateInterface::privateMoveToPosition takes that move as an order too (c50: new by default; GGC_RA3_ABILITY_MOVE_OLD=1: not)
+/// AIUpdateInterface::privateMoveToPosition takes that move as an order too (c50: new by default; CSE_RA3_ABILITY_MOVE_OLD=1: not)
 Bool givingAbilityApproach();
-/// OpenCNC (rules 4, E218-SPOT 12-08, 10'-c SPOT124: 81F990 sets the ability machine's +124 = 0 when 81F800 found a spot, 609A70 copies it
+/// CustomSageEngine (rules 4, E218-SPOT 12-08, 10'-c SPOT124: 81F990 sets the ability machine's +124 = 0 when 81F800 found a spot, 609A70 copies it
 /// into the move child, E1) TRUE while a unit's ability sends it to its approach spot (aiAbilityApproachSpot): RA3FsmTable's 1 gives its
 /// move child CHILD_NO_PICK (the goal claimed where it is, not moved)
 Bool givingAbilitySpot();
@@ -119,7 +119,7 @@ void aiBusy(AIUpdateInterface *ai, Origin origin, CommandSourceType cmdSource);
 /// command's source (AI+0x50), setState(96). FALSE: not there (no SageMachine, no native 96): nothing done
 Bool aiDoSpecialPower(AIUpdateInterface *ai, Origin origin, UnsignedInt powerID, Object *goal, CommandSourceType cmdSource);
 void aiMoveToPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);
-/// OpenCNC (rules 4, E269 12-16, the fifth cycle's no. 5: RAM_MOVE_OBJECT; R52A-5: 71B320 command 1 with a target object, source 2) a
+/// CustomSageEngine (rules 4, E269 12-16, the fifth cycle's no. 5: RAM_MOVE_OBJECT; R52A-5: 71B320 command 1 with a target object, source 2) a
 /// module's move to an object (the ram's; its caller makes the object the AI's ignored one first): AICommandInterface::aiMoveToObject
 void aiMoveToObject(AIUpdateInterface *ai, Origin origin, Object *obj, CommandSourceType cmdSource);
 /// (rules 4, e21_amove) a unit's ability (ORIGIN_ABILITY) sending it into its range: aiMoveToPosition with givingAbilityApproach
@@ -150,13 +150,13 @@ void aiGuardPosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, G
 	CommandSourceType cmdSource);
 void aiFacePosition(AIUpdateInterface *ai, Origin origin, const Coord3D *pos, CommandSourceType cmdSource);
 
-/// OpenCNC (rules 4, the AI timing package; IDA round 33 R33-12 (2), r33_results_B_p2.md 3-2 / 3-4, E2 + E3 t19m3) the
+/// CustomSageEngine (rules 4, the AI timing package; IDA round 33 R33-12 (2), r33_results_B_p2.md 3-2 / 3-4, E2 + E3 t19m3) the
 /// skirmish AI player's unit orders (ORIGIN_AI_PLAYER) are not carried out when given: the original's SkirmishAI puts a
 /// GameMessage on [CE2FC0] (880E90 -> 600150 / 600320) and the next frame's command segment runs it after the players'
 /// commands ([CE2FBC]; 4F23E0 from 4F862C), so its path request goes into that frame's first batch after the players'.
 /// Ours: each such order kept, in the order given, and carried out by runAIPlayerOrders (GameLogic::update, after
 /// processCommandList, before the first batch); a unit or a target gone by then: dropped. Rules 4 only (a rules-4 game,
-/// RA3Pathfinder::ra3Rules4Game); GGC_RA3_AI_ORDERLIST_OLD=1: at once, as before. (Its other messages, 4F23E0,
+/// RA3Pathfinder::ra3Rules4Game); CSE_RA3_AI_ORDERLIST_OLD=1: at once, as before. (Its other messages, 4F23E0,
 /// E1: 515 / 516 upgrades, 517 / 518 units, 519 to 521 buildings, 510 to 513 and 562 powers wait here too: aiOtherListOn, aiPowerListOn; its orders to
 /// several units, 501 and then 532, 556, 525, 528, 530, 538: the aiGroup functions)
 Bool aiOrderListOn();
@@ -168,10 +168,10 @@ void clearAIPlayerOrders();
 void crcAIPlayerOrders(Xfer *xfer, Int playerIndex);
 /// (the AI timing continuation, item 1; the user's t33c-new, r33_E3_t33c_new.md 1-5, E3: cmd 69 in segment 5 0 times, the
 /// AI's transport loading 501 + 528 -> the next frame's segment 1 -> cmd 61) the transport boarding goes through the list as
-/// every other AI order. GGC_RA3_AI_BOARDNOW_OLD=1: at once, as 3515d0a7c (R33-12 3-2-4's exception, shown wrong); rules 4
+/// every other AI order. CSE_RA3_AI_BOARDNOW_OLD=1: at once, as 3515d0a7c (R33-12 3-2-4's exception, shown wrong); rules 4
 /// only (a rules-4 game)
 Bool aiBoardNowOld();
-/// while one made with TRUE lives, the AI player's orders go at once (only for GGC_RA3_AI_BOARDNOW_OLD=1 now)
+/// while one made with TRUE lives, the AI player's orders go at once (only for CSE_RA3_AI_BOARDNOW_OLD=1 now)
 struct AIOrderNow
 {
 	explicit AIOrderNow(Bool on = TRUE);
@@ -186,7 +186,7 @@ struct AIOrderNow
 /// result where the source is asked, and they call off an ability going on as a
 /// player's command does (AIUpdate's S3-3, RA3SpecialAbilityUpdate::onCommand; e6v2c: 110 times in an ai6v6 game, ai2's
 /// Sputnik unpacking), right only with aiPowerListOn (the abilities in the list in the order given, not before the moves
-/// decided ahead of them). GGC_RA3_AI_SOURCE_OLD=1: CMD_FROM_AI, as 3515d0a7c; rules 4 only (a rules-4 game)
+/// decided ahead of them). CSE_RA3_AI_SOURCE_OLD=1: CMD_FROM_AI, as 3515d0a7c; rules 4 only (a rules-4 game)
 /// (SM-18; r34 R34-45, E1) 787500's two branches by source (6D9920 for the sources 0 / 1 / 3, 7562A0 for 0 only; see the
 /// note in AIUpdateInterface::aiDoCommand) change nothing here: we have neither the pending root machine nor combined units
 Bool aiSourceOld();
@@ -198,20 +198,20 @@ Bool aiSourceOld();
 /// in an ai6v6 game, both in ai2). Carried out as before (the module's call; the ability's own commands CMD_FROM_AI,
 /// ORIGIN_ABILITY); its object or target gone by then: dropped. (81D5E0, E1) one not ready, or whose unit takes no orders, waits as at the head of its
 /// unit's chain (RA3Orders.cpp powerWaits). Rules 4 with the list on;
-/// GGC_RA3_AI_POWERLIST_OLD=1: at once, as 3515d0a7c
+/// CSE_RA3_AI_POWERLIST_OLD=1: at once, as 3515d0a7c
 Bool aiPowerListOn();
 /// the AI player's power orders (aiPowerListOn: kept; otherwise the module's call at once)
 void aiPlayerPower(Object *obj, RA3SpecialPowerModule *spm, UnsignedInt commandOptions);
 void aiPlayerPowerAtObject(Object *obj, RA3SpecialPowerModule *spm, Object *target, UnsignedInt commandOptions);
 void aiPlayerPowerAtLocation(Object *obj, RA3SpecialPowerModule *spm, const Coord3D *pos, Real angle,
 	UnsignedInt commandOptions);
-/// OpenCNC (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md; 8A5670's 562 for NumTargets > 1, E1) the AI player's
+/// CustomSageEngine (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md; 8A5670's 562 for NumTargets > 1, E1) the AI player's
 /// power at more places than one (the sweep's two): kept as one order (aiPowerListOn); checked as the original's 562 (only 83FA00's
-/// part when GGC_RA3_SP_MULTIPOINT_OLD is not 1); all of them to the power (doSpecialPowerAtPoints) when the path line is on
-/// (GGC_RA3_SWEEP_PATHLINE_OLD not 1), else at the first, as before
+/// part when CSE_RA3_SP_MULTIPOINT_OLD is not 1); all of them to the power (doSpecialPowerAtPoints) when the path line is on
+/// (CSE_RA3_SWEEP_PATHLINE_OLD not 1), else at the first, as before
 void aiPlayerPowerAtLocations(Object *obj, RA3SpecialPowerModule *spm, const Coord3D *points, Int count,
 	UnsignedInt commandOptions);
-/// (rules 4, E149 12-05) a Red Alert 3 game of rules 4, GGC_RA3_AI_SWEEP_TWOPOINT_OLD and GGC_RA3_AI_PLAYERPOWER_SPOT_OLD not 1: the
+/// (rules 4, E149 12-05) a Red Alert 3 game of rules 4, CSE_RA3_AI_SWEEP_TWOPOINT_OLD and CSE_RA3_AI_PLAYERPOWER_SPOT_OLD not 1: the
 /// computer sends the sweep's two places, and SWP12's exception (SpecialPowerModule::s_ra3FromAI: one place made as before) is not set
 Bool aiSweepTwoPointOn();
 /// (the AI timing continuation, item 5; the coordinator 11-18; E3 r33_E3_t33c_new_p3.md 3-2: the original's computer gave
@@ -221,7 +221,7 @@ Bool aiSweepTwoPointOn();
 /// goes on, or while its unpack waits in the list: dropped, not kept (e6v2c: 74 of 110 ability call-offs in an ai6v6 game
 /// were such orders to MCVs unpacking: crushing, dodging). Open: where the original's computer passes over such a unit was not found (its messages'
 /// makers, 883210, 896980, 8BA820, 8BC2C0, do not ask; whoever picks the units before them was not read); the other abilities are not held. Rules 4 with
-/// the list on; GGC_RA3_AI_DEPLOYBUSY_OLD=1: given, as 3515d0a7c
+/// the list on; CSE_RA3_AI_DEPLOYBUSY_OLD=1: given, as 3515d0a7c
 Bool aiDeployBusyOn();
 /// (S-C2 = SM-06; the user's t33c-new and t33cE, E3: the original's computer's production, upgrades, building and
 /// placing a building (its messages 515 / 517 / 519 / 552 / 590, and 521 -> cmd 5 with source 2) are GameMessages on
@@ -234,7 +234,7 @@ Bool aiDeployBusyOn();
 /// the way (aiPendingAt / aiPendingQueued / aiPendingThingAt). (The check now stands for the call's result: what the original's computer
 /// notes between giving and running was not read.)
 /// selling, the repair switch, rally points and the sciences still go at once (no message seen for them); the miner's
-/// wake too. Rules 4 with the list on (aiOrderListOn); GGC_RA3_AI_OTHERLIST_OLD=1: at once, as before
+/// wake too. Rules 4 with the list on (aiOrderListOn); CSE_RA3_AI_OTHERLIST_OLD=1: at once, as before
 Bool aiOtherListOn();
 /// (S-C2) ProductionUpdateInterface::queueCreateUnit at the factory with a new production id, or kept: TRUE for either
 Bool aiQueueUnit(Object *factory, const ThingTemplate *t);

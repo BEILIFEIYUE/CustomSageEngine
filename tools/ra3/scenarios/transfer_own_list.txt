@@ -3,7 +3,7 @@
 # an engine AI into that AI's list (+140's +20); the computer's defaultSkirmishTeam is made with the key at 0 (854C00) and stands in his own (+176).
 # 852670 calls 8460C0 twice, each time with the giver's +176 (8526C3 lea edi,[ebx+0B0h]; 8526C9 and 8526E1 push edi). So only what is in
 # defaultSkirmishTeam<Player> goes over; what is in the map's "team<Player>" stays the computer's.
-# GGC_RA3_TRANSFER_LISTS_OLD=1: everything goes over.
+# CSE_RA3_TRANSFER_LISTS_OLD=1: everything goes over.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -27,8 +27,8 @@ faction: Allies Soviet
 8: expect s_unit1 owner enemy
 8: campaign5 act PLAYER_TRANSFER_OWNERSHIP_PLAYER @enemy @me
 9: expect s_unit1 owner me
-9: ifr4new GGC_RA3_TRANSFER_LISTS_OLD expect s_unit2 owner enemy
-9: ifr4new GGC_RA3_TRANSFER_LISTS_OLD expect s_pp owner enemy
-9: ifr4old GGC_RA3_TRANSFER_LISTS_OLD expect s_unit2 owner me
-9: ifr4old GGC_RA3_TRANSFER_LISTS_OLD expect s_pp owner me
+9: ifr4new CSE_RA3_TRANSFER_LISTS_OLD expect s_unit2 owner enemy
+9: ifr4new CSE_RA3_TRANSFER_LISTS_OLD expect s_pp owner enemy
+9: ifr4old CSE_RA3_TRANSFER_LISTS_OLD expect s_unit2 owner me
+9: ifr4old CSE_RA3_TRANSFER_LISTS_OLD expect s_pp owner me
 12: quit

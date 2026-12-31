@@ -99,7 +99,7 @@ Bool ra3InfContainerParalyzed(const Object *us)
 RA3InfiltratorContainModuleData::RA3InfiltratorContainModuleData()
 {
 	m_containMax = 1;
-	const char *pipsOld = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
+	const char *pipsOld = CSE_LOGIC_ENV("CSE_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
 	if (!(pipsOld && pipsOld[0] == '1'))
 		m_showPips = FALSE;
 }
@@ -139,7 +139,7 @@ Bool RA3InfiltratorContain::ra3InfiltrateContainExactOn()
 {
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_INFILTRATE_CONTAIN_EXACT_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -163,10 +163,10 @@ Int RA3InfiltratorContain::getInfiltratorEffectFor( const Object *obj ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** GGC_RA3_SPY_OLD=1: as before (RA3InfiltratorContainOld.inl) */
+/** CSE_RA3_SPY_OLD=1: as before (RA3InfiltratorContainOld.inl) */
 Bool RA3InfiltratorContain::atOnceOn()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SPY_OLD") );
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_SPY_OLD") );
 }
 
 /// INFILTRATED (11) is our HACKED
@@ -203,7 +203,7 @@ void RA3InfiltratorContain::onCollide( Object *other, const Coord3D *loc, const 
 	if (ai == nullptr || ai->getEnterTarget() != getObject() || !isValidContainerFor(other, TRUE) || other->getContainedBy() == getObject())
 		return;
 	Player *spyOwner = other->getControllingPlayer();
-	if (!RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SPY_EACH_MODULE_OLD") ))
+	if (!RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_SPY_EACH_MODULE_OLD") ))
 	{
 		addToContain(other);
 		if (ScoreKeeper::ra3PostGameStatsOn() && spyOwner != nullptr)
@@ -337,7 +337,7 @@ Object *RA3InfiltratorContain::leave( Player *owner, UnsignedInt frames, Bool fo
 	const Object *us = getObject();
 	const ThingTemplate *what = TheThingFactory->findTemplate(getRA3InfiltratorContainModuleData()->m_leaves);
 	Object *left = what != nullptr ? TheThingFactory->newObject(what, RA3Player::givenTeam(owner)) : nullptr;		// (75091A, 750B48, 7B485B)
-	static const Bool s_log = getenv("GGC_RA3_SPY_LOG") != nullptr;
+	static const Bool s_log = getenv("CSE_RA3_SPY_LOG") != nullptr;
 	if (s_log)
 		fprintf(stderr, "[ra3spy] f=%u %s %u: %s %s (id %u) for player %d, %d frames, lifetime %s\n", TheGameLogic->getFrame(),
 			us->getTemplate()->getName().str(), (unsigned)us->getID(), getRA3InfiltratorContainModuleData()->m_leaves.str(),

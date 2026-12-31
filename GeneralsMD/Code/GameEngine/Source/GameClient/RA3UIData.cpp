@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3UIData.cpp -- OpenCNC (Red Alert 3, R7.6): see RA3UIData.h.
+// RA3UIData.cpp -- CustomSageEngine (Red Alert 3, R7.6): see RA3UIData.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3UIData.h"
@@ -44,7 +44,7 @@
 #include "GameLogic/RA3UpgradeTemplate.h"
 #include "GameLogic/RA3LogicCommand.h"
 #include "GameLogic/RA3LogicCommandSet.h"
-#include "GameLogic/RA3Pathfinder.h"	// OpenCNC (E260 12-14, HEALTHBAR_SCALE) RA3Pathfinder::ra3Rules4Game
+#include "GameLogic/RA3Pathfinder.h"	// CustomSageEngine (E260 12-14, HEALTHBAR_SCALE) RA3Pathfinder::ra3Rules4Game
 #include "GameLogic/Weapon.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/GarrisonContain.h"
@@ -129,7 +129,7 @@ std::string stringAt(const Asset &a, uint32_t slot)
 
 bool cc3TacticalHudOn()
 {
-	const char *v = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+	const char *v = getenv("CSE_CC3_TACTICAL_HUD_OLD");
 	return Sage::tiberiumGame() && !(v && v[0] == '1');
 }
 
@@ -721,7 +721,7 @@ bool RA3UIData::command(const char *logicCommand, Command &out)
 	const uint32_t data = button && button->data && button->size >= 12 ? button->u32(8) : 0;
 	if (!data || static_cast<uint64_t>(data) + 8 > button->size)
 		return true;
-	// OpenCNC (E121 11-30, the interface package BTN-1) its Data's kind, by its type's hash (btn_audit_1130 2.4: the eleven kinds)
+	// CustomSageEngine (E121 11-30, the interface package BTN-1) its Data's kind, by its type's hash (btn_audit_1130 2.4: the eleven kinds)
 	{
 		static const char *const KINDS[] = {"TargetedSpecialPower", "SpecialPower", "ToggleSpecialPower", "Unpack", "AssembleStructure",
 											"Evacuate", "ObjectUpgrade", "BuildUnit", "PlayerUpgrade", "BuildWall",
@@ -841,7 +841,7 @@ std::vector<RA3UIData::Command> RA3UIData::commandSetByName(const char *commandS
 	return commandSet(fallbackGameObject);
 }
 //=================================================================================================
-// OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md) tooltips and overhead bars (RA3UIData.h)
+// CustomSageEngine (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md) tooltips and overhead bars (RA3UIData.h)
 //=================================================================================================
 
 RA3UIData::OverlayDrawer RA3UIData::overlayDrawer = nullptr;
@@ -989,29 +989,29 @@ float clamp01(float v)
 
 static bool uiPlaceQueueR3On()
 {
-	const char *v = getenv("GGC_RA3_UI_PLACE_QUEUE_R3_OLD");
+	const char *v = getenv("CSE_RA3_UI_PLACE_QUEUE_R3_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 
 /// how far the item of a queue type of an object is (5282A0 -> 717A60 -> 70F350: the queue's current item, else the one put
 /// down and unpacking; none: 0). A construction yard's MAIN / OTHER: its RA3ConstructionQueue's slot of that name (withPlaced:
-/// one unpacking counts), falling through to ProductionUpdate on its first queue when idle under GGC_RA3_UPGRADE_UI_EVA_BAR_OLD
+/// one unpacking counts), falling through to ProductionUpdate on its first queue when idle under CSE_RA3_UPGRADE_UI_EVA_BAR_OLD
 /// (unset) so an active/held upgrade on the Construction Yard displays its blue progress bar (0x005282A0 / 0x00805320, E1 + E2).
 bool upgradeUiEvaBarOn()
 {
-	const char *v = getenv("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD");
+	const char *v = getenv("CSE_RA3_UPGRADE_UI_EVA_BAR_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 
 bool unpackProgressBarOn()
 {
-	const char *v = getenv("GGC_RA3_UNPACK_PROGRESS_BAR_OLD");
+	const char *v = getenv("CSE_RA3_UNPACK_PROGRESS_BAR_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 
 bool eggQueueUiOn()
 {
-	const char *v = getenv("GGC_RA3_EGG_QUEUE_UI_OLD");
+	const char *v = getenv("CSE_RA3_EGG_QUEUE_UI_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 
@@ -1187,7 +1187,7 @@ const RA3UIData::OverlayIcons &RA3UIData::overlayIcons()
 			icons.containPipScale = v.real("ContainPipScale", 0.6f);
 			icons.garrisonPipScale = v.real("GarrisonPipScale", 0.6f);
 			icons.unitTypeIconScale = v.real("UnitTypeIconScale", 0.6f);
-			// OpenCNC (E260 12-14, HEAL_ICON: R51-35 = 527900, E2) the heal / repair icons: each sequence's images (the ImageSequence's
+			// CustomSageEngine (E260 12-14, HEAL_ICON: R51-35 = 527900, E2) the heal / repair icons: each sequence's images (the ImageSequence's
 			// Image references, in order), the scale, the time (read for any game; drawn under rules 4 only: Drawable.cpp)
 			for (int k = 0; k < 3; ++k)
 			{
@@ -1283,7 +1283,7 @@ bool RA3UIData::oreLeft(const Object *o, int &left, int &maximum)
 	                  (h->nodeAmount > 0 ? h->nodeAmount : 1);
 	maximum = h->nodeMaximum;
 	left = maximum > taken ? maximum - taken : 0;
-	static const bool oreStepOld = getenv("GGC_RA3_ORE_LEFT_STEP_OLD") && getenv("GGC_RA3_ORE_LEFT_STEP_OLD")[0] == '1';
+	static const bool oreStepOld = getenv("CSE_RA3_ORE_LEFT_STEP_OLD") && getenv("CSE_RA3_ORE_LEFT_STEP_OLD")[0] == '1';
 	const int giving = !oreStepOld && curBoxes > 0 ? valGiven : 0;
 	if (giving > 0)
 		left = left > giving ? left - giving : 0;
@@ -1325,7 +1325,7 @@ bool RA3UIData::panelAmmo(const Object *o, int &clip, int &left)
 
 bool RA3UIData::overlayPipsTypeIconOn()
 {
-	const char *v = getenv("GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD");
+	const char *v = getenv("CSE_RA3_OVERLAY_PIPS_TYPEICON_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -1355,7 +1355,7 @@ bool RA3UIData::containPipsOf(const Object *o, bool &outIsGarrison, std::vector<
 	const OpenContain *zhOc = (!ra3Oc && contain) ? dynamic_cast<const OpenContain *>(contain) : nullptr;
 	if ((!ra3Oc && !zhOc) || (ra3Oc && !ra3Oc->showsPips()))
 		return false;
-	const char *pipsOld = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
+	const char *pipsOld = CSE_LOGIC_ENV("CSE_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
 	const bool pipsParityOn = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(pipsOld != nullptr && pipsOld[0] == '1');
 	if (pipsParityOn && (RA3OpenContain::isEngineerContain(contain) || RA3OpenContain::isInfiltratorContain(contain)))
@@ -1532,7 +1532,7 @@ bool barFilterTakes(const Sage::TokenObject &f, const Asset &go, const char *eng
 //-------------------------------------------------------------------------------------------------
 int RA3UIData::healthBarLength(const Object *o)
 {
-	static const bool old = getenv("GGC_RA3_HEALTHBAR_TEMPLATE_OLD") && getenv("GGC_RA3_HEALTHBAR_TEMPLATE_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_HEALTHBAR_TEMPLATE_OLD") && getenv("CSE_RA3_HEALTHBAR_TEMPLATE_OLD")[0] == '1';
 	if (old || !o || !o->getTemplate() || (!TheSageAssetManager && !TheRauAssetManager))
 		return 0;
 	static std::map<std::string, int> cache;
@@ -1567,11 +1567,11 @@ int RA3UIData::healthBarLength(const Object *o)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 HEALTHBAR_SCALE) a game of rules 4 with GGC_RA3_HEALTHBAR_SCALE_OLD unset (the
+/// CustomSageEngine (rules 4, E260 12-14, the fourth cycle's no. 10 HEALTHBAR_SCALE) a game of rules 4 with CSE_RA3_HEALTHBAR_SCALE_OLD unset (the
 /// client's look only)
 static bool healthBarScaleOn()
 {
-	static const bool old = getenv("GGC_RA3_HEALTHBAR_SCALE_OLD") && getenv("GGC_RA3_HEALTHBAR_SCALE_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_HEALTHBAR_SCALE_OLD") && getenv("CSE_RA3_HEALTHBAR_SCALE_OLD")[0] == '1';
 	return !old && RA3Pathfinder::ra3Rules4Game();
 }
 
@@ -1592,9 +1592,9 @@ float RA3UIData::healthBarWidth(const Object *o)
 	if (length <= 0)
 		return 0.0f;
 	// (the user's 12-06 shots at 1920 x 1080: the yard's 198, the small units' 56: 140 and 40 times 1.41)
-	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 HEALTHBAR_SCALE: R51-54 = R51E-3, E2) 52EA60's scale is 51A3B0's (interfaceScale):
+	// CustomSageEngine (rules 4, E260 12-14, the fourth cycle's no. 10 HEALTHBAR_SCALE: R51-54 = R51E-3, E2) 52EA60's scale is 51A3B0's (interfaceScale):
 	// 1920 x 1080 the same 1.406; 16:10 1.367, 4:3 1.0 where the HUD's 1365 gave 1.23 / 0.75 (E231-BAR-SCALE, our mistake). The client's
-	// look only. GGC_RA3_HEALTHBAR_SCALE_OLD=1 (and rules 2 / 3): the HUD's 1365 below, as before
+	// look only. CSE_RA3_HEALTHBAR_SCALE_OLD=1 (and rules 2 / 3): the HUD's 1365 below, as before
 	if (healthBarScaleOn())
 		return static_cast<float>(length) * interfaceScale();
 	const float w = TheDisplay && TheDisplay->getWidth() > 0 ? static_cast<float>(TheDisplay->getWidth()) / 1365.0f : 1.0f;
@@ -1609,12 +1609,12 @@ bool RA3UIData::hoverOutlined(const Object *o)
 		return false;
 	if (o->isLocallyControlled())
 		return true;
-	// OpenCNC (rules 4, E273 12-18, HOVER_ENEMY: R52-52 = R52C-24, test29-1-p40 E3) any selectable object under the mouse gets a hover
-	// outline (white, or red when attackable); GGC_RA3_HOVER_ENEMY_OLD=1: local and neutral only, as before
-	static const bool hoverEnemyOld = getenv("GGC_RA3_HOVER_ENEMY_OLD") && getenv("GGC_RA3_HOVER_ENEMY_OLD")[0] == '1';
+	// CustomSageEngine (rules 4, E273 12-18, HOVER_ENEMY: R52-52 = R52C-24, test29-1-p40 E3) any selectable object under the mouse gets a hover
+	// outline (white, or red when attackable); CSE_RA3_HOVER_ENEMY_OLD=1: local and neutral only, as before
+	static const bool hoverEnemyOld = getenv("CSE_RA3_HOVER_ENEMY_OLD") && getenv("CSE_RA3_HOVER_ENEMY_OLD")[0] == '1';
 	if (!hoverEnemyOld && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 		return true;
-	static const bool old = getenv("GGC_RA3_OUTLINE_NEUTRAL_OLD") && getenv("GGC_RA3_OUTLINE_NEUTRAL_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_OUTLINE_NEUTRAL_OLD") && getenv("CSE_RA3_OUTLINE_NEUTRAL_OLD")[0] == '1';
 	const Player *me = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
 	return !old && me && o->getTeam() && me->getRelationship(o->getTeam()) == NEUTRAL;
 }
@@ -1622,8 +1622,8 @@ bool RA3UIData::hoverOutlined(const Object *o)
 //-------------------------------------------------------------------------------------------------
 bool RA3UIData::selectionFlash(const Drawable *d, float out[3])
 {
-	static const bool old = getenv("GGC_RA3_SELECT_FLASH_OLD") && getenv("GGC_RA3_SELECT_FLASH_OLD")[0] == '1';
-	static const bool multOld = getenv("GGC_RA3_SELECT_FLASH_MULT_OLD") && getenv("GGC_RA3_SELECT_FLASH_MULT_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_SELECT_FLASH_OLD") && getenv("CSE_RA3_SELECT_FLASH_OLD")[0] == '1';
+	static const bool multOld = getenv("CSE_RA3_SELECT_FLASH_MULT_OLD") && getenv("CSE_RA3_SELECT_FLASH_MULT_OLD")[0] == '1';
 	const Object *o = d && !old ? d->getObject() : nullptr;
 	const Vector3 *c = o ? d->getSelectionColor() : nullptr;
 	if (!c || !TheGlobalData)

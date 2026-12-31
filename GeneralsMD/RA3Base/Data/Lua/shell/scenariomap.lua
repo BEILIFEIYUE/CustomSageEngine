@@ -1,4 +1,4 @@
--- shell/scenariomap.lua -- OpenCNC: Uprising Commander's Challenge 50-Mission World Map (fes_m_scenarioMap),
+-- shell/scenariomap.lua -- CustomSageEngine: Uprising Commander's Challenge 50-Mission World Map (fes_m_scenarioMap),
 -- controller of "fes_m_scenariomap".
 --
 -- Screen structure & behaviour (matching fes_m_scenarioMap + mouse_scenarioComponents):

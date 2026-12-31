@@ -1,4 +1,4 @@
--- tests/game/planning.lua -- OpenCNC (R11.3): the selection panel's planning mode (GameClient/RA3Plan.h) and unit
+-- tests/game/planning.lua -- CustomSageEngine (R11.3): the selection panel's planning mode (GameClient/RA3Plan.h) and unit
 -- profile (hud/unitintro.lua), as the scenario tools/ra3/scenarios/planning.txt sets it up (windowed): two Guardian
 -- tanks (gt1, gt2: group A) and two peacekeepers (pk1, pk2: group B) of the local player.
 --   the planning mode: CTRL with Z on (its button lit); group A: a right click on the ground (a move, a short one), the

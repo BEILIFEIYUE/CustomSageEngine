@@ -96,7 +96,7 @@ public:
 	// Forward insertion sort that is 100% retail compatible
 	void forwardInsertionSortRetailCompatible(PathfindCellList& list);
 
-	/// OpenCNC (R9.5): PathfindCellList::reset: the open list's index starts again (with the list's new head, if any)
+	/// CustomSageEngine (R9.5): PathfindCellList::reset: the open list's index starts again (with the list's new head, if any)
 	static void resetOpenIndex(PathfindCellList& list, PathfindCell* newHead);
 #endif
 
@@ -124,13 +124,13 @@ public:
 	/// remove all cells from closed list.
 	static Int releaseOpenList( PathfindCellList &list );
 
-	/// OpenCNC (R9.5): this cell passed the checks of the straight line to the goal (Pathfinder::examineCellsCallback) in
+	/// CustomSageEngine (R9.5): this cell passed the checks of the straight line to the goal (Pathfinder::examineCellsCallback) in
 	/// this search; they depend only on the search (its object, locomotor, radius, ...) and the cell, which do not change
 	/// while it lasts: a search starts (startPathfind) with none passed
 	Bool isLineChecked() const { return m_info != nullptr && m_info->m_lineStamp == s_lineStamp; }
 	void setLineChecked() { m_info->m_lineStamp = s_lineStamp; }
 	static void newLineSearch() { ++s_lineStamp; }
-	/// OpenCNC (aiwalls step 1, round 24 C 24.4.2: the NORMAL class's +16): its progress along the search's hierarchical
+	/// CustomSageEngine (aiwalls step 1, round 24 C 24.4.2: the NORMAL class's +16): its progress along the search's hierarchical
 	/// route (segment x 64 + the share along it x 64), -1: none (RA3Pathfinder::ra3RouteProgress)
 	Int getRouteProgress() const { return m_info != nullptr ? m_info->m_routeProgress : -1; }
 	void setRouteProgress( Int p ) { if (m_info) m_info->m_routeProgress = p; }
@@ -146,7 +146,7 @@ public:
 
 	Bool getOpen() const {return m_info->m_open;}
 	Bool getClosed() const {return m_info->m_closed;}
-	/// OpenCNC (push E change 1, round 25 A 25.1.2 (1)): Red Alert 3's open list is a heap (RA3Pathfinder::ra3HeapPush): a
+	/// CustomSageEngine (push E change 1, round 25 A 25.1.2 (1)): Red Alert 3's open list is a heap (RA3Pathfinder::ra3HeapPush): a
 	/// cell in it is marked open, not linked
 	void markOpen() { m_info->m_open = true; m_info->m_closed = false; }
 	void unmarkOpen() { m_info->m_open = false; }
@@ -195,7 +195,7 @@ public:
 	static Bool groundCliff(const PathfindCell& targetCell, const PathfindCell& sourceCell);
 
 private:
-	static UnsignedInt s_lineStamp;	///< OpenCNC (R9.5): the current search, for isLineChecked
+	static UnsignedInt s_lineStamp;	///< CustomSageEngine (R9.5): the current search, for isLineChecked
 
 	PathfindCellInfo *m_info;
 	ObjectID m_obstacleID;	                  ///< the object ID who overlaps this cell

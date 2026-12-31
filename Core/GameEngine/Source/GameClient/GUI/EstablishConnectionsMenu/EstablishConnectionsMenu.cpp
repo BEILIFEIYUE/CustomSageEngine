@@ -106,7 +106,7 @@ void EstablishConnectionsMenu::abortGame() {
 
 // the slot number passed in is the index we are to use for the menu.
 void EstablishConnectionsMenu::setPlayerName(Int slot, UnicodeString name) {
-	// OpenCNC: the layout has rows for 7 other players; the name tables are null past them
+	// CustomSageEngine: the layout has rows for 7 other players; the name tables are null past them
 	if (slot < 0 || slot >= MAX_SLOTS || m_playerNameControlNames[slot] == nullptr) {
 		return;
 	}
@@ -121,7 +121,7 @@ void EstablishConnectionsMenu::setPlayerName(Int slot, UnicodeString name) {
 }
 
 void EstablishConnectionsMenu::setPlayerStatus(Int slot, NATConnectionState state) {
-	// OpenCNC: the layout has rows for 7 other players; the name tables are null past them
+	// CustomSageEngine: the layout has rows for 7 other players; the name tables are null past them
 	if (slot < 0 || slot >= MAX_SLOTS || m_playerStatusControlNames[slot] == nullptr) {
 		return;
 	}

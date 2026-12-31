@@ -12,8 +12,8 @@
 0: spawn cy me SovietConstructionYard near start 0 300 facing 270
 1: cy build SovietWallPiece
 3: expect cy construct SovietWallPiece ready
-3: ifr4old GGC_RA3_YARD_UNPACK_OLD expect money = 990
-3: ifr4new GGC_RA3_YARD_UNPACK_OLD expect money = 1000   # (E134 12-01, yard: a BuildTime 0 piece unpaid till put down; 70F440 E1)
+3: ifr4old CSE_RA3_YARD_UNPACK_OLD expect money = 990
+3: ifr4new CSE_RA3_YARD_UNPACK_OLD expect money = 1000   # (E134 12-01, yard: a BuildTime 0 piece unpaid till put down; 70F440 E1)
 # a line of 8 pieces 30 apart (210 long): the first the yard's, 7 more paid now
 5: cy wall w1 SovietWallPiece near start -100 0 to near start 110 0
 7: expect cy construct SovietWallPiece none
@@ -40,10 +40,10 @@
 170: find w5 SovietWallPiece near start 20 0
 171: w4 kill
 # (793400, 77DAF0, E1: segment or post is settled as a hub is built; nobody looks again. A line in one order is not the original's)
-175: ifr4old GGC_RA3_WALL_STEPS_OLD expect w3 nocondition WALL_SEGMENT
-175: ifr4new GGC_RA3_WALL_STEPS_OLD expect w3 condition WALL_SEGMENT
-175: ifr4old GGC_RA3_WALL_STEPS_OLD expect w5 nocondition WALL_SEGMENT
-175: ifr4new GGC_RA3_WALL_STEPS_OLD expect w5 condition WALL_SEGMENT
+175: ifr4old CSE_RA3_WALL_STEPS_OLD expect w3 nocondition WALL_SEGMENT
+175: ifr4new CSE_RA3_WALL_STEPS_OLD expect w3 condition WALL_SEGMENT
+175: ifr4old CSE_RA3_WALL_STEPS_OLD expect w5 nocondition WALL_SEGMENT
+175: ifr4new CSE_RA3_WALL_STEPS_OLD expect w5 condition WALL_SEGMENT
 175: expect w2 condition WALL_SEGMENT
 # short of money: as many as it can pay
 180: money 25

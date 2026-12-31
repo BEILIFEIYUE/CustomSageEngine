@@ -1,4 +1,4 @@
-# bite_split (E248 12-13; the third cycle's group 2 no. 18, second half: BITE_SPLIT; GGC_RA3_BITE_SPLIT_OLD). The original (t50a e-2,
+# bite_split (E248 12-13; the third cycle's group 2 no. 18, second half: BITE_SPLIT; CSE_RA3_BITE_SPLIT_OLD). The original (t50a e-2,
 # r50_t50a_result_B 3-2, E3): the dog's fire frame F (31257): the Conscript's 1.0 BITTEN hit, its reaction (command 5, its turn's goal),
 # it stops; F+1.. it turns 45 degrees a frame; F+3 (31260) the warhead's hit, F+4 dead. Its weapon AlliedScoutInfantryMaul (Weapon.xml,
 # E2): Paralyze (EMP off), Damage 1.0 UNRESISTABLE BITTEN, AttributeModifier (the victim: SPEED 0 %, IGNORE_AI_COMMAND NO_AUTO_ACQUIRE
@@ -14,8 +14,8 @@
 #      its leap, a Damage 1000000 MELEE of DelayTimeSeconds 0.5 s (trunc 7 frames) from its leap; its warhead where it lands): new the
 #      SPEED 0 modifier at its leap (logic 46), dead at 54 (46 + 7 + 1: DELAY_RECORD_PHASE); =1 at 62 (from its landing at 52). The
 #      drone's split is a STAND-IN by the dog's way (its own frames E0, E248-D6, R-E248-1).
-# hituntil is a logic frame (the scenario's + 2). Prints: GGC_RA3_BITE_SPLIT_LOG=1 ([bitesplit] the fire half, the landing),
-# GGC_RA3_HIT_LOG=1, GGC_RA3_ABILITY=1 ([ra3ability] the flight).
+# hituntil is a logic frame (the scenario's + 2). Prints: CSE_RA3_BITE_SPLIT_LOG=1 ([bitesplit] the fire half, the landing),
+# CSE_RA3_HIT_LOG=1, CSE_RA3_ABILITY=1 ([ra3ability] the flight).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
@@ -32,47 +32,47 @@ every 1: within 40 120 report c5 d5 t1 y1
 # c3 / d2: F = logic 72 (scenario 70), the landing 75 (73)
 40: d2 attack c3
 69: expect c3 health = 100
-70: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 health = 99
-70: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 hituntil = 102
-70: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 modifier SPEED = 0
-70: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c3 health = 100
-70: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c3 hituntil = 0
-70: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c3 modifier SPEED = 1
+70: ifr4new CSE_RA3_BITE_SPLIT_OLD expect c3 health = 99
+70: ifr4new CSE_RA3_BITE_SPLIT_OLD expect c3 hituntil = 102
+70: ifr4new CSE_RA3_BITE_SPLIT_OLD expect c3 modifier SPEED = 0
+70: ifr4old CSE_RA3_BITE_SPLIT_OLD expect c3 health = 100
+70: ifr4old CSE_RA3_BITE_SPLIT_OLD expect c3 hituntil = 0
+70: ifr4old CSE_RA3_BITE_SPLIT_OLD expect c3 modifier SPEED = 1
 # its turn from F+1 (to the dog's place in F: about 162 degrees)
-71: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 facing = 45
-72: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 facing = 90
+71: ifr4new CSE_RA3_BITE_SPLIT_OLD expect c3 facing = 45
+72: ifr4new CSE_RA3_BITE_SPLIT_OLD expect c3 facing = 90
 72: expect c3 alive
-73: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 dead
-73: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c3 alive
-74: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c3 alive   # (=1 here: d5 / y1 draw before d2, its flight's heights differ: the whole weapon at 77, not
+73: ifr4new CSE_RA3_BITE_SPLIT_OLD expect c3 dead
+73: ifr4old CSE_RA3_BITE_SPLIT_OLD expect c3 alive
+74: ifr4old CSE_RA3_BITE_SPLIT_OLD expect c3 alive   # (=1 here: d5 / y1 draw before d2, its flight's heights differ: the whole weapon at 77, not
 # hit_react_bite's 78)
-75: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c3 dead
+75: ifr4old CSE_RA3_BITE_SPLIT_OLD expect c3 dead
 76: expect c3 dead
-76: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 hituntil = 102
-76: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c3 hituntil = 107
+76: ifr4new CSE_RA3_BITE_SPLIT_OLD expect c3 hituntil = 102
+76: ifr4old CSE_RA3_BITE_SPLIT_OLD expect c3 hituntil = 107
 # c5 / d5: walking east, bitten from behind
 5: c5 move near c5 600 0
 30: expect c5 moving
 30: d5 attack c5
 # (e248hk2: d5 leaps at logic 43 (t 41) from 24 ahead, lands at 45 (F+2: closer than c3's dog); =1: lands at 45, the whole weapon at 47)
-41: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c5 health = 99
-41: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c5 modifier SPEED = 0
-42: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c5 still   # (stopped from F+1, as the original's 31258)
-43: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c5 dead
-41: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c5 health = 100
-42: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c5 moving   # (the HEAD: it walks on till the whole weapon)
-44: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c5 alive
-45: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c5 dead
+41: ifr4new CSE_RA3_BITE_SPLIT_OLD expect c5 health = 99
+41: ifr4new CSE_RA3_BITE_SPLIT_OLD expect c5 modifier SPEED = 0
+42: ifr4new CSE_RA3_BITE_SPLIT_OLD expect c5 still   # (stopped from F+1, as the original's 31258)
+43: ifr4new CSE_RA3_BITE_SPLIT_OLD expect c5 dead
+41: ifr4old CSE_RA3_BITE_SPLIT_OLD expect c5 health = 100
+42: ifr4old CSE_RA3_BITE_SPLIT_OLD expect c5 moving   # (the HEAD: it walks on till the whole weapon)
+44: ifr4old CSE_RA3_BITE_SPLIT_OLD expect c5 alive
+45: ifr4old CSE_RA3_BITE_SPLIT_OLD expect c5 dead
 # t1 / y1: the Terror Drone
 30: y1 attack t1
 # (12-27, 200) a frame later: it turns to its prey first, from where it stops (7F4650: AcceptableAimDelta), and leaps then: logic 47. Dead 8 after that, as before
-45: ifr4new GGC_RA3_BITE_SPLIT_OLD expect t1 modifier SPEED = 0   # (e248hk1: its leap at logic 46)
-44: ifr4old GGC_RA3_BITE_SPLIT_OLD expect t1 modifier SPEED = 1
+45: ifr4new CSE_RA3_BITE_SPLIT_OLD expect t1 modifier SPEED = 0   # (e248hk1: its leap at logic 46)
+44: ifr4old CSE_RA3_BITE_SPLIT_OLD expect t1 modifier SPEED = 1
 52: expect t1 alive
-53: ifr4new GGC_RA3_BITE_SPLIT_OLD expect t1 dead   # (e248hk1: the 0.5 s Damage from its leap, 46 + 7, delivered at 54; it lands at 52)
-52: ifr4old GGC_RA3_BITE_SPLIT_OLD expect t1 alive
-59: ifr4old GGC_RA3_BITE_SPLIT_OLD expect t1 alive
-60: ifr4old GGC_RA3_BITE_SPLIT_OLD expect t1 dead   # (e248hk1, the HEAD: from its landing 52, dead at 62)
+53: ifr4new CSE_RA3_BITE_SPLIT_OLD expect t1 dead   # (e248hk1: the 0.5 s Damage from its leap, 46 + 7, delivered at 54; it lands at 52)
+52: ifr4old CSE_RA3_BITE_SPLIT_OLD expect t1 alive
+59: ifr4old CSE_RA3_BITE_SPLIT_OLD expect t1 alive
+60: ifr4old CSE_RA3_BITE_SPLIT_OLD expect t1 dead   # (e248hk1, the HEAD: from its landing 52, dead at 62)
 120: expect c5 dead
 120: expect t1 dead
 130: quit

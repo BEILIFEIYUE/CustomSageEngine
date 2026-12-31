@@ -1,4 +1,4 @@
-# balloon_rising (E213 12-08, the 12-07 order's 9-4: OCP1-2; diag/e213/dl/s_balloon.py; GGC_RA3_HEIGHT_DIE_OLD): a balloon bomb killed in
+# balloon_rising (E213 12-08, the 12-07 order's 9-4: OCP1-2; diag/e213/dl/s_balloon.py; CSE_RA3_HEIGHT_DIE_OLD): a balloon bomb killed in
 # the air leaves a rising balloon (CreateObjectDie, RequiredStatus AIRBORNE_TARGET: OCL_JapanRisingBalloon, RELATIVE_ANGLE FALL_TO_GROUND,
 # ISSUE_MOVE_AFTER_CREATION; JapanRisingBalloon: JapanBalloonRisingBalloonLocomotor, TakeOffAndLandingSpeed -1, LifetimeUpdate 3 s).
 # As the original's (7CFE10's command 0 to its x, y on the ground, 744BA0 / 6FAF10, E1; claude_docs r42_result_C Q7): its locomotor's
@@ -24,14 +24,14 @@ timebase: 15
 64: find rb JapanRisingBalloon near start -250 -170
 every 5: report rb
 # (12-27) from the place where the bomb died (462.5, 252.5 over the ground) up 1 a frame: 254.5 and 270.5 (it was made 0.1 lower before)
-64: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height > 254.4
-64: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height < 254.6
-64: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect rb height > 314.3
-64: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect rb height < 314.5
-80: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height > 270.4
-80: ifr4new GGC_RA3_HEIGHT_DIE_OLD expect rb height < 270.6
-80: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect rb height > 304.8
-80: ifr4old GGC_RA3_HEIGHT_DIE_OLD expect rb height < 305.0
+64: ifr4new CSE_RA3_HEIGHT_DIE_OLD expect rb height > 254.4
+64: ifr4new CSE_RA3_HEIGHT_DIE_OLD expect rb height < 254.6
+64: ifr4old CSE_RA3_HEIGHT_DIE_OLD expect rb height > 314.3
+64: ifr4old CSE_RA3_HEIGHT_DIE_OLD expect rb height < 314.5
+80: ifr4new CSE_RA3_HEIGHT_DIE_OLD expect rb height > 270.4
+80: ifr4new CSE_RA3_HEIGHT_DIE_OLD expect rb height < 270.6
+80: ifr4old CSE_RA3_HEIGHT_DIE_OLD expect rb height > 304.8
+80: ifr4old CSE_RA3_HEIGHT_DIE_OLD expect rb height < 305.0
 104: expect rb alive
 110: expect objects JapanRisingBalloon = 0
 200: quit

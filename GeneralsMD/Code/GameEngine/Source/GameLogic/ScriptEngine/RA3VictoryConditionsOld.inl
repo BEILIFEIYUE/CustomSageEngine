@@ -17,7 +17,7 @@
 */
 
 // RA3VictoryConditionsOld.inl -- (RA3VictoryConditions.cpp) the victory rules from before Red Alert 3's own: Command & Conquer 3's and Kane's
-// Wrath's still, and Red Alert 3's with GGC_RA3_VICTORY_RULES_OLD=1. To go when their own are read.
+// Wrath's still, and Red Alert 3's with CSE_RA3_VICTORY_RULES_OLD=1. To go when their own are read.
 
 //-------------------------------------------------------------------------------------------------
 void RA3VictoryConditions::announceOld( Player *player, Bool won )

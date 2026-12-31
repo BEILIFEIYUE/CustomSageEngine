@@ -2,7 +2,7 @@
 # AlliedAntiInfantryWaterLocomotor), the unit has its ActiveObjectStatus (WATER_LOCOMOTOR_ACTIVE OVER_WATER), and the
 # Riptide's torpedo launcher (its second slot: ObjectStatus WATER_LOCOMOTOR_ACTIVE) is its weapon there: it torpedoes a
 # ship. On land (its land locomotor) it has neither and the slot has none. The war factory's copy
-# (AlliedAntiInfantryVehicle_Ground) the same. GGC_RA3_LOCOSTATUS_OLD=1: as before (no status, no torpedoes).
+# (AlliedAntiInfantryVehicle_Ground) the same. CSE_RA3_LOCOSTATUS_OLD=1: as before (no status, no torpedoes).
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, the land north of its bay, as
 #   naval.txt); without graphics: -headless -noFPSLimit.
 

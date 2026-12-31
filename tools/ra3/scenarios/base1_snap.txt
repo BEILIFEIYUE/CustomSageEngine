@@ -1,31 +1,31 @@
 # Rules 4, base package 1 (M-43; claude_docs/base1_1123.md): the interface's placement assistance (client only, nothing of
 # the game's logic), seen through the scenario's hook (placehints / placesnap: RA3PlacementAssist, as game.placementHints /
-# game.snap). GGC_RA3_ASSIST_PLACE_OLD: each ore node's hint (AA31C0, E1: its transform x SuggestedOffset 180, facing the
+# game.snap). CSE_RA3_ASSIST_PLACE_OLD: each ore node's hint (AA31C0, E1: its transform x SuggestedOffset 180, facing the
 # node at 45 + 90 k degrees, its footprint's corner on the grid; the first HintObject the player and the building take:
 # NeutralRefineryPlacementHint for a refinery, the faction's refinery for another building); a refinery's cursor within
 # SnappingDistance 50 (3D) of a hint goes onto it (A867A0, E2); an allied refinery within 5 of a hint takes the hint away
 # (PlacementRestriction). The original's placements on this map (E3, their commands): 974's hint (1110.79, 1604.50, -135:
 # T4 f530, test2 f1048, test3 f735, the miner recording's 978 f208), 972's (1535.05, 1583.29, -45: test2 f709, test6,
-# test7, test9_1) and the other start's (5629.20, 1604.51, -45: test9_1 vrv). GGC_RA3_PLACE_CORNER_OLD: the cursor's grid
+# test7, test9_1) and the other start's (5629.20, 1604.51, -45: test9_1 vrv). CSE_RA3_PLACE_CORNER_OLD: the cursor's grid
 # snap puts the footprint's (+major, +minor) corner on the lattice (544E40, E2), so a refinery's centre lies half a cell off
 # along its 45 side, as all those placements do; before: its centre on a lattice point (15 off from any of them).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 faction: Allies Soviet
 1: placehints AlliedRefinery
-1: ifr4new GGC_RA3_ASSIST_PLACE_OLD placehints AlliedRefinery count = 10 has 1110.79 1604.50 -135 has 1535.05 1583.29 -45 has 5629.20 1604.51 -45
-1: ifr4new GGC_RA3_ASSIST_PLACE_OLD placehints SovietRefinery has 1110.79 1604.50 -135 has 1535.05 1583.29 -45
-1: ifr4old GGC_RA3_ASSIST_PLACE_OLD placehints AlliedRefinery count = 0
+1: ifr4new CSE_RA3_ASSIST_PLACE_OLD placehints AlliedRefinery count = 10 has 1110.79 1604.50 -135 has 1535.05 1583.29 -45 has 5629.20 1604.51 -45
+1: ifr4new CSE_RA3_ASSIST_PLACE_OLD placehints SovietRefinery has 1110.79 1604.50 -135 has 1535.05 1583.29 -45
+1: ifr4old CSE_RA3_ASSIST_PLACE_OLD placehints AlliedRefinery count = 0
 1: placehints AlliedPowerPlant
-2: ifr4new GGC_RA3_ASSIST_PLACE_OLD placesnap AlliedRefinery 1120 1615 expect 1110.79 1604.50 -135
-2: ifr4new GGC_RA3_ASSIST_PLACE_OLD placesnap AlliedRefinery 1550 1600 expect 1535.05 1583.29 -45
-2: ifr4new GGC_RA3_PLACE_CORNER_OLD placesnap AlliedRefinery 1300 1800 expect 1301.70 1816.64 -45
-2: ifr4old GGC_RA3_PLACE_CORNER_OLD placesnap AlliedRefinery 1300 1800 expect 1291.10 1806.03 -45
-2: ifr4old GGC_RA3_ASSIST_PLACE_OLD ifr4old GGC_RA3_PLACE_CORNER_OLD placesnap AlliedRefinery 1120 1615 expect 1100.18 1615.11 -45
+2: ifr4new CSE_RA3_ASSIST_PLACE_OLD placesnap AlliedRefinery 1120 1615 expect 1110.79 1604.50 -135
+2: ifr4new CSE_RA3_ASSIST_PLACE_OLD placesnap AlliedRefinery 1550 1600 expect 1535.05 1583.29 -45
+2: ifr4new CSE_RA3_PLACE_CORNER_OLD placesnap AlliedRefinery 1300 1800 expect 1301.70 1816.64 -45
+2: ifr4old CSE_RA3_PLACE_CORNER_OLD placesnap AlliedRefinery 1300 1800 expect 1291.10 1806.03 -45
+2: ifr4old CSE_RA3_ASSIST_PLACE_OLD ifr4old CSE_RA3_PLACE_CORNER_OLD placesnap AlliedRefinery 1120 1615 expect 1100.18 1615.11 -45
 2: placesnap AlliedPowerPlant 1120 1615
 2: placesnap SovietRefinery 1560 1590
 3: spawn rf me AlliedRefinery at 1535.05 1583.29 facing 315
 5: placehints AlliedRefinery
-5: ifr4new GGC_RA3_ASSIST_PLACE_OLD placehints AlliedRefinery count = 9 hasnot 1535.05 1583.29 has 1110.79 1604.50 -135
-5: ifr4new GGC_RA3_ASSIST_PLACE_OLD ifr4new GGC_RA3_PLACE_CORNER_OLD placesnap AlliedRefinery 1550 1600 expect 1556.26 1604.50 -45
-5: ifr4new GGC_RA3_ASSIST_PLACE_OLD placesnap AlliedRefinery 1120 1615 expect 1110.79 1604.50 -135
+5: ifr4new CSE_RA3_ASSIST_PLACE_OLD placehints AlliedRefinery count = 9 hasnot 1535.05 1583.29 has 1110.79 1604.50 -135
+5: ifr4new CSE_RA3_ASSIST_PLACE_OLD ifr4new CSE_RA3_PLACE_CORNER_OLD placesnap AlliedRefinery 1550 1600 expect 1556.26 1604.50 -45
+5: ifr4new CSE_RA3_ASSIST_PLACE_OLD placesnap AlliedRefinery 1120 1615 expect 1110.79 1604.50 -135
 10: quit

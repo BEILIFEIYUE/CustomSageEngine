@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3ActivateStreamNugget.h"
 
 #include "Common/DrawModule.h"
@@ -71,8 +71,8 @@ void RA3ActivateStreamNugget::executeOnImpact(const RA3WeaponHitContext &hit) co
 	else
 		return;
 	ObjectID streamVictimID = victim ? victim->getID() : INVALID_ID;
-	const Bool rauStreamSlave = !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
-		!(GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1');
+	const Bool rauStreamSlave = !(CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD") && CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD")[0] == '1') &&
+		!(CSE_LOGIC_ENV("CSE_RAU_STREAM_SLAVE_OLD") && CSE_LOGIC_ENV("CSE_RAU_STREAM_SLAVE_OLD")[0] == '1');
 	if (rauStreamSlave)
 	{
 		// RAU 1.0 E2 StreamStateModule::activate (0x00763B00): when owner's SlaveWatcherBehavior has

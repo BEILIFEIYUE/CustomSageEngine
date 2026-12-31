@@ -8,7 +8,7 @@
 #
 # 四个基准：
 #   test1   test1.rep           原版规则，100 个检查点，和 crc_base_test1.txt 比
-#   6v6     ocn_6v6_base.rep    OpenCNC 规则 1，180 个，和 crc_base_6v6.txt 比
+#   6v6     ocn_6v6_base.rep    CustomSageEngine 规则 1，180 个，和 crc_base_6v6.txt 比
 #   6v6m2   ocn_6v6_m2.rep      规则 2（CORE-MATH），181 个，和录像里记的 CRC 比
 #   ra3     ocn_ra3_ai12_m2.rep 红警 3，规则 2，271 个（每秒 15 个逻辑帧），和录像里记的 CRC 比
 #   ra3m3   ocn_ra3_ai12_m3.rep 红警 3，规则 3（新寻路），271 个，和录像里记的 CRC 比
@@ -21,13 +21,13 @@
 #   RA3_LANG          红警 3 的语言（.SkuDef 的语言名），默认 english
 #   CRC_BASE_DIR      crc_base_test1.txt、crc_base_6v6.txt 所在目录，默认仓库的 build/
 #   CRCCHECK_TIMEOUT  每个录像最多跑几秒，默认 300（红警 3 是它的 2.5 倍）
-#   CRCCHECK_ENV      给游戏的其他变量，例如 "GGC_FMA3_OFF=1"
+#   CRCCHECK_ENV      给游戏的其他变量，例如 "CSE_FMA3_OFF=1"
 #   CRCCHECK_FORCE=1  base 模式下覆盖已有的基线
 # 输出：build/crccheck_local/<名>.txt（游戏的标准输出）；每个基准打一行结果。有不同、没有检查点或游戏
 # 异常退出时，返回非零。
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-EXE="$REPO/build/xmake/GeneralsMD/generalszh.exe"
+EXE="$REPO/build/xmake/GeneralsMD/customsageengine.exe"
 OUT="$REPO/build/crccheck_local"
 BASE_DIR="${CRC_BASE_DIR:-$REPO/build}"
 T="${CRCCHECK_TIMEOUT:-300}"
@@ -72,7 +72,7 @@ run_one() {
   echo "放 $rep ..."
   if [ $n = ra3 ] || [ $n = ra3m3 ] || [ $n = ra3m4 ]; then
     [ -n "$RA3_DIR" ] || die "测 ra3 要设置 RA3_DIR（红警 3 安装目录）"
-    env $CRCCHECK_ENV MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 $((T * 5 / 2)) "$EXE" \
+    env $CRCCHECK_ENV MILES_EMU_MUTE=1 CSE_CRC_LOG=1 timeout -k 5 $((T * 5 / 2)) "$EXE" \
       -setCwd "$(win "$REPO/GeneralsMD/RA3Base")" -quickstart -nologo -noshellmap -headless \
       -ra3game "$(mixed "$(unix "$RA3_DIR")")" -ra3lang "${RA3_LANG:-english}" -replay "$rep" \
       > "$OUT/$n.txt" 2> "$OUT/$n.err"
@@ -80,7 +80,7 @@ run_one() {
     [ -n "$GENERALS_ZH_DIR" ] || die "要设置 GENERALS_ZH_DIR（零点行动安装目录）"
     local zh; zh="$(unix "$GENERALS_ZH_DIR")"
     [ -f "$zh/INIZH.big" ] || die "$zh 里没有 INIZH.big，不是零点行动的安装目录"
-    ( cd "$zh" && env $CRCCHECK_ENV MILES_EMU_MUTE=1 GGC_CRC_LOG=1 timeout -k 5 "$T" "$EXE" -useCwd -headless -replay "$rep" \
+    ( cd "$zh" && env $CRCCHECK_ENV MILES_EMU_MUTE=1 CSE_CRC_LOG=1 timeout -k 5 "$T" "$EXE" -useCwd -headless -replay "$rep" \
       > "$OUT/$n.txt" 2> "$OUT/$n.err" )
   fi
   echo "exit $?" > "$OUT/$n.exit"

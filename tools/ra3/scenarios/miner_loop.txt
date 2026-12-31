@@ -1,21 +1,21 @@
 # Rules 4, F11: the ore miners' loop native (IDA round 20 C 20.10: modes 9 / 10, 80FD40 / 810170): 2000 LocateNode ->
 # 105 DockWithNode (801070: the line, the enter, dock and exit bones, the load) -> 2001 LocateRefinery -> 14 DeliverOre
 # (800A80: the same at the refinery, the unload) -> 2000. Ours: the ore mine and the refinery are the engine's supply
-# warehouse and centre docks (R6.1), the miner's AI a SageMachine (GGC_FSM_LOG=1: 9:2000, 9:105>2010, 9:105>2009 ...).
+# warehouse and centre docks (R6.1), the miner's AI a SageMachine (CSE_FSM_LOG=1: 9:2000, 9:105>2010, 9:105>2009 ...).
 # mining.txt's setup (R6.1) with a second Soviet miner at the same mine (the line: one waits while the other loads), a
 # stop (the miner stays idle after: mode 9's idle state has no way back, as the original's) and the Japanese miner's
 # gun (its status validation, 7ED9D0 -> 0; back to work when the gun is put away, as R6.1).
 # Expectations: the amounts are mining.txt's (R6.1: 250 a load, the money per unload); the frames are looser, as rules
 # 4's own trip times were not known before its first run (F11's first run, 2026-11-05, ours: money 500 / enemy 250
-# at 700, 1750 at 1800; the west mine 117 at 900; 24 / 0). Native only: GGC_RA3_MINER_OLD=1 (the miners as before)
-# and GGC_RULES_ON=physics (no fsm) give 17 / 7: the brain's miners not yet at work at 30, two loads at the
+# at 700, 1750 at 1800; the west mine 117 at 900; 24 / 0). Native only: CSE_RA3_MINER_OLD=1 (the miners as before)
+# and CSE_RULES_ON=physics (no fsm) give 17 / 7: the brain's miners not yet at work at 30, two loads at the
 # west mine by 900 (not three), the stopped m2 goes on working (the loop's 0 has no way back; the brain's has).
 # (2026-11-08, F11's miner exit; IDA round 23 C 23.8, E1) the free miners run the factory's exit path (root 7) to its
-# end before they go to work: at work from logic 20 / 26 / 20 (m1 / m2 / m3; F11's stand-in, GGC_RA3_MINER_EXIT_OLD=1:
+# end before they go to work: at work from logic 20 / 26 / 20 (m1 / m2 / m3; F11's stand-in, CSE_RA3_MINER_EXIT_OLD=1:
 # 4), and the west mine's third load comes at about logic 470 (430): "at work" is checked at 90, not 30, and the
 # west mine's 117 at 1000, not 900 (our F11 first-run windows, re-expected from the run with the exit path). Rules 3
-# (GGC_NEW_GAME_RULES=3): 20 / 4 now (at work by 90; still two loads at the west mine by 1000; the stopped m2 works on)
-# Map: -ra3skirmish map_mp_2_feasel1; GGC_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
+# (CSE_NEW_GAME_RULES=3): 20 / 4 now (at work by 90; still two loads at the west mine by 1000; the stopped m2 works on)
+# Map: -ra3skirmish map_mp_2_feasel1; CSE_RULES_ON=physics,fsm; without graphics: -headless -noFPSLimit.
 
 0: anchor at 1520 1980
 0: find nw OreNode at 984 1477
@@ -51,15 +51,15 @@ every 60: report m1 m2 m3 m4
 900: expect m1 mining
 900: expect m4 mining
 # the Japanese miner gets its gun out: it stops (0); puts it away: back to work (mining.txt's times)
-# (the miner toggle package, E51 11-27; mining.txt's) rules 4 with GGC_RA3_STORED_ONESLOT_OLD unset: the gun gives back its
+# (the miner toggle package, E51 11-27; mining.txt's) rules 4 with CSE_RA3_STORED_ONESLOT_OLD unset: the gun gives back its
 # birth's cmd 9 (root 6), no more mining, also after the gun is put away (line 58: the old one as =1)
 880: expect m3 mining
 900: m3 ability RA3_SpecialPower_ToggleDeployWeapon
 960: expect m3 notmining
 1100: expect m3 notmining
 1150: m3 ability RA3_SpecialPower_ToggleDeployWeapon
-1260: ifr4old GGC_RA3_STORED_ONESLOT_OLD expect m3 mining
-1260: ifr4new GGC_RA3_STORED_ONESLOT_OLD expect m3 notmining
+1260: ifr4old CSE_RA3_STORED_ONESLOT_OLD expect m3 mining
+1260: ifr4new CSE_RA3_STORED_ONESLOT_OLD expect m3 notmining
 # the Allied miner stopped by the player: it stays idle
 1000: m2 stop
 1030: expect m2 notmining

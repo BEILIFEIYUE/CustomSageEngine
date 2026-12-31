@@ -126,7 +126,7 @@ public:
 	Real getHeight();													///< Returns the height of the world
 
 	Bool isInGameLogicUpdate() const { return m_isInUpdate; }
-	/// OpenCNC (E161 12-06, PT6-8; the scenario tool's uimoveclient only, RA3Game.cpp) the flag itself: a query asked as the interface
+	/// CustomSageEngine (E161 12-06, PT6-8; the scenario tool's uimoveclient only, RA3Game.cpp) the flag itself: a query asked as the interface
 	/// asks it, outside the logic's update (LatchRestore it off)
 	Bool &friend_inUpdateFlag() { return m_isInUpdate; }
 	Bool hasUpdated() const { return m_hasUpdated; } ///< Returns true if the logic frame has advanced in the current client/render update
@@ -220,7 +220,7 @@ public:
 	Bool getInputEnabledMemory() const { return m_inputEnabledMemory; }
 
 	void processProgress(Int playerId, Int percentage);
-	/// OpenCNC (R7.7): how far a slot's player has loaded the game (0..100; the load screen's progress bars)
+	/// CustomSageEngine (R7.7): how far a slot's player has loaded the game (0..100; the load screen's progress bars)
 	Int getLoadProgress(Int slot) const { return slot >= 0 && slot < MAX_SLOTS ? m_loadProgress[slot] : 0; }
 	void processProgressComplete(Int playerId);
 	Bool isProgressComplete();
@@ -461,7 +461,7 @@ private:
 	Bool m_logicTimeScaleEnabledMemory;
 
 	Bool m_progressComplete[MAX_SLOTS];
-	Int m_loadProgress[MAX_SLOTS];			///< OpenCNC (R7.7): processProgress's, for Red Alert 3's load screen
+	Int m_loadProgress[MAX_SLOTS];			///< CustomSageEngine (R7.7): processProgress's, for Red Alert 3's load screen
 	enum { PROGRESS_COMPLETE_TIMEOUT = 60000 };							///< Timeout we wait for when we've completed our Load
 	Int m_progressCompleteTimeout[MAX_SLOTS];
 	void testTimeOut();

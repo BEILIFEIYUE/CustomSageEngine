@@ -996,7 +996,7 @@ void WOLDisplayGameOptions()
   {
     GadgetCheckBoxSetChecked(checkBoxLimitArmies, oldFactionsOnly);
     // Repopulate the lists of available armies, since the old list is now wrong
-    // OpenCNC: only the slots with a row: handlePlayerTemplateSelection() reads the slot's combo box.
+    // CustomSageEngine: only the slots with a row: handlePlayerTemplateSelection() reads the slot's combo box.
     for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
     {
       PopulatePlayerTemplateComboBox(i, comboBoxPlayerTemplate, theGame, theGame->getAllowObservers() );
@@ -1181,7 +1181,7 @@ void InitWOLGameGadgets()
 		return;
 	}
 
-	// OpenCNC: the layout has SETUP_SLOT_COUNT rows; the windows of the other slots stay null.
+	// CustomSageEngine: the layout has SETUP_SLOT_COUNT rows; the windows of the other slots stay null.
 	for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
 	{
 		AsciiString tmpString;
@@ -1396,7 +1396,7 @@ void WOLGameSetupMenuInit( WindowLayout *layout, void *userData )
       }
     }
 
-		// OpenCNC: open the slots the setup screen has rows for, close the others.
+		// CustomSageEngine: open the slots the setup screen has rows for, close the others.
 		for (Int i=1; i<MAX_SLOTS; ++i)
 		{
 			GameSpyGameSlot *slot = game->getGameSpySlot(i);
@@ -1829,7 +1829,7 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 								numStartingSpots = md->m_numPlayers;
 							}
 
-							// OpenCNC: only into a slot the setup screen has a row for.
+							// CustomSageEngine: only into a slot the setup screen has a row for.
 							Int openSlotIndex = -1;
 							for (Int i=0; i<SETUP_SLOT_COUNT; ++i)
 							{
@@ -2013,7 +2013,7 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 									ports[i] = 0;
 								}
 							}
-							// OpenCNC: network games keep the original 8 slots (LANGameInfo.h)
+							// CustomSageEngine: network games keep the original 8 slots (LANGameInfo.h)
 							Bool optionsOK = GameOptionsUseRetailSlotsOnly(options) && ParseAsciiStringToGameInfo(game, options.str());
 							if (TheNAT)
 							{
@@ -2151,7 +2151,7 @@ void WOLGameSetupMenuUpdate( WindowLayout * layout, void *userData)
 						{
 							AsciiString pings = resp.commandOptions.c_str();
 							AsciiString token;
-							// OpenCNC: the GameSpy "Pings" message holds the original 8 slots.
+							// CustomSageEngine: the GameSpy "Pings" message holds the original 8 slots.
 							for (Int i=0; i<RETAIL_SLOT_COUNT; ++i)
 							{
 								GameSpyGameSlot *slot = TheGameSpyInfo->getCurrentStagingRoom()->getGameSpySlot(i);
@@ -2615,7 +2615,7 @@ WindowMsgHandledType WOLGameSetupMenuSystem( GameWindow *window, UnsignedInt msg
         else
         {
 				  GameSpyStagingRoom *myGame = TheGameSpyInfo->getCurrentStagingRoom();
-				  // OpenCNC: only the slots with a row have window ids (the others are NAMEKEY_INVALID).
+				  // CustomSageEngine: only the slots with a row have window ids (the others are NAMEKEY_INVALID).
 				  for (Int i = 0; i < SETUP_SLOT_COUNT; i++)
 				  {
 					  if (controlID == comboBoxColorID[i])

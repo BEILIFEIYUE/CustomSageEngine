@@ -64,14 +64,14 @@ RA3Path::~RA3Path()
 }
 
 //-----------------------------------------------------------------------------------
-/** (P-D PF-04) 2: the curved flag; written only with the curve in the path on (rules 4, GGC_RA3_RING2_CURVE_OLD unset:
+/** (P-D PF-04) 2: the curved flag; written only with the curve in the path on (rules 4, CSE_RA3_RING2_CURVE_OLD unset:
 	* RA3Pathfinder::ra3Ring2CurveOn), else 1 as before; a version-1 save: not curved. 3: how far along it is (6A3F80, E1: +24, +36, +40, +29, +30, +33, and
-	* its request's +56). GGC_RA3_PATH_SAVE_OLD=1, and Command & Conquer 3's: 2, its cursor at the head and ring 2's work begun again, as before */
+	* its request's +56). CSE_RA3_PATH_SAVE_OLD=1, and Command & Conquer 3's: 2, its cursor at the head and ring 2's work begun again, as before */
 XferVersion RA3Path::getXferVersion( Bool load ) const
 {
 	if (load)
 		return 3;
-	return RA3Pathfinder::ra3Ring2CurveOn() ? (RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_PATH_SAVE_OLD") ) ? 3 : 2) : 1;
+	return RA3Pathfinder::ra3Ring2CurveOn() ? (RA3Pathfinder::ra3Search23( CSE_LOGIC_ENV("CSE_RA3_PATH_SAVE_OLD") ) ? 3 : 2) : 1;
 }
 
 void RA3Path::xferNode( Xfer *xfer, PathNode *&node, Bool takes )
@@ -93,7 +93,7 @@ void RA3Path::xferExtension( Xfer *xfer, XferVersion version )
 	xfer->xferBool(&m_ra3Curved);
 	if (version < 3)
 		return;
-	const Bool takes = xfer->getXferMode() == XFER_LOAD && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_PATH_SAVE_OLD") );
+	const Bool takes = xfer->getXferMode() == XFER_LOAD && RA3Pathfinder::ra3Search23( CSE_LOGIC_ENV("CSE_RA3_PATH_SAVE_OLD") );
 	const auto flag = [&]( Bool &member ) { Bool v = member; xfer->xferBool( &v ); if (takes) member = v; };
 	xferNode( xfer, m_ra3Cursor, takes );
 	Real t = m_ra3CursorT;
@@ -109,12 +109,12 @@ void RA3Path::xferExtension( Xfer *xfer, XferVersion version )
 
 /** 691F30 (E1): what an aircraft has yet to fly: of each leg from the head on, how far its end is ahead along it; a leg whose end it has passed
 	does not count, one of no length is passed over with 0. goalPos: the end of the first leg that counts (none: of the last).
-	GGC_RA3_FLIGHTDIST_SUM_OLD=1: the same with each leg made a unit first, as before. GGC_RA3_FLIGHTDIST_OLD=1, and Command & Conquer 3 (its own,
+	CSE_RA3_FLIGHTDIST_SUM_OLD=1: the same with each leg made a unit first, as before. CSE_RA3_FLIGHTDIST_OLD=1, and Command & Conquer 3 (its own,
 	5E93D8, not read): Zero Hour's */
 Real RA3Path::computeFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos )
 {
-	const char *asBefore = GGC_LOGIC_ENV("GGC_RA3_FLIGHTDIST_OLD");
-	const char *sumAsBefore = GGC_LOGIC_ENV("GGC_RA3_FLIGHTDIST_SUM_OLD");
+	const char *asBefore = CSE_LOGIC_ENV("CSE_RA3_FLIGHTDIST_OLD");
+	const char *sumAsBefore = CSE_LOGIC_ENV("CSE_RA3_FLIGHTDIST_SUM_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (asBefore != nullptr && asBefore[0] == '1') || (sumAsBefore != nullptr && sumAsBefore[0] == '1'))
 		return oldFlightDistToGoal( pos, goalPos );
 	if (m_path == nullptr)
@@ -147,7 +147,7 @@ Real RA3Path::computeFlightDistToGoal( const Coord3D *pos, Coord3D& goalPos )
 	return left;
 }
 
-// OpenCNC (rules 4, the four-switch package B; r32 B R32-06 1-3, E1: gp27.c 10354) 691A70 on the optimized chain from the
+// CustomSageEngine (rules 4, the four-switch package B; r32 B R32-06 1-3, E1: gp27.c 10354) 691A70 on the optimized chain from the
 // cursor, its float steps as the mover's (RA3MoverPath::sampleAhead)
 void RA3Path::ra3Lookahead( Real R, Coord3D &out )
 {
@@ -193,8 +193,8 @@ Bool RA3Path::ra3PassesWithin( const Coord3D &p, Real r )
 	const PathNode *a = ra3CursorNode();
 	if (a == nullptr)
 		return FALSE;
-	// (E2: 691DE0-691F09) its sums in its order, and times 1 / length: the last bits. GGC_RA3_PASSES_BITS_OLD=1: divided by the length, x first, as before
-	const Bool bits = RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_PASSES_BITS_OLD") );
+	// (E2: 691DE0-691F09) its sums in its order, and times 1 / length: the last bits. CSE_RA3_PASSES_BITS_OLD=1: divided by the length, x first, as before
+	const Bool bits = RA3Pathfinder::ra3Search23( CSE_LOGIC_ENV("CSE_RA3_PASSES_BITS_OLD") );
 	for (const PathNode *b = a->getNextOptimized(); b != nullptr; a = b, b = b->getNextOptimized())
 	{
 		const Coord3D &s = *a->getPosition();
@@ -365,7 +365,7 @@ void RA3Path::ra3KeepAsIs( Bool ring2 )
 	++m_ra3Serial;
 }
 
-// OpenCNC (rules 4, P-D PF-04; goal20.c 6AD3A0, ns25.c 698B70 / 698A40) the curve into the path: the nodes before it become
+// CustomSageEngine (rules 4, P-D PF-04; goal20.c 6AD3A0, ns25.c 698B70 / 698A40) the curve into the path: the nodes before it become
 // the +0x40 / +0x44 copy (moved, not copied: their links and any seed pointer stay good), the chain the curve's points, +0
 // and +8 linear (698A40 with the path's +28 set), each its +28 (canOptimize); the cursor the head, t 0; ring 2 anew
 void RA3Path::ra3TakeCurve( const Coord3D *pos, const Int *layer, const unsigned char *canOpt, Int count, PathNode **out )

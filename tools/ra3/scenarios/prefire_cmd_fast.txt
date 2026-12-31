@@ -1,4 +1,4 @@
-# prefire_cmd_fast (rules 4, E268 12-16, the fifth cycle's no. 4 PREFIRE_CMD_CLEAR; diag/e268/dl/s_e268.py; GGC_RA3_PREFIRE_CMD_CLEAR_OLD;
+# prefire_cmd_fast (rules 4, E268 12-16, the fifth cycle's no. 4 PREFIRE_CMD_CLEAR; diag/e268/dl/s_e268.py; CSE_RA3_PREFIRE_CMD_CLEAR_OLD;
 # R52TB-14 / -15 (t52a, E3; 837E90 / 8264F0, E1): a command clears the chooser record's targets, not its scan timer; a chooser with
 # IdleScanDelay 0 (FAST_IDLE_SCAN_DELAY: 51 units of the data) scans in every frame it has no target, so the command's frame gives the
 # same target back and the PreFire goes on).
@@ -9,7 +9,7 @@
 #       on (way 3"); its shot at logic 89, before it has left its place (it turns to its path first);
 #  =1 (the HEAD's): "PreFire ended (no request" at 87, no shot till it stands again (121).
 # vn, the control: no order: its shot at logic 88 both ways.
-# The process (rule 11-3): GGC_RA3_PREFIRE_LOG=1's [prefire] lines above.
+# The process (rule 11-3): CSE_RA3_PREFIRE_LOG=1's [prefire] lines above.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -29,9 +29,9 @@ every 1: within 60 110 report va vn
 40: expect va attacking ea
 40: expect vn attacking en
 83: va move near va 0 60
-89: ifr4new GGC_RA3_PREFIRE_CMD_CLEAR_OLD expect va shots = 1
-89: ifr4new GGC_RA3_PREFIRE_CMD_CLEAR_OLD expect va shotframe = 87
-89: ifr4old GGC_RA3_PREFIRE_CMD_CLEAR_OLD expect va shots = 0
+89: ifr4new CSE_RA3_PREFIRE_CMD_CLEAR_OLD expect va shots = 1
+89: ifr4new CSE_RA3_PREFIRE_CMD_CLEAR_OLD expect va shotframe = 87
+89: ifr4old CSE_RA3_PREFIRE_CMD_CLEAR_OLD expect va shots = 0
 89: expect vn shots = 1
 89: expect vn shotframe = 86
 111: quit

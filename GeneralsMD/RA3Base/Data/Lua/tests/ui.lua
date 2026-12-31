@@ -1,4 +1,4 @@
--- tests/ui.lua -- OpenCNC (R7.4): the interface's API (ui.lua on apt), each part of it, on Red Alert 3's own screens.
+-- tests/ui.lua -- CustomSageEngine (R7.4): the interface's API (ui.lua on apt), each part of it, on Red Alert 3's own screens.
 --
 -- std_MouseButton is the standard button: its stage is 400 x 400 (the window is made the same, so window pixels are
 -- the stage's), its root timeline is empty, and it exports "buttonContentSymbol", a movie clip of 58 frames (labels

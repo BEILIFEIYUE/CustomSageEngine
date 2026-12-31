@@ -44,7 +44,7 @@
 
 #include "GameClient/Drawable.h"
 #include "GameClient/Statistics.h"
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
 
 ///#define RAILROAD_DESYNC_TEST

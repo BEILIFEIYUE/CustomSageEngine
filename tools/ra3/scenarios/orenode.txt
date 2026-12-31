@@ -1,11 +1,11 @@
 # orenode (rules 4, M4 / SM-11; E10 11-21): the ore mine's own machine (810440 OreNodeStateMachine: 2002 WaitForMiner ->
 # 2003 Deliver -> 2004 MoveToExtract -> 2000 Extract -> 2001 MoveToDeliver -> 2002; IDA round 20 fminer.c, E1: its 2003
 # gives the load, the miner's 801070 2009 only waits) drives the claw, not the dock's timeline (R6.1);
-# GGC_RA3_ORENODE_OLD=1: as before. The Soviet refinery by the north-west mine (as mining.txt) and its free miner m1; a
+# CSE_RA3_ORENODE_OLD=1: as before. The Soviet refinery by the north-west mine (as mining.txt) and its free miner m1; a
 # second miner m2 put by the refinery at 200, so that it comes to the mine while the claw is away for the next load and
 # waits for it. The claw's times (mining.txt): DeliveryTime 2 s, the trip 3.5 + 2 + 3.5 s.
-# CALIBRATION: the frames of the loads from the reports (the smoke adds GGC_RA3_DOCK_LOG=1: the claw's phases by frame,
-# and GGC_FSM_LOG=1: the mine's states); the expectations are amounts, both ways.
+# CALIBRATION: the frames of the loads from the reports (the smoke adds CSE_RA3_DOCK_LOG=1: the claw's phases by frame,
+# and CSE_FSM_LOG=1: the mine's states); the expectations are amounts, both ways.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 0: anchor at 1520 1980

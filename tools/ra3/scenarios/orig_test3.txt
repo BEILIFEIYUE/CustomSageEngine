@@ -3,7 +3,7 @@
 # (power plant, refinery, naval yard, airfield) and sailing a Dolphin, a Riptide, a Hydrofoil and a destroyer about the
 # bay, three aircraft over it. His commands from the replay (tools/ra3/ra3orig.py: tools/ra3/ref/test3_orders.txt) at
 # their original frames; the ids: tools/ra3/ref/test3_ids.txt. Start money 40000.
-# Map: -ra3skirmish map_mp_2_feasel1, windowed (the camera as the original's); GGC_RA3_ORIG_SHOTS=<n>: a picture every
+# Map: -ra3skirmish map_mp_2_feasel1, windowed (the camera as the original's); CSE_RA3_ORIG_SHOTS=<n>: a picture every
 # n logic frames.
 timebase: 15
 messages: on

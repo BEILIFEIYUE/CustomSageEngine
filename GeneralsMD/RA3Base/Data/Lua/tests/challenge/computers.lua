@@ -1,7 +1,7 @@
 -- tests/challenge/computers.lua -- two computers of Uprising (or Red Alert 3) against each other, the player looks on: both must
 -- begin to build, make units and spend. The players' names are not "player<slot>" in Uprising (Player_<start position>), and a
 -- computer that does not find its slot by its name does nothing.
---   generalszh.exe ... -raugame <Uprising dir> -win -ra3ui tests/challenge/computers
+--   customsageengine.exe ... -raugame <Uprising dir> -win -ra3ui tests/challenge/computers
 
 local ui = require("ui")
 require("main")

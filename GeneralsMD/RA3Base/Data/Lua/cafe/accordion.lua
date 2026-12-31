@@ -1,4 +1,4 @@
--- cafe/accordion.lua -- OpenCNC (R7.7): the accordion menu (std_MouseAccordionButton's std_AccordionMenuSymbol), the
+-- cafe/accordion.lua -- CustomSageEngine (R7.7): the accordion menu (std_MouseAccordionButton's std_AccordionMenuSymbol), the
 -- main menu's: a column of headings, each opening its items below it (one heading open at a time).
 --
 -- The movies, and what their component classes did (done here):

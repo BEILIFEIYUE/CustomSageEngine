@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3UI.cpp -- OpenCNC (Red Alert 3, R7.4): see RA3UI.h.
+// RA3UI.cpp -- CustomSageEngine (Red Alert 3, R7.4): see RA3UI.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3InGameUI.h"
@@ -357,7 +357,7 @@ int objectIndex(lua_State *L)
 		else
 			lua_pushstring(L, o->font.c_str());
 	}
-	// OpenCNC (E182 12-07, the interface package) an edit text's textHeight: how tall its text came out when last drawn (read only;
+	// CustomSageEngine (E182 12-07, the interface package) an edit text's textHeight: how tall its text came out when last drawn (read only;
 	// nil: not drawn yet)
 	else if (strcmp(key, "textHeight") == 0)
 	{
@@ -366,7 +366,7 @@ int objectIndex(lua_State *L)
 		else
 			lua_pushnil(L);
 	}
-	// OpenCNC (E225 12-11, UI-1) an edit text's textWidth: how wide its text came out when last drawn (read only; nil: not drawn
+	// CustomSageEngine (E225 12-11, UI-1) an edit text's textWidth: how wide its text came out when last drawn (read only; nil: not drawn
 	// yet); hoverDisabled: a script's, the mouse's enter and leave while disabled (RA3AptObject::hoverDisabled)
 	else if (strcmp(key, "textWidth") == 0)
 	{
@@ -377,8 +377,8 @@ int objectIndex(lua_State *L)
 	}
 	else if (strcmp(key, "hoverDisabled") == 0)
 		lua_pushboolean(L, o->hoverDisabled);
-	// OpenCNC (E227 12-11, UI-2) clickDisabled: a script's, the mouse's clicks while disabled (RA3AptObject::clickDisabled); read
-	// back false when RA3Apt does not honour it (GGC_RA3_APT_CLICK_DISABLED_OLD=1: hud/commandbar.lua then shows as before)
+	// CustomSageEngine (E227 12-11, UI-2) clickDisabled: a script's, the mouse's clicks while disabled (RA3AptObject::clickDisabled); read
+	// back false when RA3Apt does not honour it (CSE_RA3_APT_CLICK_DISABLED_OLD=1: hud/commandbar.lua then shows as before)
 	else if (strcmp(key, "clickDisabled") == 0)
 		lua_pushboolean(L, o->clickDisabled && RA3AptObject::clickDisabledOn());
 	else if (strcmp(key, "fontHeight") == 0)
@@ -1010,7 +1010,7 @@ int aMouse(lua_State *L)
 	const lua_Number y = luaL_checknumber(L, 2);
 	const Bool over = playerOf(L).mouseMove(static_cast<int>(floor(x)), static_cast<int>(floor(y))) ? TRUE : FALSE;
 	g_mouseOverInterface = over;
-	const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+	const char *hudResetOld = CSE_LOGIC_ENV("CSE_RA3_HUD_CURSOR_RESET_OLD");
 	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	    !(hudResetOld != nullptr && hudResetOld[0] == '1') && TheInGameUI)
 	{
@@ -1262,7 +1262,7 @@ int aCursor(lua_State *L)
 		lua_pushboolean(L, 0);
 		return 1;
 	}
-	const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+	const char *hudResetOld = CSE_LOGIC_ENV("CSE_RA3_HUD_CURSOR_RESET_OLD");
 	const Bool hudResetOn = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(hudResetOld != nullptr && hudResetOld[0] == '1');
 	if (lua_isnoneornil(L, 1))
@@ -1292,11 +1292,11 @@ int aCursor(lua_State *L)
 	return 1;
 }
 
-/// OpenCNC (E264 12-15: the user's report) apt.skin(faction or nil): the faction's frame for the clips made from now on that have
-/// the factions' (RA3AptPlayer::setSkin); nil: none. GGC_RA3_HUD_CLIP_SKIN_OLD=1: never any, as before. Returns whether one is set
+/// CustomSageEngine (E264 12-15: the user's report) apt.skin(faction or nil): the faction's frame for the clips made from now on that have
+/// the factions' (RA3AptPlayer::setSkin); nil: none. CSE_RA3_HUD_CLIP_SKIN_OLD=1: never any, as before. Returns whether one is set
 int aSkin(lua_State *L)
 {
-	static const bool old = getenv("GGC_RA3_HUD_CLIP_SKIN_OLD") && getenv("GGC_RA3_HUD_CLIP_SKIN_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_HUD_CLIP_SKIN_OLD") && getenv("CSE_RA3_HUD_CLIP_SKIN_OLD")[0] == '1';
 	const char *faction = old ? "" : luaL_optstring(L, 1, "");
 	playerOf(L).setSkin(faction);
 	lua_pushboolean(L, faction[0] != 0);
@@ -1371,7 +1371,7 @@ public:
 		if (g_scriptedMouse && type > GameMessage::MSG_RAW_MOUSE_BEGIN && type < GameMessage::MSG_RAW_MOUSE_END && !injected(msg))
 			return DESTROY_MESSAGE;	// (R7.6: the mouse's own, while scripts play)
 		// (E263 12-14, the tester's report 3) while the load screen is held over the game's first frames: no key or
-		// button press reaches the game under it (RA3Game::uiHold; GGC_RA3_LOAD_HOLD_OLD=1: never held)
+		// button press reaches the game under it (RA3Game::uiHold; CSE_RA3_LOAD_HOLD_OLD=1: never held)
 		if (RA3Game::uiHold() && (type == GameMessage::MSG_RAW_KEY_DOWN
 								  || type == GameMessage::MSG_RAW_MOUSE_LEFT_BUTTON_DOWN
 								  || type == GameMessage::MSG_RAW_MOUSE_LEFT_DOUBLE_CLICK
@@ -1437,12 +1437,12 @@ public:
 				if (used && msg->getType() == GameMessage::MSG_RAW_MOUSE_RIGHT_BUTTON_UP && TheLookAtTranslator &&
 					TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 				{
-					const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+					const char *uiOld = CSE_LOGIC_ENV("CSE_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 					if (!(uiOld != nullptr && uiOld[0] == '1'))
 						TheLookAtTranslator->stopScrolling();
 				}
-				// (R10.11) GGC_CLICK_LOG=1: the right button the interface takes
-				static const Bool clickLog = getenv("GGC_CLICK_LOG") != nullptr;
+				// (R10.11) CSE_CLICK_LOG=1: the right button the interface takes
+				static const Bool clickLog = getenv("CSE_CLICK_LOG") != nullptr;
 				if (clickLog && used)
 				{
 					fprintf(stderr, "[click] right %s at %d,%d taken by the interface\n",
@@ -1646,21 +1646,21 @@ static AsciiString miscSound(const char *field)
 	return AsciiString::TheEmptyString;
 }
 
-/// (B198A0, 57E1C0, E2) DISABLE_MOUSE_HUD_FIXED_ELEMENT with Radar. GGC_RA3_RADAR_PART_OLD=1: the panel does not mind it
+/// (B198A0, 57E1C0, E2) DISABLE_MOUSE_HUD_FIXED_ELEMENT with Radar. CSE_RA3_RADAR_PART_OLD=1: the panel does not mind it
 Bool RA3UI::isRadarDisabled()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RADAR_PART_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RADAR_PART_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && RA3Tutorial::state().disabledElements.count("radar") != 0;
 }
 
 /** (B198A0, B15E50, E1) the radar panel of the player who is shown: a sound when it goes on and one when it goes off, but none in the first second of the game;
 	* it begins off. Off, too, while a map's script keeps the part Radar from use (B19D00's listener: the 5th of BE1B40)
-	* GGC_RA3_RADAR_SOUND_OLD=1, and the other games: none here */
+	* CSE_RA3_RADAR_SOUND_OLD=1, and the other games: none here */
 static void soundRadar()
 {
 	static Bool s_on = FALSE;
 	static UnsignedInt s_frame = 0;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RADAR_SOUND_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RADAR_SOUND_OLD");
 	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1') || !TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isInShellGame())
 	{
 		s_on = FALSE;
@@ -1711,7 +1711,7 @@ void RA3UI::update(UnsignedInt width, UnsignedInt height)
 		if (!TheMouse || !TheGlobalData || !TheGlobalData->m_ra3Apt.isEmpty())
 			return;
 		const bool inCutsceneLetterbox = TheGameLogic && TheGameLogic->isInGame() && RA3Tutorial::state().letterbox;
-		const char *cc3HudOld = GGC_LOGIC_ENV("GGC_CC3_TACTICAL_HUD_OLD");
+		const char *cc3HudOld = CSE_LOGIC_ENV("CSE_CC3_TACTICAL_HUD_OLD");
 		const bool cc3ModalOpen = Sage::tiberiumGame() && !(cc3HudOld != nullptr && cc3HudOld[0] == '1') && (
 			m_player->root("tacticalpausedialog") != nullptr
 			|| m_player->root("options") != nullptr
@@ -1763,7 +1763,7 @@ Bool RA3UI::mouseMove(Int x, Int y)
 	const Bool used = lua_toboolean(L, -1) != 0;
 	lua_pop(L, 1);
 	g_mouseOverInterface = used;
-	const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+	const char *hudResetOld = CSE_LOGIC_ENV("CSE_RA3_HUD_CURSOR_RESET_OLD");
 	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	    !(hudResetOld != nullptr && hudResetOld[0] == '1') && TheInGameUI)
 	{
@@ -1817,19 +1817,19 @@ Bool RA3UI::mouseWheel(Int notches)
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (E263 12-14, the tester's report 9): Esc in a game with the in-game interface shown is the interface's (the
+// CustomSageEngine (E263 12-14, the tester's report 9): Esc in a game with the in-game interface shown is the interface's (the
 // pause menu's) whatever its script answered, an error in it too: it never falls through to Generals' key map (its quit
-// menu). GGC_RA3_ESC_PAUSE_OLD=1: as before. GGC_RA3_KEY_LOG=1: "[ra3ui] key <name> down <0|1> repeat <0|1> slot <s>
+// menu). CSE_RA3_ESC_PAUSE_OLD=1: as before. CSE_RA3_KEY_LOG=1: "[ra3ui] key <name> down <0|1> repeat <0|1> slot <s>
 // script <ok|failed> used <0|1>" for each key
 static Bool ra3EscTaken(RA3AptPlayer &player, Int key)
 {
-	static const Bool old = getenv("GGC_RA3_ESC_PAUSE_OLD") && getenv("GGC_RA3_ESC_PAUSE_OLD")[0] == '1';
+	static const Bool old = getenv("CSE_RA3_ESC_PAUSE_OLD") && getenv("CSE_RA3_ESC_PAUSE_OLD")[0] == '1';
 	return !old && key == KEY_ESC && TheGameLogic && TheGameLogic->isInGame() && player.root("tacticalhud") != nullptr;
 }
 
 static void ra3KeyLog(const char *name, Int state, const char *slot, Bool called, Bool used)
 {
-	static const Bool wanted = getenv("GGC_RA3_KEY_LOG") != nullptr;
+	static const Bool wanted = getenv("CSE_RA3_KEY_LOG") != nullptr;
 	if (!wanted)
 		return;
 	fprintf(stderr, "[ra3ui] key %s down %d repeat %d slot %s script %s used %d\n", name, (state & KEY_STATE_DOWN) ? 1 : 0,

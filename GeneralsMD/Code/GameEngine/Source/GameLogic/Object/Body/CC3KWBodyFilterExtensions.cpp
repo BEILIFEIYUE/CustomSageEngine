@@ -109,7 +109,7 @@ void freezeCaptorForChannel(Object *engineer, Bool &outUsedAiFreeze)
 	outUsedAiFreeze = FALSE;
 	if (engineer == nullptr)
 		return;
-	// KW 1.02 0x00671675 sets DisabledType 8 (TEMPORARILY_BUSY). In OpenCNC SAGE 2.0,
+	// KW 1.02 0x00671675 sets DisabledType 8 (TEMPORARILY_BUSY). In CustomSageEngine SAGE 2.0,
 	// RA3AIUpdateInterface::ra3StartFreeze(FOREVER) implements TEMPORARILY_BUSY: it holds
 	// the AI state machine in MOVE_TO_GOAL_AND_ENTER (keeping getEnterTarget() valid for
 	// RA3EngineerContain::onCollide every frame) and queues player orders without playing
@@ -161,27 +161,27 @@ void setOrClearNamedModelCondition(Object *obj, const char *condName, Bool on)
 
 Bool CC3KWBodyFilterExtensions::secondChanceGateOn()
 {
-	return kwRuntimeActive(GGC_LOGIC_ENV("GGC_KW_BODY_SECOND_CHANCE_OLD"));
+	return kwRuntimeActive(CSE_LOGIC_ENV("CSE_KW_BODY_SECOND_CHANCE_OLD"));
 }
 
 Bool CC3KWBodyFilterExtensions::hordeDispatchMaxGateOn()
 {
-	return kwRuntimeActive(GGC_LOGIC_ENV("GGC_KW_HORDE_DISPATCH_MAX_OLD"));
+	return kwRuntimeActive(CSE_LOGIC_ENV("CSE_KW_HORDE_DISPATCH_MAX_OLD"));
 }
 
 Bool CC3KWBodyFilterExtensions::objectFilterExtGateOn()
 {
-	return kwRuntimeActive(GGC_LOGIC_ENV("GGC_KW_OBJECT_FILTER_EXT_OLD"));
+	return kwRuntimeActive(CSE_LOGIC_ENV("CSE_KW_OBJECT_FILTER_EXT_OLD"));
 }
 
 Bool CC3KWBodyFilterExtensions::captureTimeGateOn()
 {
-	return kwRuntimeActive(GGC_LOGIC_ENV("GGC_KW_CAPTURE_TIME_OLD"));
+	return kwRuntimeActive(CSE_LOGIC_ENV("CSE_KW_CAPTURE_TIME_OLD"));
 }
 
 Bool CC3KWBodyFilterExtensions::prodDrawExtGateOn()
 {
-	return kwRuntimeActive(GGC_LOGIC_ENV("GGC_KW_PROD_DRAW_EXT_OLD"));
+	return kwRuntimeActive(CSE_LOGIC_ENV("CSE_KW_PROD_DRAW_EXT_OLD"));
 }
 
 //=================================================================================================

@@ -5,7 +5,7 @@
 #  [nugget] "delayed" at logic frame 22 (= t 20, the scenario's clock 2 behind), its delayed run 15 later at t 35;
 #  (Conscripts: 500 kills one; Hammer tanks took nothing of it, e205ca2 / ca3) e1 (80 from t1, in the blast at the hit) warped 600 away at 25: dead at 35 (new) / alive (old);
 #  e2 (700 away at the hit) warped next to t1 at 25: alive (new) / dead (old); t1 dead both ways.
-# GGC_RA3_DELAY_VICTIMS_OLD. Rules 4. The process: GGC_RA3_NUGGET_LOG=1 [nugget] "victims fixed" at t 20 (4: the blast's and the shock's two each); GGC_RA3_EFFECTS=2 [ra3effects] whom
+# CSE_RA3_DELAY_VICTIMS_OLD. Rules 4. The process: CSE_RA3_NUGGET_LOG=1 [nugget] "victims fixed" at t 20 (4: the blast's and the shock's two each); CSE_RA3_EFFECTS=2 [ra3effects] whom
 # the blast reaches at t 35 (old: a new search). Calibrated e205ca2 .. e205ca4 (dead by t 35, alive at t 30 (checked at 33); t1 dead both ways).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -26,8 +26,8 @@ every 5: report t1 e1 e2
 33: expect e2 alive
 33: expect t1 alive
 36: expect t1 dead
-36: ifr4new GGC_RA3_DELAY_VICTIMS_OLD expect e1 dead   # (fixed at the hit: killed where it is now)
-36: ifr4old GGC_RA3_DELAY_VICTIMS_OLD expect e1 alive
-36: ifr4new GGC_RA3_DELAY_VICTIMS_OLD expect e2 alive
-36: ifr4old GGC_RA3_DELAY_VICTIMS_OLD expect e2 dead   # (found when the delay ran out)
+36: ifr4new CSE_RA3_DELAY_VICTIMS_OLD expect e1 dead   # (fixed at the hit: killed where it is now)
+36: ifr4old CSE_RA3_DELAY_VICTIMS_OLD expect e1 alive
+36: ifr4new CSE_RA3_DELAY_VICTIMS_OLD expect e2 alive
+36: ifr4old CSE_RA3_DELAY_VICTIMS_OLD expect e2 dead   # (found when the delay ran out)
 40: quit

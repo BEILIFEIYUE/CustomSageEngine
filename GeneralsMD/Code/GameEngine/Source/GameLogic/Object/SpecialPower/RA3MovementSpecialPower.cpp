@@ -84,13 +84,13 @@ Bool ra3ExitParalyzeOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MOVE_EXIT_PARALYZE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MOVE_EXIT_PARALYZE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
 bool ra3RamLog()
 {
-	static const bool on = getenv("GGC_RA3_ABILITY") != nullptr && getenv("GGC_RA3_ABILITY")[0] == '1';
+	static const bool on = getenv("CSE_RA3_ABILITY") != nullptr && getenv("CSE_RA3_ABILITY")[0] == '1';
 	return on;
 }
 
@@ -161,25 +161,25 @@ std::vector<ObjectID> RA3MovementSpecialPower::s_ra3RamIDs;
 //-------------------------------------------------------------------------------------------------
 Bool RA3MovementSpecialPower::ra3RamCollideFireOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAM_COLLIDE_FIRE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RAM_COLLIDE_FIRE_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool RA3MovementSpecialPower::ra3RamMoveObjectOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAM_MOVE_OBJECT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RAM_MOVE_OBJECT_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool RA3MovementSpecialPower::ra3RamBounceOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAM_BOUNCE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RAM_BOUNCE_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool RA3MovementSpecialPower::ra3RamContactPairOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RAM_CONTACT_PAIR_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RAM_CONTACT_PAIR_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -202,7 +202,7 @@ Bool RA3MovementSpecialPower::ra3PairMeets( Object *target )
 		return FALSE;
 	if (ThePartitionManager->isColliding( obj, target ))
 		return TRUE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PART_CONTACT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PART_CONTACT_OLD");
 	if (!(old != nullptr && old[0] == '1'))
 		return RA3ContactManager::meet( obj, target, 2 );
 	return RA3Push::contactBound( obj, target );
@@ -324,12 +324,12 @@ static void dieWhole( Object *victim, DamageType how, DeathType death, ObjectID 
 	victim->attemptDamage( &blow );
 }
 
-/// GGC_RA3_RAM_FROZEN_OLD=1: neither
+/// CSE_RA3_RAM_FROZEN_OLD=1: neither
 Bool RA3MovementSpecialPower::ra3Shatters( Object *other )
 {
 	Object *obj = getObject();
 	if (m_state != STATE_MOVING || obj->isEffectivelyDead() || other->isEffectivelyDead()
-		|| !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_RAM_FROZEN_OLD") ))
+		|| !RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_RAM_FROZEN_OLD") ))
 		return FALSE;
 	if (RA3WeaponStatuses::isOn( other, "UNDER_FROZEN" ))
 	{
@@ -365,8 +365,8 @@ void RA3MovementSpecialPower::ra3Contact( Object *other )
 		m_ra3ContactFrame = TheGameLogic->getFrame();
 	}
 	// (7C8940: 6DB500 with 1, E1 + E2) its next look, 7C8870, comes in the next frame, then every tenth of Duration from there: each contact takes one of
-	// the ten looks early, and the ram is over that much sooner. GGC_RA3_RAM_CONTACT_WAKE_OLD=1: the looks as they were
-	if (m_ticks > 0 && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_RAM_CONTACT_WAKE_OLD")))
+	// the ten looks early, and the ram is over that much sooner. CSE_RA3_RAM_CONTACT_WAKE_OLD=1: the looks as they were
+	if (m_ticks > 0 && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_RAM_CONTACT_WAKE_OLD")))
 		setWakeFrame(obj, UPDATE_SLEEP(1));
 	if (m_ra3Fire)
 	{
@@ -483,10 +483,10 @@ void RA3MovementSpecialPower::endMovement()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_MOVE_POWER_OLD=1: its move ordered a frame later, by its update, and every frame looked at
+/// CSE_RA3_MOVE_POWER_OLD=1: its move ordered a frame later, by its update, and every frame looked at
 Bool RA3MovementSpecialPower::moves112On()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MOVE_POWER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MOVE_POWER_OLD");
 	return TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -551,8 +551,8 @@ void RA3MovementSpecialPower::startMoving( const Object *targetObj, const Coord3
 		else
 		{
 			RA3Orders::aiMoveToPosition(ai, RA3Orders::ORIGIN_ABILITY, &at, CMD_FROM_AI);
-			// (73B2D0, 727930, E1) till Duration is over it takes no command. GGC_RA3_MOVE_POWER_HOLDS_OLD=1: it does
-			const char *holdsOld = GGC_LOGIC_ENV("GGC_RA3_MOVE_POWER_HOLDS_OLD");
+			// (73B2D0, 727930, E1) till Duration is over it takes no command. CSE_RA3_MOVE_POWER_HOLDS_OLD=1: it does
+			const char *holdsOld = CSE_LOGIC_ENV("CSE_RA3_MOVE_POWER_HOLDS_OLD");
 			if (d->m_duration > 0 && moves112On() && !(holdsOld != nullptr && holdsOld[0] == '1'))
 				RA3AIUpdateInterface::fromAI(ai)->ra3StartBusy(TheGameLogic->getFrame() + d->m_duration);
 		}
@@ -570,7 +570,7 @@ void RA3MovementSpecialPower::startMoving( const Object *targetObj, const Coord3
 	setWakeFrame(obj, UPDATE_SLEEP(m_tickFrames > 0 ? m_tickFrames : 1));
 }
 
-/// (7C8870) over after Duration, or once its target is gone, or without one its AI is idle (vt+520). GGC_RA3_MOVE_POWER_IDLE_OLD=1: or it stands
+/// (7C8870) over after Duration, or once its target is gone, or without one its AI is idle (vt+520). CSE_RA3_MOVE_POWER_IDLE_OLD=1: or it stands
 UpdateSleepTime RA3MovementSpecialPower::moveTick()
 {
 	const AIUpdateInterface *ai = getObject()->getAI();
@@ -579,7 +579,7 @@ UpdateSleepTime RA3MovementSpecialPower::moveTick()
 	if (getRA3MovementSpecialPowerModuleData()->m_targeted)
 	{
 		const Object *target = TheGameLogic->findObjectByID(m_target);
-		const char *idleOld = GGC_LOGIC_ENV("GGC_RA3_MOVE_POWER_IDLE_OLD");
+		const char *idleOld = CSE_LOGIC_ENV("CSE_RA3_MOVE_POWER_IDLE_OLD");
 		const Bool goes = ai != nullptr && (moves112On() && !(idleOld != nullptr && idleOld[0] == '1') ? !ai->isIdle() : ai->isMoving() || ai->isWaitingForPath());
 		over = over || (m_hasTarget ? target == nullptr || target->isEffectivelyDead() : !goes);
 	}
@@ -629,7 +629,7 @@ void RA3MovementSpecialPower::stopMoving()
 
 //-------------------------------------------------------------------------------------------------
 /// 7C8B60 (E1 + E2: the module's +100 table C3C994, its second entry; 6DD630 calls it for each module as a type new on the object comes): as long as
-/// it dashes (+124), 7B58F0 and it is told to stop. GGC_RA3_DASH_DISABLED_OLD=1: it waits till it is itself again and dashes on
+/// it dashes (+124), 7B58F0 and it is told to stop. CSE_RA3_DASH_DISABLED_OLD=1: it waits till it is itself again and dashes on
 /*static*/ void RA3MovementSpecialPower::ra3NoteDisabled(Object *obj)
 {
 	static const NameKeyType key = NAMEKEY("RA3MovementSpecialPower");
@@ -638,7 +638,7 @@ void RA3MovementSpecialPower::stopMoving()
 		if ((*m)->getModuleNameKey() != key)
 			continue;
 		RA3MovementSpecialPower *dash = static_cast<RA3MovementSpecialPower *>(*m);
-		if (dash->m_ticks <= 0 || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DASH_DISABLED_OLD")))
+		if (dash->m_ticks <= 0 || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_DASH_DISABLED_OLD")))
 			continue;
 		dash->stopMoving();
 		if (AIUpdateInterface *ai = obj->getAI())

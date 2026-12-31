@@ -1,8 +1,8 @@
 # The Guardian tank firing (R10.16, the user's issue 20): g1 with its target painter on (its toggle: GENERIC_TOGGLE_STATE,
 # USER_1; the painter laser from FX_Laser, the turret turned to the target while the hull is not), g2 with its cannon,
 # each at a Hammer tank to its side. Pictures look_guard1 (painting) and look_gc00..09 (the cannon, frames 103-112: it fires at 105) in
-# VK8_DUMP_DIR; the hit at h2 (its DamageFX: FX_TankImpactMed..., GGC_RA3_DAMAGEFX=1 logs it). Windowed, the
-# particles on the logic's clock (GGC_RA3_LOGIC_CLOCK=1: a picture takes longer than a frame):
+# VK8_DUMP_DIR; the hit at h2 (its DamageFX: FX_TankImpactMed..., CSE_RA3_DAMAGEFX=1 logs it). Windowed, the
+# particles on the logic's clock (CSE_RA3_LOGIC_CLOCK=1: a picture takes longer than a frame):
 # -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1.
 
 faction: Allies Soviet

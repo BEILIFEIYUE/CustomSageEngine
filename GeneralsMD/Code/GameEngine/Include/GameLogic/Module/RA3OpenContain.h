@@ -208,7 +208,7 @@ public:
 	virtual const ContainedItemsList *getContainedItemsList() const override { return &m_containList; }
 	virtual Bool isContained( const Object *obj ) const override;
 	virtual const Object *friend_getRider() const override { return nullptr; }
-	virtual Real getContainedItemsMass() const override;	///< only GGC_RA3_PHYS_UPDATE_OLD=1 asks
+	virtual Real getContainedItemsMass() const override;	///< only CSE_RA3_PHYS_UPDATE_OLD=1 asks
 	virtual UnsignedInt getStealthUnitsContained() const override { return m_stealthUnitsContained; }
 	virtual UnsignedInt getHeroUnitsContained() const override;
 
@@ -263,7 +263,7 @@ public:
 	virtual void processDamageToContained( Real ) override {}		///< (Zero Hour's battle bus)
 	/// (6E8950, E1; a transport's: 708940) whether it lets anyone out where it is now
 	virtual Bool canLetOut() const;
-	static Bool exitOn();		///< GGC_RA3_CONTAIN_EXIT_OLD: who may go out, and by whose order
+	static Bool exitOn();		///< CSE_RA3_CONTAIN_EXIT_OLD: who may go out, and by whose order
 	/// (7673A0, 6E84E0, 6E8CC0 each ask bit 1 of +620, BDF990: E1 + E2) USER_PARALYZED: what a freeze or the player's own switch does to it
 	static void placeAt( Object *obj, const Coord3D &at );
 	static Bool isParalyzed( const Object *obj );
@@ -291,9 +291,9 @@ protected:
 	virtual void killRidersWhoAreNotFreeToExit( ObjectID killer ) {}
 
 	// each a switch: on, as the original
-	static Bool stepsOn();		///< GGC_RA3_CONTAIN_STEPS_OLD: in what order one goes in and comes out
-	static Bool whoOn();		///< GGC_RA3_CONTAIN_WHO_OLD: who may go in
-	static Bool seatsOn();		///< GGC_RA3_PASSENGER_SEATS_OLD: where they sit, and who of them can fire
+	static Bool stepsOn();		///< CSE_RA3_CONTAIN_STEPS_OLD: in what order one goes in and comes out
+	static Bool whoOn();		///< CSE_RA3_CONTAIN_WHO_OLD: who may go in
+	static Bool seatsOn();		///< CSE_RA3_PASSENGER_SEATS_OLD: where they sit, and who of them can fire
 
 	void pruneDeadWanters();
 	Bool hasStatusOfContained( const char *name ) const;	///< (6E8CA0) it gives those in it this status

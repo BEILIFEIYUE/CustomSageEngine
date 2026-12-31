@@ -1,4 +1,4 @@
--- hud/commandmodebar.lua -- OpenCNC (R10.2): the command mode bar of the in-game interface, TacticalHUDCommandModeBar,
+-- hud/commandmodebar.lua -- CustomSageEngine (R10.2): the command mode bar of the in-game interface, TacticalHUDCommandModeBar,
 -- which hud/tactical.lua loads into upperSidebar.commandModeBar: the three buttons under the radar.
 --
 -- The movie, and what its scripts did (done here): each of "repairButton", "sellButton", "pauseButton" has three stages,
@@ -27,7 +27,7 @@ local BUTTONS = {
   { name = "pauseButton", image = "ObjectivesButton" },
 }
 
--- OpenCNC (E225 12-11, UI-1: the playtest 12-09 issue 7; UI6-12 "sell / repair") the buttons' boxes: the data's MouseOverHelp
+-- CustomSageEngine (E225 12-11, UI-1: the playtest 12-09 issue 7; UI6-12 "sell / repair") the buttons' boxes: the data's MouseOverHelp
 -- (Data/UI/Mouse/Settings.xml: UIMouseTacticalToggleRepairModeButton, UIMouseTacticalSellModeButton, the mission menu's PauseButton;
 -- E2), their hot keys (UIMouseHUDElementHotKeyGate: RepairButton ToggleRepairMode, SellButton SellMode; E2); at the bar's helpSite
 -- (top right, E2)
@@ -119,8 +119,8 @@ local function signalled(x, y)
 end
 
 local function cursorAt(x, y)
-  local chainOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_CURSOR_CHAIN_OLD")
-  local hudResetOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_HUD_CURSOR_RESET_OLD")
+  local chainOn = not game.ruleSwitch or game.ruleSwitch("CSE_RA3_TACTICAL_CURSOR_CHAIN_OLD")
+  local hudResetOn = not game.ruleSwitch or game.ruleSwitch("CSE_RA3_HUD_CURSOR_RESET_OLD")
   if (chainOn and ui.hover and ui.hover()) or (hudResetOn and game.mouseOverHud and game.mouseOverHud()) then
     ui.cursor(nil)
     return
@@ -131,7 +131,7 @@ local function cursorAt(x, y)
     return
   end
   local _, can = target(x, y)
-  if game.tacticalCursor and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_CURSORS_OLD")) then
+  if game.tacticalCursor and (not game.ruleSwitch or game.ruleSwitch("CSE_RA3_TACTICAL_CURSORS_OLD")) then
     local c = game.tacticalCursor(s.mode == "sell" and "sell" or "repair", s.faction, can)
     if c then
       ui.cursor(c)
@@ -286,7 +286,7 @@ function commandmodebar.attach(stage, skin, faction, onObjectives)
         b.down = false
         show(b)
         if not b.enabled then
-          if not game.ruleSwitch or game.ruleSwitch("GGC_RA3_STORE_FLASH_OLD") then
+          if not game.ruleSwitch or game.ruleSwitch("CSE_RA3_STORE_FLASH_OLD") then
             ui.sound("GuiFixedButtonClick")
           end
           return
@@ -327,7 +327,7 @@ function commandmodebar.update()
   end
   if not enabled and s.mode then
     commandmodebar.setMode(nil)
-  elseif s.mode and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TACTICAL_CURSOR_CHAIN_OLD")) then
+  elseif s.mode and (not game.ruleSwitch or game.ruleSwitch("CSE_RA3_TACTICAL_CURSOR_CHAIN_OLD")) then
     local x, y = ui.mouse()
     cursorAt(x, y)
   end

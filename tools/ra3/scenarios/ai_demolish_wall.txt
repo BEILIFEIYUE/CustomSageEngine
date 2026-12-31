@@ -1,6 +1,6 @@
 # The skirmish AI's team breaks a wall that stands between it and its target (DEMOLISH_WALL, 8A4A20, 8D33B0, E1): walls in sight, more than FractionBlockedToDestroyWalls of its free
 # members with no way to the target and an enemy's WALL_PIECE in their view of it (8963A0, 6A01A0: only for a weapon with ATTACK_NEEDS_LINE_OF_SIGHT). An Allied player who does
-# nothing, his construction yard walled in all round (109 pieces 450 from it), sixteen Hammers. GGC_RA3_AI_MICRO_STATE_OLD=1 or GGC_RA3_WEAPON_LOS_FLAG_OLD=1: it never does (a stray shot may break
+# nothing, his construction yard walled in all round (109 pieces 450 from it), sixteen Hammers. CSE_RA3_AI_MICRO_STATE_OLD=1 or CSE_RA3_WEAPON_LOS_FLAG_OLD=1: it never does (a stray shot may break
 # a piece all the same, so its state is asked too).
 # (182, 12-27) Rewritten: the old lines asked at what moment one course of the match got there, and each correction moved them. The same for the seeds 1234 and 1 to 7.
 # (t: the logic frame; a line's time is twice that.) Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -139,11 +139,11 @@ faction: Soviet Allies
 every 2: within 0 7000 yd heal
 every 600: report h1 h8 h16 yd
 4000: expect objects AlliedWallPiece = 109
-7000: ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD expect objects AlliedWallPiece < 109
+7000: ifr4new CSE_RA3_AI_MICRO_STATE_OLD ifr4new CSE_RA3_WEAPON_LOS_FLAG_OLD expect objects AlliedWallPiece < 109
 7000: expect yd alive
-7000: ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD expect h1 teamseen DEMOLISH_WALL
-7000: ifr4old GGC_RA3_AI_MICRO_STATE_OLD expect objects AlliedWallPiece = 109
-7000: ifr4old GGC_RA3_AI_MICRO_STATE_OLD expect h1 teamnotseen DEMOLISH_WALL
-7000: ifr4old GGC_RA3_WEAPON_LOS_FLAG_OLD expect h1 teamnotseen DEMOLISH_WALL
-9400: ifr4new GGC_RA3_AI_MICRO_STATE_OLD ifr4new GGC_RA3_WEAPON_LOS_FLAG_OLD expect yd dead
+7000: ifr4new CSE_RA3_AI_MICRO_STATE_OLD ifr4new CSE_RA3_WEAPON_LOS_FLAG_OLD expect h1 teamseen DEMOLISH_WALL
+7000: ifr4old CSE_RA3_AI_MICRO_STATE_OLD expect objects AlliedWallPiece = 109
+7000: ifr4old CSE_RA3_AI_MICRO_STATE_OLD expect h1 teamnotseen DEMOLISH_WALL
+7000: ifr4old CSE_RA3_WEAPON_LOS_FLAG_OLD expect h1 teamnotseen DEMOLISH_WALL
+9400: ifr4new CSE_RA3_AI_MICRO_STATE_OLD ifr4new CSE_RA3_WEAPON_LOS_FLAG_OLD expect yd dead
 9410: quit

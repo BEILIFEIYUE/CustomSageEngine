@@ -62,27 +62,27 @@ every 30: report sp ec st ht mt hm m2 c1 e2 eb
 # DisguiseHoldGround 0 at once and does not disguise (7FDBF0: any attack result but NOT_POSSIBLE; the second scan: the
 # vision, no range); one with the Hammer 300 away (out of view) stays and disguises; a Guardian tank (range 150, vision 200; a
 # plain HoldGround 0: 820700 wants busy or in reach) with a Hammer 220 away stays in its 0 and leaves it alone. Hammers HOLD_FIRE.
-# GGC_RA3_GUARDVICTIM_RANGE_OLD=1 or GGC_RA3_HOLD_LOOK_VISION_OLD=1: d4m disguises as before (that line fails)
-0: ifenv GGC_RULES_ON=physics,fsm spawn d4m me AlliedAntiVehicleVehicleTech3 near start 300 -250 facing 0
-0: ifenv GGC_RULES_ON=physics,fsm spawn d4a enemy SovietAntiVehicleVehicleTech1 near d4m 190 0 facing 180
-0: ifenv GGC_RULES_ON=physics,fsm spawn d4n me AlliedAntiVehicleVehicleTech3 near start 300 50 facing 0
-0: ifenv GGC_RULES_ON=physics,fsm spawn d4b enemy SovietAntiVehicleVehicleTech1 near d4n 300 0 facing 180
-0: ifenv GGC_RULES_ON=physics,fsm spawn d4g me AlliedAntiVehicleVehicleTech1 near start 300 300 facing 0
-0: ifenv GGC_RULES_ON=physics,fsm spawn d4c enemy SovietAntiVehicleVehicleTech1 near d4g 220 0 facing 180
-0: ifenv GGC_RULES_ON=physics,fsm d4m stance HOLD_FIRE
-0: ifenv GGC_RULES_ON=physics,fsm d4n stance HOLD_FIRE
-0: ifenv GGC_RULES_ON=physics,fsm d4g stance HOLD_FIRE
-0: ifenv GGC_RULES_ON=physics,fsm d4a stance HOLD_FIRE
-0: ifenv GGC_RULES_ON=physics,fsm d4b stance HOLD_FIRE
-0: ifenv GGC_RULES_ON=physics,fsm d4c stance HOLD_FIRE
-5: ifenv GGC_RULES_ON=physics,fsm d4m stance HOLD_POSITION
-5: ifenv GGC_RULES_ON=physics,fsm d4n stance HOLD_POSITION
-5: ifenv GGC_RULES_ON=physics,fsm d4g stance HOLD_POSITION
-every 15: ifenv GGC_RULES_ON=physics,fsm report d4m d4n d4g d4a d4c
+# CSE_RA3_GUARDVICTIM_RANGE_OLD=1 or CSE_RA3_HOLD_LOOK_VISION_OLD=1: d4m disguises as before (that line fails)
+0: ifenv CSE_RULES_ON=physics,fsm spawn d4m me AlliedAntiVehicleVehicleTech3 near start 300 -250 facing 0
+0: ifenv CSE_RULES_ON=physics,fsm spawn d4a enemy SovietAntiVehicleVehicleTech1 near d4m 190 0 facing 180
+0: ifenv CSE_RULES_ON=physics,fsm spawn d4n me AlliedAntiVehicleVehicleTech3 near start 300 50 facing 0
+0: ifenv CSE_RULES_ON=physics,fsm spawn d4b enemy SovietAntiVehicleVehicleTech1 near d4n 300 0 facing 180
+0: ifenv CSE_RULES_ON=physics,fsm spawn d4g me AlliedAntiVehicleVehicleTech1 near start 300 300 facing 0
+0: ifenv CSE_RULES_ON=physics,fsm spawn d4c enemy SovietAntiVehicleVehicleTech1 near d4g 220 0 facing 180
+0: ifenv CSE_RULES_ON=physics,fsm d4m stance HOLD_FIRE
+0: ifenv CSE_RULES_ON=physics,fsm d4n stance HOLD_FIRE
+0: ifenv CSE_RULES_ON=physics,fsm d4g stance HOLD_FIRE
+0: ifenv CSE_RULES_ON=physics,fsm d4a stance HOLD_FIRE
+0: ifenv CSE_RULES_ON=physics,fsm d4b stance HOLD_FIRE
+0: ifenv CSE_RULES_ON=physics,fsm d4c stance HOLD_FIRE
+5: ifenv CSE_RULES_ON=physics,fsm d4m stance HOLD_POSITION
+5: ifenv CSE_RULES_ON=physics,fsm d4n stance HOLD_POSITION
+5: ifenv CSE_RULES_ON=physics,fsm d4g stance HOLD_POSITION
+every 15: ifenv CSE_RULES_ON=physics,fsm report d4m d4n d4g d4a d4c
 # (12-25) 7FDBF0 only reads the target record, and that takes none a man's unit on HOLD_POSITION would have to move for (836A80's filter 7AF7B0:
 # 7AE610 gives 2, then 7454F0: the stance 2 or 3 and the last order the AI's own, 7640F0's stop, E1): d4m has none and disguises
-100: ifenv GGC_RULES_ON=physics,fsm ifr4new GGC_RA3_CHOOSER_OLD expect d4m status DISGUISED
-100: ifenv GGC_RULES_ON=physics,fsm ifr4old GGC_RA3_CHOOSER_OLD expect d4m nostatus DISGUISED
-100: ifenv GGC_RULES_ON=physics,fsm expect d4n status DISGUISED
-100: ifenv GGC_RULES_ON=physics,fsm expect d4c healthpct > 99.99
+100: ifenv CSE_RULES_ON=physics,fsm ifr4new CSE_RA3_CHOOSER_OLD expect d4m status DISGUISED
+100: ifenv CSE_RULES_ON=physics,fsm ifr4old CSE_RA3_CHOOSER_OLD expect d4m nostatus DISGUISED
+100: ifenv CSE_RULES_ON=physics,fsm expect d4n status DISGUISED
+100: ifenv CSE_RULES_ON=physics,fsm expect d4c healthpct > 99.99
 305: quit

@@ -66,7 +66,7 @@ public:
 	virtual Bool shouldDoOnBuildComplete() const override { return m_needToRunOnBuildComplete; }
 
 private:
-	static Bool ownStepsOn();		///< GGC_RA3_CREATE_POWER_OLD=1: the first power alone, as it is finished
+	static Bool ownStepsOn();		///< CSE_RA3_CREATE_POWER_OLD=1: the first power alone, as it is finished
 
 	Bool m_needToRunOnBuildComplete = TRUE;		///< (the old way's)
 };

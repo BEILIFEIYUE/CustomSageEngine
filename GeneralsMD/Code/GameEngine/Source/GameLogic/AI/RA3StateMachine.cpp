@@ -22,7 +22,7 @@
 
 #include "GameLogic/RA3StateMachine.h"
 
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/LogicSwitch.h"
 #include "Common/RA3Game.h"
 #include "Common/SageGame.h"
@@ -178,10 +178,10 @@ void SageStateKernel::define( StateMachine &machine, StateID id, State *state, S
 /// (609B20) one of Red Alert 3's numbers that the machine has none of; the ones we made up are above them
 static Bool staysWithoutState( StateMachine &machine, StateID id )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_NO_STATE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_NO_STATE_OLD");
 	if ( id >= RA3States::GENERALS_ONLY_BASE || !Sage::isRedAlert3Family() || ( old != nullptr && old[0] == '1' ) )
 		return FALSE;
-	static const Bool s_log = getenv( "GGC_FSM_LOG" ) != nullptr && getenv( "GGC_FSM_LOG" )[0] == '1';
+	static const Bool s_log = getenv( "CSE_FSM_LOG" ) != nullptr && getenv( "CSE_FSM_LOG" )[0] == '1';
 	if ( s_log )
 	{
 		const Object *owner = machine.getOwner();
@@ -309,7 +309,7 @@ StateReturnType SageStateKernel::leave( State &state, StateID to )
 	StateMachine &machine = *state.getMachine();
 	if ( to == SageFsm::RESET_MACHINE && Sage::isRedAlert3Family() )
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_RA3_FSM_RESET_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_RA3_FSM_RESET_OLD");
 		if ( !(old != nullptr && old[0] == '1') )
 			return machine.resetToDefaultState();
 	}
@@ -386,7 +386,7 @@ void SageStateKernel::forgetGoal( StateMachine &machine )
 
 Bool SageStateKernel::hasOwnPoints()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_OWN_POINT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_OWN_POINT_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -449,5 +449,5 @@ RA3StateMachine::~RA3StateMachine()
 //-------------------------------------------------------------------------------------------------
 Bool RA3StateMachine::usedFor( const Object *obj )
 {
-	return OpenCNCRules::ruleSetOf( obj ) == OpenCNCRules::RULESET_RA3;
+	return CustomSageRules::ruleSetOf( obj ) == CustomSageRules::RULESET_RA3;
 }

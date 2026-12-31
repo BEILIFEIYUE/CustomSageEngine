@@ -123,10 +123,10 @@ class AIStateMachine : public StateMachine
 	MEMORY_POOL_GLUE_ABC( AIStateMachine );
 
 public:
-	/// (OpenCNC S3-0) this machine's own number for one of Generals' AIStateType: setState and setTemporaryState take
+	/// (CustomSageEngine S3-0) this machine's own number for one of Generals' AIStateType: setState and setTemporaryState take
 	/// an AIStateType and go to this. The same number here; Red Alert 3's machine has its own (RA3StateMachine.h)
 	virtual StateID machineStateFor( StateID aiStateType ) const { return aiStateType; }
-	/// (OpenCNC S3-0) and back: the AIStateType a state of this machine answers to (AIUpdateInterface::getAIStateType,
+	/// (CustomSageEngine S3-0) and back: the AIStateType a state of this machine answers to (AIUpdateInterface::getAIStateType,
 	/// getCurrentStateID and the other readers in Generals' numbers)
 	virtual StateID aiStateTypeOf( StateID machineState ) const { return machineState; }
 
@@ -238,7 +238,7 @@ private:
 	UnsignedShort m_initialSleepOffset;
 	Bool m_shouldLookForTargets;
 	Bool m_inited;
-	Bool m_noEnterDraw;		///< OpenCNC (rules 4): no random offset drawn on enter (Red Alert 3's native idle)
+	Bool m_noEnterDraw;		///< CustomSageEngine (rules 4): no random offset drawn on enter (Red Alert 3's native idle)
 
 	void doInitIdleState();
 
@@ -250,7 +250,7 @@ public:
 	};
 	virtual Bool isIdle() const override { return true; }
 	AIIdleState( StateMachine *machine, AIIdleTargetingType shouldLookForTargets);
-	/// OpenCNC (rules 4): enter without drawing the look's random initial offset (Red Alert 3's idle enter 7EEE50 draws
+	/// CustomSageEngine (rules 4): enter without drawing the look's random initial offset (Red Alert 3's idle enter 7EEE50 draws
 	/// nothing; RA3UnitIdleState)
 	void setNoEnterDraw( Bool on ) { m_noEnterDraw = on; }
 	virtual StateReturnType onEnter() override;
@@ -965,7 +965,7 @@ public:
 	virtual Bool isWeaponSlotOkToFire(WeaponSlotType wslot) const = 0;
 	virtual Bool isAttackingObject() const = 0;
 	virtual const Coord3D* getOriginalVictimPos() const = 0;
-	/// OpenCNC (S3-2, IDA round 11, 11.5): Red Alert 3's weapon is let fire a frame ahead (its weapon slot works out
+	/// CustomSageEngine (S3-2, IDA round 11, 11.5): Red Alert 3's weapon is let fire a frame ahead (its weapon slot works out
 	/// "allowed to fire" after the weapons' machines), so it fires on the frame it is ready when it was let fire the
 	/// frame before, and the frame after when it is let fire for the first time. TRUE (once): this aim's check passed
 	/// the frame before too, so the Fire state fires as it is entered
@@ -1300,7 +1300,7 @@ protected:
 private:
 	StateMachine* m_huntMachine;					///< state sub-machine for hunt behavior
 	UnsignedInt m_nextEnemyScanTime;			///< time of last enemy scan
-	static UnsignedInt enemyScanRate() { return LOGICFRAMES_PER_SECOND; }	// OpenCNC (R11.5 (6)): was a constant
+	static UnsignedInt enemyScanRate() { return LOGICFRAMES_PER_SECOND; }	// CustomSageEngine (R11.5 (6)): was a constant
 };
 
 //-----------------------------------------------------------------------------------------------------------
@@ -1331,7 +1331,7 @@ protected:
 private:
 	StateMachine *m_attackMachine;					///< state sub-machine for attack behavior
 	UnsignedInt m_nextEnemyScanTime;			///< time of last enemy scan
-	static UnsignedInt enemyScanRate() { return LOGICFRAMES_PER_SECOND; }	// OpenCNC (R11.5 (6)): was a constant
+	static UnsignedInt enemyScanRate() { return LOGICFRAMES_PER_SECOND; }	// CustomSageEngine (R11.5 (6)): was a constant
 };
 
 //-----------------------------------------------------------------------------------------------------------

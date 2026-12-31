@@ -2,34 +2,34 @@
 # r47_result_D.md 1 (E166: 605240 / 727270 / 7191D0 / 6FB280, E2); the user's reading of the original, 12-06 13:20 Toronto, E3: the
 # Allies' start power 50, 150 with one power plant). Rules 4, as the original: the start's construction yard counts its 50 once (each
 # faction's: here the local Allies' and the enemy Japan's); a power plant (100) on top: 150. Packed up into its MCV, nothing of it is
-# left (before: 50 left over), and the yard unpacked again counts its 50 once more. GGC_RA3_START_YARD_POWER_OLD=1 (as before):
+# left (before: 50 left over), and the yard unpacked again counts its 50 once more. CSE_RA3_START_YARD_POWER_OLD=1 (as before):
 # counted twice (100, 200 with the plant, 150 packed, 200 unpacked). The pack and the unpack: game_allies.txt's (the yard in the bay
 # drives up onto the grass); the plant where game_allies puts its first.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 faction: Allies Japan
 0: find cy AlliedConstructionYard near start 0 0
-1: ifr4new GGC_RA3_START_YARD_POWER_OLD expect power produced = 50
-1: ifr4old GGC_RA3_START_YARD_POWER_OLD expect power produced = 100
-1: ifr4new GGC_RA3_START_YARD_POWER_OLD expect power enemy produced = 50
-1: ifr4old GGC_RA3_START_YARD_POWER_OLD expect power enemy produced = 100
+1: ifr4new CSE_RA3_START_YARD_POWER_OLD expect power produced = 50
+1: ifr4old CSE_RA3_START_YARD_POWER_OLD expect power produced = 100
+1: ifr4new CSE_RA3_START_YARD_POWER_OLD expect power enemy produced = 50
+1: ifr4old CSE_RA3_START_YARD_POWER_OLD expect power enemy produced = 100
 1: expect power consumed = 0
 # a power plant: 150 (the original's)
 2: spawn pp me AlliedPowerPlant at 1215 1934 facing 90
-3: ifr4new GGC_RA3_START_YARD_POWER_OLD expect power produced = 150
-3: ifr4old GGC_RA3_START_YARD_POWER_OLD expect power produced = 200
+3: ifr4new CSE_RA3_START_YARD_POWER_OLD expect power produced = 150
+3: ifr4old CSE_RA3_START_YARD_POWER_OLD expect power produced = 200
 # packed up: the yard's 50 gone, nothing left over
 5: cy ability RA3_SpecialPower_PackReplaceSelf
 80: find mcv AlliedMCV at 1315 1278
-82: ifr4new GGC_RA3_START_YARD_POWER_OLD expect power produced = 100
-82: ifr4old GGC_RA3_START_YARD_POWER_OLD expect power produced = 150
+82: ifr4new CSE_RA3_START_YARD_POWER_OLD expect power produced = 100
+82: ifr4old CSE_RA3_START_YARD_POWER_OLD expect power produced = 150
 85: mcv move at 1515 2080
 700: expect mcv distance at 1515 2080 < 20
 700: mcv ability RA3_SpecialPower_UnpackReplaceSelf near mcv 0 0
 800: find cy2 AlliedConstructionYard at 1515 2080
 # unpacked: its 50 once (under construction it counts none)
 1100: expect cy2 nostatus UNDER_CONSTRUCTION
-1100: ifr4new GGC_RA3_START_YARD_POWER_OLD expect power produced = 150
-1100: ifr4old GGC_RA3_START_YARD_POWER_OLD expect power produced = 200
-1100: ifr4new GGC_RA3_START_YARD_POWER_OLD expect power enemy produced = 50
-1100: ifr4old GGC_RA3_START_YARD_POWER_OLD expect power enemy produced = 100
+1100: ifr4new CSE_RA3_START_YARD_POWER_OLD expect power produced = 150
+1100: ifr4old CSE_RA3_START_YARD_POWER_OLD expect power produced = 200
+1100: ifr4new CSE_RA3_START_YARD_POWER_OLD expect power enemy produced = 50
+1100: ifr4old CSE_RA3_START_YARD_POWER_OLD expect power enemy produced = 100
 1101: quit

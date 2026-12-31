@@ -3,7 +3,7 @@
 # timer for its player: made when the first module of it is made (ready now + its frames), left alone by the next ones, set
 # again when any of them fires (now + max(1, frames), its attribute modifiers not asked); the scenario tool's charge sets it.
 # Two Nanoswarm Hives: nh1 put down, charged; nh2 put down later is ready at once (the shared timer), then charged too (no
-# change); nh1 fires: nh2 is not ready either. GGC_RA3_SP_SHAREDSYNC_OLD=1: as before (each its own timer: nh2 not ready when
+# change); nh1 fires: nh2 is not ready either. CSE_RA3_SP_SHAREDSYNC_OLD=1: as before (each its own timer: nh2 not ready when
 # put down, ready after its charge and after nh1 fires).
 # Expectations: ours, by the rule.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -19,12 +19,12 @@ faction: Japan Soviet
 20: nh1 charge RA3_SpecialPowerNanoSwarmHive
 21: expect nh1 ready RA3_SpecialPowerNanoSwarmHive
 30: spawn nh2 me JapanSuperWeapon near start -300 1300 facing 0
-31: ifr4new GGC_RA3_SP_SHAREDSYNC_OLD expect nh2 ready RA3_SpecialPowerNanoSwarmHive
-31: ifr4old GGC_RA3_SP_SHAREDSYNC_OLD expect nh2 notready RA3_SpecialPowerNanoSwarmHive
+31: ifr4new CSE_RA3_SP_SHAREDSYNC_OLD expect nh2 ready RA3_SpecialPowerNanoSwarmHive
+31: ifr4old CSE_RA3_SP_SHAREDSYNC_OLD expect nh2 notready RA3_SpecialPowerNanoSwarmHive
 35: nh2 charge RA3_SpecialPowerNanoSwarmHive
 36: expect nh2 ready RA3_SpecialPowerNanoSwarmHive
 40: nh1 ability RA3_SpecialPowerNanoSwarmHive near start 400 300
 50: expect nh1 notready RA3_SpecialPowerNanoSwarmHive
-50: ifr4new GGC_RA3_SP_SHAREDSYNC_OLD expect nh2 notready RA3_SpecialPowerNanoSwarmHive
-50: ifr4old GGC_RA3_SP_SHAREDSYNC_OLD expect nh2 ready RA3_SpecialPowerNanoSwarmHive
+50: ifr4new CSE_RA3_SP_SHAREDSYNC_OLD expect nh2 notready RA3_SpecialPowerNanoSwarmHive
+50: ifr4old CSE_RA3_SP_SHAREDSYNC_OLD expect nh2 ready RA3_SpecialPowerNanoSwarmHive
 60: quit

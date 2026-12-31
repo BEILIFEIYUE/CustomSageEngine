@@ -1,4 +1,4 @@
--- shell/saveload.lua -- OpenCNC (R7.8 (3)): the replays (feg_m_saveLoadMenu in its replay mode, SAVEMODE_REPLAY), the
+-- shell/saveload.lua -- CustomSageEngine (R7.8 (3)): the replays (feg_m_saveLoadMenu in its replay mode, SAVEMODE_REPLAY), the
 -- controller of the screen "saveload": from the main menu (PROFILES > Replay Theater, args { mode = "load" }) the
 -- replays on file, one played back (LOAD) or deleted (DELETE); from the statistics (SAVE, args { mode = "save" }) the last
 -- game's replay kept under a name; from the campaign (args { mode = "campaign_load" }) the saved games, one gone on with, and
@@ -66,7 +66,7 @@ end
 local function readFiles()
   if s and s.mode == "campaign_load" then
     local files = {}
-    -- the games the missions' scripts saved (OpenCNC: RA3_*.sav), then the missions to begin again
+    -- the games the missions' scripts saved (CustomSageEngine: RA3_*.sav), then the missions to begin again
     for _, g in ipairs((game.savedGames and game.savedGames()) or {}) do
       files[#files + 1] = { file = g.file, name = g.name, map = g.mapName, mapName = g.mapName, time = g.time, date = g.date,
                             game = true, playable = true }

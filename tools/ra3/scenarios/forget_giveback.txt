@@ -1,4 +1,4 @@
-# forget_giveback (E47 11-24; the give-back / ability package, rules 4: GB-7 = DEFERRED T38G-2, GGC_RA3_FORGET_GIVEBACK_OLD;
+# forget_giveback (E47 11-24; the give-back / ability package, rules 4: GB-7 = DEFERRED T38G-2, CSE_RA3_FORGET_GIVEBACK_OLD;
 # claude_docs/gbab_1124.md). The original (t38g, test2, E3; claude_docs/r38_trace_decode_t38gsa.md one 3 / five): an ability
 # that ends without the RECONSTITUTE give-back (1041's bark, its end 785889; 1060's engineer heal and 1145's bribe, 773DD3)
 # leaves the repeated-command memory as it was: the next command finds dupt 85 / dupf = the frame of its 85 (L543995 ...);
@@ -26,8 +26,8 @@ every 10: report d1 d2 e1
 64: expect d1 remembered ability
 64: expect d2 remembered ability
 70: expect e1 disabled EMP
-150: ifr4new GGC_RA3_FORGET_GIVEBACK_OLD expect d1 remembered ability
-150: ifr4new GGC_RA3_FORGET_GIVEBACK_OLD expect d2 remembered ability
-150: ifr4old GGC_RA3_FORGET_GIVEBACK_OLD expect d1 remembered none
-150: ifr4old GGC_RA3_FORGET_GIVEBACK_OLD expect d2 remembered none
+150: ifr4new CSE_RA3_FORGET_GIVEBACK_OLD expect d1 remembered ability
+150: ifr4new CSE_RA3_FORGET_GIVEBACK_OLD expect d2 remembered ability
+150: ifr4old CSE_RA3_FORGET_GIVEBACK_OLD expect d1 remembered none
+150: ifr4old CSE_RA3_FORGET_GIVEBACK_OLD expect d2 remembered none
 160: quit

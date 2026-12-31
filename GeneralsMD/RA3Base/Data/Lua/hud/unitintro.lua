@@ -1,4 +1,4 @@
--- hud/unitintro.lua -- OpenCNC (R11.3): the unit profile, igm_UnitIntroDialog, shown over the in-game interface when
+-- hud/unitintro.lua -- CustomSageEngine (R11.3): the unit profile, igm_UnitIntroDialog, shown over the in-game interface when
 -- the selection panel's unitIntroButton is clicked (hud/selection.lua): a short movie of the kind of unit selected
 -- (its UnitIntro: Video, Data\Movies\<name>.vp6; game.template(name).unitIntro) with its narration (Audio,
 -- unitIntroAudio). NAME:UnitIntro "Unit Profile", DESC:UnitIntro "Watch a quick video showing off the selected unit's

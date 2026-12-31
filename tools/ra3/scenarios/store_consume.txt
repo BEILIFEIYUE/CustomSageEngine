@@ -1,12 +1,12 @@
-# store_consume (E257 12-14, the fourth cycle's no. 7 STORE_CONSUME; diag/e257/dl/s_e257.py, GGC_RA3_STORE_CONSUME_OLD under
-# GGC_RA3_BOMBARD_PLAYER_STORE_OLD; R51-62 = R51E-57 / -58: the Orbital Refuse's random debris (OrbitalRefuseRandomDebris) has a
+# store_consume (E257 12-14, the fourth cycle's no. 7 STORE_CONSUME; diag/e257/dl/s_e257.py, CSE_RA3_STORE_CONSUME_OLD under
+# CSE_RA3_BOMBARD_PLAYER_STORE_OLD; R51-62 = R51E-57 / -58: the Orbital Refuse's random debris (OrbitalRefuseRandomDebris) has a
 # RenderStoredThingTemplate (ReplaceDrawModuleBehavior) with ConsumeItem true: at its birth 77C770 -> 6E5630(&n, 1) pops the last of its
 # player's store, E2; DEFERRED E241-D4). Rules 4: two enemy IFVs e1 / e2 each under a magnetic satellite beam (ms1 / ms2, spawned over
 # them at t 100): lifted, both into our store (2 by t 170, E241's push); the Orbital Refuse r2 (OrbitalRefuseEffectLvl1, 3 shots, 0.2-1 s
 # apart, UsePlayerStore: each shot peeks the store first, empty: asleep for good) at t 200:
 # new: its first two shots each make a debris that takes one (the store 2 -> 1 -> 0); its third shot finds the store empty: no third
 #   debris, asleep ([drawenter] "born, store of player .. gives ..", "bombard shot 2: player ..'s store empty, asleep" with
-#   GGC_RA3_DRAW_ENTER_LOG=1);
+#   CSE_RA3_DRAW_ENTER_LOG=1);
 # =1 (the HEAD's: nothing pops): three debris, the store still 2.
 # The checks: "expect store" (TEST-ONLY: Player::ra3StoreCount) and the debris alive together (e257qk2: the shots at logic 212, 226, 241;
 # new: the debris of the first two take the store 2 -> 1 -> 0, the third shot asleep; =1 the three alive together at t 241).
@@ -28,9 +28,9 @@ every 10: report e1 e2
 200: spawn r2 me OrbitalRefuseEffectLvl1 near start -700 900 facing 0
 222: expect objects OrbitalRefuseRandomDebris >= 1
 # new: two debris at most, the store used up
-every 1: within 200 300 ifr4new GGC_RA3_STORE_CONSUME_OLD expect objects OrbitalRefuseRandomDebris <= 2
-260: ifr4new GGC_RA3_STORE_CONSUME_OLD expect store = 0
+every 1: within 200 300 ifr4new CSE_RA3_STORE_CONSUME_OLD expect objects OrbitalRefuseRandomDebris <= 2
+260: ifr4new CSE_RA3_STORE_CONSUME_OLD expect store = 0
 # =1: three debris, the store as it was
-241: ifr4old GGC_RA3_STORE_CONSUME_OLD expect objects OrbitalRefuseRandomDebris = 3
-260: ifr4old GGC_RA3_STORE_CONSUME_OLD expect store = 2
+241: ifr4old CSE_RA3_STORE_CONSUME_OLD expect objects OrbitalRefuseRandomDebris = 3
+260: ifr4old CSE_RA3_STORE_CONSUME_OLD expect store = 2
 300: quit

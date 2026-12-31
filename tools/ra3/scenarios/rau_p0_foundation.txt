@@ -1,7 +1,7 @@
 # rau_p0_foundation (2026-12-16; RU1-03 / RU1-04 / RU1-05 / RU1-06, E2: 0x7E93E0, 0x6D7F40, 0x7FAD50, 0x70BD70, 0x7BF280).
 # Uprising Phase 0 foundation checks on map_mp_2_feasel1_ep1:
-# 1. Vehicle-on-vehicle crush uses vehicle-style crush delay (1.5 s = 22 frames, 0x7E93E0 KINDOF_VEHICLE + 0x6D7F40) under GGC_RAU_CRUSH_SCHEMA_OLD=0;
-# 2. Grinder collision weapon imports ParalyzeType=TEMPORARILY_BUSY without warning under GGC_RAU_PARALYZE_BUSY_OLD=0;
+# 1. Vehicle-on-vehicle crush uses vehicle-style crush delay (1.5 s = 22 frames, 0x7E93E0 KINDOF_VEHICLE + 0x6D7F40) under CSE_RAU_CRUSH_SCHEMA_OLD=0;
+# 2. Grinder collision weapon imports ParalyzeType=TEMPORARILY_BUSY without warning under CSE_RAU_PARALYZE_BUSY_OLD=0;
 # 3. Future Tank X-1 neutron weapon deals NEUTRON damage against structures (not 0% RADIATION).
 # Map: -ra3skirmish map_mp_2_feasel1_ep1; without graphics: -headless -noFPSLimit.
 
@@ -19,12 +19,12 @@ timebase: 15
 5: apoc move near apoc 180 0
 5: ft attack pp
 # At frame 19 apoc has contacted vic (~frame 13) but 22-frame vehicle crush delay has not elapsed yet under new schema;
-# under old schema (GGC_RAU_CRUSH_SCHEMA_OLD=1), vic was crushed on contact (not vehicle-style) and is already dead.
+# under old schema (CSE_RAU_CRUSH_SCHEMA_OLD=1), vic was crushed on contact (not vehicle-style) and is already dead.
 19: report apoc vic ft pp
-# (199, 12-27) GGC_RAU_CRUSH_DELAY_OLD=1: the 0.5 s of a SquishCollide, which Uprising's has not got, as from 12-22 to 12-27
-19: ifr4new GGC_RAU_CRUSH_SCHEMA_OLD ifenv GGC_RAU_CRUSH_DELAY_OLD!=1 expect vic alive
-19: ifr4new GGC_RAU_CRUSH_SCHEMA_OLD ifenv GGC_RAU_CRUSH_DELAY_OLD=1 expect vic dead
-19: ifr4old GGC_RAU_CRUSH_SCHEMA_OLD expect vic dead
+# (199, 12-27) CSE_RAU_CRUSH_DELAY_OLD=1: the 0.5 s of a SquishCollide, which Uprising's has not got, as from 12-22 to 12-27
+19: ifr4new CSE_RAU_CRUSH_SCHEMA_OLD ifenv CSE_RAU_CRUSH_DELAY_OLD!=1 expect vic alive
+19: ifr4new CSE_RAU_CRUSH_SCHEMA_OLD ifenv CSE_RAU_CRUSH_DELAY_OLD=1 expect vic dead
+19: ifr4old CSE_RAU_CRUSH_SCHEMA_OLD expect vic dead
 60: report apoc vic ft pp
 60: expect vic dead
 60: expect pp health < 1000

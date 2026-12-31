@@ -21,7 +21,7 @@
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/SageGame.h"
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/SageAssetManager.h"	// (the victim's ToppleUpdate, from its GameObject)
 #include "Common/SageEnums.h"
 #include "Common/SageTokenized.h"
@@ -57,7 +57,7 @@ namespace RA3Crush
 {
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (R11.5 (6)): Red Alert 3's logic runs at 15 frames a second and a crusher goes twice as far in a frame: it
+/** CustomSageEngine (R11.5 (6)): Red Alert 3's logic runs at 15 frames a second and a crusher goes twice as far in a frame: it
 	may step over the small window round the point (an infantryman's: about 4.5 across) without ever being in it; it has
 	passed the point when it was not past it before this frame's move (its velocity) and its way went that near it.
 	*/
@@ -77,40 +77,40 @@ Bool pointPassed(Real dot, Real distanceSquared, Real distanceTooFarSquared,
 }
 
 //-------------------------------------------------------------------------------------------------
-// (2026-11-08) GGC_RA3_SQUISH_DATA_OLD=1: the SquishCollide data not used (ours: 1.5 s, VEHICLE victims only for
+// (2026-11-08) CSE_RA3_SQUISH_DATA_OLD=1: the SquishCollide data not used (ours: 1.5 s, VEHICLE victims only for
 // the vehicle-style crush, the direction check for all)
 static Bool squishDataOld()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_SQUISH_DATA_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_SQUISH_DATA_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_SQUISH_DATA_OLD") != nullptr && CSE_LOGIC_ENV("CSE_RA3_SQUISH_DATA_OLD")[0] == '1';
 	return old;
 }
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3: 7A34E0 LABEL_67, 7A3AD0, 79EA50, E1 + E2; claude_docs/dmgpkg1_1201.md) the crush's kill
+// CustomSageEngine (rules 4, E138 12-01, NBM-2 / R44C-3: 7A34E0 LABEL_67, 7A3AD0, 79EA50, E1 + E2; claude_docs/dmgpkg1_1201.md) the crush's kill
 // as the original's two branches: the delayed (vehicle-style) one kills with the kill flag (79EA50: a PropBody dies too), the one at
 // once is 999999 CRUSH without it (a PropBody does not die), its CrushWeapon not held back from a SIMPLE_OBJECT_PROP (only 7A3AD0 tests
-// 180); a vehicle-style victim without physics crushed the delayed way (startPending). GGC_RA3_CRUSH_KILLFLAG_OLD=1: as before
+// 180); a vehicle-style victim without physics crushed the delayed way (startPending). CSE_RA3_CRUSH_KILLFLAG_OLD=1: as before
 static Bool killFlagOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_KILLFLAG_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CRUSH_KILLFLAG_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 // (7BCC70, 7AE580, 7BC990, E1) what has a ToppleUpdate (the trees, the street lights, the signs) is told of the contact itself: it falls, by the
 // crusher's level alone, and is dead when it lies, or as it starts to fall with KillWhenStartToppled (RA3ToppleUpdate). The crush (7A34E0) is
-// the SquishCollide's: one without it is not crushed. GGC_RA3_TOPPLE_MODULE_OLD=1, and Uprising (its own is not read): it is killed here
+// the SquishCollide's: one without it is not crushed. CSE_RA3_TOPPLE_MODULE_OLD=1, and Uprising (its own is not read): it is killed here
 // at the contact, lying or not
 static Bool ra3ToppleAlone()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOPPLE_MODULE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TOPPLE_MODULE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !Sage::isUprisingData() && !(old != nullptr && old[0] == '1');
 }
 
-// (that old way: E138 12-01) a crush at once of such a one kills it TOPPLED with the kill flag. GGC_RA3_TOPPLE_OLD=1: not even that
+// (that old way: E138 12-01) a crush at once of such a one kills it TOPPLED with the kill flag. CSE_RA3_TOPPLE_OLD=1: not even that
 static Bool ra3ToppleOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TOPPLE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TOPPLE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -118,8 +118,8 @@ static Bool ra3GameObjectXsdOn()
 {
 	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old1 = GGC_LOGIC_ENV("GGC_RA3_GAMEOBJECT_XSD_OLD");
-	const char *old2 = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
+	const char *old1 = CSE_LOGIC_ENV("CSE_RA3_GAMEOBJECT_XSD_OLD");
+	const char *old2 = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
 	return !(old1 && old1[0] == '1') && !(old2 && old2[0] == '1');
 }
 
@@ -223,16 +223,16 @@ static Bool vehicleStyleVictim(const Object *victim)
 {
 	if (victim->isKindOf(KINDOF_VEHICLE))
 		return TRUE;
-	// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3) one without physics too: its kill's timer kept by startPending
-	// (GGC_RA3_CRUSH_KILLFLAG_OLD=1: with physics only, as before)
+	// CustomSageEngine (rules 4, E138 12-01, NBM-2 / R44C-3) one without physics too: its kill's timer kept by startPending
+	// (CSE_RA3_CRUSH_KILLFLAG_OLD=1: with physics only, as before)
 	return !squishDataOld() && RA3CrusherInfo::of(victim->getTemplate()).getVehicleStyleCrush() && (victim->getPhysics() != nullptr || killFlagOn());
 }
 
 //-------------------------------------------------------------------------------------------------
 Bool crushesOnContact(const Object *crusher, const Object *victim)
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_CONTACT_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_CONTACT_OLD")[0] == '1';
-	if (old || crusher == nullptr || victim == nullptr || !OpenCNCRules::physicsPart(OpenCNCRules::PHYS_PUSH, crusher))
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_CRUSH_CONTACT_OLD") != nullptr && CSE_LOGIC_ENV("CSE_RA3_CRUSH_CONTACT_OLD")[0] == '1';
+	if (old || crusher == nullptr || victim == nullptr || !CustomSageRules::physicsPart(CustomSageRules::PHYS_PUSH, crusher))
 		return FALSE;
 	// (the original's vehicle-style crush, 7A34E0: not done; these keep the passed-point test)
 	return !(crusher->isKindOf(KINDOF_VEHICLE) && vehicleStyleVictim(victim));
@@ -241,11 +241,11 @@ Bool crushesOnContact(const Object *crusher, const Object *victim)
 //-------------------------------------------------------------------------------------------------
 Bool vehicleStyleCrush(const Object *crusher, const Object *victim)
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_VEHICLE_CRUSH_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_VEHICLE_CRUSH_OLD")[0] == '1';
-	if (old || crusher == nullptr || victim == nullptr || !OpenCNCRules::physicsPart(OpenCNCRules::PHYS_PUSH, crusher))
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_VEHICLE_CRUSH_OLD") != nullptr && CSE_LOGIC_ENV("CSE_RA3_VEHICLE_CRUSH_OLD")[0] == '1';
+	if (old || crusher == nullptr || victim == nullptr || !CustomSageRules::physicsPart(CustomSageRules::PHYS_PUSH, crusher))
 		return FALSE;
-	// (crushesOnContact's own switch too: GGC_RA3_CRUSH_CONTACT_OLD=1 is the whole crush as before)
-	const Bool contactOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_CONTACT_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_CONTACT_OLD")[0] == '1';
+	// (crushesOnContact's own switch too: CSE_RA3_CRUSH_CONTACT_OLD=1 is the whole crush as before)
+	const Bool contactOld = CSE_LOGIC_ENV("CSE_RA3_CRUSH_CONTACT_OLD") != nullptr && CSE_LOGIC_ENV("CSE_RA3_CRUSH_CONTACT_OLD")[0] == '1';
 	return !contactOld && crusher->isKindOf(KINDOF_VEHICLE) && vehicleStyleVictim(victim);
 }
 
@@ -257,7 +257,7 @@ UnsignedInt killDelay(const Object *crusher, const Object *victim)
 	// (2026-11-08) the victim's CrushKillDelay (its SquishCollide's, or Uprising's CrusherInfo ExtraCrushKillDelays / DefaultCrushKillDelay: 0x006D7F40)
 	const Int ms = victim != nullptr && !squishDataOld() ? RA3ObjectExtension::crushKillDelayMs(victim, crusher) : -1;
 	// (round 24 C 24.6.3, E1: 4D45D0 truncates: frames a second x seconds, to an int; 1.5 s = 22.5 -> 22)
-	const Bool truncOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_TRUNC_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_TRUNC_OLD")[0] == '1';
+	const Bool truncOld = CSE_LOGIC_ENV("CSE_RA3_CRUSH_TRUNC_OLD") != nullptr && CSE_LOGIC_ENV("CSE_RA3_CRUSH_TRUNC_OLD")[0] == '1';
 	if (!truncOld)
 	{
 		const Real seconds = ms >= 0 ? (Real)ms / 1000.0f : 1.5f;
@@ -270,26 +270,26 @@ UnsignedInt killDelay(const Object *crusher, const Object *victim)
 }
 
 //-------------------------------------------------------------------------------------------------
-// (round 24 C 24.6.2) the ally rule applies: rules 4's push part on the crusher, not GGC_RA3_CRUSH_ALLY_OLD=1
+// (round 24 C 24.6.2) the ally rule applies: rules 4's push part on the crusher, not CSE_RA3_CRUSH_ALLY_OLD=1
 static Bool ra3AllyRuleOn(const Object *crusher)
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_ALLY_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_ALLY_OLD")[0] == '1';
-	return !old && crusher != nullptr && OpenCNCRules::physicsPart(OpenCNCRules::PHYS_PUSH, crusher);
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_CRUSH_ALLY_OLD") != nullptr && CSE_LOGIC_ENV("CSE_RA3_CRUSH_ALLY_OLD")[0] == '1';
+	return !old && crusher != nullptr && CustomSageRules::physicsPart(CustomSageRules::PHYS_PUSH, crusher);
 }
 
 //-------------------------------------------------------------------------------------------------
 // (713950, E1) whom the crush weapon takes: as any weapon (RA3WeaponEffectNugget::weaponTakes): a standing mine, a TARGETABLE thing and, with
-// IGNORE_WALL_RELATIONSHIP (SovietCrushWeapon), a wall, whosever they are; no projectile. GGC_RA3_CRUSH_AFFECTS_OLD=1: the test below, with
-// neither the mine nor the TARGETABLE one; in it GGC_RA3_CRUSH_ALLYWALL_OLD=1: an ally's wall stays
+// IGNORE_WALL_RELATIONSHIP (SovietCrushWeapon), a wall, whosever they are; no projectile. CSE_RA3_CRUSH_AFFECTS_OLD=1: the test below, with
+// neither the mine nor the TARGETABLE one; in it CSE_RA3_CRUSH_ALLYWALL_OLD=1: an ally's wall stays
 static Bool ra3AllyWallOld()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_ALLYWALL_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_ALLYWALL_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_CRUSH_ALLYWALL_OLD") != nullptr && CSE_LOGIC_ENV("CSE_RA3_CRUSH_ALLYWALL_OLD")[0] == '1';
 	return old;
 }
 
 static Bool ra3WeaponAffectsVictim(const WeaponTemplate *w, const Object *crusher, const Object *victim)
 {
-	const char *affectsOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_AFFECTS_OLD");
+	const char *affectsOld = CSE_LOGIC_ENV("CSE_RA3_CRUSH_AFFECTS_OLD");
 	if (RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !ra3AllyWallOld() && !(affectsOld != nullptr && affectsOld[0] == '1'))
 		return RA3WeaponEffectNugget::weaponTakes(RA3WeaponTemplate::of(w), crusher, victim, FALSE);
 	const Int m = w->getAffectsMask();
@@ -313,12 +313,12 @@ Bool kill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOnce)
 		return TRUE;
 	// the gate: rules 4's push part (the crusher's, or with it gone the victim's)
 	const Object *gateObj = crusher != nullptr ? crusher : victim;
-	if (!OpenCNCRules::physicsPart(OpenCNCRules::PHYS_PUSH, gateObj))
+	if (!CustomSageRules::physicsPart(CustomSageRules::PHYS_PUSH, gateObj))
 		return FALSE;
-	const Bool weaponOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_WEAPON_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_WEAPON_OLD")[0] == '1';
-	const Bool maxOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_MAXHEALTH_OLD") != nullptr && GGC_LOGIC_ENV("GGC_RA3_CRUSH_MAXHEALTH_OLD")[0] == '1';
-	// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3 / R44C-4) the kill flag (GGC_RA3_CRUSH_KILLFLAG_OLD) and the topple
-	// (GGC_RA3_TOPPLE_OLD): a toppling victim without a SquishCollide has its ToppleUpdate's collide alone (7BCC70)
+	const Bool weaponOld = CSE_LOGIC_ENV("CSE_RA3_CRUSH_WEAPON_OLD") != nullptr && CSE_LOGIC_ENV("CSE_RA3_CRUSH_WEAPON_OLD")[0] == '1';
+	const Bool maxOld = CSE_LOGIC_ENV("CSE_RA3_CRUSH_MAXHEALTH_OLD") != nullptr && CSE_LOGIC_ENV("CSE_RA3_CRUSH_MAXHEALTH_OLD")[0] == '1';
+	// CustomSageEngine (rules 4, E138 12-01, NBM-2 / R44C-3 / R44C-4) the kill flag (CSE_RA3_CRUSH_KILLFLAG_OLD) and the topple
+	// (CSE_RA3_TOPPLE_OLD): a toppling victim without a SquishCollide has its ToppleUpdate's collide alone (7BCC70)
 	const Bool killFlag = killFlagOn();
 	const Int topple = atOnce ? ra3ToppleKillOf(victim) : 0;
 	if (topple != 0 && RA3CrusherInfo::of(victim->getTemplate()).getKillDelayMs() < 0)
@@ -329,8 +329,8 @@ Bool kill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOnce)
 	const WeaponTemplate *w = crusher != nullptr ? RA3CrusherInfo::of(crusher->getTemplate()).getCrushWeapon() : nullptr;
 	const Bool prop = RA3GameObjectTemplate::of(victim->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_SIMPLE_OBJECT_PROP);
 	const Bool horde = crusher != nullptr && RA3GameObjectTemplate::of(crusher->getTemplate()).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_HORDE);
-	// (diagnosis, reads only) GGC_RA3_CRUSH_LOG=1: each kill's way
-	if (getenv("GGC_RA3_CRUSH_LOG") != nullptr)
+	// (diagnosis, reads only) CSE_RA3_CRUSH_LOG=1: each kill's way
+	if (getenv("CSE_RA3_CRUSH_LOG") != nullptr)
 		fprintf(stderr, "[crushkill] f%u %s %u -> %s %u: %s, weapon %s%s\n", TheGameLogic->getFrame(),
 			crusher != nullptr ? crusher->getTemplate()->getName().str() : "(gone)", (unsigned)crusherId,
 			victim->getTemplate()->getName().str(), (unsigned)victim->getID(), atOnce ? "at once" : "delayed",
@@ -361,7 +361,7 @@ Bool kill(Object *crusher, ObjectID crusherId, Object *victim, Bool atOnce)
 }
 
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-3) the vehicle-style crushes of victims without physics, by the victim's ID
+// CustomSageEngine (rules 4, E138 12-01, NBM-2 / R44C-3) the vehicle-style crushes of victims without physics, by the victim's ID
 namespace
 {
 struct RA3PendingCrush
@@ -416,8 +416,8 @@ static Bool crushVehicleFlag(const WeaponTemplate *weapon)
 	{
 		Sage::ScopedGame sg(mgr->game());
 		Sage::AssetDatabase &db = mgr->database();
-		// (a weapon has its game's prefix even where the objects have none). GGC_RA3_CRUSH_VEHICLE_FLAG_OLD=1: looked for with it, never found
-		const char *flagOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_VEHICLE_FLAG_OLD");
+		// (a weapon has its game's prefix even where the objects have none). CSE_RA3_CRUSH_VEHICLE_FLAG_OLD=1: looked for with it, never found
+		const char *flagOld = CSE_LOGIC_ENV("CSE_RA3_CRUSH_VEHICLE_FLAG_OLD");
 		const std::string dataName = flagOld != nullptr && flagOld[0] == '1' ? Sage::dataObjectName(name.c_str()) : std::string(Sage::stripDefinitionPrefix(name.c_str()));
 		const Sage::Asset *listed = mgr->find("WeaponTemplate", dataName.c_str());
 		const Sage::Asset *own = listed != nullptr ? db.find(listed->typeId, listed->instanceId) : nullptr;
@@ -547,10 +547,10 @@ Bool waitsForItsCharge(const Object *crusher)
 
 //-------------------------------------------------------------------------------------------------
 /// (7A3749, E2: Object+176 bit 21, the look CHARGING) one in its charge crushes whatever is in its way, its own side's too.
-/// GGC_RA3_CRUSH_CHARGING_OLD=1: its enemies only
+/// CSE_RA3_CRUSH_CHARGING_OLD=1: its enemies only
 static Bool charges(const Object *crusher)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_CHARGING_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CRUSH_CHARGING_OLD");
 	static const Int s_charging = ModelConditionFlags::getSingleBitFromName("CHARGING");
 	const Drawable *draw = crusher->getDrawable();
 	return !(old != nullptr && old[0] == '1') && !Sage::tiberiumGame() && s_charging >= 0 && draw != nullptr &&
@@ -560,10 +560,10 @@ static Bool charges(const Object *crusher)
 //-------------------------------------------------------------------------------------------------
 /// CRUSH_EQUAL (6FB430, E1) what is of the crusher's own level: only a SIMPLE_OBJECT_PROP that is a CRUSHABLE_OBSTACLE, by one with
 /// CrushEqualLevelProps, and, where the crusher has an AI, only with a set of locomotors that goes over CRUSHABLE_OBSTACLE (its surfaces, bit 9).
-/// GGC_RA3_CRUSH_EQUAL_OLD=1: any SIMPLE_OBJECT_PROP, whatever its locomotors go over
+/// CSE_RA3_CRUSH_EQUAL_OLD=1: any SIMPLE_OBJECT_PROP, whatever its locomotors go over
 static Bool equalLevelNew()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_EQUAL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CRUSH_EQUAL_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
@@ -589,9 +589,9 @@ Int relation(const Object *crusher, const Object *victim)
 	const ThingTemplate *ct = crusher->getTemplate(), *vt = victim->getTemplate();
 	if (charges(crusher))
 		return 1;
-	// OpenCNC (rules 4, E138 12-01, NBM-2 / R44C-4: ToppleUpdate's collide 7BCC70, E1) a victim with a ToppleUpdate (the trees, the
+	// CustomSageEngine (rules 4, E138 12-01, NBM-2 / R44C-4: ToppleUpdate's collide 7BCC70, E1) a victim with a ToppleUpdate (the trees, the
 	// signs, the oil drums: neutral, not CRUSHABLE_OBSTACLE) topples for any crusher of the level (no ally rule there).
-	// GGC_RA3_TOPPLE_OLD=1: by the rule below, as before (a neutral tree not crushed)
+	// CSE_RA3_TOPPLE_OLD=1: by the rule below, as before (a neutral tree not crushed)
 	if (ra3ToppleKillOf(victim) != 0)
 		return 1;
 	if (RA3GameObjectTemplate::of(vt).hasKindOfExtra(RA3GameObjectTemplate::RA3_KIND_CRUSHABLE_OBSTACLE) || RA3CrusherInfo::of(ct).getCrushAllies() || RA3CrusherInfo::of(vt).getAllowAllyCrush())
@@ -609,10 +609,10 @@ Int relation(const Object *crusher, const Object *victim)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (7A34E0, E2: 7A361B) one its own grapple moves (status 219) crushes, held in its place or not. GGC_RA3_CRUSH_GRAPPLE_OLD=1: as any other
+/// (7A34E0, E2: 7A361B) one its own grapple moves (status 219) crushes, held in its place or not. CSE_RA3_CRUSH_GRAPPLE_OLD=1: as any other
 static Bool pullsItself(const Object *crusher)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_GRAPPLE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CRUSH_GRAPPLE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1') &&
 		RA3WeaponStatuses::isOn(crusher, "GRAPPLE_UPDATE_BEING_MOVED");
 }
@@ -660,7 +660,7 @@ static Bool mayCrushRule(const Object *crusher, const Object *victim, Int rel)
 //-------------------------------------------------------------------------------------------------
 Bool takesCrushing(const Object *victim)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SQUISH_NEEDED_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SQUISH_NEEDED_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || Sage::isUprisingData() || (old != nullptr && old[0] == '1'))
 		return TRUE;
 	return RA3CrusherInfo::of(victim->getTemplate()).getKillDelayMs() >= 0 || ra3ToppleKillOf(victim) != 0;
@@ -675,7 +675,7 @@ Bool statusForbids(const Object *crusher, const Object *victim)
 	static const Int s_grappling = RA3WeaponStatuses::statusIndex("GRAPPLE_UPDATE_ACTIVE");
 	auto on = [](const Object *obj, Int status) { return status >= 0 && RA3WeaponStatuses::isOn(obj, status); };
 	if (on(crusher, s_cloned) || on(victim, s_attached) ||
-		(on(crusher, s_dragged) && !RA3PhysicsBehavior::ra3Own(GGC_LOGIC_ENV("GGC_RA3_CRUSH_DRAGGED_OLD"))))
+		(on(crusher, s_dragged) && !RA3PhysicsBehavior::ra3Own(CSE_LOGIC_ENV("CSE_RA3_CRUSH_DRAGGED_OLD"))))
 		return TRUE;
 	if (!on(crusher, s_grappling) || !on(victim, s_dragged))
 		return FALSE;
@@ -690,8 +690,8 @@ Bool mayCrush(const Object *crusher, const Object *victim, Bool generals)
 	if (rel < 0)
 		return generals;
 	const Bool may = mayCrushRule(crusher, victim, rel);
-	// (diagnosis, reads only) GGC_RA3_CRUSH_LOG=1: where the rule answers otherwise than Generals'
-	static const Bool s_log = getenv("GGC_RA3_CRUSH_LOG") != nullptr && getenv("GGC_RA3_CRUSH_LOG")[0] == '1';
+	// (diagnosis, reads only) CSE_RA3_CRUSH_LOG=1: where the rule answers otherwise than Generals'
+	static const Bool s_log = getenv("CSE_RA3_CRUSH_LOG") != nullptr && getenv("CSE_RA3_CRUSH_LOG")[0] == '1';
 	if (s_log && may != generals)
 		fprintf(stderr, "[crushrule] f%u %u %s -> %u %s: rel %d, generals %d, ours %d\n", TheGameLogic->getFrame(),
 			(unsigned)crusher->getID(), crusher->getTemplate()->getName().str(), (unsigned)victim->getID(),
@@ -708,13 +708,13 @@ Bool crushesStationary(const Object *crusher)
 //-------------------------------------------------------------------------------------------------
 /** 78E220 (E1): a crusher with no MinCrushVelocityPercent always; else its speed against that part of what its locomotor may go at now, as damaged and
 	capped as it is (7861C0). None without an AI, no clone (status 76). One that its own grapple moves (status 219) goes as fast as that pulls (6DA0F0).
-	(A squad's member by its squad: nothing of ours is.) GGC_RA3_CRUSH_SPEED_OLD=1: against its undamaged top speed, and one without an AI too.
-	GGC_RA3_CRUSH_HOOK_SPEED_OLD=1: one its grapple moves by its locomotor's speed */
+	(A squad's member by its squad: nothing of ours is.) CSE_RA3_CRUSH_SPEED_OLD=1: against its undamaged top speed, and one without an AI too.
+	CSE_RA3_CRUSH_HOOK_SPEED_OLD=1: one its grapple moves by its locomotor's speed */
 Bool fastEnough(const Object *crusher)
 {
 	if (!ra3AllyRuleOn(crusher))
 		return TRUE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_CRUSH_SPEED_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_CRUSH_SPEED_OLD");
 	const Bool before = Sage::tiberiumGame() || (old != nullptr && old[0] == '1');
 	const AIUpdateInterface *ai = crusher->getAI();
 	const PhysicsBehavior *phys = crusher->getPhysics();
@@ -729,7 +729,7 @@ Bool fastEnough(const Object *crusher)
 			return TRUE;
 	}
 	const Real top = before ? ai->getCurLocomotorMaxSpeedForCondition(BODY_PRISTINE) : ai->getCurLocomotorSpeed();
-	const char *hookOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_HOOK_SPEED_OLD");
+	const char *hookOld = CSE_LOGIC_ENV("CSE_RA3_CRUSH_HOOK_SPEED_OLD");
 	if (!before && !(hookOld != nullptr && hookOld[0] == '1') && pullsItself(crusher))
 	{
 		const RA3GrapplingHookUpdate *hook = RA3GrapplingHookUpdate::of(crusher);
@@ -770,7 +770,7 @@ void applyDeceleration(Object *crusher, const Object *victim)
 {
 	if (!ra3GameObjectXsdOn() || crusher == nullptr || victim == nullptr || victim->isEffectivelyDead())
 		return;
-	if (!OpenCNCRules::physicsPart(OpenCNCRules::PHYS_PUSH, crusher))
+	if (!CustomSageRules::physicsPart(CustomSageRules::PHYS_PUSH, crusher))
 		return;
 	if (ra3ToppleKillOf(victim) != 0)
 		return;
@@ -778,7 +778,7 @@ void applyDeceleration(Object *crusher, const Object *victim)
 	    !victim->isKindOf(KINDOF_VEHICLE) && !victim->isKindOf(KINDOF_INFANTRY))
 		return;
 	Real decelPct = -1.0f;
-	const char *crushOld = GGC_LOGIC_ENV("GGC_RAU_CRUSH_SCHEMA_OLD");
+	const char *crushOld = CSE_LOGIC_ENV("CSE_RAU_CRUSH_SCHEMA_OLD");
 	if (!(crushOld && crushOld[0] == '1'))
 	{
 		const std::vector<RA3CrusherInfo::ExtraKillDelay> &extra = RA3CrusherInfo::of(victim->getTemplate()).getExtraKillDelays();

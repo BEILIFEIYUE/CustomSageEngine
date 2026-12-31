@@ -103,11 +103,11 @@ const Sage::Asset *resolveTypedRef( const Sage::TokenObject &o, const char *fiel
 
 bool ra3LocoXsdBindOn()
 {
-	if (GGC_LOGIC_ENV("GGC_RA3_LOCO_XSD_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCO_XSD_OLD")[0] == '1')
+	if (CSE_LOGIC_ENV("CSE_RA3_LOCO_XSD_OLD") && CSE_LOGIC_ENV("CSE_RA3_LOCO_XSD_OLD")[0] == '1')
 		return false;
 	if (Sage::isUprisingData() &&
-		((GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') ||
-		 (GGC_LOGIC_ENV("GGC_RAU_LOCOMOTOR_OLD") && GGC_LOGIC_ENV("GGC_RAU_LOCOMOTOR_OLD")[0] == '1')))
+		((CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD") && CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD")[0] == '1') ||
+		 (CSE_LOGIC_ENV("CSE_RAU_LOCOMOTOR_OLD") && CSE_LOGIC_ENV("CSE_RAU_LOCOMOTOR_OLD")[0] == '1')))
 		return false;
 	return true;
 }
@@ -178,8 +178,8 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 	const bool isUprisingAsset = (SageAssetManager::gameForEngineName( m_name.str() ) == Sage::Game::Uprising) || Sage::isUprisingData();
 	const bool rauShipSeaLevel = isUprisingAsset && !air && app && strcmp( app, "SHIP" ) == 0 &&
 		zName && strcmp( zName, "SURFACE_RELATIVE_HEIGHT" ) == 0 &&
-		!(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
-		!(GGC_LOGIC_ENV("GGC_RAU_UNIT_UNPACK_OLD") && GGC_LOGIC_ENV("GGC_RAU_UNIT_UNPACK_OLD")[0] == '1');
+		!(CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD") && CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD")[0] == '1') &&
+		!(CSE_LOGIC_ENV("CSE_RAU_UNIT_UNPACK_OLD") && CSE_LOGIC_ENV("CSE_RAU_UNIT_UNPACK_OLD")[0] == '1');
 	const bool seaLevel = (zName && (strcmp( zName, "SEA_LEVEL" ) == 0 || strcmp( zName, "SEA_LEVEL_SMOOTH_Z" ) == 0)) || rauShipSeaLevel;
 
 	LocomotorBehaviorZ engineZ = seaLevel ? Z_SEA_LEVEL : Z_NO_Z_MOTIVE_FORCE;
@@ -229,7 +229,7 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 
 	const float turnTime = f( "TurnTimeSeconds" );
 	const float turnTimeDamaged = f( "TurnTimeDamagedSeconds" );
-	const bool turnOld = GGC_LOGIC_ENV("GGC_RA3_TURNTIME_OLD") && GGC_LOGIC_ENV("GGC_RA3_TURNTIME_OLD")[0] == '1';
+	const bool turnOld = CSE_LOGIC_ENV("CSE_RA3_TURNTIME_OLD") && CSE_LOGIC_ENV("CSE_RA3_TURNTIME_OLD")[0] == '1';
 	const bool wholeTurn = !turnOld;
 	auto rateOf = [wholeTurn]( float seconds, float fallback ) -> float
 	{
@@ -281,7 +281,7 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 			m_ra3SeaDamping = t.getFloat( "PreferredHeightDamping", 1.0f );
 			m_ra3SeaMinZ = t.getFloat( "AbsoluteMinHeightWorldSpace", -1000.0f );
 		}
-		const bool seaFrictionOld = GGC_LOGIC_ENV("GGC_RA3_SEA_FRICTION_OLD") && GGC_LOGIC_ENV("GGC_RA3_SEA_FRICTION_OLD")[0] == '1';
+		const bool seaFrictionOld = CSE_LOGIC_ENV("CSE_RA3_SEA_FRICTION_OLD") && CSE_LOGIC_ENV("CSE_RA3_SEA_FRICTION_OLD")[0] == '1';
 		if (!air && !seaFrictionOld)
 			m_apply2DFrictionWhenAirborne = TRUE;
 	}
@@ -298,7 +298,7 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 			m_airborneTargetingHeight = t.getInt( "AirborneTargetingHeight" );
 		if (f( "CirclingRadius" ) != 0.0f)
 			m_circlingRadius = SageBinaryBinder::iniQuantizeNum( f( "CirclingRadius" ) );
-		const bool circlingSpeedOld = GGC_LOGIC_ENV("GGC_RA3_CIRCLING_SPEED_OLD") && GGC_LOGIC_ENV("GGC_RA3_CIRCLING_SPEED_OLD")[0] == '1';
+		const bool circlingSpeedOld = CSE_LOGIC_ENV("CSE_RA3_CIRCLING_SPEED_OLD") && CSE_LOGIC_ENV("CSE_RA3_CIRCLING_SPEED_OLD")[0] == '1';
 		if (f( "CirclingSpeed" ) > 0.0f && !circlingSpeedOld)
 			m_ra3CirclingSpeed = SageBinaryBinder::iniQuantizeNum( f( "CirclingSpeed" ) );
 		if (f( "AttackPathTrailDistance" ) > 0.0f)
@@ -325,7 +325,7 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 		m_takeOffAndLandingSpeed = SageBinaryBinder::velocityToPerFrame( f( "TakeOffAndLandingSpeed" ) * 15.0f );
 		if (f( "EasingPercentage" ) > 0.0f)
 			m_takeOffAndLandingEasing = SageBinaryBinder::percentToReal( f( "EasingPercentage" ) );
-		const bool takeOffSlowOld = GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_SLOWDOWN_OLD") && GGC_LOGIC_ENV("GGC_RA3_TAKEOFF_SLOWDOWN_OLD")[0] == '1';
+		const bool takeOffSlowOld = CSE_LOGIC_ENV("CSE_RA3_TAKEOFF_SLOWDOWN_OLD") && CSE_LOGIC_ENV("CSE_RA3_TAKEOFF_SLOWDOWN_OLD")[0] == '1';
 		if (!air && !isUprisingAsset && !takeOffSlowOld)
 		{
 			m_ra3TakeOffAndLandingSlowDownDelta = SageBinaryBinder::iniQuantizeNum( f( "TakeOffAndLandingSlowDownDelta" ) );
@@ -335,7 +335,7 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 	if (f( "EasingPercentage" ) > 0.0f)
 		m_ra3EasingRaw = f( "EasingPercentage" );
 
-	const bool startTurnOld = GGC_LOGIC_ENV("GGC_RA3_STARTTURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_STARTTURN_OLD")[0] == '1';
+	const bool startTurnOld = CSE_LOGIC_ENV("CSE_RA3_STARTTURN_OLD") && CSE_LOGIC_ENV("CSE_RA3_STARTTURN_OLD")[0] == '1';
 	if (!startTurnOld && !air && b( "ReorientIfTurnTooSharp" ) && f( "SlowTurnRadius" ) == 0.0f)
 		m_ra3ReorientAtStart = TRUE;
 
@@ -393,7 +393,7 @@ void RA3LocomotorTemplate::initFromAsset( const Sage::Asset &asset, const Sage::
 	m_ra3RawPreferredHeight = f( "PreferredHeight" );
 	m_ra3RawPreferredHeightDamping = t.getFloat( "PreferredHeightDamping", 1.0f );
 
-	const bool shipTurnOld = GGC_LOGIC_ENV("GGC_RA3_SHIP_TURN_OLD") && GGC_LOGIC_ENV("GGC_RA3_SHIP_TURN_OLD")[0] == '1';
+	const bool shipTurnOld = CSE_LOGIC_ENV("CSE_RA3_SHIP_TURN_OLD") && CSE_LOGIC_ENV("CSE_RA3_SHIP_TURN_OLD")[0] == '1';
 	if (!air && engineApp == LOCO_HOVER && !shipTurnOld)
 	{
 		m_ra3TurnSlowdown = TRUE;

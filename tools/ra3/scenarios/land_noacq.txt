@@ -2,7 +2,7 @@
 # 8006A0 / 800540 / 8005C0 / 800640, E2). Rules 4, as the original: an aircraft's landing (1010 UnitAILandState) puts Red Alert
 # 3's statuses 25 NO_AUTO_ACQUIRE and 207 LANDING_IN_PROGRESS on; its reload (1014) clears 207; the take-off (1002) clears 207
 # as it begins and 25 as it ends. 25 stops the target scan (AIUpdateInterface::ra3ScanMayRun). Before
-# (GGC_RA3_LAND_NOACQ_OLD=1, the HEAD): neither. Frames (E79 cal 1, e79ap3c1; logic frames, timebase 15): a Vindicator out
+# (CSE_RA3_LAND_NOACQ_OLD=1, the HEAD): neither. Frames (E79 cal 1, e79ap3c1; logic frames, timebase 15): a Vindicator out
 # of its airfield at t 227 (54 > 1019), down at once (1010 at t 228, 1014 at 229, parked 1011 from 230); told to move at
 # t 260: 1002 t 261 .. 272, 86 from 273.
 # Map: -ra3skirmish map_mp_2_feasel1 (the airfield as air4_takeoff); without graphics: -headless -noFPSLimit.
@@ -13,29 +13,29 @@ timebase: 15
 0: spawn p1 me AlliedPowerPlant near start 400 650 facing 270
 0: spawn p2 me AlliedPowerPlant near start 500 650 facing 270
 # (rules 4, E90 11-29, T42-1) the Vindicator (225 frames) made in 226 updates (the original's float sum, t42u E3; the airfield
-# has no door): queued a frame earlier, it is out at t 227 as before (GGC_RA3_UNIT_FLOATSUM_OLD=1: 225 updates, queued at 2)
-1: ifr4new GGC_RA3_UNIT_FLOATSUM_OLD a2 produce AlliedAntiGroundAircraft
-2: ifr4old GGC_RA3_UNIT_FLOATSUM_OLD a2 produce AlliedAntiGroundAircraft
+# has no door): queued a frame earlier, it is out at t 227 as before (CSE_RA3_UNIT_FLOATSUM_OLD=1: 225 updates, queued at 2)
+1: ifr4new CSE_RA3_UNIT_FLOATSUM_OLD a2 produce AlliedAntiGroundAircraft
+2: ifr4old CSE_RA3_UNIT_FLOATSUM_OLD a2 produce AlliedAntiGroundAircraft
 226: expect objects AlliedAntiGroundAircraft = 0
 227: find vi AlliedAntiGroundAircraft near a2 0 0
 # (12-26, 187: the original goes on from 1020 to 1014 in the frame the plane is made and is in 1011 in the next: trace t38k, plane 1398, f24250, f24251, E3;
 # 54 runs its machine once in the frame it begins, 7F38B0, E1. The frames below with the switch at 1 were our own old ones)
-227: ifr4new GGC_RA3_LANDING_FIRST_STEP_OLD expect vi fsm 4:54>1014
-228: ifr4new GGC_RA3_LANDING_FIRST_STEP_OLD expect vi fsm 4:54>1011
-228: ifr4new GGC_RA3_LANDING_FIRST_STEP_OLD expect vi nostatus LANDING_IN_PROGRESS
-227: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD expect vi fsm 4:54>1019
-228: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD expect vi fsm 4:54>1010
-228: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD ifr4new GGC_RA3_LAND_NOACQ_OLD expect vi status NO_AUTO_ACQUIRE
-228: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD ifr4new GGC_RA3_LAND_NOACQ_OLD expect vi status LANDING_IN_PROGRESS
-228: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD ifr4old GGC_RA3_LAND_NOACQ_OLD expect vi nostatus NO_AUTO_ACQUIRE
-228: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD ifr4old GGC_RA3_LAND_NOACQ_OLD expect vi nostatus LANDING_IN_PROGRESS
-229: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD expect vi fsm 4:54>1014
-229: ifr4old GGC_RA3_LANDING_FIRST_STEP_OLD expect vi nostatus LANDING_IN_PROGRESS
+227: ifr4new CSE_RA3_LANDING_FIRST_STEP_OLD expect vi fsm 4:54>1014
+228: ifr4new CSE_RA3_LANDING_FIRST_STEP_OLD expect vi fsm 4:54>1011
+228: ifr4new CSE_RA3_LANDING_FIRST_STEP_OLD expect vi nostatus LANDING_IN_PROGRESS
+227: ifr4old CSE_RA3_LANDING_FIRST_STEP_OLD expect vi fsm 4:54>1019
+228: ifr4old CSE_RA3_LANDING_FIRST_STEP_OLD expect vi fsm 4:54>1010
+228: ifr4old CSE_RA3_LANDING_FIRST_STEP_OLD ifr4new CSE_RA3_LAND_NOACQ_OLD expect vi status NO_AUTO_ACQUIRE
+228: ifr4old CSE_RA3_LANDING_FIRST_STEP_OLD ifr4new CSE_RA3_LAND_NOACQ_OLD expect vi status LANDING_IN_PROGRESS
+228: ifr4old CSE_RA3_LANDING_FIRST_STEP_OLD ifr4old CSE_RA3_LAND_NOACQ_OLD expect vi nostatus NO_AUTO_ACQUIRE
+228: ifr4old CSE_RA3_LANDING_FIRST_STEP_OLD ifr4old CSE_RA3_LAND_NOACQ_OLD expect vi nostatus LANDING_IN_PROGRESS
+229: ifr4old CSE_RA3_LANDING_FIRST_STEP_OLD expect vi fsm 4:54>1014
+229: ifr4old CSE_RA3_LANDING_FIRST_STEP_OLD expect vi nostatus LANDING_IN_PROGRESS
 255: expect vi fsm 4:54>1011
-255: ifr4new GGC_RA3_LAND_NOACQ_OLD expect vi status NO_AUTO_ACQUIRE
+255: ifr4new CSE_RA3_LAND_NOACQ_OLD expect vi status NO_AUTO_ACQUIRE
 260: vi move near a2 0 -400
 265: expect vi fsm 4:1>1002
-265: ifr4new GGC_RA3_LAND_NOACQ_OLD expect vi status NO_AUTO_ACQUIRE
+265: ifr4new CSE_RA3_LAND_NOACQ_OLD expect vi status NO_AUTO_ACQUIRE
 265: expect vi nostatus LANDING_IN_PROGRESS
 275: expect vi fsm 4:1>86
 275: expect vi nostatus NO_AUTO_ACQUIRE

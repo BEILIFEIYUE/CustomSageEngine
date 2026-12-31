@@ -60,7 +60,7 @@ void RA3ConstructionQueue::ra3StepQueuesOld()
 		if (s.progress >= 1.0f)
 		{
 			s.progress = 1.0f;
-			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+			const char *evaOld = CSE_LOGIC_ENV("CSE_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
 			const Bool deferOnSiteComplete = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!(evaOld != nullptr && evaOld[0] == '1') && (frames <= 0 && ra3YardUnpackOn());
 			if (TheEva && !deferOnSiteComplete)
@@ -120,7 +120,7 @@ void RA3ConstructionQueue::ra3StepPlacedOld(Slot &s, Player *player)
 	}
 	if (p >= 100.0f)
 	{
-		const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+		const char *evaOld = CSE_LOGIC_ENV("CSE_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
 		if (TheEva && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(evaOld != nullptr && evaOld[0] == '1') && RA3WallPiece::of(b) == nullptr)
 			RA3Eva::get()->playRA3Of(b->getTemplate(), "productionComplete", player);

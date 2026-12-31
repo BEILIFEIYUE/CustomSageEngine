@@ -9,7 +9,7 @@
 | 从零完整编译 | 101 秒，无报错 |
 | 产物 | 11 个程序 + 5 个 FFmpeg DLL，全部 PE32+/AMD64 |
 | 冒烟测试 | `z_vk8_smoketest.exe` → ALL CHECKS PASSED |
-| 游戏 | xmake 编出的 `generalszh.exe` 回放 75 秒，画面和声音正常 |
+| 游戏 | xmake 编出的 `customsageengine.exe` 回放 75 秒，画面和声音正常 |
 | 与 CMake 对比 | 产物大小相差不到 0.1%，编译警告无新增 |
 | CMake | 保留，未改动 |
 
@@ -39,8 +39,8 @@
 | 每个目标自动生成预编译头 `cmake_pch.hxx` | 内容一致的头文件放在 `xmake/pch/`，用 `set_pcxxheader` 指定 |
 | 编译时用 `midl.exe` 生成浏览器 COM 接口文件 | 生成内容固定，直接放进 `xmake/generated/`，不再需要 midl |
 | 配置时写出 `BuildVersion.h`、`GeneratedVersion.h` | 内容固定，放进 `xmake/generated/` |
-| `git_watcher.cmake` 生成 `gitinfo.cpp` | xmake 规则 `ggc.gitinfo` 加载时调用 git 生成，内容不变就不重写 |
-| `cmake/ggc-memory.cmake` 调用 cargo | 目标 `ggc_memory` 调用 cargo，链接库自动传给依赖它的程序 |
+| `git_watcher.cmake` 生成 `gitinfo.cpp` | xmake 规则 `cse.gitinfo` 加载时调用 git 生成，内容不变就不重写 |
+| `cmake/ggc-memory.cmake` 调用 cargo | 目标 `cse_memory` 调用 cargo，链接库自动传给依赖它的程序 |
 | `cmake/ffmpeg-x64.cmake` 配置时复制 DLL | 目标 `ffmpeg` 编译时复制 DLL；找不到 FFmpeg 时直接报错，并提示运行下载脚本 |
 | `liblzhl` 和 `resources` 没有加 `/std:c++20`（MSVC 默认 C++14） | 这两个目标单独设为 C++14，与原来一致 |
 | CMake 列出但实际不存在的头文件目录 | 省略 |
@@ -49,7 +49,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `xmake.lua`（仓库根目录） | 公共设置：Release 编译选项（`/O2 /Ob2 /EHsc /Zc:__cplusplus`）、`/MD` 运行库、链接选项（`/DEBUG /OPT:REF /OPT:ICF`）、仓库自带的 ATL/MFC、`ggc_memory`（Rust）、`ffmpeg`、`ggc.gitinfo` 规则 |
+| `xmake.lua`（仓库根目录） | 公共设置：Release 编译选项（`/O2 /Ob2 /EHsc /Zc:__cplusplus`）、`/MD` 运行库、链接选项（`/DEBUG /OPT:REF /OPT:ICF`）、仓库自带的 ATL/MFC、`cse_memory`（Rust）、`ffmpeg`、`cse.gitinfo` 规则 |
 | `xmake/targets.lua` | 37 个编译目标，每个目标的源文件、宏、头文件目录、依赖、系统库、链接选项 |
 | `xmake/pch/*.h` | 8 个目标的预编译头（core_debug、core_profile_legacy、core_wwlib、z_gameengine、z_gameenginedevice、z_ww3d2、z_w3dview、z_worldbuilder） |
 | `xmake/generated/` | `BuildVersion.h`、`GeneratedVersion.h`、`EABrowserDispatch/`、`EABrowserEngine/` |
@@ -74,16 +74,16 @@
 |---|---|
 | `xmake` | 编译（只重编改过的部分） |
 | `xmake -r` | 全部重新编译 |
-| `xmake build z_generals` | 只编游戏本体 |
+| `xmake build z_customsageengine` | 只编游戏本体 |
 | `xmake project -k vsxmake build/xmake/vs` | 生成 Visual Studio 工程 |
 | `xmake project -k compile_commands build/xmake` | 生成 VS Code / clangd 用的 `compile_commands.json` |
 
 **产物位置**
 
-- `build/xmake/GeneralsMD/`：`generalszh.exe`、`d3d8.dll`、`WorldBuilderZH.exe`、`W3DViewZH.exe`、`guiedit.exe`、`imagepacker.exe`、`mapcachebuilder.exe`、`wdump.exe`、`z_vk8_smoketest.exe`、FFmpeg DLL
+- `build/xmake/GeneralsMD/`：`customsageengine.exe`、`d3d8.dll`、`WorldBuilder.exe`、`W3DView.exe`、`guiedit.exe`、`imagepacker.exe`、`mapcachebuilder.exe`、`wdump.exe`、`z_vk8_smoketest.exe`、FFmpeg DLL
 - `build/xmake/Core/`：`DebugWindow.dll`、`ParticleEditor.dll`
 
-**加新源文件**：在 `xmake/targets.lua` 对应目标里加一行 `add_files(path.join(GGC_ROOT, "路径/文件.cpp"))`。
+**加新源文件**：在 `xmake/targets.lua` 对应目标里加一行 `add_files(path.join(CSE_ROOT, "路径/文件.cpp"))`。
 
 ## 五、验证记录
 
@@ -94,7 +94,7 @@
 | `verify-pe.py` 检查全部产物 | 16 个文件全部 PE32+/AMD64 |
 | `z_vk8_smoketest.exe` | ALL CHECKS PASSED，exit 0 |
 | 用 xmake 产物跑回放 `test1.rep` | 75 秒，对局画面正常，声卡和音乐正常 |
-| 产物大小对比（CMake / xmake） | generalszh.exe 7,894,016 / 7,891,456；d3d8.dll 167,424 / 166,912；WorldBuilderZH.exe 7,867,392 / 7,864,832；guiedit.exe 4,274,688 / 4,273,664 |
+| 产物大小对比（CMake / xmake） | customsageengine.exe 7,894,016 / 7,891,456；d3d8.dll 167,424 / 166,912；WorldBuilder.exe 7,867,392 / 7,864,832；guiedit.exe 4,274,688 / 4,273,664 |
 | 生成 VS 工程和 `compile_commands.json` | 均成功 |
 | 编译警告 | 与 CMake 相同（W3DView、WWAudio、WorldBuilder 里原有的指针截断等警告），无新增 |
 

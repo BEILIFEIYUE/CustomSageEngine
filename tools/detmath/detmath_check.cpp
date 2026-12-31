@@ -1,4 +1,4 @@
-// OpenCNC (M1, the four-line plan): checks that a build of CORE-MATH gives the same bits as another, and how far the
+// CustomSageEngine (M1, the four-line plan): checks that a build of CORE-MATH gives the same bits as another, and how far the
 // C runtime's functions are from it.
 //
 //   detmath_check hash [threads]      every float input of the one-argument float functions; pseudo-random inputs

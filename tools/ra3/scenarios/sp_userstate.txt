@@ -4,7 +4,7 @@
 # user is on the ground layer under a bridge's deck. Snow Plow's first bridge (layer 2, deck z 280, from 1010 3910 to 952 3263,
 # width 180) spans the water: the Sea-wing sw in the water under it (970 3490, as bridge_underdeck's dog) cannot take off, s2
 # in the open water (1152 3676) can; the Striker-VX t1 set OUT_OF_PHASE (a test's cheat) cannot transform, t2 can. Commands
-# as the player's (messages: RA3Commands). 70A9C0 not done (STAND-IN). GGC_RA3_SP_USERSTATE_OLD=1: as before (all of them
+# as the player's (messages: RA3Commands). 70A9C0 not done (STAND-IN). CSE_RA3_SP_USERSTATE_OLD=1: as before (all of them
 # carried out).
 # Expectations: ours, by the rule.
 # Map: -ra3skirmish map_mp_2_feasel5 (Snow Plow); without graphics: -headless -noFPSLimit.
@@ -30,10 +30,10 @@ players: 1
 10: s2 ability RA3_SpecialPower_JAAS_Transform
 10: t1 ability RA3_SpecialPower_JAAVT1_Transform
 10: t2 ability RA3_SpecialPower_JAAVT1_Transform
-20: ifr4new GGC_RA3_SP_USERSTATE_OLD expect sw ready RA3_SpecialPower_JAAS_Transform
-20: ifr4old GGC_RA3_SP_USERSTATE_OLD expect sw notready RA3_SpecialPower_JAAS_Transform
+20: ifr4new CSE_RA3_SP_USERSTATE_OLD expect sw ready RA3_SpecialPower_JAAS_Transform
+20: ifr4old CSE_RA3_SP_USERSTATE_OLD expect sw notready RA3_SpecialPower_JAAS_Transform
 20: expect s2 notready RA3_SpecialPower_JAAS_Transform
-20: ifr4new GGC_RA3_SP_USERSTATE_OLD expect t1 ready RA3_SpecialPower_JAAVT1_Transform
-20: ifr4old GGC_RA3_SP_USERSTATE_OLD expect t1 notready RA3_SpecialPower_JAAVT1_Transform
+20: ifr4new CSE_RA3_SP_USERSTATE_OLD expect t1 ready RA3_SpecialPower_JAAVT1_Transform
+20: ifr4old CSE_RA3_SP_USERSTATE_OLD expect t1 notready RA3_SpecialPower_JAAVT1_Transform
 20: expect t2 notready RA3_SpecialPower_JAAVT1_Transform
 40: quit

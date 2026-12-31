@@ -29,10 +29,10 @@ every 30: report cc e1 c2 e2 ci
 410: c2 stop
 410: c2 move near c2 -200 0
 # (174) each new cold begins the second of waiting anew (7D69F0; CAF9D0 = 15 frames), so none is lost under the beam, and it thaws later (E1 + E2)
-720: ifr4old GGC_RA3_COLD_TRACKER_OLD expect e2 nostatus UNDER_FROZEN
-1200: ifr4new GGC_RA3_COLD_TRACKER_OLD expect e2 nostatus UNDER_FROZEN
-720: ifr4old GGC_RA3_COLD_TRACKER_OLD expect e2 enabled
-1200: ifr4new GGC_RA3_COLD_TRACKER_OLD expect e2 enabled
+720: ifr4old CSE_RA3_COLD_TRACKER_OLD expect e2 nostatus UNDER_FROZEN
+1200: ifr4new CSE_RA3_COLD_TRACKER_OLD expect e2 nostatus UNDER_FROZEN
+720: ifr4old CSE_RA3_COLD_TRACKER_OLD expect e2 enabled
+1200: ifr4new CSE_RA3_COLD_TRACKER_OLD expect e2 enabled
 720: expect e2 health = 550
 # a conscript shatters the frozen one
 410: ci attack e1

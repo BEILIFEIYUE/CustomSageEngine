@@ -178,7 +178,7 @@ void		FileSystem::reset()
 //============================================================================
 
 //============================================================================
-// OpenCNC: OPENCNC_FILE_LOG=<file> lists every file the game asks for, once, and where it
+// CustomSageEngine: CSE_FILE_LOG=<file> lists every file the game asks for, once, and where it
 // came from (a local file, an archive, a decoded Red Alert 3 sound, or nowhere); directory
 // listings too. Used to find what the game still reads from Zero Hour's data.
 //============================================================================
@@ -191,7 +191,7 @@ FILE *fileLog()
 	if (!s_checked)
 	{
 		s_checked = true;
-		if (const char *path = getenv("OPENCNC_FILE_LOG"))
+		if (const char *path = getenv("CSE_FILE_LOG"))
 			s_log = fopen(path, "w");
 	}
 	return s_log;

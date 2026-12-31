@@ -71,7 +71,7 @@
 #ifdef _UNIX
 #include "osdep.h"
 #endif
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
 
 /*
@@ -89,7 +89,7 @@ public:
 
 
 	// Constructors
-#ifdef GGC_WWMATH_NAN_INIT
+#ifdef CSE_WWMATH_NAN_INIT
 	WWINLINE Vector3() { X = Y = Z = WWMATH_NAN_INIT_VALUE; }
 #else
 	WWINLINE Vector3() {};

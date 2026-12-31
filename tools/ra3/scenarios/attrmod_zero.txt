@@ -1,4 +1,4 @@
-# attrmod_zero (rules 4, the attribute modifier package, E92 11-30; GGC_RA3_ATTRMOD_ZERO_OLD; claude_docs/attrmodpkg_1130.md): AM-5.
+# attrmod_zero (rules 4, the attribute modifier package, E92 11-30; CSE_RA3_ATTRMOD_ZERO_OLD; claude_docs/attrmodpkg_1130.md): AM-5.
 # As the original: a SPEED fold of 0 makes the top speed 0 (75C8C0, E1: within the override first, then times the fold; no
 # least speed), a RATE_OF_FIRE fold of 0 makes the weapon's delays 0 frames (6F8FE0, E2: the x87 truncation of the draw over 0;
 # 7BDF60 / 7136A0: the reload or cool down over at once).
@@ -26,8 +26,8 @@ timebase: 15
 11: expect m modifier SPEED = 0
 11: measure m
 11: measure r
-26: ifr4new GGC_RA3_ATTRMOD_ZERO_OLD expect m moved < 0.05
-26: ifr4old GGC_RA3_ATTRMOD_ZERO_OLD expect m moved > 0.5
+26: ifr4new CSE_RA3_ATTRMOD_ZERO_OLD expect m moved < 0.05
+26: ifr4old CSE_RA3_ATTRMOD_ZERO_OLD expect m moved > 0.5
 26: expect r moved > 20
 40: g addmodifier AttributeModifer_CryoBeam_10
 41: expect g modifier RATE_OF_FIRE = 0
@@ -35,7 +35,7 @@ timebase: 15
 41: measure k
 42: g attack gt
 42: k attack kt
-100: ifr4new GGC_RA3_ATTRMOD_ZERO_OLD expect g shots > 10
-100: ifr4old GGC_RA3_ATTRMOD_ZERO_OLD expect g shots < 2
+100: ifr4new CSE_RA3_ATTRMOD_ZERO_OLD expect g shots > 10
+100: ifr4old CSE_RA3_ATTRMOD_ZERO_OLD expect g shots < 2
 100: expect k shots > 0
 101: quit

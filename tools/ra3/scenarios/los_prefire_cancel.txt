@@ -3,7 +3,7 @@
 # R50T-22, t50e R-c: the Tesla trooper 1542's PreFire (8 frames) under way when the Empire wall piece put down beside it finished
 # unpacking (5 s) ended <= 3 frames after, no shot; while the piece unpacked two shots went through it; the attack went back to closing in
 # (81C350) the same frame, it walked 95 frames, stopped, and PreFired from 0 (8 frames) to its shot, E3 + the user's recording "only a
-# finished wall blocks"; diag/e221/dl/s_e221.py; GGC_RA3_LOS_PREFIRE_CANCEL_OLD, GGC_RA3_PREFIRE_ABORT_OLD). Rules 4.
+# finished wall blocks"; diag/e221/dl/s_e221.py; CSE_RA3_LOS_PREFIRE_CANCEL_OLD, CSE_RA3_PREFIRE_ABORT_OLD). Rules 4.
 # A. (deterministic) t1 (SovietHeavyAntiVehicleInfantry: the TeslaGun, ATTACK_NEEDS_LINE_OF_SIGHT, PreFire 0.5 s = 8 frames, PER_SHOT; on
 #    HOLD_POSITION: it does not walk round) takes the enemy Guardian e1 (HOLD_FIRE) 110 away by itself; its PreFire begins at T_P (the
 #    probe). Two frames on (T_W = T_P + 2) finished wall pieces (w1..w5, AlliedWallPiece, neutral: spawned, not unpacking) are put between
@@ -17,13 +17,13 @@
 #    through (wallCellBlocks697930: an UNPACKING wall does not block, E200's, unchanged: d = o); once up (T_U, the probe: the first
 #    "[losshot] view blocked" of t3), a PreFire under way ends the next frame (new), and t3 walks round to a place it may fire from
 #    (both ways: the attack's closing in, E200's), stops (T_S, from its report lines) and PreFires from 0 (new: its next shot >= T_S + 9;
-#    =1: maybe at once, aimed already). The process: GGC_RA3_UNIT_LOS_SHOT_LOG=1, GGC_RA3_PREFIRE_LOG=1, RA3_REPORT_AI=1, t3 every frame.
+#    =1: maybe at once, aimed already). The process: CSE_RA3_UNIT_LOS_SHOT_LOG=1, CSE_RA3_PREFIRE_LOG=1, RA3_REPORT_AI=1, t3 every frame.
 # Frames E0 till the first run: phase B runs the probe windows (the probe windows) first (T_P from the first FAIL frame of the t1 window, the
 # same in d and o), puts T_W / T_R from it, runs again for T_SD / T_SO / T_C (t2's first shot), T_U / T_S, then takes the windows out.
 # If a wall does not block (no [losshot] line at T_W / after 280): another place (decisions_phaseA 6).
 # (E242 12-13, group 2 no. 14 L8 LOS_CACHE: R49-19, 6DD370 E1 + E2; R50T-22, E3: ended <= 3 frames after) rules 4: A's view read from
 # the unit's cell computed within 4 frames: refused 3 frames after the wall (logic 18), the PreFire ended at 19 (t 17);
-# GGC_RA3_LOS_CACHE_OLD=1: computed at each request, ended at t 15.
+# CSE_RA3_LOS_CACHE_OLD=1: computed at each request, ended at t 15.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -56,11 +56,11 @@ every 1: within 5 90 report t1
 13: spawn w5 neutral AlliedWallPiece near t1 55 52
 13: expect t1 status IS_FIRING_WEAPON   # (in its PreFire)
 13: expect t1 shots = 0
-16: ifr4new GGC_RA3_PREFIRE_ABORT_OLD ifr4old GGC_RA3_LOS_CACHE_OLD expect t1 nostatus IS_FIRING_WEAPON   # (ended: no request in the frame before)
-17: ifr4new GGC_RA3_PREFIRE_ABORT_OLD ifr4new GGC_RA3_LOS_CACHE_OLD expect t1 nostatus IS_FIRING_WEAPON   # (E242: the cell kept "clear" to logic 17, refused at 18, ended at 19)
-16: ifr4old GGC_RA3_PREFIRE_ABORT_OLD ifr4new GGC_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 nostatus IS_FIRING_WEAPON   # (the view's mark)
-16: ifr4old GGC_RA3_PREFIRE_ABORT_OLD ifr4old GGC_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 status IS_FIRING_WEAPON   # (both =1: it runs on)
-16: ifr4old GGC_RA3_PREFIRE_ABORT_OLD ifr4old GGC_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 condition PREATTACK_A
+16: ifr4new CSE_RA3_PREFIRE_ABORT_OLD ifr4old CSE_RA3_LOS_CACHE_OLD expect t1 nostatus IS_FIRING_WEAPON   # (ended: no request in the frame before)
+17: ifr4new CSE_RA3_PREFIRE_ABORT_OLD ifr4new CSE_RA3_LOS_CACHE_OLD expect t1 nostatus IS_FIRING_WEAPON   # (E242: the cell kept "clear" to logic 17, refused at 18, ended at 19)
+16: ifr4old CSE_RA3_PREFIRE_ABORT_OLD ifr4new CSE_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 nostatus IS_FIRING_WEAPON   # (the view's mark)
+16: ifr4old CSE_RA3_PREFIRE_ABORT_OLD ifr4old CSE_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 status IS_FIRING_WEAPON   # (both =1: it runs on)
+16: ifr4old CSE_RA3_PREFIRE_ABORT_OLD ifr4old CSE_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 condition PREATTACK_A
 26: expect t1 shots = 0   # (no shot through the wall either way)
 25: remove w1
 25: remove w2
@@ -68,11 +68,11 @@ every 1: within 5 90 report t1
 25: remove w4
 25: remove w5
 # (e221fk3: the view refused at 14, the PreFire marked and ended at 15 (the original: <= 3 frames); both =1: it runs on to 19, kept aimed)
-29: ifr4old GGC_RA3_PREFIRE_ABORT_OLD ifr4old GGC_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 shots = 1   # (=1: aimed already, no PreFire)
-29: ifr4old GGC_RA3_PREFIRE_ABORT_OLD ifr4old GGC_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 shotframe < 28
-27: ifr4new GGC_RA3_PREFIRE_ABORT_OLD expect t1 shots = 0   # (new: a PreFire from 0 first)
-37: ifr4new GGC_RA3_PREFIRE_ABORT_OLD expect t1 shots = 1
-37: ifr4new GGC_RA3_PREFIRE_ABORT_OLD expect t1 shotframe = 36
+29: ifr4old CSE_RA3_PREFIRE_ABORT_OLD ifr4old CSE_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 shots = 1   # (=1: aimed already, no PreFire)
+29: ifr4old CSE_RA3_PREFIRE_ABORT_OLD ifr4old CSE_RA3_LOS_PREFIRE_CANCEL_OLD expect t1 shotframe < 28
+27: ifr4new CSE_RA3_PREFIRE_ABORT_OLD expect t1 shots = 0   # (new: a PreFire from 0 first)
+37: ifr4new CSE_RA3_PREFIRE_ABORT_OLD expect t1 shots = 1
+37: ifr4new CSE_RA3_PREFIRE_ABORT_OLD expect t1 shotframe = 36
 # t2: no wall, the same both ways
 16: expect t2 shots = 1
 16: expect t2 shotframe = 15

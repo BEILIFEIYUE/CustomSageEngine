@@ -122,7 +122,7 @@ RA3TemporarilyDefectUpdate *RA3TemporarilyDefectUpdate::of( const Object *obj )
 //-------------------------------------------------------------------------------------------------
 Bool RA3TemporarilyDefectUpdate::ra3TempDefectOn()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_TEMP_DEFECT_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_TEMP_DEFECT_OLD" );
 	return RA3Pathfinder::ra3Rules4Game() && Sage::isRedAlert3Family() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -355,7 +355,7 @@ void RA3TemporarilyDefectUpdate::changeHandsOrDefect( Object *target, Object *ca
 	}
 	else
 	{
-		const char *cc3Old = GGC_LOGIC_ENV( "GGC_CC3_TEMP_DEFECT_OLD" );
+		const char *cc3Old = CSE_LOGIC_ENV( "CSE_CC3_TEMP_DEFECT_OLD" );
 		const Bool enabled = isTiberium
 			? ( TheGlobalData && TheGlobalData->m_ra3Only && !( cc3Old != nullptr && cc3Old[0] == '1' ) )
 			: ra3TempDefectOn();

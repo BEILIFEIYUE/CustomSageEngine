@@ -28,7 +28,7 @@ class ThingTemplate;
 class RA3PickAndPlayInfo : public PickAndPlayInfo
 {
 public:
-	const RA3SpecialPowerTemplate *m_ra3SpecialPowerTemplate = nullptr;	///< OpenCNC (R5.12)
+	const RA3SpecialPowerTemplate *m_ra3SpecialPowerTemplate = nullptr;	///< CustomSageEngine (R5.12)
 	const ThingTemplate *m_remembered = nullptr;	///< no drawable any more: what the picture in the fog shows
 	Bool m_rememberedGarrisoned = FALSE;
 };

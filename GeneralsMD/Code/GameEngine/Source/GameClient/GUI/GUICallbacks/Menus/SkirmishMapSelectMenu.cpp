@@ -243,7 +243,7 @@ void showSkirmishGameOptionsUnderlyingGUIElements( Bool show )
 	win	= TheWindowManager->winGetWindowFromId( parent, TheNameKeyGenerator->nameToKey("SkirmishGameOptionsMenu.wnd:ButtonBack") );
 	win->winEnable( show );
 
-	// OpenCNC: the rows of slots 9-16 and the page button
+	// CustomSageEngine: the rows of slots 9-16 and the page button
 	skirmishShowSlotRowsForMapList( !show );
 }
 
@@ -286,7 +286,7 @@ void SkirmishMapSelectMenuInit( WindowLayout *layout, void *userData )
 		GadgetRadioSetSelection( radioButtonUserMaps, FALSE );
 
 	AsciiString tmpString;
-	// OpenCNC: the layout has SKIRMISH_SETUP_SLOT_COUNT start position buttons; the other entries stay null.
+	// CustomSageEngine: the layout has SKIRMISH_SETUP_SLOT_COUNT start position buttons; the other entries stay null.
 	for (Int i = 0; i < SKIRMISH_SETUP_SLOT_COUNT; i++)
 	{
 		tmpString.format("SkirmishMapSelectMenu.wnd:ButtonMapStartPosition%d", i);

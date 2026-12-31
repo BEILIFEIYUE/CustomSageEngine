@@ -1,8 +1,8 @@
-# armor_heal (rules 4, the armor package, E95 11-30; GGC_RA3_HEAL_NOARMOR_OLD; claude_docs/armorpkg_1130.md): AR-3. As the
+# armor_heal (rules 4, the armor package, E95 11-30; CSE_RA3_HEAL_NOARMOR_OLD; claude_docs/armorpkg_1130.md): AR-3. As the
 # original (7D2310 / 764E20 / 75BF70, E1 + E2): a heal is not scaled by the armor (75BF70 gives HEALING back as it is).
 #   v: a Hammer at 300 (550 less 250 UNRESISTABLE), marked by the target painter (AttributeMod_TargetPainted: ARMOR 1.5),
 #      healed 100 (the test verb "damage 100 HEALING", through Object::attemptDamage as a weapon's comes): 400 (its armor's
-#      default is 100 % either way; ARMOR not on a heal is GGC_RA3_ATTRMOD_ARMORSTEP_OLD's: =1 450).
+#      default is 100 % either way; ARMOR not on a heal is CSE_RA3_ATTRMOD_ARMORSTEP_OLD's: =1 450).
 #   s: a Hammer at 300, shrunk (AttributeMod_AlliedSupportAircraftShrinkRay: the SHRINK_EFFECT armor set, ShrinkRayEffectArmor,
 #      default 200 %), healed 100: 400; was 500 (the heal times the armor's 200 %).
 #   s2: a Hammer shrunk the same, takes 50 CANNON (from no source): 100 off (450) both ways: the armor still doubles a hit.
@@ -32,10 +32,10 @@ timebase: 15
 22: s2 damage 50 CANNON
 22: s3 heal
 23: report v s s2 s3
-23: ifr4new GGC_RA3_ATTRMOD_ARMORSTEP_OLD expect v health = 400
-23: ifr4old GGC_RA3_ATTRMOD_ARMORSTEP_OLD expect v health = 450
-23: ifr4new GGC_RA3_HEAL_NOARMOR_OLD expect s health = 400
-23: ifr4old GGC_RA3_HEAL_NOARMOR_OLD expect s health = 500
+23: ifr4new CSE_RA3_ATTRMOD_ARMORSTEP_OLD expect v health = 400
+23: ifr4old CSE_RA3_ATTRMOD_ARMORSTEP_OLD expect v health = 450
+23: ifr4new CSE_RA3_HEAL_NOARMOR_OLD expect s health = 400
+23: ifr4old CSE_RA3_HEAL_NOARMOR_OLD expect s health = 500
 23: expect s2 health = 450
 23: expect s3 health = 550
 24: quit

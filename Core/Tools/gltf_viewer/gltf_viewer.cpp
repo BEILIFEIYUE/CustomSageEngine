@@ -69,10 +69,10 @@ int main(int argc,char **argv)
 		for(unsigned k=0;k<3;++k) {center[k]=(b.min[k]+b.max[k])*0.5f;extent[k]=(b.max[k]-b.min[k])*0.5f;r+=extent[k]*extent[k];}
 		r=std::max(std::sqrt(r),0.01f);
 		std::fprintf(stderr,"[gltf] loaded, radius %.3f; creating Vulkan device\n",r); std::fflush(stderr);
-		WNDCLASSW wc={}; wc.lpfnWndProc=windowProc; wc.hInstance=GetModuleHandleW(nullptr); wc.lpszClassName=L"OpenCNC_glTF";
+		WNDCLASSW wc={}; wc.lpfnWndProc=windowProc; wc.hInstance=GetModuleHandleW(nullptr); wc.lpszClassName=L"CustomSageEngine_glTF";
 		wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512)); RegisterClassW(&wc);
 		RECT rect={0,0,800,600}; AdjustWindowRect(&rect,WS_OVERLAPPEDWINDOW,FALSE);
-		window=CreateWindowW(wc.lpszClassName,L"OpenCNC glTF / GLB viewer",WS_OVERLAPPEDWINDOW,100,100,rect.right-rect.left,rect.bottom-rect.top,nullptr,nullptr,wc.hInstance,nullptr);
+		window=CreateWindowW(wc.lpszClassName,L"CustomSageEngine glTF / GLB viewer",WS_OVERLAPPEDWINDOW,100,100,rect.right-rect.left,rect.bottom-rect.top,nullptr,nullptr,wc.hInstance,nullptr);
 		if(!window || !VK8_Init(window,800,600,VK8_FORMAT_BGRA8)) throw std::runtime_error(VK8_LastError());
 		std::fprintf(stderr,"[gltf] Vulkan ready\n"); std::fflush(stderr);
 		if(!hidden) ShowWindow(window,SW_SHOW);

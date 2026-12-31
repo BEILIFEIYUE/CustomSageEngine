@@ -1,4 +1,4 @@
-# tech_list (rules 4; GGC_RA3_TECH_LIST_OLD=1, the ifr4old lines: a yard forgets the factories that found it by themselves): which factories look for
+# tech_list (rules 4; CSE_RA3_TECH_LIST_OLD=1, the ifr4old lines: a yard forgets the factories that found it by themselves): which factories look for
 # another source when an Allied yard stops working. 1.12 (E1): a factory finished later finds the yard itself (7AD1A0 -> 79B450 -> 78B520 -> 776430 ->
 # 7763B0) and is on the yard's list from then on. The yard EMP'd (7ACFD0): each on its list whose source it is looks again (79B450) and takes the
 # first one it comes to that has the clearance and not the status 141, which the EMP'd yard gets a moment later only (7AEB2F before 7AEBA4). The query
@@ -31,11 +31,11 @@ timebase: 15
 25: expect b2 canbuild AlliedCommandoTech1
 25: expect b3 canbuild AlliedCommandoTech1
 40: ay disable EMP 150
-42: ifr4new GGC_RA3_TECH_LIST_OLD expect b1 canbuild AlliedCommandoTech1
-42: ifr4old GGC_RA3_TECH_LIST_OLD expect b1 cannotbuild AlliedCommandoTech1
+42: ifr4new CSE_RA3_TECH_LIST_OLD expect b1 canbuild AlliedCommandoTech1
+42: ifr4old CSE_RA3_TECH_LIST_OLD expect b1 cannotbuild AlliedCommandoTech1
 42: expect b2 cannotbuild AlliedCommandoTech1
-42: ifr4new GGC_RA3_TECH_LIST_OLD expect b3 canbuild AlliedCommandoTech1
-42: ifr4old GGC_RA3_TECH_LIST_OLD expect b3 cannotbuild AlliedCommandoTech1
+42: ifr4new CSE_RA3_TECH_LIST_OLD expect b3 canbuild AlliedCommandoTech1
+42: ifr4old CSE_RA3_TECH_LIST_OLD expect b3 cannotbuild AlliedCommandoTech1
 195: expect b1 canbuild AlliedCommandoTech1
 195: expect b2 canbuild AlliedCommandoTech1
 195: expect b3 canbuild AlliedCommandoTech1

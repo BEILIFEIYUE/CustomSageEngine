@@ -11,13 +11,13 @@
 #   ("along", step 2: only when the path's end is nearer than Mn 15 or farther than Mx; not reached here.)
 # All on the grass by the anchor (the bay south of it is water: the eject is refused there, WATER_OK not set).
 # Then each throws its conscripts there (501 + 511 as the computer's: RA3Orders::aiPlayerPowerAtLocation, the per-unit check).
-# GGC_RA3_AI_DEPLOY_SPOT_OLD=1: "aideploy" does nothing (as before: never used); the conscripts stay in.
+# CSE_RA3_AI_DEPLOY_SPOT_OLD=1: "aideploy" does nothing (as before: never used); the conscripts stay in.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 # (162_11, 12-26) b1: that the drawn place is within 300 of it, not which (every change to the draws moves it). b3 goes south into the water now: 12 to the north ends in the next cell,
 # before anybody asks. The end of its path is refused in the water, and the sweep towards it finds the shore ("down"). The up sweep is no longer reached here. Run on u25.
 # (182, 12-26) b3: the end of its path is the same (1750 1410); the sweep's first place that is not refused is a sixth of the way farther now. The circle asked
-# for water is taken on whole numbers and only inside its radius (6EBF70, E1; GGC_RA3_SP_CIRCLE_OLD), so the place next to the shore passes, and they do get out there.
+# for water is taken on whole numbers and only inside its radius (6EBF70, E1; CSE_RA3_SP_CIRCLE_OLD), so the place next to the shore passes, and they do get out there.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn b1 me SovietAntiAirShip near start -420 -100 facing 0
@@ -47,21 +47,21 @@ timebase: 15
 40: expect b3 passengers = 3
 # b1: standing, the random branch
 45: b1 aideploy
-150: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b1 passengers = 0
-150: ifr4old GGC_RA3_AI_DEPLOY_SPOT_OLD expect b1 passengers = 3
+150: ifr4new CSE_RA3_AI_DEPLOY_SPOT_OLD expect b1 passengers = 0
+150: ifr4old CSE_RA3_AI_DEPLOY_SPOT_OLD expect b1 passengers = 3
 # b2: on its way 400 north, the end of its path
 50: b2 move near b2 0 400
 55: b2 aideploy
-56: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b2 deployspot path at 1410 2290 1
-160: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b2 passengers = 0
-160: ifr4old GGC_RA3_AI_DEPLOY_SPOT_OLD expect b2 passengers = 3
+56: ifr4new CSE_RA3_AI_DEPLOY_SPOT_OLD expect b2 deployspot path at 1410 2290 1
+160: ifr4new CSE_RA3_AI_DEPLOY_SPOT_OLD expect b2 passengers = 0
+160: ifr4old CSE_RA3_AI_DEPLOY_SPOT_OLD expect b2 passengers = 3
 # b3: 450 south, into the bay: its path's end refused, the sweeps
 60: b3 move near b3 0 -450
 64: b3 aideploy
-170: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b3 passengers = 0
-170: ifr4old GGC_RA3_AI_DEPLOY_SPOT_OLD expect b3 passengers = 3
+170: ifr4new CSE_RA3_AI_DEPLOY_SPOT_OLD expect b3 passengers = 0
+170: ifr4old CSE_RA3_AI_DEPLOY_SPOT_OLD expect b3 passengers = 3
 every 30: report b1 b2 b3
-46: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD expect b1 deployspot random at 1100 1880 300
-65: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD ifr4new GGC_RA3_SP_CIRCLE_OLD expect b3 deployspot down at 1733.33 1566.67 4
-65: ifr4new GGC_RA3_AI_DEPLOY_SPOT_OLD ifr4old GGC_RA3_SP_CIRCLE_OLD expect b3 deployspot down at 1725 1645 4
+46: ifr4new CSE_RA3_AI_DEPLOY_SPOT_OLD expect b1 deployspot random at 1100 1880 300
+65: ifr4new CSE_RA3_AI_DEPLOY_SPOT_OLD ifr4new CSE_RA3_SP_CIRCLE_OLD expect b3 deployspot down at 1733.33 1566.67 4
+65: ifr4new CSE_RA3_AI_DEPLOY_SPOT_OLD ifr4old CSE_RA3_SP_CIRCLE_OLD expect b3 deployspot down at 1725 1645 4
 180: quit

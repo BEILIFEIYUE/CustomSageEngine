@@ -579,7 +579,7 @@ public:
 	UnsignedShort getFileID() const;
 	void setFileID(UnsignedShort fileID);
 
-	SlotMask getPlayerMask() const;			///< OpenCNC: 16 bits (8 in the original game)
+	SlotMask getPlayerMask() const;			///< CustomSageEngine: 16 bits (8 in the original game)
 	void setPlayerMask(SlotMask playerMask);
 
 	virtual Select getSmallNetPacketSelect() const override;

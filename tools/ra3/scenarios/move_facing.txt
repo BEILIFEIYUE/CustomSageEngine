@@ -4,7 +4,7 @@
 # has ReorientIfTurnTooSharp and SlowTurnRadius 0 (not WINGS), so it first turns on the spot to its path, its speed 0
 # (37 RotateToPath; see its "report" lines: it stays where it is while it turns), then drives, then turns to the
 # facing. h3 is sent 150 east with the facing it has (87 succeeds at once). Each ends at its place and facing, with
-# the old switches too (GGC_RA3_ROTATE_ANGLE_OLD=1: the AI's turn once idle; GGC_RA3_ROTATE_PATH_OLD=1: no turn first).
+# the old switches too (CSE_RA3_ROTATE_ANGLE_OLD=1: the AI's turn once idle; CSE_RA3_ROTATE_PATH_OLD=1: no turn first).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.
 timebase: 15
 messages: on

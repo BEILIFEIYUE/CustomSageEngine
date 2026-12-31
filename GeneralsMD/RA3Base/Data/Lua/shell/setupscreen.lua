@@ -1,4 +1,4 @@
--- shell/setupscreen.lua -- OpenCNC (R9.2): what the game setup screens share (their class GameSetupBase): the skirmish's
+-- shell/setupscreen.lua -- CustomSageEngine (R9.2): what the game setup screens share (their class GameSetupBase): the skirmish's
 -- (fes_m_skirmishGameSetup, shell/skirmish.lua) and a network game's (fem_m_lanGameSetup, shell/lansetup.lua).
 --
 -- What is set up is the model's: the skirmish keeps its own setup, a network game's is the host's (game.lan.setup());
@@ -16,7 +16,7 @@
 --     and "voipCheckBox" (hidden).
 -- Maps for more than 6 players (R7.7): the six rows give way to twelve multiplayer rows in two columns of six, scaled to
 -- fit the panel; the start positions past the sixth are buttons attached to the map's picture.
--- OpenCNC (ours, not the original's: for watching the computers play) a screen may have a seventh row (layout.rows), and more
+-- CustomSageEngine (ours, not the original's: for watching the computers play) a screen may have a seventh row (layout.rows), and more
 -- slots than the map has players (model.capacity: a player who watches takes no start position).
 --
 -- setupscreen.new(screen, settings, model, layout) -> view. settings: the screen's map and rules panels' holder

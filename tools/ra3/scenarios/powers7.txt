@@ -71,8 +71,8 @@ faction: Allies Soviet
 60: expect i2 dead
 # the Chronosphere: the tank there, as it stood (on open ground: R6.8 (3), a big rock there would kill it); the infantry
 # dies on the way (powers9.txt)
-35: ifr4old GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect c1 distance near start 340 -910 < 1
-35: ifr4new GGC_RA3_CHRONO_TERRAIN_KILL_OLD expect c1 dead
+35: ifr4old CSE_RA3_CHRONO_TERRAIN_KILL_OLD expect c1 distance near start 340 -910 < 1
+35: ifr4new CSE_RA3_CHRONO_TERRAIN_KILL_OLD expect c1 dead
 35: expect c2 dead
 # the Nanoswarm Hive: no shot through the dome, out or in
 50: expect objects NanoSwarmHiveEffect = 1
@@ -94,12 +94,12 @@ faction: Allies Soviet
 # effect 78-198)
 100: expect objects VacuumBombSeed = 1
 200: expect objects VacuumBombEffect = 1
-200: ifr4old GGC_RA3_GATHER_STEPS_OLD expect v1 disabled HELD
-200: ifr4old GGC_RA3_GATHER_STEPS_OLD expect v1 status LIFTED_INTO_AIR
-330: ifr4old GGC_RA3_GATHER_STEPS_OLD expect v1 alive
+200: ifr4old CSE_RA3_GATHER_STEPS_OLD expect v1 disabled HELD
+200: ifr4old CSE_RA3_GATHER_STEPS_OLD expect v1 status LIFTED_INTO_AIR
+330: ifr4old CSE_RA3_GATHER_STEPS_OLD expect v1 alive
 # (96_2: 7D5680, 70DFB0, 7B8C30, E1) up at once, crushed from half its time on
-230: ifr4new GGC_RA3_GATHER_STEPS_OLD expect v1 height > 10
-230: ifr4new GGC_RA3_GATHER_STEPS_OLD expect v1 alive
+230: ifr4new CSE_RA3_GATHER_STEPS_OLD expect v1 height > 10
+230: ifr4new CSE_RA3_GATHER_STEPS_OLD expect v1 alive
 520: expect objects VacuumBombEffect = 0
 530: expect v1 dead
 530: expect v2 dead

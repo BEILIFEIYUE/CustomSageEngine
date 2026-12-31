@@ -8,7 +8,7 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics: -headless -noFPSLimit.
 faction: Soviet Allies
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making (WPN-3's own test: newunit_firstshot.txt)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making (WPN-3's own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 0: spawn v4 me SovietAntiStructureVehicle near start -480 -380 facing 90
 0: spawn pp enemy SovietPowerPlant near v4 0 330 facing 0
@@ -21,6 +21,6 @@ every 1: within 10 80 report v4
 20: expect v4 shots = 0
 20: expect objects SovietAntiStructureVehicleV4RocketProjectile = 1   # (e192ca2: the rocket there from t 20 in d, o and c)
 19: expect objects SovietAntiStructureVehicleV4RocketProjectile = 0
-21: ifr4new GGC_RA3_FIRE_ROUND_OLD expect v4 shotlag < 0.01
+21: ifr4new CSE_RA3_FIRE_ROUND_OLD expect v4 shotlag < 0.01
 120: expect pp health < 376   # (e192ca2: 375 in d, o and c)
 121: quit

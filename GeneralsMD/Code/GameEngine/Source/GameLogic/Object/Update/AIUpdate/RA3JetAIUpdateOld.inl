@@ -17,7 +17,7 @@
 */
 
 // RA3JetAIUpdateOld.inl -- what a jet's AI does besides its machine in Zero Hour's way: Command & Conquer 3's and Kane's Wrath's, and Red
-// Alert 3's with GGC_RA3_JET_UPDATE_OLD=1 / GGC_RA3_JET_AIRFIELD_OLD=1
+// Alert 3's with CSE_RA3_JET_UPDATE_OLD=1 / CSE_RA3_JET_AIRFIELD_OLD=1
 
 //-------------------------------------------------------------------------------------------------
 class PartitionFilterHasParkingPlace : public PartitionFilter
@@ -65,13 +65,13 @@ static Object* findSuitableAirfield(Object* jet)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E148 12-05, the launch-point and garrison package B: JET_ATTACKLOCO; R45B-10, r44_result_B-cont 8-2: Red
+/// CustomSageEngine (rules 4, E148 12-05, the launch-point and garrison package B: JET_ATTACKLOCO; R45B-10, r44_result_B-cont 8-2: Red
 /// Alert 3's RA3JetAIUpdate has AIUpdateInterface's table slot for slot, no attack locomotor, E2) whether an attack leaves the
 /// locomotor set alone (ours took AttackLocomotorType, default NORMAL, every frame of an attack: the Sea-wing's water
-/// locomotor in the air, AIR2-4). GGC_RA3_JET_ATTACKLOCO_OLD=1: as before
+/// locomotor in the air, AIR2-4). CSE_RA3_JET_ATTACKLOCO_OLD=1: as before
 static Bool ra3JetAttackLocoOff()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_JET_ATTACKLOCO_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_JET_ATTACKLOCO_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -93,7 +93,7 @@ Object *RA3JetAIUpdate::ra3AirfieldOld()
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3JetAIUpdate::updateOld()
 {
-	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE; 722700 / 7AF220) not its object's AI (the Sea-wing on the water): asleep, its machine as
+	// CustomSageEngine (rules 4, E168 12-06, FIRSTMODULE; 722700 / 7AF220) not its object's AI (the Sea-wing on the water): asleep, its machine as
 	// it is. An object with one AI module: never
 	if (getObject()->getAI() != this && getObject()->getAI() != nullptr)
 		return UPDATE_SLEEP_FOREVER;
@@ -111,9 +111,9 @@ UpdateSleepTime RA3JetAIUpdate::updateOld()
 	// when we have a pending command...
 	UnsignedInt now = TheGameLogic->getFrame();
 
-	// (R10.11) GGC_RA3_PARKLOG=1: a parked one's facing when it changes, and its state
+	// (R10.11) CSE_RA3_PARKLOG=1: a parked one's facing when it changes, and its state
 	{
-		static const Bool parkLog = getenv("GGC_RA3_PARKLOG") != nullptr;
+		static const Bool parkLog = getenv("CSE_RA3_PARKLOG") != nullptr;
 		if (parkLog && pp && !getFlag(ALLOW_AIR_LOCO))
 		{
 			static std::map<ObjectID, Real> lastOrient;
@@ -127,7 +127,7 @@ UpdateSleepTime RA3JetAIUpdate::updateOld()
 		}
 	}
 
-	// OpenCNC (Red Alert 3, R6.6): made to attack (the carrier's drones: their weapons are there now)
+	// CustomSageEngine (Red Alert 3, R6.6): made to attack (the carrier's drones: their weapons are there now)
 	if (m_ra3AttackPending)
 	{
 		m_ra3AttackPending = FALSE;
@@ -137,7 +137,7 @@ UpdateSleepTime RA3JetAIUpdate::updateOld()
 		else
 			aiAttackPosition(&m_ra3AttackPos, NO_MAX_SHOTS_LIMIT, m_ra3AttackSource);
 	}
-	// OpenCNC (Red Alert 3, R6.6): made to come back to its source (the carrier's drones); (rules 4, F10, round 24 B C1)
+	// CustomSageEngine (Red Alert 3, R6.6): made to come back to its source (the carrier's drones); (rules 4, F10, round 24 B C1)
 	// not when its machine does it (mode 14's native 54, RA3ReturnToSourceState)
 	const SageMachine* ra3Machine = dynamic_cast<const SageMachine*>(getStateMachine());
 	if (m_ra3ReturnTo != INVALID_ID && !(ra3Machine && ra3Machine->getMode() == 14 && SageFsm::nativeRow(getObject(), 54)) &&
@@ -147,7 +147,7 @@ UpdateSleepTime RA3JetAIUpdate::updateOld()
 	// fails without an airfield, 81EE40: 8 -> 54 -> 8 ...); its OutOfAmmoDamagePerSecond hurts it there, as Generals'
 	// RA3JetCirclingDeadAirfieldState does (where the original does it is not in the exports: a stand-in)
 	// (that is 845ED0, the player's: RA3ParkingPlaceBehavior::wearAircraftWithoutSpots)
-	if (ra3Machine && !ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_AIRCRAFT_WEAR_OLD")) &&
+	if (ra3Machine && !ra3Landing112(CSE_LOGIC_ENV("CSE_RA3_AIRCRAFT_WEAR_OLD")) &&
 		SageFsm::nativeRow(getObject(), 54) && getStateMachine()->getCurrentStateID() == 8 &&
 	    isOutOfSpecialReloadAmmo() && d->m_outOfAmmoDamagePerSecond > 0)
 	{
@@ -160,7 +160,7 @@ UpdateSleepTime RA3JetAIUpdate::updateOld()
 		jet->attemptDamage( &damageInfo );
 	}
 
-	// OpenCNC (Red Alert 3, R6.6): a transport helicopter with nothing to do lands where it is while passengers want to
+	// CustomSageEngine (Red Alert 3, R6.6): a transport helicopter with nothing to do lands where it is while passengers want to
 	// get in or out, and flies again when none do
 	if (d->m_ra3TransportHelicopter && RA3AIUpdateInterface::isIdle() && !getFlag(HAS_PENDING_COMMAND) &&
 	    !getFlag(TAKEOFF_IN_PROGRESS) && !getFlag(LANDING_IN_PROGRESS))
@@ -169,9 +169,9 @@ UpdateSleepTime RA3JetAIUpdate::updateOld()
 		// (68 fetches those who want in: 796E70 -> 75; what is left here is one told to get out by itself)
 		const RA3OpenContain *open = dynamic_cast<const RA3OpenContain *>(contain);
 		const Bool fetched = open != nullptr && open->hasObjectsWantingToEnter() && ra3Machine != nullptr &&
-			ra3Machine->isNative(RA3States::PREPARE_FOR_BOARDING) && ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_HELI_BOARD68_OLD"));
-		// (802450, E1) nobody waits for the ground to get out: he is put on it. GGC_RA3_EXIT_BELOW_OLD=1: it lands for him
-		const Bool outBelow = ra3Machine != nullptr && ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_EXIT_BELOW_OLD"));
+			ra3Machine->isNative(RA3States::PREPARE_FOR_BOARDING) && ra3Landing112(CSE_LOGIC_ENV("CSE_RA3_HELI_BOARD68_OLD"));
+		// (802450, E1) nobody waits for the ground to get out: he is put on it. CSE_RA3_EXIT_BELOW_OLD=1: it lands for him
+		const Bool outBelow = ra3Machine != nullptr && ra3Landing112(CSE_LOGIC_ENV("CSE_RA3_EXIT_BELOW_OLD"));
 		const Bool waiting = contain && !fetched && (outBelow ? open != nullptr && open->hasObjectsWantingToEnter() : contain->hasObjectsWantingToEnterOrExit());
 		if (waiting && getFlag(ALLOW_AIR_LOCO))
 		{
@@ -188,24 +188,24 @@ UpdateSleepTime RA3JetAIUpdate::updateOld()
 	const StateID ra3Root = ra3Machine != nullptr ? ra3Machine->getCurrentStateID() : (StateID)INVALID_STATE_ID;
 	const Bool ra3HeldLow = ra3Machine != nullptr && (ra3Root == RA3States::PREPARE_FOR_BOARDING || ra3Root == RA3States::MOVE_AND_EVACUATE) &&
 		ra3Machine->isNative(ra3Root);
-	// (8006A0 and 8007F0 put FLYING on, 800350 takes it off, nothing else, E1): not by its height. GGC_RA3_FLYING_1002_OLD=1: as before
+	// (8006A0 and 8007F0 put FLYING on, 800350 takes it off, nothing else, E1): not by its height. CSE_RA3_FLYING_1002_OLD=1: as before
 	if (RA3Pathfinder::ra3Rules4Game() && !m_ra3Flying && !m_ra3LandedHere && !ra3HeldLow &&
-	    !(ra3Machine != nullptr && ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_FLYING_1002_OLD"))) &&
+	    !(ra3Machine != nullptr && ra3Landing112(CSE_LOGIC_ENV("CSE_RA3_FLYING_1002_OLD"))) &&
 	    !getFlag(TAKEOFF_IN_PROGRESS) && !getFlag(LANDING_IN_PROGRESS) &&
 	    getFlag(ALLOW_AIR_LOCO) && jet->isSignificantlyAboveTerrain() &&
-	    !(GGC_LOGIC_ENV("GGC_RA3_LOCO_BATCH2_OLD") && GGC_LOGIC_ENV("GGC_RA3_LOCO_BATCH2_OLD")[0] == '1') &&
-	    !(GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIR_HOVER_WINGS_MOVER_OLD")[0] == '1'))
+	    !(CSE_LOGIC_ENV("CSE_RA3_LOCO_BATCH2_OLD") && CSE_LOGIC_ENV("CSE_RA3_LOCO_BATCH2_OLD")[0] == '1') &&
+	    !(CSE_LOGIC_ENV("CSE_RA3_AIR_HOVER_WINGS_MOVER_OLD") && CSE_LOGIC_ENV("CSE_RA3_AIR_HOVER_WINGS_MOVER_OLD")[0] == '1'))
 	{
 		ra3SetFlying(TRUE);
 	}
 
 	// (7D9F10 and 7A9870, E1: 1.12's update has none of what follows) the way home without ammunition is the machine's own, the condition
-	// 7F2540 -> 54 of its rows: every weapon empty and none that loads by itself. GGC_RA3_AIR_RELOAD_RETURN_OLD=1: Zero Hour's too (any
+	// 7F2540 -> 54 of its rows: every weapon empty and none that loads by itself. CSE_RA3_AIR_RELOAD_RETURN_OLD=1: Zero Hour's too (any
 	// weapon that loads at the base empty; its order kept for afterwards; ReturnForAmmoLocomotorType, a set 1.12 has not)
 	const Bool ra3Native = ra3Machine != nullptr && SageFsm::nativeRow(getObject(), 54);
-	const Bool ra3ReloadByMachine = ra3Native && ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_AIR_RELOAD_RETURN_OLD"));
+	const Bool ra3ReloadByMachine = ra3Native && ra3Landing112(CSE_LOGIC_ENV("CSE_RA3_AIR_RELOAD_RETURN_OLD"));
 	// one without a parking place of its own (KindOf 72) does not stand at the airfield to be healed and sent up again
-	const Bool ra3NoPadVisit = ra3Native && ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_HELI_PADLAND_OLD"));
+	const Bool ra3NoPadVisit = ra3Native && ra3Landing112(CSE_LOGIC_ENV("CSE_RA3_HELI_PADLAND_OLD"));
 
 	// srj sez: not 100% sure on this. calling RELOAD_AMMO "idle" allows us to get healed while reloading,
 	// but might have other side effects we didn't want. if this does prove to cause a bug, be sure
@@ -607,7 +607,7 @@ void RA3JetAIUpdate::aiDoCommandOld(const AICommandParms* parms)
 	// note that we always store this, even if nothing will be "pending".
 	m_mostRecentCommand.store(*parms);
 
-	// (rules 4, S-E2b W-3d; r36 candidate 11, STAND-IN) GGC_RA3_W_RISE_ACQUIRE_OFF=1: a drone its master made, rising at
+	// (rules 4, S-E2b W-3d; r36 candidate 11, STAND-IN) CSE_RA3_W_RISE_ACQUIRE_OFF=1: a drone its master made, rising at
 	// birth, keeps the order till its top (ra3BornRiseHolds), as under a take-off just below
 	if (ra3BornRiseHolds())
 	{
@@ -621,8 +621,8 @@ void RA3JetAIUpdate::aiDoCommandOld(const AICommandParms* parms)
 	    parms->m_cmdSource == CMD_FROM_PLAYER &&
 	    parms->m_cmd != AICMD_EVACUATE && parms->m_cmd != AICMD_EXIT && parms->m_cmd != AICMD_IDLE &&
 	    RA3Pathfinder::ra3Rules4Game() &&
-	    !(GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD") && GGC_LOGIC_ENV("GGC_RA3_TWINBLADE_TRANSPORT_OLD")[0] == '1') &&
-	    !(GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD") && GGC_LOGIC_ENV("GGC_RA3_HELI_TRANSPORT_BOARD_OLD")[0] == '1'))
+	    !(CSE_LOGIC_ENV("CSE_RA3_TWINBLADE_TRANSPORT_OLD") && CSE_LOGIC_ENV("CSE_RA3_TWINBLADE_TRANSPORT_OLD")[0] == '1') &&
+	    !(CSE_LOGIC_ENV("CSE_RA3_HELI_TRANSPORT_BOARD_OLD") && CSE_LOGIC_ENV("CSE_RA3_HELI_TRANSPORT_BOARD_OLD")[0] == '1'))
 	{
 		getStateMachine()->clear();
 		friend_setLandingInProgress(false);
@@ -660,8 +660,8 @@ void RA3JetAIUpdate::aiDoCommandOld(const AICommandParms* parms)
 		return;
 	}
 	// (721AD0, E1: command 5 is the root's 0 for an aircraft as for the rest, JetAIUpdate has the same slot; no way home in it).
-	// GGC_RA3_AIR_STOP_OLD=1: Zero Hour's, a plane told to stop in the air goes home
-	else if( parms->m_cmd == AICMD_IDLE && !(SageFsm::nativeRow(getObject(), 54) && ra3Landing112(GGC_LOGIC_ENV("GGC_RA3_AIR_STOP_OLD"))) &&
+	// CSE_RA3_AIR_STOP_OLD=1: Zero Hour's, a plane told to stop in the air goes home
+	else if( parms->m_cmd == AICMD_IDLE && !(SageFsm::nativeRow(getObject(), 54) && ra3Landing112(CSE_LOGIC_ENV("CSE_RA3_AIR_STOP_OLD"))) &&
 		getObject()->isAirborneTarget() && !getObject()->isKindOf( KINDOF_PRODUCED_AT_HELIPAD ) &&
 		m_ra3ReturnTo == INVALID_ID )
 	{
@@ -670,7 +670,7 @@ void RA3JetAIUpdate::aiDoCommandOld(const AICommandParms* parms)
 		getStateMachine()->setState( RETURNING_FOR_LANDING );
 		return;
 	}
-	// OpenCNC (Red Alert 3, R6.6): a transport helicopter told to let its passengers out while flying lands first
+	// CustomSageEngine (Red Alert 3, R6.6): a transport helicopter told to let its passengers out while flying lands first
 	else if (!ra3Out && getRA3JetAIUpdateModuleData()->m_ra3TransportHelicopter && getFlag(ALLOW_AIR_LOCO) &&
 	         (parms->m_cmd == AICMD_EVACUATE || parms->m_cmd == AICMD_EXIT))
 	{

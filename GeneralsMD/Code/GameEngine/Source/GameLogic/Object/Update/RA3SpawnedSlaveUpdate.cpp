@@ -114,12 +114,12 @@ UpdateSleepTime RA3SpawnedSlaveUpdate::spray()
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3SpawnedSlaveUpdate::update()
 {
-	const Bool rauStreamSlave = !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
-		!(GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1');
+	const Bool rauStreamSlave = !(CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD") && CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD")[0] == '1') &&
+		!(CSE_LOGIC_ENV("CSE_RAU_STREAM_SLAVE_OLD") && CSE_LOGIC_ENV("CSE_RAU_STREAM_SLAVE_OLD")[0] == '1');
 	if (!rauStreamSlave)
 		return RA3SlavedUpdate::update();
-	// GGC_RAU_SPRAY_SLAVE_OLD=1: a leash of its own, orders of its own, the maker does not turn
-	const char *sprayOld = GGC_LOGIC_ENV("GGC_RAU_SPRAY_SLAVE_OLD");
+	// CSE_RAU_SPRAY_SLAVE_OLD=1: a leash of its own, orders of its own, the maker does not turn
+	const char *sprayOld = CSE_LOGIC_ENV("CSE_RAU_SPRAY_SLAVE_OLD");
 	if (!(sprayOld != nullptr && sprayOld[0] == '1'))
 		return spray();
 

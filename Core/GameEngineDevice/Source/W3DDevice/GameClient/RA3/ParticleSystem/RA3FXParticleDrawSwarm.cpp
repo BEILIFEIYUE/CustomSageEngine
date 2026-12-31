@@ -90,7 +90,7 @@ void RA3FXParticleDrawSwarm::drawBatch(const RA3FXParticleSystem *const *systems
 	if (!fx.begin("SwarmParticle", "Default", view))
 		return;
 
-	static const bool raw = getenv("GGC_RA3_SWARM_FADE") && _stricmp(getenv("GGC_RA3_SWARM_FADE"), "raw") == 0;
+	static const bool raw = getenv("CSE_RA3_SWARM_FADE") && _stricmp(getenv("CSE_RA3_SWARM_FADE"), "raw") == 0;
 	const float opaque = m_opaqueSpeed;
 	const float transparent = (raw || m_transparentSpeed > opaque) ? m_transparentSpeed : opaque + 100.0f;
 
@@ -113,7 +113,7 @@ void RA3FXParticleDrawSwarm::drawBatch(const RA3FXParticleSystem *const *systems
 	              indices.data(), (unsigned)indices.size(), 4);
 
 	static std::set<const RA3FXParticleSystemTemplate *> logged;
-	if (getenv("GGC_RA3_PARTICLES") && logged.insert(&t).second)
+	if (getenv("CSE_RA3_PARTICLES") && logged.insert(&t).second)
 	{
 		const RA3FXParticle &p = systems[0]->particles.empty() ? RA3FXParticle() : systems[0]->particles[0];
 		fprintf(stderr, "[ra3particles] %s: swarm of %u particles, attract %.3f, speeds %.1f..%.1f, stretch %.1f; the first at %.0f %.0f %.0f "

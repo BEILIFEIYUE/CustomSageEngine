@@ -53,8 +53,8 @@ namespace
 {
 const UnsignedInt SLAVE_FRAMES = 10;
 
-// OpenCNC (F10 third re-apply, IDA round 25 B 25.3.2 / section 4.1, E1: 7D6C00 / 73F160 / 6DB010): a drone whose machine
-// is Red Alert 3's native aircraft one (rules 4, F10: a SageMachine of an aircraft mode; GGC_RA3_AIRCRAFT_OLD=1: none)
+// CustomSageEngine (F10 third re-apply, IDA round 25 B 25.3.2 / section 4.1, E1: 7D6C00 / 73F160 / 6DB010): a drone whose machine
+// is Red Alert 3's native aircraft one (rules 4, F10: a SageMachine of an aircraft mode; CSE_RA3_AIRCRAFT_OLD=1: none)
 static Bool ra3NativeAircraft( Object *obj )
 {
 	AIUpdateInterface *ai = obj->getAI();
@@ -125,8 +125,8 @@ void RA3SlavedUpdate::onEnslave( const Object *slaver )
 	m_master = slaver ? slaver->getID() : INVALID_ID;
 	m_registered = FALSE;
 	// (73F350 E1 + E2) one logic draw, an angle for a place GuardMaxRange off its master (no reader of that place found: only the draw is
-	// made). MarkUnselectable is in no Red Alert 3 data. GGC_RA3_ENSLAVE_DRAW_OLD=1: no draw, as before
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENSLAVE_DRAW_OLD");
+	// made). MarkUnselectable is in no Red Alert 3 data. CSE_RA3_ENSLAVE_DRAW_OLD=1: no draw, as before
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ENSLAVE_DRAW_OLD");
 	if (slaver != nullptr && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
 		GameLogicRandomValueReal(0.0f, 2.0f * PI);
 	if (!RA3ObjectExtension::looksWhenMade() || getWakeFrame() > UPDATE_SLEEP_NONE)		// (73F350 sets none)
@@ -146,10 +146,10 @@ static void fightWithMaster( Object *me, AIUpdateInterface *ai, Object *target )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_SLAVE_LEASH_OLD=1: told once to come back, not at all while its attach module has a parent; LEASHED_RETURNING till it is idle by its master
+/// CSE_RA3_SLAVE_LEASH_OLD=1: told once to come back, not at all while its attach module has a parent; LEASHED_RETURNING till it is idle by its master
 static Bool leashAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLAVE_LEASH_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SLAVE_LEASH_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -188,10 +188,10 @@ static void sendBack( Object *me, AIUpdateInterface *ai, Object *master, Int ran
 
 //-------------------------------------------------------------------------------------------------
 /// (6F5D60, BB5D30, E2: 0x46; Uprising's 707BE0, BC17A0, E2: 0x1046, with the freeze's own type, 12, which is in userParalyzed's slot here) frozen, EMP'd or
-/// without power it dies with its master all the same. GGC_RA3_SLAVE_DISABLED_OLD=1: once it is well again
+/// without power it dies with its master all the same. CSE_RA3_SLAVE_DISABLED_OLD=1: once it is well again
 DisabledMaskType RA3SlavedUpdate::getDisabledTypesToProcess() const
 {
-	if (!Sage::isRedAlert3Family() || !RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SLAVE_DISABLED_OLD") ))
+	if (!Sage::isRedAlert3Family() || !RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_SLAVE_DISABLED_OLD") ))
 		return UpdateModule::getDisabledTypesToProcess();
 	return MAKE_DISABLED_MASK3( RA3ObjectExtension::userParalyzed(), DISABLED_EMP, DISABLED_UNDERPOWERED );
 }
@@ -242,14 +242,14 @@ UpdateSleepTime RA3SlavedUpdate::update()
 		if (RA3SlaveWatcher *watcher = RA3SlaveWatcher::of(master))
 			watcher->addSlave(me->getID());
 	}
-	// OpenCNC (rules 4, M-36 / V-03; IDA round 39 B R39B-18 / R39B-33 / R39B-34, E1 + E3: 7D6C00 / 73F160) the original's
+	// CustomSageEngine (rules 4, M-36 / V-03; IDA round 39 B R39B-18 / R39B-33 / R39B-34, E1 + E3: 7D6C00 / 73F160) the original's
 	// look: every LOGICFRAMES_PER_SECOND >> 2 frames (3) for every slave, also while its attach module has a parent (the
 	// original's status 102: its wander points drawn all the same, no order given; t22b-1 983 f3194 / 3197 / 3200 / 3203).
-	// GGC_RA3_DRONE_WANDER_OLD=1 (or GGC_RA3_SLAVE_FOLLOW_OLD=1): on a vehicle it repairs, its attach module leads it (as
+	// CSE_RA3_DRONE_WANDER_OLD=1 (or CSE_RA3_SLAVE_FOLLOW_OLD=1): on a vehicle it repairs, its attach module leads it (as
 	// before: no look for SLAVE_FRAMES)
 	// (7D6C00, 7582B0, E1) its master's team is no ally of its own any more: it defects to that team, and is let go (with DieOnMastersDeath it
-	// stays bound). GGC_RA3_SLAVE_TEAM_OLD=1: it keeps its team
-	if (RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SLAVE_TEAM_OLD") ) && master->getTeam() != nullptr && me->getTeam() != nullptr
+	// stays bound). CSE_RA3_SLAVE_TEAM_OLD=1: it keeps its team
+	if (RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_SLAVE_TEAM_OLD") ) && master->getTeam() != nullptr && me->getTeam() != nullptr
 		&& master->getTeam()->getRelationship( me->getTeam() ) != ALLIES)
 	{
 		RA3ObjectExtension::defectWith( me, master->getTeam(), 0, FALSE, FALSE );
@@ -260,9 +260,9 @@ UpdateSleepTime RA3SlavedUpdate::update()
 		}
 		return UPDATE_SLEEP_FOREVER;
 	}
-	const Bool followOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_FOLLOW_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_FOLLOW_OLD")[0] == '1';
+	const Bool followOld = CSE_LOGIC_ENV("CSE_RA3_SLAVE_FOLLOW_OLD") && CSE_LOGIC_ENV("CSE_RA3_SLAVE_FOLLOW_OLD")[0] == '1';
 	const Bool wanderNew = RA3Pathfinder::ra3Rules4Game() && !followOld &&
-		!(GGC_LOGIC_ENV("GGC_RA3_DRONE_WANDER_OLD") && GGC_LOGIC_ENV("GGC_RA3_DRONE_WANDER_OLD")[0] == '1');
+		!(CSE_LOGIC_ENV("CSE_RA3_DRONE_WANDER_OLD") && CSE_LOGIC_ENV("CSE_RA3_DRONE_WANDER_OLD")[0] == '1');
 	const RA3AttachUpdate *attach = RA3AttachUpdate::of(me);
 	const Bool busy102 = attach != nullptr && attach->ra3HasParent();
 	if (busy102 && !wanderNew)
@@ -271,19 +271,19 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	if (ai == nullptr)
 		return UPDATE_SLEEP(SLAVE_FRAMES);
 	// (F10 third, r25 B D-1, E1: 6DB010) on the native aircraft path it looks every LOGICFRAMES_PER_SECOND >> 2 frames
-	// (3); GGC_RA3_SLAVE_PERIOD_OLD=1: SLAVE_FRAMES (10), as before. (Repairing, our attach module leads: as before)
+	// (3); CSE_RA3_SLAVE_PERIOD_OLD=1: SLAVE_FRAMES (10), as before. (Repairing, our attach module leads: as before)
 	const Bool native = ra3NativeAircraft(me);
-	const Bool periodOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_PERIOD_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_PERIOD_OLD")[0] == '1';
-	// (rules 4, M-36; R39B-33, E3) GGC_RA3_DRONE_WANDER_OLD's new way: 3 for every slave (6DB010)
+	const Bool periodOld = CSE_LOGIC_ENV("CSE_RA3_SLAVE_PERIOD_OLD") && CSE_LOGIC_ENV("CSE_RA3_SLAVE_PERIOD_OLD")[0] == '1';
+	// (rules 4, M-36; R39B-33, E3) CSE_RA3_DRONE_WANDER_OLD's new way: 3 for every slave (6DB010)
 	const UnsignedInt period = ((native && !periodOld) || wanderNew) ? (UnsignedInt)(LOGICFRAMES_PER_SECOND >> 2) : SLAVE_FRAMES;
 	// what its master attacks. (IDA round 16, 16.3.1: 7D6C00) The original asks only that AttackRange is not 0: the
-	// master's target whatever its distance, before the leash (300 is no radius there). GGC_RA3_SLAVE_ATTACKRANGE_OLD=1:
+	// master's target whatever its distance, before the leash (300 is no radius there). CSE_RA3_SLAVE_ATTACKRANGE_OLD=1:
 	// only a target within the master's AttackRange, as before
-	const Bool attackRangeOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_ATTACKRANGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_ATTACKRANGE_OLD")[0] == '1';
+	const Bool attackRangeOld = CSE_LOGIC_ENV("CSE_RA3_SLAVE_ATTACKRANGE_OLD") && CSE_LOGIC_ENV("CSE_RA3_SLAVE_ATTACKRANGE_OLD")[0] == '1';
 	const AIUpdateInterface *masterAI = master->getAI();
-	// (7D6C00, 7247E0, E1) GGC_RA3_SLAVE_TARGET_OLD=1: told again whenever its order is not that one or it is idle, as its master's last order came
+	// (7D6C00, 7247E0, E1) CSE_RA3_SLAVE_TARGET_OLD=1: told again whenever its order is not that one or it is idle, as its master's last order came
 	const Bool asMaster = d->m_attackRange > 0 && masterAI != nullptr && !attackRangeOld &&
-		RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SLAVE_TARGET_OLD") );
+		RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_SLAVE_TARGET_OLD") );
 	if (Object *target = asMaster ? masterAI->getCurrentVictim() : nullptr)
 	{
 		fightWithMaster( me, ai, target );
@@ -306,7 +306,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// - idle: back by its master (its position, plus GuardWanderRange round it at a random angle when that is not 0)
 	//   when more than 20 from it (XY; and, our guess, more than GuardWanderRange: not wandering on for ever);
 	//   LEASHED_RETURNING cleared once back.
-	// GGC_RA3_SLAVE_FOLLOW_OLD=1: the leash 2D (GuardMaxRange in its stead), idle back only beyond GuardWanderRange, as
+	// CSE_RA3_SLAVE_FOLLOW_OLD=1: the leash 2D (GuardMaxRange in its stead), idle back only beyond GuardWanderRange, as
 	// before
 	// (followOld: read above, M-36)
 	if (followOld)
@@ -318,11 +318,11 @@ UpdateSleepTime RA3SlavedUpdate::update()
 		return UPDATE_SLEEP(period);
 	}
 	const Coord3D *mp = master->getPosition(), *sp = me->getPosition();
-	// OpenCNC (rules 4, S-E2a = SM-13 S-1 (a); r26 D S-1, r27 C 27.2.6, E1: 787500 case 0xF / 76EDD0; 73F160: a weapon in
+	// CustomSageEngine (rules 4, S-E2a = SM-13 S-1 (a); r26 D S-1, r27 C 27.2.6, E1: 787500 case 0xF / 76EDD0; 73F160: a weapon in
 	// its weapon set (6F7C10: any slot's first weapon, reloading or not, r34 E R34-46 (4), E1) -> command 15, none -> 0) a
 	// native drone goes back to its master by an attack-move when it has any weapon (on the way it fights what it meets:
-	// the jets' 33, S-1 (b)), else by a move (sendBack). GGC_RA3_SLAVE_CMD15_OLD=1: a move always
-	const Bool cmd15Old = GGC_LOGIC_ENV("GGC_RA3_SLAVE_CMD15_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_CMD15_OLD")[0] == '1';
+	// the jets' 33, S-1 (b)), else by a move (sendBack). CSE_RA3_SLAVE_CMD15_OLD=1: a move always
+	const Bool cmd15Old = CSE_LOGIC_ENV("CSE_RA3_SLAVE_CMD15_OLD") && CSE_LOGIC_ENV("CSE_RA3_SLAVE_CMD15_OLD")[0] == '1';
 	const Bool attackBack = native && RA3Pathfinder::ra3Rules4Game() && !cmd15Old && me->hasAnyWeapon();
 	auto backTo = [&](const Coord3D *to)
 	{
@@ -340,14 +340,14 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	{
 		// (7D6C00's end, E1) GuardMaxRange: idle, more than 15 from its master or beyond it; busy, only one that attacks, beyond it, at once. Then
 		// LeashRange: idle, always; busy, beyond it, told again at each look. Asked anew: the one just sent is not idle any more, so it gets a second
-		// point only when the first gave no order (t22b-3, E3: 11 of 12 points 50.00 from the place, one 62.07). GGC_RA3_SLAVE_TWICE_OLD=1: two
+		// point only when the first gave no order (t22b-3, E3: 11 of 12 points 50.00 from the place, one 62.07). CSE_RA3_SLAVE_TWICE_OLD=1: two
 		// points and two orders each time
 		Coord3D place = *mp;
 		const Bool idle = ai->isIdle();
 		const Real most = (Real)(d->m_guardMaxRange * d->m_guardMaxRange), leash = (Real)(d->m_leashRange * d->m_leashRange);
 		if (d->m_guardMaxRange != 0 && (idle ? d3 > 225.0f || d3 > most : ai->getCurrentVictim() != nullptr && d3 > most))
 			sendBack( me, ai, master, (Int)d->m_guardWanderRange, place, !idle );
-		const Bool still = RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_SLAVE_TWICE_OLD") ) ? ai->isIdle() : idle;
+		const Bool still = RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_SLAVE_TWICE_OLD") ) ? ai->isIdle() : idle;
 		if (d->m_leashRange != 0 && (still || d3 > leash))
 		{
 			if (!still)
@@ -358,7 +358,7 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	}
 	if (!ai->isIdle())
 	{
-		// (GGC_RA3_SLAVE_LEASH_OLD=1's from here) busy while its attach module has a parent: no order
+		// (CSE_RA3_SLAVE_LEASH_OLD=1's from here) busy while its attach module has a parent: no order
 		if (wanderNew && busy102)
 			return UPDATE_SLEEP(period);
 		const Bool beyondLeash = d->m_leashRange > 0 && d3 > d->m_leashRange * d->m_leashRange;
@@ -383,18 +383,18 @@ UpdateSleepTime RA3SlavedUpdate::update()
 	// master over and over. So: within its circle (CirclingRadius + 20) of a master that stands, its circle's centre is
 	// the master's position; further, or the master on the move, back to it as before (at its full speed: test10, 3-6
 	// frames after the master drove off it was after it at 120-132, within 80 of it, in loops it could not turn out of).
-	// GGC_RA3_SLAVE_JETORBIT_OLD=1: sent back each time, as before
-	const Bool jetOrbitOld = GGC_LOGIC_ENV("GGC_RA3_SLAVE_JETORBIT_OLD") && GGC_LOGIC_ENV("GGC_RA3_SLAVE_JETORBIT_OLD")[0] == '1';
+	// CSE_RA3_SLAVE_JETORBIT_OLD=1: sent back each time, as before
+	const Bool jetOrbitOld = CSE_LOGIC_ENV("CSE_RA3_SLAVE_JETORBIT_OLD") && CSE_LOGIC_ENV("CSE_RA3_SLAVE_JETORBIT_OLD")[0] == '1';
 	RA3Locomotor *loco = RA3AIUpdateInterface::fromAI(ai)->getRA3CurLocomotor();
-	// OpenCNC (rules 4, S-E1 = SM-13 W step 1; r28 C W-3b / W-3c, E1 + E2) on the winged mover (RA3Mover::wingsOn): no jet
+	// CustomSageEngine (rules 4, S-E1 = SM-13 W step 1; r28 C W-3b / W-3c, E1 + E2) on the winged mover (RA3Mover::wingsOn): no jet
 	// orbit (the hold circles: Locomotor::maintainCurrentPositionWings). W-3b: the look is the original's (7D6C00 / 73F160:
 	// idle, every 3 frames, more than 20 from its master (XY): sent back, below), the 75 frames between its runs coming from
-	// the repeated-command filter (6EFC50, S-B). GGC_RA3_W_HOLDLOOK_STANDIN=1: the 11-10 stand-in, the look does not cut the
+	// the repeated-command filter (6EFC50, S-B). CSE_RA3_W_HOLDLOOK_STANDIN=1: the 11-10 stand-in, the look does not cut the
 	// hold (AI vt+520 taken as false while 7D8120 holds). W-3c: the hold's centre is where it began to hold (778800, E1);
-	// GGC_RA3_W_HOLDCENTRE_STANDIN=1: the 11-10 stand-in, its master's position at each look
+	// CSE_RA3_W_HOLDCENTRE_STANDIN=1: the 11-10 stand-in, its master's position at each look
 	const Bool wings = RA3Mover::wingsOn(me);
-	const Bool holdLookStandin = GGC_LOGIC_ENV("GGC_RA3_W_HOLDLOOK_STANDIN") && GGC_LOGIC_ENV("GGC_RA3_W_HOLDLOOK_STANDIN")[0] == '1';
-	const Bool holdCentreStandin = GGC_LOGIC_ENV("GGC_RA3_W_HOLDCENTRE_STANDIN") && GGC_LOGIC_ENV("GGC_RA3_W_HOLDCENTRE_STANDIN")[0] == '1';
+	const Bool holdLookStandin = CSE_LOGIC_ENV("CSE_RA3_W_HOLDLOOK_STANDIN") && CSE_LOGIC_ENV("CSE_RA3_W_HOLDLOOK_STANDIN")[0] == '1';
+	const Bool holdCentreStandin = CSE_LOGIC_ENV("CSE_RA3_W_HOLDCENTRE_STANDIN") && CSE_LOGIC_ENV("CSE_RA3_W_HOLDCENTRE_STANDIN")[0] == '1';
 	if (wings && holdCentreStandin && loco != nullptr)
 	{
 		Coord3D at = *mp;
@@ -425,14 +425,14 @@ UpdateSleepTime RA3SlavedUpdate::update()
 			return UPDATE_SLEEP(period);
 		}
 	}
-	// OpenCNC (rules 4, M-36 / V-03; IDA round 39 B R39B-18 / R39B-34, E1 + E3: 7D6C00 / 73F160) idle, the original's way: its
+	// CustomSageEngine (rules 4, M-36 / V-03; IDA round 39 B R39B-18 / R39B-34, E1 + E3: 7D6C00 / 73F160) idle, the original's way: its
 	// guard point G = its master's position (GuardPosOffset: no Red Alert 3 object has one, not imported). With a
 	// GuardMaxRange, more than 15 from G (3D, [CB16CC] = 225) or more than GuardMaxRange from its master (3D): 73F160; with
 	// a LeashRange, still idle after that: 73F160 again (on from the point the first drew). 73F160: GuardWanderRange not 0,
 	// the point moved by it at a random angle (on the circle: t22b's points all G + 50.00), its z G's; without status 102
 	// and more than 20 from it (XY): there (backTo: 15 with a weapon, else 0). A flying drone (75 over G) draws a point at
 	// each idle look: the wander round its factory; on its parent the angle is drawn all the same, no order.
-	// (7ABF90 ends a repair of the module's own, which no data has.) GGC_RA3_DRONE_WANDER_OLD=1: as before
+	// (7ABF90 ends a repair of the module's own, which no data has.) CSE_RA3_DRONE_WANDER_OLD=1: as before
 	if (wanderNew)
 	{
 		Coord3D at = *mp;

@@ -52,7 +52,7 @@ namespace
 {
 bool logStoreChrono()
 {
-	static const bool on = getenv("GGC_RA3_ABILITY") && getenv("GGC_RA3_ABILITY")[0] == '1';
+	static const bool on = getenv("CSE_RA3_ABILITY") && getenv("CSE_RA3_ABILITY")[0] == '1';
 	return on;
 }
 
@@ -124,12 +124,12 @@ RA3TeleportStoredObjectsUpdate *RA3StoreObjectsSpecialPower::linkedTeleportUpdat
 	return RA3TeleportStoredObjectsUpdate::findByLink(getObject(), linkID());
 }
 
-Bool RA3StoreObjectsSpecialPower::ra3TimeOn() { return ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOTIME_OLD")); }
-Bool RA3StoreObjectsSpecialPower::ra3MarkerOn() { return ra3TimeOn() && ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_CHRONOMARKER_OLD")); }
-Bool RA3StoreObjectsSpecialPower::ra3MarkerDieOn() { return ra3MarkerOn() && ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_MARKERDIE_OLD")); }
-Bool RA3StoreObjectsSpecialPower::ra3RestoreOn() { return ra3TimeOn() && ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_RESTORE_OLD")); }
-Bool RA3StoreObjectsSpecialPower::ra3RiftTeleportOn() { return ra3TimeOn() && ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_PP_RIFT_TELEPORT_OLD")); }
-Bool RA3StoreObjectsSpecialPower::ra3AppearOrderOn() { return ra3TimeOn() && ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_APPEAR_ORDER_OLD")); }
+Bool RA3StoreObjectsSpecialPower::ra3TimeOn() { return ra3StoreChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_PP_CHRONOTIME_OLD")); }
+Bool RA3StoreObjectsSpecialPower::ra3MarkerOn() { return ra3TimeOn() && ra3StoreChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_PP_CHRONOMARKER_OLD")); }
+Bool RA3StoreObjectsSpecialPower::ra3MarkerDieOn() { return ra3MarkerOn() && ra3StoreChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_PP_MARKERDIE_OLD")); }
+Bool RA3StoreObjectsSpecialPower::ra3RestoreOn() { return ra3TimeOn() && ra3StoreChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_PP_RESTORE_OLD")); }
+Bool RA3StoreObjectsSpecialPower::ra3RiftTeleportOn() { return ra3TimeOn() && ra3StoreChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_PP_RIFT_TELEPORT_OLD")); }
+Bool RA3StoreObjectsSpecialPower::ra3AppearOrderOn() { return ra3TimeOn() && ra3StoreChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONO_APPEAR_ORDER_OLD")); }
 
 Bool RA3StoreObjectsSpecialPower::ra3RiftSplit() const
 {
@@ -151,7 +151,7 @@ Bool RA3StoreObjectsSpecialPower::ra3NewWay() const
 
 Bool RA3StoreObjectsSpecialPower::ownSteps()
 {
-	return ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_POWERS_OLD")) && !Sage::tiberiumGame() && ra3TimeOn() && ra3RiftTeleportOn();
+	return ra3StoreChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONO_POWERS_OLD")) && !Sage::tiberiumGame() && ra3TimeOn() && ra3RiftTeleportOn();
 }
 
 /// the place is kept, and what was stored before is forgotten, its markers gone
@@ -201,7 +201,7 @@ std::vector<Object *> RA3StoreObjectsSpecialPower::takenRound( const Object *own
 		return taken;
 	static const Int BOOK = RA3GameObjectTemplate::kindOfBit("SPELL_BOOK");
 	const Bool book = BOOK >= 0 && RA3GameObjectTemplate::of(owner->getTemplate()).hasKindOfBit(BOOK) &&
-		RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_STORE_EDGE_OLD"));
+		RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_STORE_EDGE_OLD"));
 	SimpleObjectIterator *found = ThePartitionManager->iterateObjectsInRange(&at, radius, FROM_CENTER_2D, nullptr, ITER_SORTED_NEAR_TO_FAR);
 	MemoryPoolObjectHolder hold(found);
 	for (Object *o = found->first(); o != nullptr; o = found->next())
@@ -269,7 +269,7 @@ void RA3StoreObjectsSpecialPower::ra3Store(Object *obj)
 	// (76BA10, 73B5E0, E1) made where what it marks is, then told to take it: its AttachUpdate puts it on top, goes with it and ends with it
 	RA3AttachUpdate *rides = markerRides() ? RA3AttachUpdate::of(marker) : nullptr;
 	Coord3D mpos = *keep->getPosition();
-	if (rides == nullptr && ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_BEACON_OLD")))
+	if (rides == nullptr && ra3StoreChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONOSWAP_BEACON_OLD")))
 		mpos.z += keep->getGeometryInfo().getMaxHeightAbovePosition();
 	marker->setPosition(&mpos);
 	marker->setOrientation(keep->getOrientation());
@@ -325,8 +325,8 @@ void RA3StoreObjectsSpecialPower::ra3UseAgain()
 void RA3StoreObjectsSpecialPower::ra3ReadyNow()
 {
 	const RA3SpecialPowerTemplate *sp = getSpecialPowerTemplate();
-	// (6EBD40, E1) not while its owner unpacks, uses or packs up an ability (status 73). GGC_RA3_STORE_READY_BUSY_OLD=1, and the other games: then too
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_STORE_READY_BUSY_OLD");
+	// (6EBD40, E1) not while its owner unpacks, uses or packs up an ability (status 73). CSE_RA3_STORE_READY_BUSY_OLD=1, and the other games: then too
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_STORE_READY_BUSY_OLD");
 	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1')
 		&& RA3WeaponStatuses::isOn(getObject(), "SPECIAL_ABILITY_PACKING_UNPACKING_OR_USING"))
 		return;
@@ -352,7 +352,7 @@ void RA3StoreObjectsSpecialPower::ra3KillFx()
 
 Bool RA3StoreObjectsSpecialPower::markerRides()
 {
-	return ownSteps() && ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_MARKER_ATTACH_OLD"));
+	return ownSteps() && ra3StoreChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONO_MARKER_ATTACH_OLD"));
 }
 
 /// only the old way's: 1.12 has nothing like it
@@ -372,7 +372,7 @@ Bool RA3StoreObjectsSpecialPower::ra3TendMarkers()
 		if (on && !on->isEffectivelyDead())
 		{
 			Coord3D mpos = *on->getPosition();
-			if (ra3StoreChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONOSWAP_BEACON_OLD")))
+			if (ra3StoreChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONOSWAP_BEACON_OLD")))
 				mpos.z += on->getGeometryInfo().getMaxHeightAbovePosition();
 			marker->setPosition(&mpos);
 		}
@@ -416,7 +416,7 @@ void RA3StoreObjectsSpecialPower::ra3AtLocation(const Coord3D &loc)
 	const Bool rift = d->m_riftDuration > 0 && chrono && chrono->ra3HasTeleportData() && !ra3RiftSplit();
 	if (!rift)
 	{
-		const char *chronoSnapOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_OCL_SNAP_OLD");
+		const char *chronoSnapOld = CSE_LOGIC_ENV("CSE_RA3_CHRONO_OCL_SNAP_OLD");
 		const Bool keepSphere = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(chronoSnapOld != nullptr && chronoSnapOld[0] == '1');
 		if (!keepSphere)
 		{

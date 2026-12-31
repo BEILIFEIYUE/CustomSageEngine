@@ -1,5 +1,5 @@
-# Map: -ra3skirmish map_mp_2_feasel5. (2026-11-04) The bridges are in every Red Alert 3 game (GGC_RA3_BRIDGE_OFF=1: none,
-# and nothing to cross; before: GGC_RULES_ON=bridge, rules 4).
+# Map: -ra3skirmish map_mp_2_feasel5. (2026-11-04) The bridges are in every Red Alert 3 game (CSE_RA3_BRIDGE_OFF=1: none,
+# and nothing to cross; before: CSE_RULES_ON=bridge, rules 4).
 # (bridges, commit 3; claude_docs/bridge_design_draft.md, four 2) Red Alert 3's bridges in the old (grid) pathfinder:
 # Snow Plow (map_mp_2_feasel5), one Soviet player. Bridge 2 (the test9 bridge) runs from its gatehouse 0 at
 # (1711.7, 3131.2) to its far gatehouse at (1961.5, 3621.2) (63 degrees, 550 long, 180 wide, deck z 210). Along its axis
@@ -11,16 +11,16 @@
 #   water, right under the deck half way, then at their goals.
 #   (2026-11-05, bridges commit 4) Their legs are under bridge 1 now, not bridge 2: the low bridge 2 (its deck 10 over
 #   the water) keeps ships back while it stands (claude_docs/test13_bridge_decode.md, T7: the clearance,
-#   GGC_RA3_BRIDGE_CLEARANCE, 40), the high bridge 1 (deck 280, 80 over the water) does not. Bridge 1 runs from
+#   CSE_RA3_BRIDGE_CLEARANCE, 40), the high bridge 1 (deck 280, 80 over the water) does not. Bridge 1 runs from
 #   (1010.2, 3910.4) to (952.3, 3263.0) (-95.1 degrees, 650 long, 180 wide); the river under it from about 125 to 525
 #   along its axis (ground 80-130). The Bullfrog takes test13's hovercraft track (644, f4234-f4405: (1139, 3527) ->
 #   (790, 3465), 370 to 464 along the axis, 162 east of it to 188 west), under the axis at (977, 3498); the Dreadnought
 #   the same track back the other way, 150 further up the axis ((803.4, 3614.4) -> (1152.4, 3676.4), under the axis at
 #   (987, 3647)), so that the two do not meet under the deck (~/p2tools/bridge45/tools/w1.py: water all the way, 40 to
 #   either side too). The check times are ours (set for these legs), not the original's.
-# "report bridges" gives each bridge's layer (no longer 0). Switches: GGC_RA3_BRIDGE_FOOTPRINT_OLD=1 (the deck's parts
-# take ground cells again: the ships may be stopped), GGC_RA3_BRIDGE_NAVFALLBACK_OFF=1 (the navmesh's path: no bridge,
-# the land units go round or stop at the bank), GGC_RA3_BRIDGE_AFTER=1 (the layers registered after newMap).
+# "report bridges" gives each bridge's layer (no longer 0). Switches: CSE_RA3_BRIDGE_FOOTPRINT_OLD=1 (the deck's parts
+# take ground cells again: the ships may be stopped), CSE_RA3_BRIDGE_NAVFALLBACK_OFF=1 (the navmesh's path: no bridge,
+# the land units go round or stop at the bank), CSE_RA3_BRIDGE_AFTER=1 (the layers registered after newMap).
 timebase: 15
 faction: Soviet
 players: 1

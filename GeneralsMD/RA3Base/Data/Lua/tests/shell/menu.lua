@@ -1,6 +1,6 @@
--- tests/shell/menu.lua -- OpenCNC (R7.7): the main menu played with the mouse, in a window:
+-- tests/shell/menu.lua -- CustomSageEngine (R7.7): the main menu played with the mouse, in a window:
 --
---   generalszh.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/menu
+--   customsageengine.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/menu
 --
 -- starts the game's interface as main.lua does (the front end), then: the main menu is shown, the room placed in 3D;
 -- the accordion's six headings with the game's strings; a click on VERSUS opens it (its three items shown, Skirmish

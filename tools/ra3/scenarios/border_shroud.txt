@@ -1,6 +1,6 @@
 # border_shroud: MAP_SWITCH_BORDER (85FF10 -> 992920 -> 991630, E1): a cell of the shroud whose middle is not in the new border is black to
 # everyone, whoever looks (98FEF0, 9903B0: its +50); the first border again: as it was. A unit does not take by itself what stands there (836A80's
-# 6FE3A0), nor does it look there. GGC_RA3_BORDER_SHROUD_OLD=1: only the queries' trees and the radar know of the border.
+# 6FE3A0), nor does it look there. CSE_RA3_BORDER_SHROUD_OLD=1: only the queries' trees and the radar know of the border.
 # Map: -ra3skirmish map_mp_2_feasel1 (680 x 480 cells); without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -18,13 +18,13 @@ faction: Allies Soviet
 6: campaign5 act MAP_SWITCH_BORDER 1
 8: expect in seen
 8: expect near shown
-8: ifr4new GGC_RA3_BORDER_SHROUD_OLD expect out unseen
-8: ifr4old GGC_RA3_BORDER_SHROUD_OLD expect out seen
-8: ifr4new GGC_RA3_BORDER_SHROUD_OLD expect out notshown
-8: ifr4old GGC_RA3_BORDER_SHROUD_OLD expect out shown
+8: ifr4new CSE_RA3_BORDER_SHROUD_OLD expect out unseen
+8: ifr4old CSE_RA3_BORDER_SHROUD_OLD expect out seen
+8: ifr4new CSE_RA3_BORDER_SHROUD_OLD expect out notshown
+8: ifr4old CSE_RA3_BORDER_SHROUD_OLD expect out shown
 # (it moves and looks anew: still black)
 9: in move at 1540 2000
-30: ifr4new GGC_RA3_BORDER_SHROUD_OLD expect out unseen
+30: ifr4new CSE_RA3_BORDER_SHROUD_OLD expect out unseen
 31: campaign5 act MAP_SWITCH_BORDER 0
 33: expect out seen
 33: expect out shown

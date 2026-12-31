@@ -2,9 +2,9 @@
 # the record: again from an interval on), 4F7320 / 4D4EC0 (one record for each victim), 4E91F0 (every frame, till dead),
 # 764E20 (any healing ends it: RemoveIfHealed). 10 a frame (0.1 s = 1 frame at 15); Peacekeepers, 150.
 #  w1: hit once: 11 hits by 30, then dead; w2: hit again at 22: only that hit more, not 20 a frame; w3: healed at 25: no more after it.
-# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit. GGC_RA3_DAMAGE=1: each hit in the log.
+# Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit. CSE_RA3_DAMAGE=1: each hit in the log.
 # (164, 12-26) w3's healing does not end it: only one by a nugget with NotifyOwnerOnVictimDeath does (764E20, 75B330, E1), and no data has such a one. Healed at
-# 25 to 150, five hits by 30. GGC_RA3_DOT_HEAL_OLD=1: any healing ends it.
+# 25 to 150, five hits by 30. CSE_RA3_DOT_HEAL_OLD=1: any healing ends it.
 timebase: 15
 faction: Allies Soviet
 0: anchor at 1520 1980
@@ -21,10 +21,10 @@ faction: Allies Soviet
 25: w3 heal
 30: expect w1 health = 40
 30: expect w2 health = 30
-30: ifr4old GGC_RA3_DOT_HEAL_OLD expect w3 health = 150
-30: ifr4new GGC_RA3_DOT_HEAL_OLD expect w3 health = 100
+30: ifr4old CSE_RA3_DOT_HEAL_OLD expect w3 health = 150
+30: ifr4new CSE_RA3_DOT_HEAL_OLD expect w3 health = 100
 45: expect w1 dead
 45: expect w2 dead
-45: ifr4old GGC_RA3_DOT_HEAL_OLD expect w3 health = 150
-45: ifr4new GGC_RA3_DOT_HEAL_OLD expect w3 dead
+45: ifr4old CSE_RA3_DOT_HEAL_OLD expect w3 health = 150
+45: ifr4new CSE_RA3_DOT_HEAL_OLD expect w3 dead
 50: quit

@@ -1,6 +1,6 @@
--- tests/window/smoke.lua -- OpenCNC (R7.4): the interface in a window, from start to a clean end:
+-- tests/window/smoke.lua -- CustomSageEngine (R7.4): the interface in a window, from start to a clean end:
 --
---   generalszh.exe ... -win -xres 1280 -yres 720 -ra3ui tests/window/smoke
+--   customsageengine.exe ... -win -xres 1280 -yres 720 -ra3ui tests/window/smoke
 --
 -- shows the standard button with the game's "Credits" string on it, clicks it with the script's own mouse after 2 s
 -- (it goes to its down state and plays the click sound), then quits after 4 s. The log has "[ra3lua] smoke: ...".

@@ -1,7 +1,7 @@
 # Rules 4, the OCL package 2 6B (E150 12-05; PPW-11 / R45A-13: 784940 -> 770720 / 7AAD90, E1; CAF9D0 = 15, E2): the Desolator airstrike's
 # beacon (OCL_Generic5SecondBeacon: SovietGenericAirStrikeBeacon, Lifetime 5 s, InvalidTargetsDeathUpdate) gets its bomber's id (one
 # SovietSupportBomber in our game); the bomber killed by the scenario (kill) while it waits (at -200 -200): at its next look (T + 1, then
-# every 15) none is left -> it dies (cal 1: there at 35, gone at 37). =1 (GGC_RA3_PP_BEACONDEATH_OLD): it lives its 5 s (still at 37).
+# every 15) none is left -> it dies (cal 1: there at 35, gone at 37). =1 (CSE_RA3_PP_BEACONDEATH_OLD): it lives its 5 s (still at 37).
 # The Proton Collider's beacon (AlliedProtonColliderBeacon: no Lifetime, made by the main OCL, never registered: the original's data bug,
 # oclpkg2 8) stays in both ways.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -17,8 +17,8 @@ faction: Soviet Allies
 22: expect objects SovietSupportBomber = 1
 23: find b1 SovietSupportBomber at -200 -200
 23: b1 kill
-37: ifr4new GGC_RA3_PP_BEACONDEATH_OLD expect objects SovietGenericAirStrikeBeacon = 0
-37: ifr4old GGC_RA3_PP_BEACONDEATH_OLD expect objects SovietGenericAirStrikeBeacon = 1
+37: ifr4new CSE_RA3_PP_BEACONDEATH_OLD expect objects SovietGenericAirStrikeBeacon = 0
+37: ifr4old CSE_RA3_PP_BEACONDEATH_OLD expect objects SovietGenericAirStrikeBeacon = 1
 # its 5 s over either way (cal 1, =1: still there at 94)
 105: expect objects SovietGenericAirStrikeBeacon = 0
 110: quit

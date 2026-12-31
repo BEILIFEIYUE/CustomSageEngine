@@ -49,7 +49,7 @@ RA3TransportContainModuleData::RA3TransportContainModuleData() : m_slotCapacity(
 }
 
 //-------------------------------------------------------------------------------------------------
-/** TransportContain.xsd, by the engine's names. ResetMoodCheckTimeOnExit: only GGC_RA3_TRANSPORT_RIDER_OLD=1 and Command & Conquer 3 ask */
+/** TransportContain.xsd, by the engine's names. ResetMoodCheckTimeOnExit: only CSE_RA3_TRANSPORT_RIDER_OLD=1 and Command & Conquer 3 ask */
 void RA3TransportContainModuleData::buildFieldParse( MultiIniFieldParse &p )
 {
 	RA3OpenContainModuleData::buildFieldParse( p );
@@ -105,10 +105,10 @@ Int RA3TransportContain::getContainMax() const
 
 namespace
 {
-/// GGC_RA3_TRANSPORT_RIDER_OLD=1: what one gets in it and as it comes out, as before
+/// CSE_RA3_TRANSPORT_RIDER_OLD=1: what one gets in it and as it comes out, as before
 Bool ridersOn()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_TRANSPORT_RIDER_OLD" ) );
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_TRANSPORT_RIDER_OLD" ) );
 }
 }
 
@@ -148,7 +148,7 @@ void RA3TransportContain::onContaining( Object *rider, Bool wasSelected )
 //-------------------------------------------------------------------------------------------------
 /** (782F30, E1) not HELD, nor INSIDE_GARRISON; at the ExitBone; turned as the container; its slots; the last one out: not LOADED; from a dead one a
 	* living one to a place around it; nobody else for ExitDelay. It looks for nobody at once (ResetMoodCheckTimeOnExit is Zero Hour's), and it does
-	* not fall by itself. GGC_RA3_TRANSPORT_RIDER_OLD=1: both */
+	* not fall by itself. CSE_RA3_TRANSPORT_RIDER_OLD=1: both */
 void RA3TransportContain::onRemoving( Object *rider )
 {
 	RA3OpenContain::onRemoving( rider );
@@ -186,11 +186,11 @@ void RA3TransportContain::createPayload()
 
 //-------------------------------------------------------------------------------------------------
 /** (6D6C80, 708800, E1) with the object itself: each InitialPayload in turn, till one of them is none or not known.
-	* GGC_RA3_PAYLOAD_OLD=1: it comes empty, as before */
+	* CSE_RA3_PAYLOAD_OLD=1: it comes empty, as before */
 void RA3TransportContain::onObjectCreated()
 {
 	RA3OpenContain::onObjectCreated();
-	if ( !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_PAYLOAD_OLD" ) ) )
+	if ( !RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_PAYLOAD_OLD" ) ) )
 		return;
 	for ( const RA3TransportContainModuleData::InitialPayload &payload : getRA3TransportContainModuleData()->m_payloads )
 	{
@@ -241,10 +241,10 @@ UpdateSleepTime RA3TransportContain::update()
 	return RA3OpenContain::update();
 }
 
-/// GGC_RA3_RIDER_KILLER_OLD=1: nobody has killed those who cannot get out, he is only given the score
+/// CSE_RA3_RIDER_KILLER_OLD=1: nobody has killed those who cannot get out, he is only given the score
 static Bool killerOn()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_RIDER_KILLER_OLD" ) );
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_RIDER_KILLER_OLD" ) );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -284,7 +284,7 @@ void RA3TransportContain::killRidersWhoAreNotFreeToExit( ObjectID killer )
 //-------------------------------------------------------------------------------------------------
 /** (6E8D90, E1) the container's AI lets it; from one that flies always (its own way down is its AI's: 811530); else its mover may be where the
 	* container is, on its layer (68B0B0). Not here: a SHIP's shore (693F40; no data gives a ship a TransportContain).
-	* GGC_RA3_CONTAIN_EXIT_OLD=1: as before */
+	* CSE_RA3_CONTAIN_EXIT_OLD=1: as before */
 Bool RA3TransportContain::isSpecificRiderFreeToExit( Object *rider )
 {
 	if ( !exitOn() )
@@ -319,8 +319,8 @@ Bool RA3TransportContain::canLetOut() const
 		return FALSE;
 	if ( !getRA3TransportContainModuleData()->m_extendedExitChecks )
 		return TRUE;
-	// (the cell of the layer found above.) GGC_RA3_EXIT_CHECKS_OLD=1: of the layer 2 higher up, as before
-	if ( RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_EXIT_CHECKS_OLD") ) )
+	// (the cell of the layer found above.) CSE_RA3_EXIT_CHECKS_OLD=1: of the layer 2 higher up, as before
+	if ( RA3Pathfinder::ra3Search23( CSE_LOGIC_ENV("CSE_RA3_EXIT_CHECKS_OLD") ) )
 	{
 		const RA3PathGrid::RA3Cell *cell = grid->ra3CellL( (Int)layer, (Int)( at.x * 0.05f ), (Int)( at.y * 0.05f ) );
 		if ( cell != nullptr && ( cell->type == RA3PathGrid::RA3_TYPE_OBSTACLE || cell->type == RA3PathGrid::RA3_TYPE_NO_BRIDGE
@@ -339,7 +339,7 @@ Bool RA3TransportContain::canLetOut() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (751530, E1) as any container's, whoever it is. GGC_RA3_TRANSPORT_RIDER_OLD=1: only infantry */
+/** (751530, E1) as any container's, whoever it is. CSE_RA3_TRANSPORT_RIDER_OLD=1: only infantry */
 Bool RA3TransportContain::isPassengerAllowedToFire( ObjectID id ) const
 {
 	const Object *rider = ridersOn() ? nullptr : TheGameLogic->findObjectByID( id );
@@ -401,7 +401,7 @@ void RA3TransportContain::loadPostProcess()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** before GGC_RA3_CONTAIN_EXIT_OLD (and, as before that, by GGC_RA3_TRANSPORT_EXIT_SURF_OLD). Command & Conquer 3's too: 5F0AED was not read for it */
+/** before CSE_RA3_CONTAIN_EXIT_OLD (and, as before that, by CSE_RA3_TRANSPORT_EXIT_SURF_OLD). Command & Conquer 3's too: 5F0AED was not read for it */
 Bool RA3TransportContain::isSpecificRiderFreeToExitOld( Object *specificObject )
 {
 	if ( specificObject == nullptr )

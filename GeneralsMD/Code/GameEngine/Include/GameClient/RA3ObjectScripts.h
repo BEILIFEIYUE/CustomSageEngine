@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3ObjectScripts.h -- OpenCNC (Red Alert 3, R10.10): the game's own object scripts.
+// RA3ObjectScripts.h -- CustomSageEngine (Red Alert 3, R10.10): the game's own object scripts.
 //
 // A Red Alert 3 object may name an event list (its LUAEventList module, EventListName): the game's
 // data\scripts\scriptevents.xml says which Lua function of data\scripts\scripts.lua answers which of the object's
@@ -37,7 +37,7 @@
 // CRCs do not depend on the scripts (the client calls them; nothing goes back to the logic).
 //
 // self is the object's ID (an integer). An object without a drawable (none to draw on) calls nothing.
-// GGC_RA3_SCRIPTS=1 logs each call ("[ra3script] AlliedAntiVehicleInfantry 12: OnGenericEvent -> ...(laser_off)").
+// CSE_RA3_SCRIPTS=1 logs each call ("[ra3script] AlliedAntiVehicleInfantry 12: OnGenericEvent -> ...(laser_off)").
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -61,7 +61,7 @@ public:
 	static void powerChanged(Object *obj, Bool powered);
 	/// OnClipEmpty (17, 7BDF60: a clip's reload begins) / OnClipFull (18, 742590: it is over, or left). No event list of Red Alert 3's answers them
 	static void clipEvent(Object *obj, Bool full);
-	/// OpenCNC (rules 4, E153 12-05, package 9B Lua: LUA-1) OnGenericEvent(self, eventType, data) (a disguise put on: onDisguiseAs)
+	/// CustomSageEngine (rules 4, E153 12-05, package 9B Lua: LUA-1) OnGenericEvent(self, eventType, data) (a disguise put on: onDisguiseAs)
 	static void genericEvent2(Object *obj, const char *eventType, const char *data);
 	/// (983700, 5AFB20) from now on this event list answers instead of its own; a name that is no list: none does. Only for an object that has a
 	/// LUAEventList module. By object: saved, and forgotten with the game (RA3GroupOrders)

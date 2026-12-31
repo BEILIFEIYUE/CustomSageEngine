@@ -1,11 +1,11 @@
--- tests/shell/playback.lua -- OpenCNC (R7.8 (3)): a replay played back with the interface, in a window:
+-- tests/shell/playback.lua -- CustomSageEngine (R7.8 (3)): a replay played back with the interface, in a window:
 --
---   generalszh.exe ... -win -xres 1280 -yres 720 -replay ocn_ra3_replay_test.rep -ra3ui tests/shell/playback
+--   customsageengine.exe ... -win -xres 1280 -yres 720 -replay ocn_ra3_replay_test.rep -ra3ui tests/shell/playback
 --
 -- (the replay tests/shell/replay.lua keeps). The game plays the replay: game.replay() says so (its file, the frame, how
 -- many it has); the in-game interface is shown, with the replay control panel (hud/replay.lua); the game goes on to the
 -- replay's end, by itself (not left when the end of the game is shown); then the replays on file (shell/saveload.lua);
--- BACK: the main menu; EXIT. With GGC_CRC_LOG=1 the replay's CRCs and the game's go to stdout
+-- BACK: the main menu; EXIT. With CSE_CRC_LOG=1 the replay's CRCs and the game's go to stdout
 -- ("crc frame N game X replay Y"). The log has "[ra3lua] playback: ..." lines, "playback: N passed, M failed".
 
 local ui = require("ui")

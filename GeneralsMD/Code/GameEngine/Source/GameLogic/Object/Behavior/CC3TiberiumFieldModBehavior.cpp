@@ -204,7 +204,7 @@ void CC3TiberiumFieldModBehaviorModuleData::buildFieldParse(MultiIniFieldParse &
 //-------------------------------------------------------------------------------------------------
 Bool CC3TiberiumFieldModBehavior::isEnabled()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_KW_TIB_FIELD_MOD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_KW_TIB_FIELD_MOD_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -231,7 +231,7 @@ CC3TiberiumFieldModBehavior::~CC3TiberiumFieldModBehavior()
 //       searchRadius = template->getTemplateGeometryInfo().getBoundingCircleRadius() + 2.0f;
 //       queries ThePartitionManager->getClosestObject(self->getPosition(), searchRadius,
 //         FROM_BOUNDINGSPHERE_2D, { DisallowSelf, Alive, KindOf(TIBERIUM_FIELD) })
-//       (KW distance mode 1 = 2D bounding sphere -> OpenCNC FROM_BOUNDINGSPHERE_2D = 2).
+//       (KW distance mode 1 = 2D bounding sphere -> CustomSageEngine FROM_BOUNDINGSPHERE_2D = 2).
 //   - If explicitFieldID != INVALID_ID (onDie 0x00650FDD):
 //       resolves TheGameLogic->findObjectByID(explicitFieldID).
 //   - Verifies the resolved object has a TiberiumField behavior ([obj+0x2EC] != nullptr at 0x00623FA9).
@@ -461,7 +461,7 @@ void CC3TiberiumFieldModBehavior::crc( Xfer *xfer )
 }
 
 //-------------------------------------------------------------------------------------------------
-// KW 0x005FC3D7..0x005FC404: serializes version 1 + m_fieldID (plus OpenCNC m_needToRunOnBuildComplete)
+// KW 0x005FC3D7..0x005FC404: serializes version 1 + m_fieldID (plus CustomSageEngine m_needToRunOnBuildComplete)
 //-------------------------------------------------------------------------------------------------
 void CC3TiberiumFieldModBehavior::xfer( Xfer *xfer )
 {

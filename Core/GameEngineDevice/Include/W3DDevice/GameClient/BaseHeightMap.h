@@ -188,7 +188,7 @@ public:
 	void updateShorelineTile(Int X, Int Y, Int Border, WorldHeightMap *pMap);	///<figure out which tiles on this map cross water plane
 	void recordShoreLineSortInfos();
 	void updateViewImpassableAreas(Bool partial = FALSE, Int minX = 0, Int maxX = 0, Int minY = 0, Int maxY = 0);
-	void drawScorches(CameraClass *camera = nullptr);	///< (OpenCNC 1.1: the camera, for the SAGE games' scorches)
+	void drawScorches(CameraClass *camera = nullptr);	///< (CustomSageEngine 1.1: the camera, for the SAGE games' scorches)
 	void clearAllScorches();
 	void setTimeOfDay( TimeOfDay tod );
 	void loadRoadsAndBridges(W3DTerrainLogic *pTerrainLogic, Bool saveGame); ///< Load the roads from the map objects.
@@ -203,7 +203,7 @@ public:
 	Bool isCliffCell(Real x, Real y);	///<return height and normal at given point
 	Bool isNoTiberiumCell(Real x, Real y);	///< no Tiberium crystal may stand there (WorldHeightMap::getNoTiberiumState)
 	Int pathPlanesAt(Real x, Real y);	///< WorldHeightMap::getPathPlanes at the point's vertex
-	Bool isNoBuildCell(Real x, Real y);	///< OpenCNC (terrain package R40C-3) the buildability plane's bit at the point's vertex
+	Bool isNoBuildCell(Real x, Real y);	///< CustomSageEngine (terrain package R40C-3) the buildability plane's bit at the point's vertex
 	Real getMinHeight() const {return m_minHeight;}	///<return minimum height of entire terrain
 	Real getMaxHeight() const {return m_maxHeight;}	///<return maximum height of entire terrain
 	Real getMaxCellHeight(Real x, Real y) const;	///< returns maximum height of the 4 cell corners.

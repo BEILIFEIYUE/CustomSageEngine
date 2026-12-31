@@ -1,10 +1,10 @@
--- tests/game/hudclipskin.lua -- OpenCNC (E264 12-15: the user's report, the build bar's tabs in the Allies' pictures): every clip of the
+-- tests/game/hudclipskin.lua -- CustomSageEngine (E264 12-15: the user's report, the build bar's tabs in the Allies' pictures): every clip of the
 -- in-game interface that has the factions' frames shows the player's faction's, whenever it was made, as
 -- tools/ra3/scenarios/hudclipskin_soviet.txt / hudclipskin_japan.txt set it up (the player Soviet / Japanese, a barracks, a war
 -- factory, ... of the player's, so that the tabs and the sub-tabs are there):
 --   1. the seven tabs at each of their states (disabled, up, over, down, selected);
 --   2. each page shown in turn: its tabs, sub-tabs, buttons, arrows: the whole interface looked over.
--- With HUDCLIPSKIN_OLD (tests/game/hudclipskinold.lua, GGC_RA3_HUD_CLIP_SKIN_OLD=1, the o runs): some are left in the Allies'.
+-- With HUDCLIPSKIN_OLD (tests/game/hudclipskinold.lua, CSE_RA3_HUD_CLIP_SKIN_OLD=1, the o runs): some are left in the Allies'.
 -- No mouse wanted: it runs without graphics too. What it checks goes to scenario.expect.
 
 local ui = require("ui")

@@ -56,10 +56,10 @@ const Real END_MIDPOINT_RATIO = 0.65f;
 const Real LANDED_HEIGHT = 0.0001f;	// (7C4E40)
 
 Bool isNew(const char *old) { return RA3ObjectExtension::isNew(old); }
-Bool landsAtRest() { return isNew(GGC_LOGIC_ENV("GGC_RA3_FLUNG_LAND_OLD")); }
-Bool fadesWhenAwake() { return isNew(GGC_LOGIC_ENV("GGC_RA3_FADE_WAKE_OLD")); }
-/// GGC_RA3_DEATH_STEPS_OLD=1: all sounds of a phase, the height over the water where it is thrown, the fade's time whatever the detail
-Bool stepsOf112() { return isNew(GGC_LOGIC_ENV("GGC_RA3_DEATH_STEPS_OLD")); }
+Bool landsAtRest() { return isNew(CSE_LOGIC_ENV("CSE_RA3_FLUNG_LAND_OLD")); }
+Bool fadesWhenAwake() { return isNew(CSE_LOGIC_ENV("CSE_RA3_FADE_WAKE_OLD")); }
+/// CSE_RA3_DEATH_STEPS_OLD=1: all sounds of a phase, the height over the water where it is thrown, the fade's time whatever the detail
+Bool stepsOf112() { return isNew(CSE_LOGIC_ENV("CSE_RA3_DEATH_STEPS_OLD")); }
 
 /// (7DF6D0, 6FC130, 5C6500, E1) over the ground, the sea's bed too, or over its bridge
 Real heightOverGround(const Object *obj)
@@ -135,13 +135,13 @@ void calcRandomForce(Real minMag, Real maxMag, Real minPitch, Real maxPitch, Coo
 
 Bool ra3SlowDeathTruncOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOWDEATH_TRUNC_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SLOWDEATH_TRUNC_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool ra3SinkRateOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SLOWDEATH_SINKRATE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SLOWDEATH_SINKRATE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 }
@@ -238,12 +238,12 @@ void RA3SlowDeathBehavior::beginSlowDeath(const DamageInfo *)
 
 	// (7C4790: it attacks no longer; DYING_WASATTACKING, which it has instead, no data asks for)
 	const Int attacking = ModelConditionFlags::getSingleBitFromName("ATTACKING");
-	if (attacking >= 0 && isNew(GGC_LOGIC_ENV("GGC_RA3_DEATH_ATTACKING_OLD")))
+	if (attacking >= 0 && isNew(CSE_LOGIC_ENV("CSE_RA3_DEATH_ATTACKING_OLD")))
 		obj->clearModelConditionState((ModelConditionFlagType)attacking);
 	if (d->m_deathFlags.any())
 		obj->setModelConditionFlags(d->m_deathFlags);
 	const Bool sinkingMan = d->m_sinkRate && obj->isKindOf(KINDOF_INFANTRY);
-	if (draw && (sinkingMan || isNew(GGC_LOGIC_ENV("GGC_RA3_DEATH_SHADOW_OLD"))))
+	if (draw && (sinkingMan || isNew(CSE_LOGIC_ENV("CSE_RA3_DEATH_SHADOW_OLD"))))
 		draw->setShadowsEnabled(false);
 	if (draw && sinkingMan)
 		draw->setTerrainDecalFadeTarget(0.0f, -0.2f);	// (ours: the selection ring goes too)
@@ -397,7 +397,7 @@ void RA3SlowDeathBehavior::sinkStep()
 {
 	const RA3SlowDeathBehaviorModuleData *d = getRA3SlowDeathBehaviorModuleData();
 	Object *obj = getObject();
-	if (isNew(GGC_LOGIC_ENV("GGC_RA3_SINK_STATUS_OLD")))
+	if (isNew(CSE_LOGIC_ENV("CSE_RA3_SINK_STATUS_OLD")))
 	{
 		static const Int airborne = RA3WeaponStatuses::statusIndex("AIRBORNE_TARGET");
 		const RA3PhysicsBehavior *physics = RA3PhysicsBehavior::of(obj);

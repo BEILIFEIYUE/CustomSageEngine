@@ -1031,7 +1031,7 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
                 bool hasFifo = false;
                 for (uint32_t i = 0; i < modeCount; ++i) if (modes[i] == VK_PRESENT_MODE_FIFO_KHR) hasFifo = true;
                 if (!hasFifo) presentMode = modes[0];
-                // OpenCNC: VK8_PRESENT_MODE=immediate|mailbox presents without waiting for the
+                // CustomSageEngine: VK8_PRESENT_MODE=immediate|mailbox presents without waiting for the
                 // display's refresh (performance measurements: the frame rate is not capped at it)
                 const char* want = std::getenv("VK8_PRESENT_MODE");
                 if (want && *want) {
@@ -2095,7 +2095,7 @@ extern "C" int VK8_CopySceneColor(VK8_Texture dst, const VK8_Rect* windowRect)
     }
 }
 
-// (OpenCNC) The same rectangle of the depth buffer (resolved: sample 0) into the top left of an R32F target, through a
+// (CustomSageEngine) The same rectangle of the depth buffer (resolved: sample 0) into the top left of an R32F target, through a
 // full-screen pass that reads it (vk8_post.cpp, PostCopyDepth); the scene then goes on.  For passes that rebuild each
 // pixel's world position from the depth (Red Alert 3's UnderwaterDeferred: the tint and the caustics below the water).
 static int CopySceneDepthImpl(VK8_Texture dstHandle, const VK8_Rect* windowRect)

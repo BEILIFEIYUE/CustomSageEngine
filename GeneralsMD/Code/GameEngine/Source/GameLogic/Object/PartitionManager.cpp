@@ -83,7 +83,7 @@
 
 #include "GameClient/Line2D.h"
 #include "GameClient/ControlBar.h"
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
 #ifdef RTS_DEBUG
 //#include "GameClient/InGameUI.h"	// for debugHints
@@ -1994,7 +1994,7 @@ void PartitionData::addPossibleCollisions(PartitionContactList *ctList)
 }
 
 //-----------------------------------------------------------------------------
-/* OpenCNC (GeometryExtension's shapes): two geometries meet when any of
+/* CustomSageEngine (GeometryExtension's shapes): two geometries meet when any of
 	the shapes of one meets any of the other's, each where it is (its offset turning with its object). aboveOnly: the
 	height test of geomCollidesWithGeom (from the position up), else that of collidesWith (its extent above and below) */
 static Bool shapesCollide(const Coord3D *posA, const GeometryInfo &geomA, Real angleA, const Coord3D *posB,
@@ -2039,7 +2039,7 @@ Bool PartitionData::collidesWith(const PartitionData *that, CollideLocAndNormal 
 	if( thisObj->isKindOf( KINDOF_NO_COLLIDE )  ||  thatObj->isKindOf( KINDOF_NO_COLLIDE ) )
 		return FALSE; // A collision extent of zero size is still a point and can collide, but we don't always want to.
 
-	// OpenCNC (GeometryExtension): with all their shapes
+	// CustomSageEngine (GeometryExtension): with all their shapes
 	if (thisObj->getGeometryInfo().getShapes() || thatObj->getGeometryInfo().getShapes())
 		return shapesCollide(thisObj->getPosition(), thisObj->getGeometryInfo(), thisObj->getOrientation(),
 		                        thatObj->getPosition(), thatObj->getGeometryInfo(), thatObj->getOrientation(), cinfo, FALSE);
@@ -2080,7 +2080,7 @@ Bool PartitionManager::geomCollidesWithGeom(const Coord3D* pos1,
 		const GeometryInfo& geom2,
 		Real angle2) const
 {
-	// OpenCNC (GeometryExtension): with all their shapes
+	// CustomSageEngine (GeometryExtension): with all their shapes
 	if (geom1.getShapes() || geom2.getShapes())
 	{
 		CollideLocAndNormal cloc;
@@ -3870,7 +3870,7 @@ SimpleObjectIterator *PartitionManager::iterateAllObjects(PartitionFilter **filt
 
 // ------------------------------------------------------------------------------------------------
 // ------------------------------------------------------------------------------------------------
-/** OpenCNC (findPositionAround) whether obj, with its ai, may find a path to pos */
+/** CustomSageEngine (findPositionAround) whether obj, with its ai, may find a path to pos */
 // ------------------------------------------------------------------------------------------------
 Bool ZHPartitionManager::mayReach( const Object *obj, const AIUpdateInterface *ai, const Coord3D &pos ) const
 {
@@ -5936,7 +5936,7 @@ void SightingInfo::crc( Xfer *xfer )
 /** Xfer Method
 	* Version Info:
 	* 1: Initial version
-	* 2: OpenCNC: the eye height, in a SAGE game only. One of version 1 was a circle and is undone as one */
+	* 2: CustomSageEngine: the eye height, in a SAGE game only. One of version 1 was a circle and is undone as one */
 // ------------------------------------------------------------------------------------------------
 void SightingInfo::xfer( Xfer *xfer )
 {

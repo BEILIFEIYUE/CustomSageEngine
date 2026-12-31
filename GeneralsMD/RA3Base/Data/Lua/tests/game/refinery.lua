@@ -1,4 +1,4 @@
--- tests/game/refinery.lua -- OpenCNC (R10.11): a refinery's ore collector, as the scenario
+-- tests/game/refinery.lua -- CustomSageEngine (R10.11): a refinery's ore collector, as the scenario
 -- tools/ra3/scenarios/refinery.txt sets it up (windowed): the local player's refinery, war factory and power plant.
 --   the build bar's vehicles page has the war factory as a producer, not the refinery (KindOf REFINERY: the original
 --   makes its ore collector from its own panel only);

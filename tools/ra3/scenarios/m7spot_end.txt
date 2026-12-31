@@ -3,12 +3,12 @@
 # original's object 7, HV_Bridge_01_End: the deck's box and the pier's, its bounding circle 102.13) at (1006.9, 3873.0).
 # Two V4s placed where the original's 637 / 640 were at f5971 are sent at it (force attack):
 # - 637 (1061.0, 4081.0): too near; 82B560 forward finds nothing, backs off on the cells of 20: the original's spot (E3,
-#   recomputed cell by cell) (1081, 4201) (it stopped at (1079.1, 4189.5), 11.7 from it). Rules 4 with GGC_RA3_SPOT20_OLD
+#   recomputed cell by cell) (1081, 4201) (it stopped at (1079.1, 4189.5), 11.7 from it). Rules 4 with CSE_RA3_SPOT20_OLD
 #   unset: within 15 of it.
 # - 640 (1061.58, 4041.0): TO BE CONFIRMED by the smoke (no expectation): the original's 82B560 voids the line at its second
 #   cell (1061, 4061) (not standable / the footprint / more than 10 below: not told apart) and returns 0, 82B7D0's spiral
 #   then gives its spot (not traced; it stopped at (1055.4, 4213.1)); by the range alone 82B560 would give (1101, 4181).
-# GGC_RA3_SPOT20_OLD=1 (our cells of 10) and rules 2 / 3: reported only. "messages: on": the orders go as the player's
+# CSE_RA3_SPOT20_OLD=1 (our cells of 10) and rules 2 / 3: reported only. "messages: on": the orders go as the player's
 # (the original's 0E force attack obj), forceattack is one of those.
 # The spot is 85's (the state machine): run it by rules 4 (g4) or xr4, not p (rules 3 with the physics alone).
 timebase: 15
@@ -25,7 +25,7 @@ messages: on
 6: v640 forceattack b1e2
 90: report v637
 90: report v640
-90: ifr4new GGC_RA3_SPOT20_OLD expect v637 distance at 1081 4201 < 15
+90: ifr4new CSE_RA3_SPOT20_OLD expect v637 distance at 1081 4201 < 15
 180: report v637
 180: report v640
 181: quit

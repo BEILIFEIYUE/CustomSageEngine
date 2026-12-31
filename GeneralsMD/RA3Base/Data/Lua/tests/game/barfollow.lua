@@ -1,4 +1,4 @@
--- tests/game/barfollow.lua -- OpenCNC (R10.17): the build bar follows the selection (the user's issue 28), as the
+-- tests/game/barfollow.lua -- CustomSageEngine (R10.17): the build bar follows the selection (the user's issue 28), as the
 -- scenario tools/ra3/scenarios/barfollow.txt sets it up (war factories wf, wf2, a barracks bk, a Guardian tank gt; the
 -- player's construction yard). Each is selected as the player selects it, a left click on it with the real mouse
 -- (ui.input.win32, as tests/game/mirageclick.lua; windowed):

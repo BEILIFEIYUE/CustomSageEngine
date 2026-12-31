@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3AIData.h -- OpenCNC (R8.1): Red Alert 3's skirmish AI data, as the game has it.
+// RA3AIData.h -- CustomSageEngine (R8.1): Red Alert 3's skirmish AI data, as the game has it.
 //
 // The skirmish AI is data (SageXml/SkirmishAI in the SDK; compiled into the "global" stream):
 //
@@ -110,11 +110,11 @@ enum Account
 };
 const char *accountName(Int account);
 
-/// OpenCNC (rules 4, KO-1; E1 our code, E2 the SkirmishAI data, claude_docs/kindof_map_1128.md 4-1) a KindOf list of the
+/// CustomSageEngine (rules 4, KO-1; E1 our code, E2 the SkirmishAI data, claude_docs/kindof_map_1128.md 4-1) a KindOf list of the
 /// data by Red Alert 3's bits (RA3GameObjectTemplate::kindOfBit: the table the import's RA3KindOf is in, base package 2a M-09),
 /// the names the engine has not got too (WALL_*, CIVILIAN_BUILDING, NEUTRAL_TECH, MCV, SIEGE_WEAPON, FIGHTER_AIRCRAFT, ...;
 /// the engine's masks beside it leave them out). Under rules 4 the AI's lists judge an object whose template has RA3KindOf
-/// by these (ra3KindsFor); GGC_RA3_AI_KINDOF_OLD=1, not rules 4, or a template without RA3KindOf: by the engine's masks,
+/// by these (ra3KindsFor); CSE_RA3_AI_KINDOF_OLD=1, not rules 4, or a template without RA3KindOf: by the engine's masks,
 /// as before. Any / all as each list was read before (the original's reading: KQ-3 (c))
 struct RA3Kinds
 {
@@ -126,29 +126,29 @@ struct RA3Kinds
 	/// the template has every one of them (none named: yes)
 	Bool allOf(const ThingTemplate *t) const;
 };
-/// (rules 4, KO-1) rules 4 and GGC_RA3_AI_KINDOF_OLD not set
+/// (rules 4, KO-1) rules 4 and CSE_RA3_AI_KINDOF_OLD not set
 Bool aiKindOfNew();
-/// OpenCNC (rules 4, Phase 2 SkirmishAI & Campaign AI; GGC_RA3_CAMPAIGN_SKIRMISH_AI_OLD) rules 4 and switch not 1:
+/// CustomSageEngine (rules 4, Phase 2 SkirmishAI & Campaign AI; CSE_RA3_CAMPAIGN_SKIRMISH_AI_OLD) rules 4 and switch not 1:
 /// single-player/campaign SkirmishAI instantiation, SidesInfo aiPersonality & 9 manager difficulty bitmasks,
 /// explicit AI recruitable pool, scripted enemy priorities & base/rebuild/repair controls, AIScriptedTactic,
 /// Co-Commander strategic directives & beacons, and remaining XML data fields
 Bool campaignSkirmishAINew();
-/// the map's own computers play: in the tutorial's lessons too (GGC_RA3_TUTORIAL_AI_OLD=1: there the engine's AIPlayer and what
+/// the map's own computers play: in the tutorial's lessons too (CSE_RA3_TUTORIAL_AI_OLD=1: there the engine's AIPlayer and what
 /// RA3Scripts did in its place, as before)
 Bool mapAIOn();
-Bool coopPartnerOn();		///< one computer ally is a human player's co-commander, chosen as the original does (GGC_RA3_COOP_PARTNER_OLD)
-Bool skirmishTeamOn();		///< the AI's units are those of the player's default team (GGC_RA3_AI_TEAM_OLD)
-Bool enemyPrioNew();	///< GGC_RA3_AI_ENEMY_PRIO_OLD (RA3AIPlayer.cpp)
-Bool enemyJoinOn();	///< GGC_RA3_SCRIPT_ENEMY_JOIN_OLD (RA3AIPowers.cpp)
+Bool coopPartnerOn();		///< one computer ally is a human player's co-commander, chosen as the original does (CSE_RA3_COOP_PARTNER_OLD)
+Bool skirmishTeamOn();		///< the AI's units are those of the player's default team (CSE_RA3_AI_TEAM_OLD)
+Bool enemyPrioNew();	///< CSE_RA3_AI_ENEMY_PRIO_OLD (RA3AIPlayer.cpp)
+Bool enemyJoinOn();	///< CSE_RA3_SCRIPT_ENEMY_JOIN_OLD (RA3AIPowers.cpp)
 /// (rules 4, KO-1) whether the AI's KindOf lists judge this template by Red Alert 3's bits (aiKindOfNew, it has RA3KindOf)
 Bool ra3KindsFor(const ThingTemplate *t);
 /// (rules 4, KO-1) a flag set of the data (a KindOf list: its names) by Red Alert 3's bits
 RA3Kinds ra3KindsOf(const Sage::XmlView &v, const char *field);
-/// OpenCNC (rules 4, E132 12-01, AIK-3; GGC_RA3_AI_STATUSNAMES_OLD) a status list of the data (ObjectStatusBitFlags: its names) by
+/// CustomSageEngine (rules 4, E132 12-01, AIK-3; CSE_RA3_AI_STATUSNAMES_OLD) a status list of the data (ObjectStatusBitFlags: its names) by
 /// Red Alert 3's numbers (RA3WeaponStatuses::statusIndex: the game's ObjectStatus table, the names the engine has not got too:
 /// SUBMERGED, UNATTACKABLE, UNDER_IRON_CURTAIN, ATTACHED ...), as KO-1 keeps the KindOf lists. Under rules 4 the AI's lists judge
 /// an object with Red Alert 3's statuses (one with the RA3WeaponStatuses module) by these (RA3WeaponStatuses::isOn), all / any as
-/// each list was read before; GGC_RA3_AI_STATUSNAMES_OLD=1, not rules 4, or an object without the module: by the engine's mask
+/// each list was read before; CSE_RA3_AI_STATUSNAMES_OLD=1, not rules 4, or an object without the module: by the engine's mask
 struct RA3Statuses
 {
 	std::vector<Int> index;           ///< the game's numbers of the names
@@ -179,8 +179,8 @@ public:
 	Bool matches(const Object *obj, const Player *forPlayer) const;
 	/// the kind of object passes (the things and kinds only)
 	Bool matchesTemplate(const ThingTemplate *t) const;
-	/// OpenCNC (rules 4, E88 11-29, R41C-6; 4DC740, E1) the kinds' rule on a template by Red Alert 3's bits: an excluded one
-	/// rejects; ALL takes it, ANY one included, NONE every one included (none included: no), UNPARSED none; GGC_RA3_AI_FILTER_NONE_OLD=1
+	/// CustomSageEngine (rules 4, E88 11-29, R41C-6; 4DC740, E1) the kinds' rule on a template by Red Alert 3's bits: an excluded one
+	/// rejects; ALL takes it, ANY one included, NONE every one included (none included: no), UNPARSED none; CSE_RA3_AI_FILTER_NONE_OLD=1
 	/// (or not rules 4): NONE and UNPARSED as ANY, as before. Also the scenarios' "expect <unit> aifilter" (RA3Game.cpp)
 	static Bool ra3KindsRule(Int rule, const RA3Kinds &include, const RA3Kinds &exclude, const ThingTemplate *t);
 	/// the relationships it asks for: bits ALLIES 1, ENEMIES 2, NEUTRAL 4, SAME_PLAYER 8 (0: any)
@@ -298,8 +298,8 @@ struct TargetDef
 	std::vector<Real> placementDistances;	///< BuildingPlacementDistance
 };
 const char *targetKindName(Int k);
-/// OpenCNC (rules 4, E132 12-01, AIK-3) a target heuristic's statuses on the object (all vital, no forbidden one: by Red Alert 3's
-/// numbers for an object with Red Alert 3's statuses; GGC_RA3_AI_STATUSNAMES_OLD=1: the engine's names); by name: known when there is one
+/// CustomSageEngine (rules 4, E132 12-01, AIK-3) a target heuristic's statuses on the object (all vital, no forbidden one: by Red Alert 3's
+/// numbers for an object with Red Alert 3's statuses; CSE_RA3_AI_STATUSNAMES_OLD=1: the engine's names); by name: known when there is one
 Bool targetStatusesTake(const TargetDef &def, const Object *o);
 Bool targetStatusesTake(const char *heuristic, const Object *o, Bool &known);
 
@@ -326,7 +326,7 @@ struct MicroDef
 	Real unitIdleTime = 10.0f;				///< (seconds) MaxUnitIdleTime: a unit that moved less than ...
 	Real unitIdleDistance = 30.0f;			///< ... MaxUnitIdleDistanceChange in that time is stuck
 	Real blockedToDestroyWalls = 0.5f;		///< FractionBlockedToDestroyWalls: that much of a team stuck: it breaks the walls near
-	// OpenCNC (rules 4, E89 11-29, R42A-2 / R42A-18; GGC_RA3_AI_MICRO_STATE_OLD) the team micromanager's state machine
+	// CustomSageEngine (rules 4, E89 11-29, R42A-2 / R42A-18; CSE_RA3_AI_MICRO_STATE_OLD) the team micromanager's state machine
 	// (RA3AIMicro.cpp updateTeamMicro): the names and defaults as the XSD's (AssetTypeAIMicroManager.xsd), the offsets as our
 	// layout table (RA3AILayout.inl, E2)
 	Real updateTime = 1.0f;					///< (seconds) UpdateTime: it thinks this often
@@ -348,12 +348,12 @@ struct MicroDef
 	Real alphaEngineerDistance = 200.0f;	///< AlphaStrikeEngineerDistanceFromStructure
 	Real ignoreBaseDistance = 0.0f;			///< MinDistanceFromBaseToIgnoreTargets
 	ObjectFilter ignoreTargets;				///< IgnoreTargets
-	// OpenCNC (rules 4, E152 12-05, package 8B; r43_result_C-cont 7.4) RandomTargetScoreModifier (+0x2C: COMBAT's score drawn
+	// CustomSageEngine (rules 4, E152 12-05, package 8B; r43_result_C-cont 7.4) RandomTargetScoreModifier (+0x2C: COMBAT's score drawn
 	// within 1 / (1 + x) .. 1 + x when > 0), MaxTeamIdleTime (+0x8: GATHER waits at most this long); MaxUnitIdleTime /
 	// MaxUnitIdleDistanceChange as above (GATHER's "there")
 	Real randomScore = 0.0f;
 	Real maxTeamIdleTime = 30.0f;            ///< (seconds)
-	// OpenCNC (rules 4, E132 12-01, the computer's powers package; r44_result_B 2-(b), R44B-3; GGC_RA3_AI_POWER_DRAWS_OLD) the delay
+	// CustomSageEngine (rules 4, E132 12-01, the computer's powers package; r44_result_B 2-(b), R44B-3; CSE_RA3_AI_POWER_DRAWS_OLD) the delay
 	// after a power of one use (SpecificSpecialPowerDelay, the micromanager's +144 list of 16-byte items {PowerType,
 	// TogglePowerSubType, MinimumDelay, MaximumDelay}); read whatever the switch (only the new driver reads it)
 	struct PowerDelay
@@ -417,7 +417,7 @@ struct ToggleStateDef
 	Bool dontUseIfInRange = FALSE;
 	Int location = LOCATION_WATER | LOCATION_LAND;
 	Bool onlyWithTarget = FALSE;			///< OnlyUseWhenHaveTarget
-	// (rules 4, E132 12-01, AIK-4; GGC_RA3_AI_TOGGLE_NEVERKIND_OLD) NeverUseWhenTargetIsAnyKindOf (the SDK's XSD,
+	// (rules 4, E132 12-01, AIK-4; CSE_RA3_AI_TOGGLE_NEVERKIND_OLD) NeverUseWhenTargetIsAnyKindOf (the SDK's XSD,
 	// AIToggleSpecialPowerInfo, E2; the data: the Hammer's leech beam INFANTRY, the Apocalypse's harpoon INFANTRY AIRCRAFT
 	// FS_BASE_DEFENSE): its kinds by Red Alert 3's bits and the engine's
 	RA3Kinds neverRA3;
@@ -471,7 +471,7 @@ struct AbilityDef
 	Int minTargetsHit = 1;					///< MinTargetsHit
 	Int minEnemiesNearby = 1;				///< MinEnemiesNearby (a buff: the enemies its units fight)
 	Real searchRadius = 150.0f;				///< SearchRadius (what it takes in round where it goes, at least)
-	// OpenCNC (rules 4, E132 12-01, the computer's powers package; r44_result_B 2-(c)..(i), LCM-1..4, R35-10): what the original's
+	// CustomSageEngine (rules 4, E132 12-01, the computer's powers package; r44_result_B 2-(c)..(i), LCM-1..4, R35-10): what the original's
 	// use objects read (whatever the switches: their readers are under them)
 	Real invLookAhead = 1.0f, invLookBehind = 1.0f;    ///< (seconds) InvulnerabilityDamageLookAheadTime, ...LookBehindTime
 	Real invOut = 0.3f, invIn = 0.6f;          ///< InvulnerabilityDamageFractionWhenOutOfRangeOfTarget, ...WhenInRangeOfTarget
@@ -503,15 +503,15 @@ struct AbilityDef
 };
 /// the abilities of a thing the AI knows how to use (its command set's), compiled once a game
 const std::vector<AbilityDef> &abilitiesOf(const ThingTemplate *t);
-/// OpenCNC (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md, spec F / AP17 / R46A-19; 8A5DB0 / 883650 / 838460,
-/// E1; GGC_RA3_AI_DEPLOY_SPOT_OLD) where the original's computer sends a unit's DEPLOY power (RA3AIBase.cpp; here for the scenarios'
+/// CustomSageEngine (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md, spec F / AP17 / R46A-19; 8A5DB0 / 883650 / 838460,
+/// E1; CSE_RA3_AI_DEPLOY_SPOT_OLD) where the original's computer sends a unit's DEPLOY power (RA3AIBase.cpp; here for the scenarios'
 /// "aideploy"); FALSE: not one place (NumTargets not 1). *how: the branch that gave it ("path", "along", "down", "up", "random",
 /// "self")
 Bool deployPoint(Object *unit, const AbilityDef &a, Coord3D &out, const char **how);
-/// (E149 12-05) a Red Alert 3 game of rules 4 and GGC_RA3_AI_DEPLOY_SPOT_OLD not 1
+/// (E149 12-05) a Red Alert 3 game of rules 4 and CSE_RA3_AI_DEPLOY_SPOT_OLD not 1
 Bool deploySpotOn();
 
-/// OpenCNC (rules 4, E132 12-01, NBM-5 / NUG-7 / inf44; GGC_RA3_INFORM_TARGET_OLD) the original's TrackIncomingWeaponFireBehavior and
+/// CustomSageEngine (rules 4, E132 12-01, NBM-5 / NUG-7 / inf44; CSE_RA3_INFORM_TARGET_OLD) the original's TrackIncomingWeaponFireBehavior and
 /// TrackDamage (r44_result_C 3-(a), E1: 7648F0 / 74D930 / 74D850 / 74D8D0, 768FF0 / 752050): what is coming at an object and the
 /// damage it took lately, for the computer's INVULNERABILITY (897E90). STAND-IN: not imported as modules (no new pooled class): a
 /// table here, kept for the templates whose Red Alert 3 GameObject has those modules (looked up in the asset once); not saved
@@ -524,10 +524,10 @@ struct DamageTracking
 	Bool instantOnly = FALSE;       ///< ... InstantWeaponsOnly
 };
 const DamageTracking &damageTrackingOf(const ThingTemplate *t);
-/// rules 4 and GGC_RA3_INFORM_TARGET_OLD not set
+/// rules 4 and CSE_RA3_INFORM_TARGET_OLD not set
 Bool informTargetNew();
 
-/// OpenCNC (rules 4, E152 12-05, package 8B, the micromanager's combat states: claude_docs/aicombat_los_1205.md; r43_result_C 2-(a),
+/// CustomSageEngine (rules 4, E152 12-05, package 8B, the micromanager's combat states: claude_docs/aicombat_los_1205.md; r43_result_C 2-(a),
 /// R43C-1 / R43C-7) a template's SkirmishAIInformation (AssetTypeGameObject.xsd; the original's GameObject +0x1CC): present (8D5D90
 /// asks), OutOfRangePenalty (+0x10, 1.3: the COMBAT score of a target out of range), ConquerMetricsOverrideDPS (+20 set: 86E5F0 takes
 /// it for the damage rate, 86E410: RA3ConquerMetrics). Read from the Red Alert 3 GameObject once (not imported: no new key). Not saved, not in the CRC
@@ -795,6 +795,6 @@ void resetData();
 /// (R8.4) counts the resetData calls: what is kept by the engine's templates elsewhere is dropped when it changes
 UnsignedInt dataGeneration();
 
-/// (768FF0, 74D930, E1) the trackers hear of any damage, from the body. GGC_RA3_TRACK_DAMAGE_OLD=1: of a damage nugget's alone
+/// (768FF0, 74D930, E1) the trackers hear of any damage, from the body. CSE_RA3_TRACK_DAMAGE_OLD=1: of a damage nugget's alone
 Bool trackAnyDamage();
 } // namespace RA3AI

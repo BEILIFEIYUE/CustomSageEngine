@@ -1,4 +1,4 @@
-"""drawcheck.py <err.txt>: what each object of a lineup scenario drew (GGC_RA3_DRAWREPORT=1, 1.1).
+"""drawcheck.py <err.txt>: what each object of a lineup scenario drew (CSE_RA3_DRAWREPORT=1, 1.1).
 
 drawcheck.py --offline <drawcheck.txt> --effects <Sage<Game>EffectData.cpp> [--xml <XMLDUMP> --bitflags <BitFlags.cpp>]:
 without the game, what the models of every object with a build cost need (stream_test DRAWCHECK=all; multi-game 2.x):

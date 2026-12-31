@@ -177,17 +177,17 @@ faction: Japan Allies
 
 # E7: Yuriko slammed airborne air_vic to the ground and killed it without taking self-damage (max HP 350)
 # (12-25, 7CD840, 7D6370, 7DA4D0; E1) one in the air is thrown 300 ahead of it and dies as it lands: 80 on the ground, 84 gone
-75: ifr4old GGC_RA3_LIFT_RECORDS_OLD expect air_vic dead
-72: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect air_vic alive
-86: ifr4new GGC_RA3_LIFT_RECORDS_OLD expect air_vic dead
+75: ifr4old CSE_RA3_LIFT_RECORDS_OLD expect air_vic dead
+72: ifr4new CSE_RA3_LIFT_RECORDS_OLD expect air_vic alive
+86: ifr4new CSE_RA3_LIFT_RECORDS_OLD expect air_vic dead
 75: expect yk2 alive
 75: expect yk2 health = 350
 
 # E15: By frame 80 vx3 is airborne in Chopper-VX mode; start measuring vx3: it is near by now
 80: expect vx3 airborne
 82: measure vx3
-82: ifr4new GGC_RA3_FORCE_CONDS_OLD expect vx3 distance vx_jet < 160
-82: ifr4old GGC_RA3_FORCE_CONDS_OLD expect vx3 distance vx_jet > 350
+82: ifr4new CSE_RA3_FORCE_CONDS_OLD expect vx3 distance vx_jet < 160
+82: ifr4old CSE_RA3_FORCE_CONDS_OLD expect vx3 distance vx_jet > 350
 
 # E2: egg_land unpacked at the SECOND target (north: near start -170 140), NOT the cancelled first target (south: near start -170 -300)!
 90: expect objects JapanPowerPlant >= 3
@@ -216,14 +216,14 @@ faction: Japan Allies
 # 100 from the target" (by eye). So: it comes nearer (some 395 apart at 43, 140 at 82), then it stands, and it does not fire. Ours stops 130 from middle to
 # middle, 94 from nose to nose
 104: measure vx3 report
-104: ifr4old GGC_RA3_FORCE_CONDS_OLD expect vx3 moved < 5
+104: ifr4old CSE_RA3_FORCE_CONDS_OLD expect vx3 moved < 5
 105: measure vx3
 130: measure vx3 report
 130: expect vx3 moved < 5
 130: expect vx3 shots = 0
-130: ifr4new GGC_RA3_FORCE_CONDS_OLD expect vx3 distance vx_jet < 160
-130: ifr4new GGC_RA3_FORCE_CONDS_OLD expect vx3 distance vx_jet > 60
-130: ifr4old GGC_RA3_FORCE_CONDS_OLD expect vx3 distance vx_jet > 350
+130: ifr4new CSE_RA3_FORCE_CONDS_OLD expect vx3 distance vx_jet < 160
+130: ifr4new CSE_RA3_FORCE_CONDS_OLD expect vx3 distance vx_jet > 60
+130: ifr4old CSE_RA3_FORCE_CONDS_OLD expect vx3 distance vx_jet > 350
 
 # E20: Sky-Wing fired its airborne weapon (JapanAntiAirShipGun) at sw_vic and damaged it!
 145: measure sw report

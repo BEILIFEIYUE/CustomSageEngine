@@ -6,10 +6,10 @@
 # first 32.5, then 2.5 a step till H <= 12 (from 174: about 77 steps), then off at the next update as WRECK_DETONATE's (the _Collapse,
 # SovietBomberAircraftDeathWeapon 500 r 50 on what is under it). Three conscripts of ours: c1 under the Kirov, c2 40 north, c3 80 east.
 #  new: the wreck lower each report, gone about 80 frames after the kill (PLACEHOLDER frames: the calibration's), one Collapse, c1
-#       and c2 dead, c3 alive; the going-off draws 3 (the pick + two turn signs: WRECK_REDRAW; GGC_RANDOM_LOG's count, the calibration)
-#  =1 (GGC_RA3_WRECK_FALL_OLD, the HEAD's): it stays in the air, its slow death takes it at about 310 (kirov_wreck), no Collapse,
+#       and c2 dead, c3 alive; the going-off draws 3 (the pick + two turn signs: WRECK_REDRAW; CSE_RANDOM_LOG's count, the calibration)
+#  =1 (CSE_RA3_WRECK_FALL_OLD, the HEAD's): it stays in the air, its slow death takes it at about 310 (kirov_wreck), no Collapse,
 #       all three alive.
-# The process (rule 11-3): GGC_RA3_ABILITY=1's [ra3ability] "handed its maker's speed", "falls <v> to <x y z>" each frame (z down by
+# The process (rule 11-3): CSE_RA3_ABILITY=1's [ra3ability] "handed its maker's speed", "falls <v> to <x y z>" each frame (z down by
 # 0.1, 0.2 ... 2.5), "the wreck goes off (WRECK_DETONATE), <= 12 above the ground", "begun again: its two turn signs drawn again".
 # The Kirov stands still when killed (its sideways speed = its facing x its locomotor's speed all the same: the log's line; c1's
 # place allows for the drift: PLACEHOLDER, the calibration moves c1 / c2 under where it lands).
@@ -29,14 +29,14 @@ timebase: 15
 162: expect wk height > 100
 every 5: within 160 260 report wk c1 c2 c3
 # PLACEHOLDER frames below (the calibration's: the kill + 2 + about 77 + 1)
-205: ifr4new GGC_RA3_WRECK_FALL_OLD expect wk height < 100
-205: ifr4old GGC_RA3_WRECK_FALL_OLD expect wk height > 100
-235: ifr4new GGC_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Dying = 1
-250: ifr4new GGC_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Dying = 0
-250: ifr4new GGC_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Collapse = 1
-250: ifr4old GGC_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Dying = 1
-250: ifr4old GGC_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Collapse = 0
-260: ifr4new GGC_RA3_WRECK_FALL_OLD expect c1 dead
-260: ifr4old GGC_RA3_WRECK_FALL_OLD expect c1 alive
+205: ifr4new CSE_RA3_WRECK_FALL_OLD expect wk height < 100
+205: ifr4old CSE_RA3_WRECK_FALL_OLD expect wk height > 100
+235: ifr4new CSE_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Dying = 1
+250: ifr4new CSE_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Dying = 0
+250: ifr4new CSE_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Collapse = 1
+250: ifr4old CSE_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Dying = 1
+250: ifr4old CSE_RA3_WRECK_FALL_OLD expect objects SovietBomberAircraft_Collapse = 0
+260: ifr4new CSE_RA3_WRECK_FALL_OLD expect c1 dead
+260: ifr4old CSE_RA3_WRECK_FALL_OLD expect c1 alive
 260: expect c3 alive
 265: quit

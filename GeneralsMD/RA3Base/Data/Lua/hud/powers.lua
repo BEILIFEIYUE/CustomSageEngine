@@ -1,4 +1,4 @@
--- hud/powers.lua -- OpenCNC (R7.6): the protocol bar of the in-game interface, TacticalHUDPlayerPowersBar, which
+-- hud/powers.lua -- CustomSageEngine (R7.6): the protocol bar of the in-game interface, TacticalHUDPlayerPowersBar, which
 -- hud/tactical.lua loads into main.playerPowersBar: a button for each of the player's powers he may use (his spell
 -- book's, their protocols bought).
 --
@@ -58,7 +58,7 @@ local function current()
   for _, pw in ipairs(list) do
     byName[pw.name] = pw
   end
-  local packGreyOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_POWERS_MCV_PACK_GREY_OLD")
+  local packGreyOn = not game.ruleSwitch or game.ruleSwitch("CSE_RA3_POWERS_MCV_PACK_GREY_OLD")
   for _, pw in ipairs(list) do
     local shown = packGreyOn and (pw.visible ~= nil and pw.visible or pw.usable) or pw.usable
     if shown then
@@ -87,7 +87,7 @@ end
 
 -- --- using one --------------------------------------------------------------------------------------
 
--- OpenCNC (E121 11-30, the interface package BTN-3; r43_result_A-cont 8-2, R43A-13: the original's B0F7C0, E1) a pick by its
+-- CustomSageEngine (E121 11-30, the interface package BTN-3; r43_result_A-cont 8-2, R43A-13: the original's B0F7C0, E1) a pick by its
 -- power's TargetType (button.targetType; button.stepTypes for each step): OBJECT (2) an object the power takes
 -- (game.powerTakes: its ObjectFilter, its target's statuses), a click elsewhere sends nothing and it stays aimed; OBJECT_OR_LOCATION
 -- (3) such an object, else the place; the rest the place. -> { object = id } or { x = x, y = y }, nil: still aimed
@@ -155,7 +155,7 @@ function powers.use(power)
   if steps and #steps > 1 then
     local step = 1
     local function onStepCancel()
-      if step > 1 and game.cancelPower and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD")) then
+      if step > 1 and game.cancelPower and (not game.ruleSwitch or game.ruleSwitch("CSE_RA3_CHRONO_STAGE1_CANCEL_OLD")) then
         game.cancelPower(power.source, steps[1])
       end
       if s then
@@ -262,7 +262,7 @@ local function setCount(n)
       slot.bttn.clickDisabled = true
       slot.bttn:on("click", function()
         if not slot.bttn.enabled then
-          if not game.ruleSwitch or game.ruleSwitch("GGC_RA3_STORE_FLASH_OLD") then
+          if not game.ruleSwitch or game.ruleSwitch("CSE_RA3_STORE_FLASH_OLD") then
             ui.sound("GuiFixedButtonClick")
           end
           return
@@ -274,7 +274,7 @@ local function setCount(n)
         if top and slot.bttn.enabled then
           top:gotoAndPlay("_show")
         end
-        -- OpenCNC (E182 12-07, the interface package: PT6-C1) its tooltip: the power's button (CommandHelpTitle: Targeted when it is
+        -- CustomSageEngine (E182 12-07, the interface package: PT6-C1) its tooltip: the power's button (CommandHelpTitle: Targeted when it is
         -- aimed, else Instant), the box beside the button (STAND-IN: the protocol bar's site is its script's, E0)
         helpbox.enter(slot.bttn, function()
           local b = slot.power and slot.power.button
@@ -318,7 +318,7 @@ local function show(slot, power)
   for _, name in ipairs({ "timerOverlay0", "timerOverlay1" }) do
     local t = b:child(name)
     if t then
-      local hidePausedZero = power.paused and (power.ready or 0) <= 0 and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_CLOCK_RUNNING_OLD"))
+      local hidePausedZero = power.paused and (power.ready or 0) <= 0 and (not game.ruleSwitch or game.ruleSwitch("CSE_RA3_CLOCK_RUNNING_OLD"))
       local hideFullBlocked = not usable and (power.ready or 0) >= 1
       t.visible = not ready and not hidePausedZero and not hideFullBlocked
       if t.visible then

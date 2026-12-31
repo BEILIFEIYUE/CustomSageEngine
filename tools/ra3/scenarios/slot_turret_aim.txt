@@ -1,4 +1,4 @@
-# slot_turret_aim (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM; diag/e254/dl/s_e254.py; GGC_RA3_SLOT_TURRET_AIM_OLD; R51-29 =
+# slot_turret_aim (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM; diag/e254/dl/s_e254.py; CSE_RA3_SLOT_TURRET_AIM_OLD; R51-29 =
 # R51C-29-1..4: the original's every WeaponSlotTurret has its own TurretAI turning in its arc (NaturalTurretAngle +- MaxDeflection, 80DE60, E1);
 # a slot's fire request asks its turret (759DF0 759FE9-759FF5 -> 6DBFF0 -> 835540: the turret machine in 3 or 10 at this target, E2), so a
 # slot whose turret cannot turn to the target never fires; 717480 gives every slot the target (E1 + E2)).
@@ -10,14 +10,14 @@
 #     its end, 0 to the body) and its gun never fires: two guns' shots in d, three in o / t.
 #  B: "sg" on the sea facing 90, a ship 10 degrees right of its bow (clockwise, 400 away): its first turret aims, its second (180 +- 120:
 #     60..300 from the bow) cannot: one gun's shots in d, two in o / t.
-# The process (rule 11-3): GGC_RA3_SLOT_TURRET_LOG=1's [slotturret] "slot 1 (RA3 slot 2) ... its turret not aimed: held" for sk / sg each
+# The process (rule 11-3): CSE_RA3_SLOT_TURRET_LOG=1's [slotturret] "slot 1 (RA3 slot 2) ... its turret not aimed: held" for sk / sg each
 # time the later gun is ready, "aimed: fires" for sk's third; none in o / t. The turrets' angles: turret2 / turret3 (the slot turrets).
 # The shot counts: e254rk2 (sk d 51 / o 82, sg d 3 / o 6) are the calibration's.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the grass north of the first start position's bay: anchor; the sea west
 # of the start, as turret_arc.txt); without graphics: -headless -noFPSLimit.
 faction: Soviet Japan
 # (E267 12-16, SLOT_TURRET_DROP: R52TB-2, E2) the second turret gives up the assigned target outside its arc: the lines at 80 on
-# its angle (the arc's end) are the old way's (GGC_RA3_SLOT_TURRET_DROP_OLD=1); the new way it holds no target.
+# its angle (the arc's end) are the old way's (CSE_RA3_SLOT_TURRET_DROP_OLD=1); the new way it holds no target.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn sk me SovietAntiInfantryVehicle near start -420 -420 facing 90
@@ -35,18 +35,18 @@ every 3: report sk sg p1 s1
 40: sg attack s1
 # A: the Sickle's second turret stops at its end (0 to the body), its third aims at the plant (45); two guns fire (d), three (o / t)
 80: expect sk facing = 90
-80: ifr4old GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD expect sk turret2 = 0
-80: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD expect sk turret2target = 0   # (E267: out of its arc, given up)
-80: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD expect sk turret3 = 45
+80: ifr4old CSE_RA3_SLOT_TURRET_DROP_OLD ifr4new CSE_RA3_SLOT_TURRET_AIM_OLD expect sk turret2 = 0
+80: ifr4new CSE_RA3_SLOT_TURRET_DROP_OLD ifr4new CSE_RA3_SLOT_TURRET_AIM_OLD expect sk turret2target = 0   # (E267: out of its arc, given up)
+80: ifr4new CSE_RA3_SLOT_TURRET_AIM_OLD expect sk turret3 = 45
 80: expect sk turret = 45
-200: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD expect sk shots = 51
-200: ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD expect sk shots = 82
+200: ifr4new CSE_RA3_SLOT_TURRET_AIM_OLD expect sk shots = 51
+200: ifr4old CSE_RA3_SLOT_TURRET_AIM_OLD expect sk shots = 82
 # B: the Shogun's second turret cannot turn to its bow: one gun fires (d), two (o / t)
 80: expect sg facing = 90
-80: ifr4old GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD expect sg turret2 = 180
-80: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD expect sg turret2target = 0   # (E267: out of its arc, given up)
-200: ifr4new GGC_RA3_SLOT_TURRET_AIM_OLD expect sg shots = 3
-200: ifr4old GGC_RA3_SLOT_TURRET_AIM_OLD expect sg shots = 6
+80: ifr4old CSE_RA3_SLOT_TURRET_DROP_OLD ifr4new CSE_RA3_SLOT_TURRET_AIM_OLD expect sg turret2 = 180
+80: ifr4new CSE_RA3_SLOT_TURRET_DROP_OLD ifr4new CSE_RA3_SLOT_TURRET_AIM_OLD expect sg turret2target = 0   # (E267: out of its arc, given up)
+200: ifr4new CSE_RA3_SLOT_TURRET_AIM_OLD expect sg shots = 3
+200: ifr4old CSE_RA3_SLOT_TURRET_AIM_OLD expect sg shots = 6
 200: measure sk report
 200: measure sg report
 201: quit

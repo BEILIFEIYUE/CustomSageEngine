@@ -1,6 +1,6 @@
 # 117_2 (AI_TIMED_STATUS; 79BDE0, 76CC20, 7558B0, E1): a FinishAttackOnceStarted weapon's Fire keeps its unit from picking a target by itself for the
 # FiringDuration (NO_AUTO_ACQUIRE): the Tesla trooper's 1.3 to 1.7 s. The rifleman's weapon has no such flag: never. An order is not kept off by it.
-# GGC_RA3_AI_TIMED_STATUS_OLD=1: the status never comes on.
+# CSE_RA3_AI_TIMED_STATUS_OLD=1: the status never comes on.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 timebase: 15
@@ -16,7 +16,7 @@ timebase: 15
 every 3: e heal
 every 3: f heal
 every 1: within 6 90 report t e r
-30: ifr4new GGC_RA3_AI_TIMED_STATUS_OLD expect t status NO_AUTO_ACQUIRE   # (cal) in its Fire
+30: ifr4new CSE_RA3_AI_TIMED_STATUS_OLD expect t status NO_AUTO_ACQUIRE   # (cal) in its Fire
 30: expect r nostatus NO_AUTO_ACQUIRE
 50: all stop
 85: expect t nostatus NO_AUTO_ACQUIRE

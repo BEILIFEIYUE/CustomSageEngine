@@ -29,13 +29,13 @@ every 30: report s p b
 400: expect s status DETECTED
 410: remove pb
 450: s health 9
-470: ifr4old GGC_CC3_INVISIBILITY_OLD expect s nostatus STEALTHED
-470: ifr4new GGC_CC3_INVISIBILITY_OLD expect s status STEALTHED
+470: ifr4old CSE_CC3_INVISIBILITY_OLD expect s nostatus STEALTHED
+470: ifr4new CSE_CC3_INVISIBILITY_OLD expect s status STEALTHED
 470: expect b status STEALTHED
 480: b move at 1500 1550
 700: expect b distance at 1000 1400 > 450
 700: expect b nostatus STEALTHED
-710: ifr4old GGC_CC3_INVISIBILITY_OLD quit
-710: ifr4new GGC_CC3_INVISIBILITY_OLD d kill
-746: ifr4new GGC_CC3_INVISIBILITY_OLD expect s nostatus STEALTHED
+710: ifr4old CSE_CC3_INVISIBILITY_OLD quit
+710: ifr4new CSE_CC3_INVISIBILITY_OLD d kill
+746: ifr4new CSE_CC3_INVISIBILITY_OLD expect s nostatus STEALTHED
 750: quit

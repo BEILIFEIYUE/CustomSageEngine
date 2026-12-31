@@ -833,9 +833,9 @@ VK8_Texture texture(const Sage::Asset *a)
 	if (Sage::textureDDS(*a, dds, size))
 	{
 		tex = ddsTexture(dds, size, a->name);
-		// GGC_RA3_TEXDUMP=<parts of textures' names, comma separated>: those textures' DDS files written to VK8_DUMP_DIR
+		// CSE_RA3_TEXDUMP=<parts of textures' names, comma separated>: those textures' DDS files written to VK8_DUMP_DIR
 		// as they load
-		static const char *dumpOf = getenv("GGC_RA3_TEXDUMP");
+		static const char *dumpOf = getenv("CSE_RA3_TEXDUMP");
 		const char *dir = getenv("VK8_DUMP_DIR");
 		auto caps = [](std::string t) { for (char &ch : t) ch = (char)toupper((unsigned char)ch); return t; };
 		bool dump = false;
@@ -1206,7 +1206,7 @@ struct Part
 	bool hidden = false;            // hidden until a state shows it (the mesh's Hidden flag)
 	bool outlined = true;           // (R11, issue 31) marked for the selection outline: in Red Alert 3's solid bins
 	std::string subObject;          // the container's sub-object id, upper case ("ABCONYARD_LIGHTS.FX_LIGHTS")
-	bool logged = false;            // GGC_RA3_PARTS logged it: also the team colours it is drawn with
+	bool logged = false;            // CSE_RA3_PARTS logged it: also the team colours it is drawn with
 	mutable std::set<unsigned> loggedTeams;
 	mutable unsigned drawsLogged = 0;
 	mutable float scaleLogged = 0;
@@ -1369,11 +1369,11 @@ Model *loadModel(const Sage::Asset &c)
 		             (id.find("WEAPON") != std::string::npos && id.find("FX") != std::string::npos);
 		const Sage::ShaderConstant *blendMode = part.mesh.constant("BlendMode");
 		part.blended = blendMode && blendMode->kind == Sage::ShaderConstant::INT && blendMode->intValue != 0;
-		// GGC_RA3_PARTS=<part of a model's name>: each part of those models as it loads (its effect, technique and
+		// CSE_RA3_PARTS=<part of a model's name>: each part of those models as it loads (its effect, technique and
 		// constants, whether it is outlined), to see how a part is drawn
 		std::string partsLog;
 		{
-			static const char *partsOf = getenv("GGC_RA3_PARTS");
+			static const char *partsOf = getenv("CSE_RA3_PARTS");
 			if (partsOf && *partsOf && Sage::upperCase(c.name).find(Sage::upperCase(partsOf)) != std::string::npos)
 			{
 				std::string constants;
@@ -1416,8 +1416,8 @@ Model *loadModel(const Sage::Asset &c)
 								snprintf(buf, sizeof(buf), "(bytes %u-%u %u-%u %u-%u %u-%u)", lo[0], hi[0], lo[1], hi[1],
 								         lo[2], hi[2], lo[3], hi[3]);
 								streams += buf;
-								// GGC_RA3_PARTS_VERTICES=1: also each vertex's position and colour
-								static const bool vertices = getenv("GGC_RA3_PARTS_VERTICES") && getenv("GGC_RA3_PARTS_VERTICES")[0] == '1';
+								// CSE_RA3_PARTS_VERTICES=1: also each vertex's position and colour
+								static const bool vertices = getenv("CSE_RA3_PARTS_VERTICES") && getenv("CSE_RA3_PARTS_VERTICES")[0] == '1';
 								const Sage::VertexElement *pos = part.mesh.element('p');
 								if (vertices && pos && pos->kind == Sage::VertexElement::F32 && pos->count >= 3)
 									for (unsigned q = 0; q < part.mesh.vertexCount; ++q)
@@ -1584,9 +1584,9 @@ Model *loadModel(const Sage::Asset &c)
 		}
 	}
 	// (2026-10-28) a model of bones only (the buildings' and vehicles' *_FX models: where their damage's smoke and fire
-	// go, ParticleSysBone): kept, nothing drawn; its bounds are its bones'. GGC_RA3_PSB_OLD=1: left out as before (what
+	// go, ParticleSysBone): kept, nothing drawn; its bounds are its bones'. CSE_RA3_PSB_OLD=1: left out as before (what
 	// goes on its bones at the object's origin)
-	static const bool bonesOnlyOld = getenv("GGC_RA3_PSB_OLD") && getenv("GGC_RA3_PSB_OLD")[0] == '1';
+	static const bool bonesOnlyOld = getenv("CSE_RA3_PSB_OLD") && getenv("CSE_RA3_PSB_OLD")[0] == '1';
 	if (im.parts.empty() && im.hierarchy.size() > 1 && !bonesOnlyOld)
 	{
 		for (const Xform &x : rest)
@@ -1664,13 +1664,13 @@ const char *semanticUsage(const char *sem, unsigned &index)
 std::vector<PointLight> g_pointLights;
 float g_lightFocus[3] = {0, 0, 0};
 float g_lightFocusRadius = 0;
-unsigned g_litDraws = 0, g_litMost = 0, g_lightableDraws = 0;    // (GGC_RA3_POINTLIGHTS=log)
+unsigned g_litDraws = 0, g_litMost = 0, g_lightableDraws = 0;    // (CSE_RA3_POINTLIGHTS=log)
 
 /// the point lights that reach the sphere, the strongest there first, into Sas.PointLight[*] (SasPointLight: Color,
 /// Position, Range_Inner_Outer, a register each) and Sas.NumPointLights
 void applyPointLights(Registers &regs, const RA3FX::Effect &e, const float center[3], float radius)
 {
-	static const bool off = getenv("GGC_RA3_POINTLIGHTS") && getenv("GGC_RA3_POINTLIGHTS")[0] == '0';
+	static const bool off = getenv("CSE_RA3_POINTLIGHTS") && getenv("CSE_RA3_POINTLIGHTS")[0] == '0';
 	const RA3FX::Param *array = findParam(e, nullptr, "Sas.PointLight[*]", nullptr);
 	const RA3FX::Param *count = findParam(e, nullptr, "Sas.NumPointLights", nullptr);
 	if (!array || !count)
@@ -1837,7 +1837,7 @@ VK8_Texture environmentTexture(const char *bind, bool cloudOn, bool terrainLight
 		const Lights &l = terrainLights ? env.terrain : env.objects;
 		return l.count ? lightSpaceCube(env.environmentMap, l.direction[0]) : texture(env.environmentMap);
 	}
-	static const bool cc3WaterOld = getenv("GGC_CC3_WATER_RENDER_OLD") && getenv("GGC_CC3_WATER_RENDER_OLD")[0] == '1';
+	static const bool cc3WaterOld = getenv("CSE_CC3_WATER_RENDER_OLD") && getenv("CSE_CC3_WATER_RENDER_OLD")[0] == '1';
 	if (!cc3WaterOld && strcmp(bind, "Terrain.EnvironmentTexture") == 0)
 	{
 		const VK8_Texture cube = texture(env.environmentMap);
@@ -1967,9 +1967,9 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	// (2026-10-29, test4) a DefaultW3D part (the effects' meshes) whose pivot is partly visible (its animation's Visibility
 	// channel: the Iron Curtain's sphere fading out over its 2.5 s) is drawn that see-through (WW3D.OpacityOverride: its
 	// pass then blends by it); hidden only when it is gone. The other effects' parts: hidden below half, as before.
-	// GGC_RA3_VISIBILITY_OLD=1: all as before
-	static const bool visibilityOld = getenv("GGC_RA3_VISIBILITY_OLD") && getenv("GGC_RA3_VISIBILITY_OLD")[0] == '1';
-	static const bool japanPlatOld = getenv("GGC_RA3_JAPAN_WATER_PLATFORM_OLD") && getenv("GGC_RA3_JAPAN_WATER_PLATFORM_OLD")[0] == '1';
+	// CSE_RA3_VISIBILITY_OLD=1: all as before
+	static const bool visibilityOld = getenv("CSE_RA3_VISIBILITY_OLD") && getenv("CSE_RA3_VISIBILITY_OLD")[0] == '1';
+	static const bool japanPlatOld = getenv("CSE_RA3_JAPAN_WATER_PLATFORM_OLD") && getenv("CSE_RA3_JAPAN_WATER_PLATFORM_OLD")[0] == '1';
 	const bool japanBuildupFade = !japanPlatOld && e.name &&
 		(strcmp(e.name, "BuildingsJapanBuildup") == 0 || strcmp(e.name, "BasicW3DHolographic") == 0);
 	const RA3FX::Param *opacityParam = findParam(e, nullptr, "WW3D.OpacityOverride", nullptr);
@@ -1986,7 +1986,7 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 		return;
 	}
 	Mat world = toMat(own);
-	// OpenCNC (AssetTypeW3D.xsd, MeshInstance::Render 0x009B9820 + Matrix3D::Obj_Look_At 0x009AD870):
+	// CustomSageEngine (AssetTypeW3D.xsd, MeshInstance::Render 0x009B9820 + Matrix3D::Obj_Look_At 0x009AD870):
 	// GeometryType == 2 (CameraAligned) & GeometryType == 3 (CameraOriented, e.g. JUEGG Empire Nanocore holograms, flares)
 	if (!skinned && (part.mesh.geometryType == 2 || part.mesh.geometryType == 3))
 	{
@@ -2038,7 +2038,7 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 			for (int c = 0; c < 3; ++c)
 				world.m[r][c] *= options->axisScale[r];
 	regs.setMatrix(findParam(e, nullptr, nullptr, "World"), world, 3);
-	// (GGC_RA3_PARTS) where a logged part is drawn: when its size changes, and every 300th time
+	// (CSE_RA3_PARTS) where a logged part is drawn: when its size changes, and every 300th time
 	if (part.logged && (part.drawsLogged++ % 300 == 0 || fabsf(scale - part.scaleLogged) > 0.05f))
 	{
 		say("parts %s world %.3f %.3f %.3f | %.3f %.3f %.3f | %.3f %.3f %.3f | %.1f %.1f %.1f (scale %.3f, pivot %u q %.3f %.3f %.3f %.3f, draw %u)",
@@ -2177,8 +2177,8 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 
 	// shaders
 	const unsigned vs = pick(pass.vs, regs), ps = pick(pass.ps, regs);
-	// (R10.15) GGC_RA3_OVERRIDE_LOG=1: what an override draws a part with, once each
-	static const bool overrideLog = getenv("GGC_RA3_OVERRIDE_LOG") && getenv("GGC_RA3_OVERRIDE_LOG")[0] == '1';
+	// (R10.15) CSE_RA3_OVERRIDE_LOG=1: what an override draws a part with, once each
+	static const bool overrideLog = getenv("CSE_RA3_OVERRIDE_LOG") && getenv("CSE_RA3_OVERRIDE_LOG")[0] == '1';
 	if (overrideLog && effect)
 	{
 		static std::set<std::string> logged;
@@ -2227,7 +2227,7 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	// SPIR-V 2-bone skinning shaders (e.g. Infantry_spv2, Objects*_spv*) declare in.var.POSITION0 as float3[2] (locations 0, 1)
 	// and in.var.NORMAL0 as float3[2] (locations 2, 3), while VertexInput metadata only lists element [0]. Bind p1/n1 (falling
 	// back to p0/n0) to locations 1 and 3 so 2-bone weighted sub-parts (e.g. Soviet Flak Trooper's Flak Cannon) do not collapse.
-	static const bool skin2Old = getenv("GGC_RA3_SKIN2_PARITY_OLD") && getenv("GGC_RA3_SKIN2_PARITY_OLD")[0] == '1';
+	static const bool skin2Old = getenv("CSE_RA3_SKIN2_PARITY_OLD") && getenv("CSE_RA3_SKIN2_PARITY_OLD")[0] == '1';
 	if (!skin2Old && skinned && hasPos0At0 && hasNorm0At2)
 	{
 		auto bindSecondSlot = [&](char usageChar, unsigned loc)
@@ -2322,8 +2322,8 @@ struct EffectDraw::Impl
 
 void setPointLights(const std::vector<PointLight> &lights)
 {
-	// GGC_RA3_POINTLIGHTS=log: every 60 frames, how many lights there were and how many draws they lit
-	static const bool log = getenv("GGC_RA3_POINTLIGHTS") && _stricmp(getenv("GGC_RA3_POINTLIGHTS"), "log") == 0;
+	// CSE_RA3_POINTLIGHTS=log: every 60 frames, how many lights there were and how many draws they lit
+	static const bool log = getenv("CSE_RA3_POINTLIGHTS") && _stricmp(getenv("CSE_RA3_POINTLIGHTS"), "log") == 0;
 	static unsigned frames = 0;
 	if (log && ++frames % 60 == 0)
 	{
@@ -2637,8 +2637,8 @@ void destroyBuffer(unsigned long long buffer)
 
 double clientSeconds()
 {
-	// GGC_RA3_TICKCLOCK=1: the old clock (the machine's uptime, GetTickCount() / 1000), to compare
-	static const bool tickClock = getenv("GGC_RA3_TICKCLOCK") && getenv("GGC_RA3_TICKCLOCK")[0] == '1';
+	// CSE_RA3_TICKCLOCK=1: the old clock (the machine's uptime, GetTickCount() / 1000), to compare
+	static const bool tickClock = getenv("CSE_RA3_TICKCLOCK") && getenv("CSE_RA3_TICKCLOCK")[0] == '1';
 	if (tickClock)
 		return (double)(float)(GetTickCount() / 1000.0f);
 	static LARGE_INTEGER frequency = {}, start = {};
@@ -2659,13 +2659,13 @@ unsigned clientMilliseconds()
 
 /// (IDA round 8, 8.1.2-8.1.5) Red Alert 3 has one clock: its shaders' Time is the client's seconds, the cloud shadows'
 /// offsets too (no doubling: the cloud shadows moved twice as fast as ours because their space was half as large,
-/// Environment::cloudScale). GGC_RA3_EFFECT_TIME_RATE=<n>: that many times (2: as before)
+/// Environment::cloudScale). CSE_RA3_EFFECT_TIME_RATE=<n>: that many times (2: as before)
 float effectTimeRate()
 {
 	static float rate = -1;
 	if (rate < 0)
 	{
-		const char *e = getenv("GGC_RA3_EFFECT_TIME_RATE");
+		const char *e = getenv("CSE_RA3_EFFECT_TIME_RATE");
 		rate = e && atof(e) > 0 ? (float)atof(e) : 1.0f;
 	}
 	return rate;
@@ -2673,7 +2673,7 @@ float effectTimeRate()
 
 float effectTime()
 {
-	static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
+	static const bool logicClock = getenv("CSE_RA3_LOGIC_CLOCK") && getenv("CSE_RA3_LOGIC_CLOCK")[0] == '1';
 	const double seconds = logicClock && TheGameLogic ? 1.0 + TheGameLogic->getFrame() / (double)LOGICFRAMES_PER_SECOND : clientSeconds();
 	return (float)(seconds * effectTimeRate());
 }
@@ -2683,7 +2683,7 @@ float waterTimeRate()
 	static float rate = -1;
 	if (rate < 0)
 	{
-		const char *e = getenv("GGC_RA3_WATER_TIME_RATE");
+		const char *e = getenv("CSE_RA3_WATER_TIME_RATE");
 		rate = e && atof(e) > 0 ? (float)atof(e) : 1.0f;
 	}
 	return rate;
@@ -3181,9 +3181,9 @@ const Sage::W3DAnimationData *animation(uint32_t animationId)
 			say("%s", err.c_str());
 			an.reset();
 		}
-		// (2026-10-31) GGC_RA3_ANIM_DUMP=<part of its name, any case>: its channels at the first and the middle frame
+		// (2026-10-31) CSE_RA3_ANIM_DUMP=<part of its name, any case>: its channels at the first and the middle frame
 		// (the Striker-VX's ATKA; only a log)
-		static const char *dump = getenv("GGC_RA3_ANIM_DUMP");
+		static const char *dump = getenv("CSE_RA3_ANIM_DUMP");
 		if (dump && an && a->name)
 		{
 			std::string n = a->name, d = dump;
@@ -3698,10 +3698,10 @@ void draw(const Model &m, const Pose &pivots, const View &view, unsigned teamRGB
 	if (pass & OUTLINE_MARKS)
 	{
 		// (R10.4) the opaque parts shown (as OPAQUE_PARTS draws them), not a see-through model; (R11) only those in the
-		// solid bins (Part::outlined). GGC_RA3_OUTLINES=all: every opaque part, as before (to compare)
+		// solid bins (Part::outlined). CSE_RA3_OUTLINES=all: every opaque part, as before (to compare)
 		if (seeThrough || !g_outlineMark)
 			return;
-		static const bool allParts = getenv("GGC_RA3_OUTLINES") && _stricmp(getenv("GGC_RA3_OUTLINES"), "all") == 0;
+		static const bool allParts = getenv("CSE_RA3_OUTLINES") && _stricmp(getenv("CSE_RA3_OUTLINES"), "all") == 0;
 		for (size_t i = 0; i < m.impl->parts.size(); ++i)
 		{
 			const Part &p = m.impl->parts[i];

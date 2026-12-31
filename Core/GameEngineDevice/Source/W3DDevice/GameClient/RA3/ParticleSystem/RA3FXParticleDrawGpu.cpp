@@ -69,7 +69,7 @@ void RA3FXParticleDrawGpu::initFromAsset(const Sage::Asset &a, uint32_t offset)
 		if (fx.size() > 3 && _stricmp(fx.c_str() + fx.size() - 3, ".fx") == 0)
 			fx.resize(fx.size() - 3);
 		m_effect.clear();
-		static const bool manCannonOld = getenv("GGC_RA3_MANCANNON_FX_BONE_OLD") && getenv("GGC_RA3_MANCANNON_FX_BONE_OLD")[0] == '1';
+		static const bool manCannonOld = getenv("CSE_RA3_MANCANNON_FX_BONE_OLD") && getenv("CSE_RA3_MANCANNON_FX_BONE_OLD")[0] == '1';
 		if (!manCannonOld && _stricmp(fx.c_str(), "GPUParticleLitAccumLight") == 0)
 			fx = "GPUParticleLit";
 		for (const char *e : kGpuEffects)
@@ -127,7 +127,7 @@ void RA3FXParticleDrawGpu::renderGpuQuadBatch(const RA3FXParticleSystem *const *
 	memcpy(draw, t.videoTexture, 16);
 	memcpy(draw + 4, t.colorFunctions, sizeof(t.colorFunctions));
 
-	static const bool multiplyOld = getenv("GGC_RA3_MULTIPLY_OLD") && getenv("GGC_RA3_MULTIPLY_OLD")[0] == '1';
+	static const bool multiplyOld = getenv("CSE_RA3_MULTIPLY_OLD") && getenv("CSE_RA3_MULTIPLY_OLD")[0] == '1';
 	if (t.shaderType == RA3_FXSHADER_MULTIPLY && !multiplyOld)
 	{
 		for (int s = 0; s < 3; ++s)
@@ -170,7 +170,7 @@ void RA3FXParticleDrawGpu::renderGpuQuadBatch(const RA3FXParticleSystem *const *
 	fx.set("Particle.Draw", draw, 44);
 	fx.define("Draw.ShaderType", (float)t.shaderType);
 
-	static const bool softOn = !getenv("GGC_RA3_SOFT_PARTICLES") || getenv("GGC_RA3_SOFT_PARTICLES")[0] != '0';
+	static const bool softOn = !getenv("CSE_RA3_SOFT_PARTICLES") || getenv("CSE_RA3_SOFT_PARTICLES")[0] != '0';
 	const unsigned long long depth = softOn && t.softParticles ? softDepth : 0;
 	fx.define("ShouldDrawParticleSoft", depth ? 1.0f : 0.0f);
 	if (depth)
@@ -183,7 +183,7 @@ void RA3FXParticleDrawGpu::renderGpuQuadBatch(const RA3FXParticleSystem *const *
 	};
 	fx.set("Particle.Physics", physics, 12);
 
-	static const bool particleParityOld = getenv("GGC_RA3_PARTICLE_PARITY_OLD") && getenv("GGC_RA3_PARTICLE_PARITY_OLD")[0] == '1';
+	static const bool particleParityOld = getenv("CSE_RA3_PARTICLE_PARITY_OLD") && getenv("CSE_RA3_PARTICLE_PARITY_OLD")[0] == '1';
 	float startBonusMean = 0.0f;
 	if (!particleParityOld && count > 0 && (t.startSizeRate.low != 0.0f || t.startSizeRate.high != 0.0f))
 	{
@@ -227,7 +227,7 @@ void RA3FXParticleDrawGpu::renderGpuQuadBatch(const RA3FXParticleSystem *const *
 		g[11 * 4 + 0] = (float)t.rotationType;
 		fx.set("Particle.GeometryUpdate", g, 48);
 		static std::set<const RA3FXParticleSystemTemplate *> shown;
-		if (getenv("GGC_RA3_PARTICLES") && shown.insert(&t).second)
+		if (getenv("CSE_RA3_PARTICLES") && shown.insert(&t).second)
 		{
 			std::string v;
 			char b[32];

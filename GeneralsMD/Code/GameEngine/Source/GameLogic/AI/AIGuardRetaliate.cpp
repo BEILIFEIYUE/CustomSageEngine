@@ -249,7 +249,7 @@ Bool AIGuardRetaliateMachine::lookForInnerTarget()
 	PartitionFilterPossibleToEnter			f6(owner, CMD_FROM_AI);
 	PartitionFilterPossibleToHijack			f7(owner, CMD_FROM_AI);
 	PartitionFilterRejectBuildings			f8( owner );
-	const std::unique_ptr<PartitionFilter>	acquire( ThePartitionManager->newAutoAcquireFilter( owner ) );	// OpenCNC: a game's own rule for f8
+	const std::unique_ptr<PartitionFilter>	acquire( ThePartitionManager->newAutoAcquireFilter( owner ) );	// CustomSageEngine: a game's own rule for f8
 
 	PartitionFilter *filters[16];
 	Int count = 0;

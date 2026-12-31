@@ -1,4 +1,4 @@
--- tests/window/skirmish.lua -- OpenCNC (R7.7): the skirmish's setup, to look at (-ra3ui tests/window/skirmish): the
+-- tests/window/skirmish.lua -- CustomSageEngine (R7.7): the skirmish's setup, to look at (-ra3ui tests/window/skirmish): the
 -- screen as it starts; slot 2's menu open; a map for six, slot 3's menu open; a map for twelve (made up from the last
 -- one: twelve start positions in a ring) with its two columns of six slots, slot 7's faction menu open. Then the game
 -- ends.

@@ -217,7 +217,7 @@ Bool RA3UpgradeTemplate::initFromAsset(const Sage::Asset &asset, Sage::Game game
 	m_waypointQueueable = tok.getBool("WaypointQueueable", false) ? TRUE : FALSE;
 
 	const Sage::TokenObject dep = tok.object("GameDependency");
-	const bool prereqOld = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PREREQ_OLD") && GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PREREQ_OLD")[0] == '1';
+	const bool prereqOld = CSE_LOGIC_ENV("CSE_RA3_UPGRADE_PREREQ_OLD") && CSE_LOGIC_ENV("CSE_RA3_UPGRADE_PREREQ_OLD")[0] == '1';
 	if (dep.valid() && !prereqOld)
 	{
 		m_dependency.initFromTokenObject(dep, game, [mgr](const char *type, uint32_t id) -> const Sage::Asset * {
@@ -239,7 +239,7 @@ Int RA3UpgradeTemplate::calcTimeToBuild(const Player *player) const
 	if (player && const_cast<Player *>(player)->buildsInstantly())
 		return 1;
 #endif
-	const char *powerOld = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_POWER_OLD");
+	const char *powerOld = CSE_LOGIC_ENV("CSE_RA3_UPGRADE_POWER_OLD");
 	if (player != nullptr && RA3Pathfinder::ra3Rules4Game() && !(powerOld != nullptr && powerOld[0] == '1'))
 	{
 		const Real seconds = m_buildTime / RA3Player::of(player)->ra3PowerRate();
@@ -264,8 +264,8 @@ Int RA3UpgradeTemplate::calcCostToBuild(const Player *player) const
 
 	// (547140 -> 83EF50, E1 + E2) else its own cost with the discounts of the player's table for a CostModifierUpgrade (+460, written by 859430
 	// and 857100), and no object of the data has that module. What a technology gives (83EFD0, his other lists) is asked by a factory for what
-	// it makes (7DF7E0), never here. GGC_RA3_UPGRADE_PRICE_OLD=1: an OBJECT upgrade has the technologies' discount too
-	const char *priceOld = GGC_LOGIC_ENV("GGC_RA3_UPGRADE_PRICE_OLD");
+	// it makes (7DF7E0), never here. CSE_RA3_UPGRADE_PRICE_OLD=1: an OBJECT upgrade has the technologies' discount too
+	const char *priceOld = CSE_LOGIC_ENV("CSE_RA3_UPGRADE_PRICE_OLD");
 	if (Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(priceOld != nullptr && priceOld[0] == '1'))
 		return m_buildCost;
 

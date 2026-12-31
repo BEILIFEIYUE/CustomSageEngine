@@ -1,4 +1,4 @@
-// RA3ReconstituteStateSpecialAbilityOld.inl: the time belt as it went before it was on the ability machine (GGC_RA3_ABILITY_KINDS_OLD=1).
+// RA3ReconstituteStateSpecialAbilityOld.inl: the time belt as it went before it was on the ability machine (CSE_RA3_ABILITY_KINDS_OLD=1).
 // Part of RA3ReconstituteStateSpecialAbility.cpp
 
 Bool RA3ReconstituteStateSpecialAbility::goBackOld( const RA3SpecialPowerTemplate *specialPowerTemplate )

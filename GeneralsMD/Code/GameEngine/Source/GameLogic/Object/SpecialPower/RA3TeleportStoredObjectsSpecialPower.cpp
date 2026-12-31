@@ -178,7 +178,7 @@ void RA3TeleportStoredObjectsSpecialPower::ra3AtObject(Object *obj)
 	if (!store || !chrono || store->ra3Stored().empty() || !chrono->ra3HasTeleportData())
 		return;
 	const Object *first = TheGameLogic->findObjectByID(store->ra3Stored().front());
-	if (ra3TpChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD")))
+	if (ra3TpChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONO_STAGE1_CANCEL_OLD")))
 		store->ra3UseAgain();
 	store->ra3Store(obj);
 	const Coord3D a = *obj->getPosition();
@@ -197,7 +197,7 @@ void RA3TeleportStoredObjectsSpecialPower::ra3AtLocation(const Coord3D &loc)
 	Coord3D a = loc;
 	Coord3D place;
 	RA3StoreObjectsSpecialPower *store = linkedStore();
-	if (store && ra3TpChronoSwitch(GGC_LOGIC_ENV("GGC_RA3_CHRONO_STAGE1_CANCEL_OLD")))
+	if (store && ra3TpChronoSwitch(CSE_LOGIC_ENV("CSE_RA3_CHRONO_STAGE1_CANCEL_OLD")))
 		store->ra3UseAgain();
 	if (store && store->storedPlace(place) && !(place.x == 0.0f && place.y == 0.0f && place.z == 0.0f))
 		a = place;

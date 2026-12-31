@@ -162,10 +162,10 @@ void RA3Player::resetExtension()
 
 //=============================================================================
 /// 4E4120 with 3 (E1): his own and his allies', but the ones that are closed to him (83C120, his PlayerList's +132).
-/// GGC_RA3_ALLY_BUILD_AREA_OLD=1, Command & Conquer 3 and Kane's Wrath: his own only, as before
+/// CSE_RA3_ALLY_BUILD_AREA_OLD=1, Command & Conquer 3 and Kane's Wrath: his own only, as before
 Bool RA3Player::mayBuildBy( const Player *owner ) const
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ALLY_BUILD_AREA_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_ALLY_BUILD_AREA_OLD" );
 	if (!Sage::isRedAlert3Family() || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return owner == this;
 	return (owner == this || getRelationship( owner->getDefaultTeam() ) == ALLIES) && (m_ra3ClosedAreas & (1u << owner->getPlayerIndex())) == 0;
@@ -180,7 +180,7 @@ void RA3Player::openBuildAreas( UnsignedInt owners, Bool open )
 //=============================================================================
 Bool RA3Player::pausePersonalityOn()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PAUSE_PERSONALITY_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_PAUSE_PERSONALITY_OLD" );
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only &&
 		Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() &&
 		!(old != nullptr && old[0] == '1');
@@ -311,8 +311,8 @@ void RA3Player::initManagers( const PlayerTemplate *pt )
 
 //=============================================================================
 /** (859D50, E1) the engine's AI, the scripts of the map's teams it holds (+12), the skirmish AI, the scripts of his own teams, then his red
-	* alert and ranks. No advice for a score screen, no retaliation option there. (OpenCNC: the income a minute is our client's.)
-	* GGC_RA3_PLAYER_INIT_OLD=1: both AIs, all the teams, the advice, the option, as before */
+	* alert and ranks. No advice for a score screen, no retaliation option there. (CustomSageEngine: the income a minute is our client's.)
+	* CSE_RA3_PLAYER_INIT_OLD=1: both AIs, all the teams, the advice, the option, as before */
 void RA3Player::update()
 {
 	const Bool original = startsAsOriginal();
@@ -365,10 +365,10 @@ Team *RA3Player::getScriptTeam() const
 
 //=============================================================================
 /// (83D720, 852670: 4D5400 and the engine AI's +16, 854EF0, E1) in a mission a computer's "team<Name>", which has what the map gave him; else the default
-/// team. GGC_RA3_MISSION_TEAM_OLD=1, and the other games: always that
+/// team. CSE_RA3_MISSION_TEAM_OLD=1, and the other games: always that
 Team *RA3Player::getSpareTeam() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MISSION_TEAM_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MISSION_TEAM_OLD");
 	const Bool on = Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 	Team *scripts = on && m_ai != nullptr && TheGameLogic->isInSinglePlayerGame() ? getScriptTeam() : nullptr;
 	return scripts != nullptr ? scripts : const_cast<Team *>( getDefaultTeam() );
@@ -379,7 +379,7 @@ Team *RA3Player::givenTeam( const Player *player )
 {
 	if (player == nullptr)
 		return nullptr;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_GIVEN_TEAM_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_GIVEN_TEAM_OLD");
 	const RA3Player *own = Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? of( player ) : nullptr;
 	return own != nullptr ? own->getSpareTeam() : const_cast<Player *>( player )->getDefaultTeam();
 }
@@ -394,14 +394,14 @@ Team *RA3Player::madeTeam( const Object *maker )
 /// (its queue is always its player's own: 852550 says so whenever it changes hands, so 73E390's other way, 83B300, is never taken)
 Team *RA3Player::factoryTeam( const Object *factory )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MAKER_TEAM_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MAKER_TEAM_OLD");
 	Team *own = Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? const_cast<Object *>( factory )->getTeam() : nullptr;
 	return own != nullptr ? own : factory->getControllingPlayer()->getDefaultTeam();
 }
 
 //=============================================================================
 /** (854EF0, E1 + E2: 854F94, 854FDC) a computer player has two: "team<Name>" is the map scripts', and the one its new things
-	* join and its skirmish AI recruits from is a second, "defaultSkirmishTeam<Name>". GGC_RA3_AI_TEAM_OLD=1: the one, as before */
+	* join and its skirmish AI recruits from is a second, "defaultSkirmishTeam<Name>". CSE_RA3_AI_TEAM_OLD=1: the one, as before */
 void RA3Player::setDefaultTeam()
 {
 	Team *scripts = getScriptTeam();
@@ -451,10 +451,10 @@ void RA3Player::onObjectCaptured( Object *obj )
 
 //=============================================================================
 /// (84A020, E1: only from 84A0B0, 84D460 and 7AEF3C) what a spy left lasts on what is put down, comes out or defects to him. One that is still being
-/// made (7C1C90) or only changes its team (7AE280) does not get it. GGC_RA3_LASTING_BORN_OLD=1: whatever joins one of his teams
+/// made (7C1C90) or only changes its team (7AE280) does not get it. CSE_RA3_LASTING_BORN_OLD=1: whatever joins one of his teams
 Bool RA3Player::lastingOnDefection()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_LASTING_BORN_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_LASTING_BORN_OLD" );
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -495,7 +495,7 @@ Bool RA3Player::allowedToBuild( const ThingTemplate *tmplate ) const
 }
 
 //=============================================================================
-// OpenCNC (Red Alert 3, R6.7): a kill gives no rank points, it adds to the threat of both sides (what the object cost,
+// CustomSageEngine (Red Alert 3, R6.7): a kill gives no rank points, it adds to the threat of both sides (what the object cost,
 // times KillThreatMultiplier for the killer, DeathThreatMultiplier for the loser): the fights make the rank points
 // come faster
 Bool RA3Player::addSkillPointsForKill( const Object *killer, const Object *victim )
@@ -525,15 +525,15 @@ Bool RA3Player::hasRadar() const
 	// (845B10, E1) one who looks on (+262) or is out (+4668) always has it
 	if (radarProducersOn() && (m_observer || m_isPlayerDead))
 		return TRUE;
-	// OpenCNC (Red Alert 3, R6.9 (2)): a spy froze it
+	// CustomSageEngine (Red Alert 3, R6.9 (2)): a spy froze it
 	return m_ra3RadarFrozen <= 0 && !ra3RadarJammed() && hasRadarSource();
 }
 
 //=============================================================================
-/// CC3's computer players always have a radar (49EC97, 4BB11B); 1.12 asks only whom the jam is for (4D5BF0). GGC_RA3_JAM_COMPUTER_OLD=1: no jam for them
+/// CC3's computer players always have a radar (49EC97, 4BB11B); 1.12 asks only whom the jam is for (4D5BF0). CSE_RA3_JAM_COMPUTER_OLD=1: no jam for them
 static Bool jamSparesComputer()
 {
-	static const char *old = GGC_LOGIC_ENV("GGC_RA3_JAM_COMPUTER_OLD");
+	static const char *old = CSE_LOGIC_ENV("CSE_RA3_JAM_COMPUTER_OLD");
 	return Sage::tiberiumGame() || (old != nullptr && old[0] == '1');
 }
 
@@ -559,10 +559,10 @@ UnsignedInt RA3Player::ra3RadarJamSeconds() const
 }
 
 //=============================================================================
-/// GGC_RA3_RADAR_SOUND_OLD=1, and the other games. (Red Alert 3's panel makes its sounds itself, B15E50: RA3UI.cpp)
+/// CSE_RA3_RADAR_SOUND_OLD=1, and the other games. (Red Alert 3's panel makes its sounds itself, B15E50: RA3UI.cpp)
 void RA3Player::ra3RadarEdge(Bool had)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RADAR_SOUND_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RADAR_SOUND_OLD");
 	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 		return;
 	const Bool has = hasRadar();
@@ -738,15 +738,15 @@ Real RA3Player::getRA3ProductionBonus(Int which) const
 }
 
 //=============================================================================
-/** OpenCNC (rules 4, GD-1): see the header */
+/** CustomSageEngine (rules 4, GD-1): see the header */
 Bool RA3Player::ra3DepHasObjOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DEP_HASOBJ_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_DEP_HASOBJ_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 //=============================================================================
-/** OpenCNC (rules 4, GD-1): see the header */
+/** CustomSageEngine (rules 4, GD-1): see the header */
 Bool RA3Player::ra3DepCounts( const Object *obj, Bool orSwitchedOff )
 {
 	// the bit and the statuses' indices once for each game's tables (Sage::KindOfNames / ObjectStatusNames: the current game's)
@@ -779,7 +779,7 @@ Bool RA3Player::ra3DepCounts( const Object *obj, Bool orSwitchedOff )
 		return FALSE;
 	if (obj->isDisabledByType(DISABLED_EMP))
 		return FALSE;
-	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) a frozen one (type 1, 145) not either
+	// CustomSageEngine (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) a frozen one (type 1, 145) not either
 	if (RA3WeaponStatuses::isOn(obj, s_userParalyzed) || RA3ObjectExtension::isUserParalyzed(obj))
 		return FALSE;
 	return TRUE;
@@ -795,10 +795,10 @@ struct KindCounts
 };
 
 /// (83B740, E1: +4704, the player's table of buildings: 852550) what an object asks for is a building: neither a mine nor a TIBERIUM nor a
-/// piece of a wall. GGC_RA3_DEP_BUILDING_OLD=1, and the other games (not read): a unit will do
+/// piece of a wall. CSE_RA3_DEP_BUILDING_OLD=1, and the other games (not read): a unit will do
 static Bool isDependencyBuilding( const Object *obj )
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_DEP_BUILDING_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_DEP_BUILDING_OLD" );
 	if (Sage::isRedAlert3Family() && !( old != nullptr && old[0] == '1' ))
 	{
 		const ThingTemplate *tt = obj->getTemplate();
@@ -825,7 +825,7 @@ static void countKinds( Object *obj, void *userData )
 		}
 }
 
-/** OpenCNC (rules 4, GD-1): see the header */
+/** CustomSageEngine (rules 4, GD-1): see the header */
 void RA3Player::ra3DepCountObjects( Int numTmplates, const ThingTemplate* const * things, Int *counts, Bool oldIgnoreDead, Bool oldIgnoreUnderConstruction,
 	Bool orSwitchedOff ) const
 {
@@ -840,17 +840,17 @@ void RA3Player::ra3DepCountObjects( Int numTmplates, const ThingTemplate* const 
 }
 
 //=============================================================================
-/// GGC_RA3_MAXSIMUL_OLD=1, or not the original's rules: nothing limits how many there are
+/// CSE_RA3_MAXSIMUL_OLD=1, or not the original's rules: nothing limits how many there are
 static Bool maxSimultaneousOn()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_MAXSIMUL_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_MAXSIMUL_OLD" );
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
-/// (83B280, E1: +136's 0x1000) a CLONED one is not one of them. GGC_RA3_MAXCOUNT_OLD=1, and the other games (not read): it is
+/// (83B280, E1: +136's 0x1000) a CLONED one is not one of them. CSE_RA3_MAXCOUNT_OLD=1, and the other games (not read): it is
 static Bool clonesDoNotCount()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_MAXCOUNT_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_MAXCOUNT_OLD" );
 	return Sage::isRedAlert3Family() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -929,16 +929,16 @@ Bool RA3Player::canBuildMoreOfType( const ThingTemplate *whatToBuild ) const
 
 //-------------------------------------------------------------------------------------------------
 //------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, result-A package 3 D) GGC_RA3_POWERED_KIND_OLD=1: not (doPowerDisable as before)
+/// CustomSageEngine (rules 4, result-A package 3 D) CSE_RA3_POWERED_KIND_OLD=1: not (doPowerDisable as before)
 static Bool ra3PoweredKindOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_POWERED_KIND_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_POWERED_KIND_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
 static Bool ra3UnpackLowPowerOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UNPACK_LOWPOWER_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -962,13 +962,13 @@ Real RA3Player::ra3PowerRate() const
 	return rate > 0.0f ? rate : 0.01f;
 }
 
-/// OpenCNC (rules 4, result-A package 3 D; KO-3 / R41B-8: mc40.c 841E40, E1 + E2) the low-power callback for one object, its player
+/// CustomSageEngine (rules 4, result-A package 3 D; KO-3 / R41B-8: mc40.c 841E40, E1 + E2) the low-power callback for one object, its player
 /// low on power or not: (1) one its player switched off (Red Alert 3's status 107 USER_POWERED_DOWN; nothing of the data or the
 /// commands sets it) is left alone; (2) POWERED: disabled UNDERPOWERED (7C2E60 = 7AE860(6, FOREVER); Object::setDisabledUntil
 /// lifts it again for status 200) and the object scripts' OnPowerOutage (Lua event 19: the table at 558E00's order, E2), or
 /// enabled (745A50(6)) and OnPowerRestore (20) unless EMP'd; (3) else POWERED_POWERS_ONLY (166: the two airfields) keeps "low"
 /// (the original's object byte +0x300, its one reader 70AA40: RA3SpecialPowerModule::ra3SharedSourceUsable); (4) (Phase 1B-3,
-/// GGC_RA3_UNPACK_LOWPOWER_OLD) ACTIVATE_AFTER_UNPACK (149) recomputes an unpack in progress by the player's power (6F6E80 / 6F6F20 / 83B0C0).
+/// CSE_RA3_UNPACK_LOWPOWER_OLD) ACTIVATE_AFTER_UNPACK (149) recomputes an unpack in progress by the player's power (6F6E80 / 6F6F20 / 83B0C0).
 static void ra3PowerDisable( Object *obj, Bool low )
 {
 	static const Sage::EnumName *s_kinds = nullptr;
@@ -981,7 +981,7 @@ static void ra3PowerDisable( Object *obj, Bool low )
 		s_activateAfterUnpack = RA3GameObjectTemplate::kindOfBit( "ACTIVATE_AFTER_UNPACK" );
 	}
 	const Bool switchedOff = RA3WeaponStatuses::isOn( obj, "USER_POWERED_DOWN" );
-	if( switchedOff && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_POWERED_DOWN_UNPACK_OLD" ) ) )
+	if( switchedOff && RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_POWERED_DOWN_UNPACK_OLD" ) ) )
 		return;		// (841E40, E1: nothing at all of it. =1: its unpacking heard of the power)
 	if( !switchedOff )
 	{
@@ -1012,7 +1012,7 @@ static void ra3PowerDisable( Object *obj, Bool low )
 
 /// (0x850350, 0x7C2E80, E1) off: status 107, disabled as without power, the object scripts' OnPowerOutage; on again: the other way
 /// round, and OnPowerRestored unless an EMP holds it. Then the announcer to its owner (its EvaEventArray's types 28 / 29).
-/// GGC_RA3_POWER_SAID_OLD=1 (sound only): he says nothing
+/// CSE_RA3_POWER_SAID_OLD=1 (sound only): he says nothing
 void RA3Player::switchPowerOf( Object *building )
 {
 	turnPowerOf( building, !RA3WeaponStatuses::isOn( building, "USER_POWERED_DOWN" ) );
@@ -1029,7 +1029,7 @@ void RA3Player::turnPowerOf( Object *building, Bool off )
 	if( off || !building->isDisabledByType( DISABLED_EMP ) )
 		RA3ObjectScripts::powerChanged( building, !off );
 	const Player *owner = building->getControllingPlayer();
-	if( TheEva != nullptr && owner != nullptr && owner->isLocalPlayer() && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_POWER_SAID_OLD" ) ) )
+	if( TheEva != nullptr && owner != nullptr && owner->isLocalPlayer() && RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_POWER_SAID_OLD" ) ) )
 		RA3Eva::get()->playRA3Of( building->getTemplate(), off ? "manuallyPoweredOff" : "manuallyPoweredOn", owner, building->getPosition() );
 }
 
@@ -1039,7 +1039,7 @@ static void ra3DoPowerDisable( Object *obj, void *userData )
 		ra3PowerDisable( obj, *((Bool*)userData) );
 }
 
-/// (GGC_RA3_POWERED_KIND_OLD=1) without the original's order
+/// (CSE_RA3_POWERED_KIND_OLD=1) without the original's order
 static void ra3PlainPowerDisable( Object *obj, void *userData )
 {
 	if( obj == nullptr || !obj->isKindOf( KINDOF_POWERED ) )
@@ -1051,7 +1051,7 @@ static void ra3PlainPowerDisable( Object *obj, void *userData )
 	RA3ObjectExtension::showLowPower( obj, *((Bool*)userData) );
 }
 
-/// OpenCNC (rules 4, result-A package 3 D) as the original's callback (ra3PowerDisable); GGC_RA3_POWERED_KIND_OLD=1: as before
+/// CustomSageEngine (rules 4, result-A package 3 D) as the original's callback (ra3PowerDisable); CSE_RA3_POWERED_KIND_OLD=1: as before
 ObjectIterateFunc RA3Player::getPowerDisableFunc() const
 {
 	return ra3PoweredKindOn() ? ra3DoPowerDisable : ra3PlainPowerDisable;
@@ -1059,16 +1059,16 @@ ObjectIterateFunc RA3Player::getPowerDisableFunc() const
 
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, rules 4; XSD fixes package 1, M-02): the player's template says a power outage leaves the radar on
+/// CustomSageEngine (Red Alert 3, rules 4; XSD fixes package 1, M-02): the player's template says a power outage leaves the radar on
 /// (PowerOutageTurnsOffRadar false: RA3PowerOutageKeepsRadar, the three factions'), under rules 4 only
-/// (RA3Pathfinder::ra3Rules4Game, Red Alert 3 mode); GGC_RA3_OUTAGE_RADAR_OLD=1: the outage turns it off, as before
+/// (RA3Pathfinder::ra3Rules4Game, Red Alert 3 mode); CSE_RA3_OUTAGE_RADAR_OLD=1: the outage turns it off, as before
 static Bool ra3OutageKeepsRadar( const Player *player )
 {
 	const RA3PlayerTechManager *ptm = RA3Player::techManagerOf( player );
 	const RA3PlayerTemplate *pt = ptm ? ptm->getPlayerTemplate() : nullptr;
 	if ( pt == nullptr || !pt->isPowerOutageKeepsRadar() || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_OUTAGE_RADAR_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_OUTAGE_RADAR_OLD");
 	return !( old != nullptr && old[0] == '1' );
 }
 
@@ -1078,7 +1078,7 @@ Bool RA3Player::powerOutageStopsRadar() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E219 12-08, 10'-d POWERDOWN_ALL: R47T-14, t47t f9307 / 9639 / 9957 / 10384: 992 / 994 / 996 UNDERPOWERED in one
+/// CustomSageEngine (rules 4, E219 12-08, 10'-d POWERDOWN_ALL: R47T-14, t47t f9307 / 9639 / 9957 / 10384: 992 / 994 / 996 UNDERPOWERED in one
 /// frame, caller 7C2E6F, E3; r44_result_B LUA-9: 845320(player, low) first calls 841E40 on each object of its group 15, then looks at its
 /// low byte's flip, E1) RA3WeaponStatuses' notify tail (7C4400: not disabled, its player low, no status 200) as 845320(player, 1): the
 /// low-power callback (doPowerDisable: 841E40, ra3PowerDisable) on each of the player's objects; the flip's part (EVA, radar) not: the
@@ -1114,10 +1114,10 @@ void RA3Player::removeEnergyDisabler( UnsignedInt id )
 }
 
 // ------------------------------------------------------------------------------------------------
-/// GGC_RA3_SHARED_DEPOSIT_OLD=1, and the other games: the income is made whole before it is shared, and an ally's share is not multiplied for him
+/// CSE_RA3_SHARED_DEPOSIT_OLD=1, and the other games: the income is made whole before it is shared, and an ally's share is not multiplied for him
 static Bool sharesAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHARED_DEPOSIT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SHARED_DEPOSIT_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -1131,10 +1131,10 @@ Real RA3Player::incomeScale( Int category ) const
 }
 
 /// (8414D0, 841590, E1) who is an ally: as the players themselves stand, whatever a script says of one team (PLAYER_SET_OVERRIDE_RELATION_TO_TEAM).
-/// GGC_RA3_SHARE_BY_TEAM_OLD=1: as he stands to the other's default team
+/// CSE_RA3_SHARE_BY_TEAM_OLD=1: as he stands to the other's default team
 Bool RA3Player::sharesWith( const RA3Player &other ) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SHARE_BY_TEAM_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SHARE_BY_TEAM_OLD");
 	if (Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
 		return getRelationship( other.getDefaultTeam() ) == ALLIES;
 	const auto stands = m_playerRelations->m_map.find( other.getPlayerIndex() );
@@ -1212,17 +1212,17 @@ Real RA3Player::getIncomeOfLate() const
 }
 
 // ------------------------------------------------------------------------------------------------
-/// (8523D0, E1: the money's +8) GGC_RA3_MONEY_CAP_OLD=1, and the other games: only a script's cap
+/// (8523D0, E1: the money's +8) CSE_RA3_MONEY_CAP_OLD=1, and the other games: only a script's cap
 UnsignedInt RA3Player::underMoneyCap(UnsignedInt income) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MONEY_CAP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MONEY_CAP_OLD");
 	const Bool on = Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 	const RA3PlayerTemplate *pt = on && m_ra3PlayerTechManager ? m_ra3PlayerTechManager->getPlayerTemplate() : nullptr;
 	return RA3Scripts::incomeUnderCap( m_playerIndex, m_money.countMoney(), income, pt ? pt->getDefaultMoneyCap() : 0 );
 }
 
 // ------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, Phase 1C GLOBAL_SETTINGS_1C: ResourceSettings SharedMoneyTransactionCategories, 0x8493A0 / 0x841590, E1 + E2)
+/** CustomSageEngine (rules 4, Phase 1C GLOBAL_SETTINGS_1C: ResourceSettings SharedMoneyTransactionCategories, 0x8493A0 / 0x841590, E1 + E2)
 	* When ResourceSettings sharing is active on the receiving player and `category` is in SharedMoneyTransactionCategories
 	* (HARVESTER = 2, AUTO_DEPOSIT = 4), collects allied players who also have ShareResources enabled. For N > 0 sharing allies:
 	*   allyShare = floor(amount / (N + 1)), ownShare = fmod(amount, N + 1) + allyShare. */
@@ -1277,7 +1277,7 @@ void RA3Player::depositRA3Category(UnsignedInt amountToDeposit, Int category, Bo
 }
 
 // ------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E234 12-12, the third cycle's P1 REFINE_STEP: R50C-4, 8493A0 E1: the amount x its type's rate plus the money's
+/** CustomSageEngine (rules 4, E234 12-12, the third cycle's P1 REFINE_STEP: R50C-4, 8493A0 E1: the amount x its type's rate plus the money's
 	* +16, floor paid, the rest kept as +16) the whole of an amount with the fraction kept from before; the new fraction kept. Only the
 	* refinery's step payment (SupplyCenterDockUpdate::ra3PayStep) calls it: with the rate 1 the fraction stays 0 */
 // ------------------------------------------------------------------------------------------------
@@ -1295,13 +1295,13 @@ UnsignedInt RA3Player::ra3Whole( Real amount )
 }
 
 // ------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E259 12-14, the fourth cycle's no. 9 AI_CHEAT_ALLINCOME: R51-57 = R51E-44 / -45 / -47, 841250-84131E, E2: `cmp edi,2`
+/** CustomSageEngine (rules 4, E259 12-14, the fourth cycle's no. 9 AI_CHEAT_ALLINCOME: R51-57 = R51E-44 / -45 / -47, 841250-84131E, E2: `cmp edi,2`
 	* adds the protocols for the harvesters; [player+0x90]+0x8B0 (the skirmish AI's difficulty table, 886010) and the type not 1 / 0x14 /
-	* 7 -> mulss) a Red Alert 3 game of rules 4 with GGC_RA3_AI_CHEAT_ALLINCOME_OLD unset: a deposit to a player's own money (not under a
+	* 7 -> mulss) a Red Alert 3 game of rules 4 with CSE_RA3_AI_CHEAT_ALLINCOME_OLD unset: a deposit to a player's own money (not under a
 	* NoCheatScope) is that x the player's AI cheat (Player::getRA3IncomeMultiplier: its personality's ResourceMultiplierCheat; 1 for a
 	* human or a passive player: no change), with the fraction kept from before (ra3Whole: 8493A0's +16). The original multiplies selling
 	* (5), bounties (6), cancelled builds (9), unpack refunds (15), crates and the rest; ours did the harvesters' only. STAND-IN: ours have no
-	* transaction types: the types kept out are the calls NoCheatScope names. =1: as before. GGC_RA3_AI_CHEAT_LOG=1: [aicheat] (prints only) */
+	* transaction types: the types kept out are the calls NoCheatScope names. =1: as before. CSE_RA3_AI_CHEAT_LOG=1: [aicheat] (prints only) */
 // ------------------------------------------------------------------------------------------------
 UnsignedInt RA3Player::scaleIncome( UnsignedInt amount )
 {
@@ -1312,14 +1312,14 @@ UnsignedInt RA3Player::cheatScaled( UnsignedInt amount )
 {
 	if( amount == 0 || s_ra3NoCheat > 0 || TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() )
 		return amount;
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_AI_CHEAT_ALLINCOME_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_AI_CHEAT_ALLINCOME_OLD" );
 	if( old != nullptr && old[0] == '1' )
 		return amount;
 	const Real cheat = m_ra3IncomeMultiplier;
 	if( cheat == 1.0f )
 		return amount;
 	const UnsignedInt scaled = ra3Whole( (Real)amount * cheat );
-	static const Bool log = getenv( "GGC_RA3_AI_CHEAT_LOG" ) != nullptr && getenv( "GGC_RA3_AI_CHEAT_LOG" )[0] == '1';
+	static const Bool log = getenv( "CSE_RA3_AI_CHEAT_LOG" ) != nullptr && getenv( "CSE_RA3_AI_CHEAT_LOG" )[0] == '1';
 	if( log )
 		fprintf( stderr, "[aicheat] f%u player %d deposit %u x %.3f -> %u\n", TheGameLogic != nullptr ? TheGameLogic->getFrame() : 0u,
 			(int)m_playerIndex, amount, cheat, scaled );
@@ -1337,7 +1337,7 @@ void RA3Player::crc( Xfer *xfer )
 	Int none = 0;
 	xfer->xferInt( &none );
 	xfer->xferInt( &none );
-	// OpenCNC (R8.2): its AI's and managers' state too
+	// CustomSageEngine (R8.2): its AI's and managers' state too
 	if( m_ai )
 		xfer->xferSnapshot( m_ai );
 	if( m_skirmishAI )
@@ -1349,7 +1349,7 @@ void RA3Player::crc( Xfer *xfer )
 }
 
 // ------------------------------------------------------------------------------------------------
-/** Versions: 9, R6.7: the secret protocols' threat; 10, R6.9: a spy's radar freeze; 11, R6.9 (4): the red alert; 12: OpenCNC
+/** Versions: 9, R6.7: the secret protocols' threat; 10, R6.9: a spy's radar freeze; 11, R6.9 (4): the red alert; 12: CustomSageEngine
 	* (rules 4, E241 12-13, BOMBARD_PLAYER_STORE) the store; 13: the shared resources and the handicap; 14: the managers;
 	* 15: the money's fraction and the energy disablers (Money's version 3 and Energy's 4 before); 19: the lasting paralysis; 20: the incomes of late;
 	* 24: the aircraft and the places for them; 25: the players he has scouted (0x859354..0x859426) */
@@ -1538,9 +1538,9 @@ static Bool ra3FiredLately( const Object *obj )
 
 /** 7185B0, 7AC770, 719810, 79E0B0 (E1): a stealthed object is hidden from the player p "&& (p+44 != 1 || !7183F0(object))": a computer
 	* player (+44 the PlayerType, E2: 1 goes with +144, the AI) sees one that fired lately; a human does not.
-	* GGC_RA3_FIRED_RECENTLY_OLD=1 (and rules 2 / 3): nobody, as before */
+	* CSE_RA3_FIRED_RECENTLY_OLD=1 (and rules 2 / 3): nobody, as before */
 Bool RA3Player::seesStealthed( const Object *obj ) const
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_FIRED_RECENTLY_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_FIRED_RECENTLY_OLD" );
 	return getPlayerType() == PLAYER_COMPUTER && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1') && ra3FiredLately( obj );
 }

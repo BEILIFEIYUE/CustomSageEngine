@@ -1,5 +1,5 @@
 #version 450
-// Selection outlines (OpenCNC, R10.4), the first of two passes: Red Alert 3's way of
+// Selection outlines (CustomSageEngine, R10.4), the first of two passes: Red Alert 3's way of
 // outlining what is selected or under the mouse, written for this backend.  The scene's
 // draws marked those pixels in the stencil buffer (VK8_OUTLINE_* in the bits 0xC0);
 // here every marked pixel stands for its colour (selected: 1, 0.713, 0; under the

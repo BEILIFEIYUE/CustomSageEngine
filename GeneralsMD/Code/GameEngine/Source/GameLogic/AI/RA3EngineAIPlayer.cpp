@@ -17,7 +17,7 @@
 */
 
 // RA3EngineAIPlayer.cpp //////////////////////////////////////////////////////////////////////////
-// OpenCNC: see RA3EngineAIPlayer.h (the addresses are Red Alert 3 1.12's)
+// CustomSageEngine: see RA3EngineAIPlayer.h (the addresses are Red Alert 3 1.12's)
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"
@@ -65,7 +65,7 @@ namespace
 
 Bool logs()
 {
-	static const char *const s_on = getenv("GGC_RA3_TEAM_BUILD_LOG");
+	static const char *const s_on = getenv("CSE_RA3_TEAM_BUILD_LOG");
 	return s_on != nullptr && s_on[0] == '1';
 }
 
@@ -239,7 +239,7 @@ void RA3EngineAI::QueuedTeam::disband( Team *newTeam )
 	if (newTeam != nullptr && m_team != newTeam)
 	{
 		m_team->transferUnitsTo(newTeam);
-		const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_TIMEOUT_DISBAND_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_RA3_TEAM_TIMEOUT_DISBAND_OLD");
 		if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
 		{
 			if (!m_team->getPrototype()->getIsSingleton())
@@ -305,7 +305,7 @@ RA3EngineAI::RA3EngineAI( Player *p, Bool skirmish ) : AIPlayer(p), m_skirmish(s
 	m_baseCenter.zero();
 	m_frameLastBuildingBuilt = TheGameLogic ? (Int)TheGameLogic->getFrame() : 0;
 	m_teamSeconds = (Int)SageAIDataSettings::get().m_teamSeconds;
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_MAP_AI_UNITS_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_MAP_AI_UNITS_OLD");
 	p->setCanBuildUnits(skirmish || !(v != nullptr && v[0] == '1'));
 }
 
@@ -449,7 +449,7 @@ void RA3EngineAI::xfer( Xfer *xfer )
 //-------------------------------------------------------------------------------------------------
 Bool RA3EngineAI::hasWork() const
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_ENGINE_AI_IDLE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_ENGINE_AI_IDLE_OLD");
 	if (v != nullptr && v[0] == '1')
 		return TRUE;
 	if (!m_buildQueue.empty() || !m_readyQueue.empty())
@@ -532,7 +532,7 @@ void RA3EngineAI::onUnitProduced( Object *factory, Object *unit )
 	order->m_factoryID = INVALID_ID;
 	if (queued->m_reinforcement)
 		return;		// (its order gives nothing)
-	const char *slotOld = GGC_LOGIC_ENV("GGC_RA3_TEAM_ORDER_SLOT_OLD");
+	const char *slotOld = CSE_LOGIC_ENV("CSE_RA3_TEAM_ORDER_SLOT_OLD");
 	if (Sage::isRedAlert3Family() && !(slotOld != nullptr && slotOld[0] == '1') &&
 	    order->m_slotIndex >= 0 && order->m_slotIndex < info->m_numUnitsInfo)
 	{
@@ -626,10 +626,10 @@ void RA3EngineAI::buildSpecificAITeam( TeamPrototype *teamProto, Bool priorityBu
 
 //-------------------------------------------------------------------------------------------------
 /// (83D080; CC3 1.9 0x498D08) somebody of it is under construction, or in CC3/KW a HORDE has 0 contained members yet.
-/// GGC_RA3_TEAM_WAITS_BUILT_OLD=1: not asked
+/// CSE_RA3_TEAM_WAITS_BUILT_OLD=1: not asked
 static Bool waitsForBuilt( const Team *team )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_WAITS_BUILT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TEAM_WAITS_BUILT_OLD");
 	if (old != nullptr && old[0] == '1')
 		return FALSE;
 	const Bool checkHorde = CC3EngineAIPlayer::active();
@@ -695,7 +695,7 @@ void RA3EngineAI::giveOrdered( Object *unit )
 		return;
 	const Int entry = found->second;
 	m_ordered.erase(found);
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_TEAM_GIFTS_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_TEAM_GIFTS_OLD");
 	if (!(v != nullptr && v[0] == '1'))
 		RA3Scripts::equipTeamUnit(unit, unit->getTeam()->getPrototype(), entry);
 }
@@ -780,7 +780,7 @@ Int RA3EngineAI::countRecruits( const ThingTemplate *thing ) const
 	* script: the original's two rules). The one taken stands his ground no more. (Not here: BuildVariations, Red Alert 3's data has none) */
 Object *RA3EngineAI::recruitNear( Team *team, const ThingTemplate *thing, const Coord3D &from, Real reach ) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_RECRUIT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TEAM_RECRUIT_OLD");
 	if (old != nullptr && old[0] == '1')
 		return team->tryToRecruit(thing, &from, reach);
 	const auto urgency = []( Team *of ) { return of->getPrototype()->getTemplateInfo()->m_productionPriority; };
@@ -834,10 +834,10 @@ Bool RA3EngineAI::canRecruit( TeamPrototype *proto ) const
 	return TRUE;
 }
 
-/// (7F8300, E1) GGC_RA3_ENGINE_AI_COST_OLD=1, and the other games: the cost keeps its fractions
+/// (7F8300, E1) CSE_RA3_ENGINE_AI_COST_OLD=1, and the other games: the cost keeps its fractions
 static Real wholeCredits( Real cost )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENGINE_AI_COST_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ENGINE_AI_COST_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') ? (Real)(Int)cost : cost;
 }
 
@@ -963,10 +963,10 @@ const ThingTemplate *RA3EngineAI::lackingIn( Team *team ) const
 }
 
 /// (82E870, E1) one unit for a team that is to be kept filled and matters more than minPriority: a recruit; else one is trained, unless the
-/// player has a skirmish AI. GGC_RA3_TEAM_REINFORCE_OLD=1: none
+/// player has a skirmish AI. CSE_RA3_TEAM_REINFORCE_OLD=1: none
 Bool RA3EngineAI::selectTeamToReinforce( Int minPriority )
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_TEAM_REINFORCE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_TEAM_REINFORCE_OLD");
 	if (v != nullptr && v[0] == '1')
 		return FALSE;
 	// the most urgent such team, the last of those alike of one prototype; none of which one is being made
@@ -1111,10 +1111,10 @@ void RA3EngineAI::toReady( QueuedTeam *team )
 namespace
 {
 
-/// GGC_RA3_TEAM_QUEUE_OLD=1, and non-SAGE-2.0 engine AI: a team's time and its number looked at together, and every team once
+/// CSE_RA3_TEAM_QUEUE_OLD=1, and non-SAGE-2.0 engine AI: a team's time and its number looked at together, and every team once
 Bool queueAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_QUEUE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TEAM_QUEUE_OLD");
 	return (Sage::isRedAlert3Family() || CC3EngineAIPlayer::active()) && !(old != nullptr && old[0] == '1');
 }
 
@@ -1181,10 +1181,10 @@ Bool allIdle( Team *team )
 
 /** (83DC70, E1; its test at 83DC97, E2) who gets the things of a team that is given up: the map scripts' "team<Name>", in a mission or not. The
 	* teams that are marked (+36) go into his default team: that one itself (854FDC), which is left as it is, and those of the skirmish AI's tactics
-	* (555ED0, from 880690 and 8BC160), which ours never takes out of it. GGC_RA3_TEAM_DISBAND_OLD=1, and the other games: the default team */
+	* (555ED0, from 880690 and 8BC160), which ours never takes out of it. CSE_RA3_TEAM_DISBAND_OLD=1, and the other games: the default team */
 Team *heirOf( Player *player, const Team *team )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TEAM_DISBAND_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TEAM_DISBAND_OLD");
 	const RA3Player *owner = RA3Player::of(player);
 	if (owner == nullptr || !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1') || team == player->getDefaultTeam())
 		return player->getDefaultTeam();
@@ -1315,7 +1315,7 @@ static void placeListed( BuildListInfo *info, const ThingTemplate *plan, Player 
 	info->setObjectTimestamp(TheGameLogic->getFrame() + 1);
 	TheScriptEngine->addObjectToCache(building);
 	// (its last step, asking the exit for its natural rally point, leaves nothing behind)
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_LISTED_SCRIPT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_LISTED_SCRIPT_OLD");
 	if (!Sage::tiberiumGame() && !(old != nullptr && old[0] == '1'))
 		RA3Scripts::runNamedScript(info->getScript());
 }
@@ -1363,19 +1363,19 @@ Player *RA3EngineSkirmishPlayer::getAiEnemy()
 
 /** (815FC0 -> 841B20, 841CE0, E2) meant to be: he has both units and something to build with. But 841B20 asks for things of every kind there is at once
 	* (83A400 turns the empty mask round), which nothing is: nobody is strong, so the enemy is chosen anew each time and all count as crippled. A bug
-	* of the original's, kept. GGC_RA3_ENGINE_AI_ENEMY_OLD=1, and the other games: as it was meant */
+	* of the original's, kept. CSE_RA3_ENGINE_AI_ENEMY_OLD=1, and the other games: as it was meant */
 static Bool isStrong( const Player *player )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENGINE_AI_ENEMY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ENGINE_AI_ENEMY_OLD");
 	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 		return FALSE;
 	return player->hasAnyUnits() && player->hasAnyBuildFacility();
 }
 
-/// (815FC0; CC3 1.9 0x58E6DE, E1) GGC_RA3_ENGINE_AI_CREEPS_OLD=1: PlyrCreeps may be the enemy, as before
+/// (815FC0; CC3 1.9 0x58E6DE, E1) CSE_RA3_ENGINE_AI_CREEPS_OLD=1: PlyrCreeps may be the enemy, as before
 static Bool isCreeps( const Player *player )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ENGINE_AI_CREEPS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ENGINE_AI_CREEPS_OLD");
 	return (Sage::isRedAlert3Family() || CC3EngineAIPlayer::active()) && !(old != nullptr && old[0] == '1')
 		&& player->getPlayerNameKey() == NAMEKEY("PlyrCreeps");
 }

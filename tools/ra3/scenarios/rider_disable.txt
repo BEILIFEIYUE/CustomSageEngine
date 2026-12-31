@@ -5,7 +5,7 @@
 # IgnoreDisabledBitsForRiders (default UNDERPOWERED EMP); its clearing clears theirs too, whatever their own frame; a
 # transport (TransportContain, no PassDisabilityToRiders) passes nothing. STAND-IN: not HELD (our containers hold their
 # riders HELD themselves). Statuses 145 USER_PARALYZED / 141 POWERED_DOWN_EMP come and go with PARALYZED / EMP
-# (GGC_RA3_DISABLED_STATUS_OLD). Before (GGC_RA3_RIDER_DISABLE_OLD=1, the HEAD): nothing passed (friend_getRider: none of
+# (CSE_RA3_DISABLED_STATUS_OLD). Before (CSE_RA3_RIDER_DISABLE_OLD=1, the HEAD): nothing passed (friend_getRider: none of
 # Red Alert 3's containers), no 145 / 141. Frames (E79 cal 1, e79ap3c1): in by t 80; the bunker PARALYZED t 90 .. 119.
 # Map: -ra3skirmish map_mp_2_feasel1 (the bunker as garrison.txt); without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -28,26 +28,26 @@ every 30: report bk b1 b2 bf c1
 90: bk disable PARALYZED 30
 100: b1 disable PARALYZED 100
 91: expect bk disabled PARALYZED
-91: ifr4new GGC_RA3_RIDER_DISABLE_OLD expect b1 disabled PARALYZED
-91: ifr4new GGC_RA3_RIDER_DISABLE_OLD expect b2 disabled PARALYZED
-91: ifr4old GGC_RA3_RIDER_DISABLE_OLD expect b2 enabled PARALYZED
+91: ifr4new CSE_RA3_RIDER_DISABLE_OLD expect b1 disabled PARALYZED
+91: ifr4new CSE_RA3_RIDER_DISABLE_OLD expect b2 disabled PARALYZED
+91: ifr4old CSE_RA3_RIDER_DISABLE_OLD expect b2 enabled PARALYZED
 # (174) PARALYZED is the original's type 4 now; status 145 goes with type 1 (7AE860, 745A50; E1)
-91: ifr4new GGC_RA3_DISABLED_STATUS_OLD ifr4new GGC_RA3_PARALYZED_SPLIT_OLD expect bk nostatus USER_PARALYZED
-91: ifr4new GGC_RA3_DISABLED_STATUS_OLD ifr4old GGC_RA3_PARALYZED_SPLIT_OLD expect bk status USER_PARALYZED
-91: ifr4old GGC_RA3_DISABLED_STATUS_OLD expect bk nostatus USER_PARALYZED
+91: ifr4new CSE_RA3_DISABLED_STATUS_OLD ifr4new CSE_RA3_PARALYZED_SPLIT_OLD expect bk nostatus USER_PARALYZED
+91: ifr4new CSE_RA3_DISABLED_STATUS_OLD ifr4old CSE_RA3_PARALYZED_SPLIT_OLD expect bk status USER_PARALYZED
+91: ifr4old CSE_RA3_DISABLED_STATUS_OLD expect bk nostatus USER_PARALYZED
 119: expect bk disabled PARALYZED
 119: expect b1 disabled PARALYZED
 121: expect bk enabled PARALYZED
 121: expect bk nostatus USER_PARALYZED
 121: expect b2 nostatus USER_PARALYZED
-121: ifr4new GGC_RA3_RIDER_DISABLE_OLD expect b1 enabled PARALYZED
-121: ifr4old GGC_RA3_RIDER_DISABLE_OLD expect b1 disabled PARALYZED
+121: ifr4new CSE_RA3_RIDER_DISABLE_OLD expect b1 enabled PARALYZED
+121: ifr4old CSE_RA3_RIDER_DISABLE_OLD expect b1 disabled PARALYZED
 # EMP and UNDERPOWERED: not passed (the default IgnoreDisabledBitsForRiders); 141 with the EMP
 130: bk disable EMP 30
 131: expect bk disabled EMP
 131: expect b1 enabled EMP
-131: ifr4new GGC_RA3_DISABLED_STATUS_OLD expect bk status POWERED_DOWN_EMP
-131: ifr4old GGC_RA3_DISABLED_STATUS_OLD expect bk nostatus POWERED_DOWN_EMP
+131: ifr4new CSE_RA3_DISABLED_STATUS_OLD expect bk status POWERED_DOWN_EMP
+131: ifr4old CSE_RA3_DISABLED_STATUS_OLD expect bk nostatus POWERED_DOWN_EMP
 140: bk disable UNDERPOWERED 10
 141: expect bk disabled UNDERPOWERED
 141: expect b2 enabled UNDERPOWERED
@@ -60,7 +60,7 @@ every 30: report bk b1 b2 bf c1
 170: bk disable HELD 20
 171: expect b2 disabled HELD
 # (174) 7AE860 passes HELD as any type: the riders' own, without end, is written over by the bunker's, and is over with it (E1; an error of the original's, kept)
-195: ifr4new GGC_RA3_RIDERS_HELD_OLD expect b2 enabled HELD
-195: ifr4old GGC_RA3_RIDERS_HELD_OLD expect b2 disabled HELD
+195: ifr4new CSE_RA3_RIDERS_HELD_OLD expect b2 enabled HELD
+195: ifr4old CSE_RA3_RIDERS_HELD_OLD expect b2 disabled HELD
 195: expect bk passengers = 2
 196: quit

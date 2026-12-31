@@ -28,7 +28,7 @@
 class AIUpdateInterface;
 
 /**
- * OpenCNC (rules 4, the auto-acquire KindOf package, KQ-3 / R41C-1; IDA round 41 C: 836A80 / 717540, E1; 6FE340 / 6DE760 /
+ * CustomSageEngine (rules 4, the auto-acquire KindOf package, KQ-3 / R41C-1; IDA round 41 C: 836A80 / 717540, E1; 6FE340 / 6DE760 /
  * 7E51A0, E2) Red Alert 3's rule for what a unit takes by itself (the scans of its target chooser, 836A80, and 8361E0 /
  * 8058D0 / the scripts' find-enemy actions): a target whose template has KindOf 128 NOT_AUTOACQUIRABLE is refused unless it
  * also has 230 AUTO_ACQUIRABLE_BY_AI and the shooter may take it (717540: its StancesBehavior on AGGRESSIVE, its status 143
@@ -36,7 +36,7 @@ class AIUpdateInterface;
  * any other target is let through, whoever's the shooter is (836A80 does not look at the player's type:
  * 813AE0's human / computer branch is never reached). For a shooter whose template has Red Alert 3's KindOfs (appliesTo) it
  * stands for Generals' PartitionFilterRejectBuildings (AI::findClosestEnemy, AIGuardRetaliateMachine::lookForInnerTarget).
- * GGC_RA3_AUTOACQ_KIND_OLD=1 (or not rules 4): appliesTo false, as before
+ * CSE_RA3_AUTOACQ_KIND_OLD=1 (or not rules 4): appliesTo false, as before
  */
 class PartitionFilterRA3AutoAcquire : public PartitionFilter
 {
@@ -58,7 +58,7 @@ protected:
 
 /** BEE200 (6D6530, 7A8B70; E2): everybody will do, the props too. Without it a query finds none of the KindOf 180 SIMPLE_OBJECT_PROP (parked cars, barriers,
 	* trees that are objects): only 54C820 (what a building put down takes away), 784E00 (a prop to look like) and 7A0900 (who is in a dome) have it.
-	* GGC_RA3_PART_PROPS_OLD=1: every query finds them */
+	* CSE_RA3_PART_PROPS_OLD=1: every query finds them */
 class PartitionFilterRA3Props : public PartitionFilter
 {
 public:
@@ -86,19 +86,19 @@ public:
 	virtual void loadPostProcess() override;
 	/// the trees and the contacts by themselves, early in the frame: its update then does the cells and the looks only
 	void updateContacts();
-	static Bool hasOwnContacts();									///< FALSE: the cells find them (GGC_RA3_PART_CONTACT_OLD=1), in update
+	static Bool hasOwnContacts();									///< FALSE: the cells find them (CSE_RA3_PART_CONTACT_OLD=1), in update
 	void noteMapArea();										///< 995260: the map's border is another one: the queries' area with it
 	/// the object has just been made, and the original's constructor was given this place (7C1C90's record +20): the queries find it there at
-	/// once. (Ours is made at the origin and moved, and a move counts from the next update.) GGC_RA3_PART_BIRTH_OLD=1: so it is here too
+	/// once. (Ours is made at the origin and moved, and a move counts from the next update.) CSE_RA3_PART_BIRTH_OLD=1: so it is here too
 	void madeAt( Object *obj, const Coord3D &at );
-	/// (998670) from now on it touches nothing (its place among the contacts, +116, is given up). FALSE: GGC_RA3_TOUCH_NOTHING_OLD=1
+	/// (998670) from now on it touches nothing (its place among the contacts, +116, is given up). FALSE: CSE_RA3_TOUCH_NOTHING_OLD=1
 	Bool touchesNothing( Object *obj );
 	static Bool findsNewborn();
 	/// 997820: whose place is in the box and whom the filters take, in the trees' order
 	void findInBox( const Region2D &box, PartitionFilter **filters, std::vector<Object *> &found ) const;
 	/// 996990: of those the one nearest to a place, by its circle
 	Object *findClosestInBox( const Coord3D &at, const Region2D &box, Real radius, PartitionFilter **filters ) const;
-	/// D074A4: what nobody has looked at counts as W3DDeviceSettings says. FALSE (GGC_RA3_SHROUD_UNSEEN_OLD=1): as black
+	/// D074A4: what nobody has looked at counts as W3DDeviceSettings says. FALSE (CSE_RA3_SHROUD_UNSEEN_OLD=1): as black
 	static Bool hasNeverSeenStatus();
 
 	virtual void onRegistered( PartitionData *data ) override;

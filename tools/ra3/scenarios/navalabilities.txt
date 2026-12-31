@@ -49,25 +49,25 @@ every 30: report dn tn dp yr et ac cv
 245: expect et health = 700
 # (174: at no target: it has none (TargetType NONE, StartAbilityRange 0); sent at one it would swim up to it first (73FB70, 81F990; E1). It is made facing et)
 250: ac ability RA3_SpecialPower_SuperTorpedos
-# (2026-11-01: the missile starts from rest since 10-29, Acceleration read (GGC_RA3_BEZIER_OLD=1: as before): it lands
+# (2026-11-01: the missile starts from rest since 10-29, Acceleration read (CSE_RA3_BEZIER_OLD=1: as before): it lands
 # about 30 frames later, so this is looked at later)
 300: expect et disabled EMP
 # (land 11-10, rules 4: r25 D section 8 (b) step 1, contact points) the missile now ends on et's face toward the carrier
 # (its stern, 47 nearer the Akula) and the blast takes our Akula too: disabled where the contact points are on (the new
-# physics or the state machine: GGC_RULES_ON physics / fsm / physics,fsm); ours, no recording
-300: ifenv GGC_RA3_CONTACT_POINT_OLD=1 expect ac enabled
-300: ifenv GGC_RA3_CONTACT_POINT_OLD!=1 ifenv GGC_RULES_ON= expect ac enabled
-300: ifenv GGC_RA3_CONTACT_POINT_OLD!=1 ifenv GGC_RULES_ON=bridge expect ac enabled
-300: ifenv GGC_RA3_CONTACT_POINT_OLD!=1 ifenv GGC_RULES_ON=physics expect ac disabled EMP
-300: ifenv GGC_RA3_CONTACT_POINT_OLD!=1 ifenv GGC_RULES_ON=fsm expect ac disabled EMP
+# physics or the state machine: CSE_RULES_ON physics / fsm / physics,fsm); ours, no recording
+300: ifenv CSE_RA3_CONTACT_POINT_OLD=1 expect ac enabled
+300: ifenv CSE_RA3_CONTACT_POINT_OLD!=1 ifenv CSE_RULES_ON= expect ac enabled
+300: ifenv CSE_RA3_CONTACT_POINT_OLD!=1 ifenv CSE_RULES_ON=bridge expect ac enabled
+300: ifenv CSE_RA3_CONTACT_POINT_OLD!=1 ifenv CSE_RULES_ON=physics expect ac disabled EMP
+300: ifenv CSE_RA3_CONTACT_POINT_OLD!=1 ifenv CSE_RULES_ON=fsm expect ac disabled EMP
 # (174) it is SUBMERGED, and the missile's RequiredAntiMask has no ANTI_SUBMERGED: the blast passes it by (78CDE0 -> 7138F0 -> 711780, E1)
 300: expect ac status SUBMERGED
-300: ifr4new GGC_RA3_NUGGET_LAND_OLD expect ac enabled
-300: ifr4old GGC_RA3_NUGGET_LAND_OLD ifenv GGC_RA3_CONTACT_POINT_OLD!=1 expect ac disabled EMP
+300: ifr4new CSE_RA3_NUGGET_LAND_OLD expect ac enabled
+300: ifr4old CSE_RA3_NUGGET_LAND_OLD ifenv CSE_RA3_CONTACT_POINT_OLD!=1 expect ac disabled EMP
 # (2026-11-01: fails since 10-29, the Bezier projectiles' Acceleration: the ultra torpedoes start from rest and do
-# not reach it; GGC_RA3_BEZIER_OLD=1 passes. The Akula's torpedoes' acceleration is an open item)
-360: ifr4new GGC_RA3_NUGGET_LAND_OLD expect et health < 700
-360: ifr4old GGC_RA3_NUGGET_LAND_OLD expect et health = 700   # (174: the Akula lies there disabled)
+# not reach it; CSE_RA3_BEZIER_OLD=1 passes. The Akula's torpedoes' acceleration is an open item)
+360: ifr4new CSE_RA3_NUGGET_LAND_OLD expect et health < 700
+360: ifr4old CSE_RA3_NUGGET_LAND_OLD expect et health = 700   # (174: the Akula lies there disabled)
 365: quit
 # (2026-11-16) the Akula's spawn 25 nearer et (it was at 290 2570, on the edge of the EMP's blast by rules 4: 147.9 to 158.4
 # from the landing points the contact points can give, so whether it was disabled hung on the random number): by rules 4

@@ -139,7 +139,7 @@ typedef std::map< NameKeyType, PristineBoneInfo, std::less<NameKeyType>/**/> Pri
 
 //-------------------------------------------------------------------------------------------------
 
-/// OpenCNC: room for the weapon slots of any game's objects (Generals' have WEAPONSLOT_COUNT)
+/// CustomSageEngine: room for the weapon slots of any game's objects (Generals' have WEAPONSLOT_COUNT)
 const Int MAX_DRAWN_WEAPONSLOTS = 12;
 
 struct ModelConditionInfo

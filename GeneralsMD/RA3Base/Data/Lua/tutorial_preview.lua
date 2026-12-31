@@ -1,4 +1,4 @@
--- tutorial_preview.lua -- OpenCNC (Tutorial Module, T4 interactive acceptance showcase):
+-- tutorial_preview.lua -- CustomSageEngine (Tutorial Module, T4 interactive acceptance showcase):
 -- Runs the normal game interface (main.lua) so you can navigate Main Menu -> Tutorial -> pick any lesson -> BEGIN.
 -- While inside a tutorial game, F5 .. F12 interactively cycle/toggle all in-game tutorial UI widgets for visual
 -- inspection before T1-T3 map script execution is wired up:

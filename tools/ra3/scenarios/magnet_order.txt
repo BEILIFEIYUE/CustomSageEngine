@@ -4,7 +4,7 @@
 # with no target (holding fire) its
 # weapon has none to change: it drives on to where it was told. The per-frame checks (the coordinator 12-06: a player's order not
 # overridden by the stand-in for 757060): every frame from the order to its arrival its AI attacks nothing and it moves.
-# GGC_RA3_SHIELD_SWEEP_OLD=1 GGC_RA3_SHIELD_ABSORB_OLD=1 GGC_RA3_MAGNET_PULL_OLD=1 (as before): ordered to attack the destroyer
+# CSE_RA3_SHIELD_SWEEP_OLD=1 CSE_RA3_SHIELD_ABSORB_OLD=1 CSE_RA3_MAGNET_PULL_OLD=1 (as before): ordered to attack the destroyer
 # within 200 (an AI command over the move): it does not get there.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor;
 # the Assault destroyer is amphibious); without graphics: -headless -noFPSLimit. Lines marked (cal): the calibration run's numbers
@@ -24,12 +24,12 @@ every 10: report ad hm
 20: hm move near start 300 60
 # (cal e178ca2: each frame 20-260 attacking nothing; moving 21-141, there (1.0 off) at 140; MAGNETIZED on the odd frames 43-119, off
 # the even ones. Before (=1): told at 43 to attack the destroyer, stopped there, 485 short)
-every 1: within 20 260 ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm attacking none
-every 1: within 21 138 ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm moving
-43: ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm nostatus MAGNETIZED
-44: ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm status MAGNETIZED
-45: ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm nostatus MAGNETIZED
-150: ifr4new GGC_RA3_MAGNET_PULL_OLD expect hm distance near start 300 60 < 30
-150: ifr4old GGC_RA3_MAGNET_PULL_OLD expect hm distance near start 300 60 > 60
-150: ifr4old GGC_RA3_MAGNET_PULL_OLD expect hm attacking ad
+every 1: within 20 260 ifr4new CSE_RA3_MAGNET_PULL_OLD expect hm attacking none
+every 1: within 21 138 ifr4new CSE_RA3_MAGNET_PULL_OLD expect hm moving
+43: ifr4new CSE_RA3_MAGNET_PULL_OLD expect hm nostatus MAGNETIZED
+44: ifr4new CSE_RA3_MAGNET_PULL_OLD expect hm status MAGNETIZED
+45: ifr4new CSE_RA3_MAGNET_PULL_OLD expect hm nostatus MAGNETIZED
+150: ifr4new CSE_RA3_MAGNET_PULL_OLD expect hm distance near start 300 60 < 30
+150: ifr4old CSE_RA3_MAGNET_PULL_OLD expect hm distance near start 300 60 > 60
+150: ifr4old CSE_RA3_MAGNET_PULL_OLD expect hm attacking ad
 261: quit

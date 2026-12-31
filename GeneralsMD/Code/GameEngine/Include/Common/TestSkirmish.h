@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// TestSkirmish.h -- OpenCNC: start a skirmish from the command line.
+// TestSkirmish.h -- CustomSageEngine: start a skirmish from the command line.
 //
 // For testing games bigger than the setup screens can make (up to MAX_SLOTS slots,
 // MAX_PLAYING_SLOTS of them playing) and for long unattended runs:
@@ -64,13 +64,13 @@
 //                              map a file, a name (map_mp_2_feasel1) or a number; the computers hard and brutal by
 //                              turns; slot i's faction Allies, Soviet, Japan by turns, with -skirmishTeams k its team
 //                              i % k; the game's seed -skirmishSeed's
-//   GGC_CRC_LOG=1              also print the logic CRCs of a game being played ("logic crc frame")
-//   GGC_CRC_SECTIONS=1         print the CRC after each part of the logic CRC (objects, partition,
+//   CSE_CRC_LOG=1              also print the logic CRCs of a game being played ("logic crc frame")
+//   CSE_CRC_SECTIONS=1         print the CRC after each part of the logic CRC (objects, partition,
 //                              every player, AI pathfinder/data/groups), to find the part that
 //                              differs between a game and its replay
-//   GGC_AIGROUP_TRACE=1        print every AI group created, with its callers (exe offsets for
+//   CSE_AIGROUP_TRACE=1        print every AI group created, with its callers (exe offsets for
 //                              llvm-symbolizer) and the message it was created for
-//   GGC_SKIRMISH_REPORT=1      also report games played back from replays
+//   CSE_SKIRMISH_REPORT=1      also report games played back from replays
 //
 // The game is set up like one from the skirmish screen: random factions, colours and
 // start positions are picked by GameLogic from the seed.  Information about the game

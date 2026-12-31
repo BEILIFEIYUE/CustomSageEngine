@@ -5,8 +5,8 @@
 # pp_curve) at a tank on the point. By the rule (pp_curve's numbers): at its k-th update the bomber is 500 - 22.222 (k - 1) from the point
 # in XY: E247's (within 145 centre to centre) hands at k = 17 (144.44) and fires at 18; new hands at k = 17 too (144.44 - 11.18 <= 140;
 # k = 16's 166.67 is not) and fires at 19: the bomb a frame later. Natasha's bomber (curve_hand): new hands at +76, fires at +78, the
-# HEAD's at +77 / +78: no change there (the calibration's GGC_RA3_PP_CURVE_HAND_LOG=1 lines check both).
-# The process (rule 11-3): GGC_RA3_PP_CURVE_HAND_LOG=1 [curvehand] "handed (725950)" at logic 60 and "fires (the second update after the
+# HEAD's at +77 / +78: no change there (the calibration's CSE_RA3_PP_CURVE_HAND_LOG=1 lines check both).
+# The process (rule 11-3): CSE_RA3_PP_CURVE_HAND_LOG=1 [curvehand] "handed (725950)" at logic 60 and "fires (the second update after the
 # hand)" at 62 (d); "handed" 60 / "ready" 61 (=1).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15

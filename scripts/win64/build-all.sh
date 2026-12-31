@@ -5,7 +5,7 @@
 #
 #   ./scripts/win64/build-all.sh          incremental build (memory-capped jobs)
 #   ./scripts/win64/build-all.sh -r       rebuild everything
-#   GGC_BUILD_JOBS=4 ./scripts/win64/build-all.sh   explicit job limit
+#   CSE_BUILD_JOBS=4 ./scripts/win64/build-all.sh   explicit job limit
 #
 # Outputs: build/xmake/GeneralsMD and build/xmake/Core. Exits non-zero if the
 # build fails or any binary is not x64. Run scripts/win64/smoketest.sh after it
@@ -31,8 +31,8 @@ PYTHON="$(find_tool python "${LOCALAPPDATA:-}/Programs/Python/Python315/python.e
     echo "[build] ERROR: python not found (needed by verify-pe.py)." >&2; exit 1; }
 
 calc_safe_jobs() {
-    if [[ "${GGC_BUILD_JOBS:-}" =~ ^[1-9][0-9]*$ ]]; then
-        printf '%s' "$GGC_BUILD_JOBS"
+    if [[ "${CSE_BUILD_JOBS:-}" =~ ^[1-9][0-9]*$ ]]; then
+        printf '%s' "$CSE_BUILD_JOBS"
         return
     fi
     local cpus=4 cpu_jobs=4 mem_kb=0 mem_jobs=6 jobs=4
@@ -68,10 +68,10 @@ done
 JOBS="$(calc_safe_jobs)"
 
 echo "=============================================================="
-echo " OpenCNC (Zero Hour x64) - xmake build"
+echo " CustomSageEngine (Zero Hour x64) - xmake build"
 echo " xmake : $XMAKE"
 if (( HAS_USER_JOBS == 0 )); then
-    echo " jobs  : $JOBS (memory-safe cap; override with GGC_BUILD_JOBS=N or -j N)"
+    echo " jobs  : $JOBS (memory-safe cap; override with CSE_BUILD_JOBS=N or -j N)"
 fi
 echo "=============================================================="
 

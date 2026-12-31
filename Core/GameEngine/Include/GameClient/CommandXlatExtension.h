@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// CommandXlatExtension.h -- OpenCNC: what a game changes in how the player's clicks become orders (CommandTranslator,
+// CommandXlatExtension.h -- CustomSageEngine: what a game changes in how the player's clicks become orders (CommandTranslator,
 // SelectionTranslator, LookAtTranslator). The class itself is Zero Hour's way: each hook here does and changes nothing.
 // Client only: nothing here is asked by the logic.
 

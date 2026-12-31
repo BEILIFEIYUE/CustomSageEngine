@@ -1,5 +1,5 @@
 # toggle_samept (E47 11-24; the give-back / ability package: T22A-6, no code; rules 4: S-B's repeated-command filter, F-21a
-# GGC_RA3_GIVEBACK_REMEMBER_OLD, F-21b; claude_docs/gbab_1124.md, t22a_t38t_decode.md four). The original (t22a + t38t, E3):
+# CSE_RA3_GIVEBACK_REMEMBER_OLD, F-21b; claude_docs/gbab_1124.md, t22a_t38t_decode.md four). The original (t22a + t38t, E3):
 # hydrofoil 995 told to move to the same point again after switching its jammer (f3509 / 3521 after 3491; f3555 / 3568 /
 # 3581 after 3542, the jammer switched once or twice between): no setState for any repeat (dropped, 6EFC50); each switch
 # runs 96 -> 99 ... 103 and gives the move back in the same frame, the give-back not dropped (remembered as passed).

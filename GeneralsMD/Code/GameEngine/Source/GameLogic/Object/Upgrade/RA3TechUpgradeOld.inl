@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3TechUpgradeOld.inl -- RA3TechUpgrade before its steps were Red Alert 3's own (GGC_RA3_TECH_STEPS_OLD=1), and Command & Conquer 3's and
+// RA3TechUpgradeOld.inl -- RA3TechUpgrade before its steps were Red Alert 3's own (CSE_RA3_TECH_STEPS_OLD=1), and Command & Conquer 3's and
 // Kane's Wrath's. Part of RA3TechUpgrade.cpp; to go with the switch
 
 //-------------------------------------------------------------------------------------------------
@@ -98,7 +98,7 @@ template <class F> void eachReceiver(const Object *obj, F f)
 			f(static_cast<RA3TechUpgradeReceiver *>(*m));
 }
 
-/// (79B450: EMP, status 141 POWERED_DOWN_EMP or 206 UNDER_FROZEN; under GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD also UNDER_CONSTRUCTION / SOLD)
+/// (79B450: EMP, status 141 POWERED_DOWN_EMP or 206 UNDER_FROZEN; under CSE_RA3_TECH_ROTATED_RANGE_LINES_OLD also UNDER_CONSTRUCTION / SOLD)
 Bool cannotSource(const Object *src)
 {
 	if (ra3TechRotatedRangeLinesOn() &&
@@ -152,19 +152,19 @@ void RA3TechUpgrade::upgradeImplementationOld()
 			if (u && activation.testForAny(u->getUpgradeMask()) && RA3ObjectExtension::hasUpgrade(obj, u))
 				give.push_back(u);
 	}
-	// OpenCNC (rules 4, E91 11-29, GD-5 / R42C-11; 79B240, E1) handed on as the original's: to its own player's receivers within
-	// its reach, each noting this as its source (ra3HandOn). GGC_RA3_DEP_TECH_SOURCE_OLD=1: to its own and its allies' objects
+	// CustomSageEngine (rules 4, E91 11-29, GD-5 / R42C-11; 79B240, E1) handed on as the original's: to its own player's receivers within
+	// its reach, each noting this as its source (ra3HandOn). CSE_RA3_DEP_TECH_SOURCE_OLD=1: to its own and its allies' objects
 	// named, as before (below)
 	if (RA3TechUpgradeReceiver::ra3TechSourceOn())
 	{
-		if (getenv("GGC_RA3_TECH"))
+		if (getenv("CSE_RA3_TECH"))
 			fprintf(stderr, "[ra3tech] frame %u %s %u: %d upgrades handed on (sources noted)\n", TheGameLogic->getFrame(),
 			        obj->getTemplate()->getName().str(), (unsigned)obj->getID(), (int)give.size());
 		ra3HandOn(obj->getControllingPlayer());
 		return;
 	}
 	const std::vector<Object *> targets = techNear(obj, d->m_objects, d->m_radius, d->m_rectangular);
-	if (getenv("GGC_RA3_TECH"))
+	if (getenv("CSE_RA3_TECH"))
 		fprintf(stderr, "[ra3tech] frame %u %s: %d upgrades to %d objects\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
 		        (int)give.size(), (int)targets.size());
 	for (Object *o : targets)
@@ -217,7 +217,7 @@ void RA3TechUpgrade::ra3TakeBackOld(const Player *player)
 					continue;
 				if (RA3ObjectExtension::hasUpgrade(o, u))
 					RA3ObjectExtension::removeUpgrade(o, u);
-				if (getenv("GGC_RA3_TECH"))
+				if (getenv("CSE_RA3_TECH"))
 					fprintf(stderr, "[ra3tech] frame %u %s %u: %s taken back (its source %u gone)\n", TheGameLogic->getFrame(),
 					        o->getTemplate()->getName().str(), (unsigned)o->getID(), u->getUpgradeName().str(), (unsigned)self);
 			}
@@ -234,7 +234,7 @@ void RA3TechUpgrade::ra3TakeBackOld(const Player *player)
 				RA3ObjectExtension::removeUpgrade(o, u);
 			if (r->ra3SourceID() == self)
 				r->ra3SetSource(INVALID_ID);
-			if (getenv("GGC_RA3_TECH"))
+			if (getenv("CSE_RA3_TECH"))
 				fprintf(stderr, "[ra3tech] frame %u %s %u: %s taken back (its source %u gone)\n", TheGameLogic->getFrame(),
 				        o->getTemplate()->getName().str(), (unsigned)o->getID(), u->getUpgradeName().str(), (unsigned)self);
 		}
@@ -255,7 +255,7 @@ void RA3TechUpgrade::ra3SourceWellOld()
 //-------------------------------------------------------------------------------------------------
 void RA3TechUpgrade::ra3NoteDisabledOld( Object *obj, DisabledType type, Bool on )
 {
-	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the freeze (type 1) too
+	// CustomSageEngine (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) the freeze (type 1) too
 	if ((type != DISABLED_EMP && type != DISABLED_PARALYZED && !(type == DISABLED_SUBDUED && RA3ObjectExtension::freezeTypeOn())) || !obj ||
 		!RA3TechUpgradeReceiver::ra3TechSourceOn())
 		return;
@@ -277,7 +277,7 @@ void RA3TechUpgrade::ra3NoteDisabledOld( Object *obj, DisabledType type, Bool on
 			if (r->ra3SourceID() == id)
 				r->ra3FindSource();
 		});
-	if (getenv("GGC_RA3_TECH"))
+	if (getenv("CSE_RA3_TECH"))
 		fprintf(stderr, "[ra3tech] frame %u %s %u: a source %s\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
 		        (unsigned)obj->getID(), on ? "broken" : "well");
 }

@@ -1,13 +1,13 @@
 # S-C3 (SM-12 / SM-13 target chooser; IDA round 34 R34-07 (80E310, 7FE4C0), round 27 gs27 837E90 / tu27 8264F0 / sm27
 # 835930 / 8378F0, E1): Red Alert 3's target chooser in rules 4 unless its switches are 1.
-# (1) StartupDelay (80E310; GGC_RA3_TURRET_TIMER_OLD=1: Generals' timing): a Soviet sentry gun (its turret chooser's
+# (1) StartupDelay (80E310; CSE_RA3_TURRET_TIMER_OLD=1: Generals' timing): a Soviet sentry gun (its turret chooser's
 #     StartupDelay 1 s) put down 150 from an enemy Guardian holding its fire looks first 28 frames on (its AI's first
 #     update the frame after it is made, R35-12; then -1 s up to IdleScanDelay 0.8 s by 1/15 s): no shot 20 frames on;
 #     it fires by 60 frames on (its first shot recorded: measure).
-# (2) CanPickDynamicTargets=false and no turret (7FE4C0; GGC_RA3_DYNPICK_OLD=1: Generals'): an idle burst drone
+# (2) CanPickDynamicTargets=false and no turret (7FE4C0; CSE_RA3_DYNPICK_OLD=1: Generals'): an idle burst drone
 #     (JapanScoutInfantry, CanPickDynamicTargetType none) 150 from an enemy Guardian holding its fire does not go for it;
 #     told to attack it, it attaches (both ways).
-# (3) Sympathy (835930 / 8378F0; GGC_RA3_SYMPATHY_OLD=1: none): a Hammer tank on AGGRESSIVE 22 behind a V4 (within
+# (3) Sympathy (835930 / 8378F0; CSE_RA3_SYMPATHY_OLD=1: none): a Hammer tank on AGGRESSIVE 22 behind a V4 (within
 #     SympathyRange 25) that attacks an enemy barracks 330 away (as mirv.txt: in its range, it does not move). Recorded
 #     only: 826310 takes a friend's target only within the owner's vision (R35-13), so whether the Hammer goes for the
 #     barracks hangs on its vision and on whether its own look takes buildings; the first run decides.
@@ -34,14 +34,14 @@ timebase: 15
 20: e1 stance HOLD_FIRE
 30: spawn sg me SovietBaseDefenseGround near start 0 200 facing 0
 30: measure sg
-50: ifr4new GGC_RA3_TURRET_TIMER_OLD expect sg shots = 0
+50: ifr4new CSE_RA3_TURRET_TIMER_OLD expect sg shots = 0
 90: expect sg shots > 0
 90: expect e1 healthpct < 100
 100: measure sg report
 every 30: report b1 t1 a2 v4 bk
 # (2) the burst drone left idle, then told
-120: ifr4new GGC_RA3_DYNPICK_OLD expect b1 nostatus ATTACHED
-120: ifr4new GGC_RA3_DYNPICK_OLD expect t1 nostatus VEHICLE_ATTACHED
+120: ifr4new CSE_RA3_DYNPICK_OLD expect b1 nostatus ATTACHED
+120: ifr4new CSE_RA3_DYNPICK_OLD expect t1 nostatus VEHICLE_ATTACHED
 130: b1 attack t1
 250: expect b1 status ATTACHED
 250: expect t1 status VEHICLE_ATTACHED

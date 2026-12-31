@@ -72,7 +72,7 @@ class RA3Eva : public Eva
 
 		virtual void reset() override;
 
-		/// OpenCNC (Red Alert 3, R6.8 (2)): a Red Alert 3 announcement (EvaEvent) defined from its data; nullptr when there
+		/// CustomSageEngine (Red Alert 3, R6.8 (2)): a Red Alert 3 announcement (EvaEvent) defined from its data; nullptr when there
 		/// is one of that name already
 		RA3EvaCheckInfo *newRA3Event(const AsciiString &name);
 		/// ... the announcement Red Alert 3 makes for one of the engine's messages (MiscEvaEvents: LowPower...)
@@ -95,7 +95,7 @@ class RA3Eva : public Eva
 		/// (R6.9 (3)) ... an object's own (its EvaEventArray, ThingTemplate::getRA3Eva) of a type, to the local player
 		/// when he is `owner` (nullptr: whoever)
 		void playRA3Of(const ThingTemplate *tt, const char *type, const Player *owner, const Coord3D *place = nullptr);
-		/// OpenCNC (GGC_RA3_UPGRADE_UI_EVA_BAR_OLD: 0x007898A0 / 0x006F49F0 / 0x00799250, E1 + E2) an upgrade's start / hold / cancel EVA
+		/// CustomSageEngine (CSE_RA3_UPGRADE_UI_EVA_BAR_OLD: 0x007898A0 / 0x006F49F0 / 0x00799250, E1 + E2) an upgrade's start / hold / cancel EVA
 		void playRA3Upgrade(const class RA3UpgradeTemplate *upgrade, const char *type, const Player *owner);
 		/// ... by what the local player is to the object's owner: himself, an ally, an enemy (a type each; nullptr: none)
 		void playRA3About(const Object *obj, const char *ownerType, const char *allyType, const char *enemyType);
@@ -125,7 +125,7 @@ class RA3Eva : public Eva
 		void beginToWait(RA3EvaCheckInfo *event, const Coord3D *place);
 		void processPlayingMessagesOld(UnsignedInt currentFrame);
 		void playRA3Old(const AsciiString &name);
-		/// (updateLooksOld) OpenCNC (Red Alert 3, R6.10 (3)): twice a second, the objects' announcements for what the local player sees and
+		/// (updateLooksOld) CustomSageEngine (Red Alert 3, R6.10 (3)): twice a second, the objects' announcements for what the local player sees and
 		/// can build: an enemy object seen for the first time (enemyObjectSighted), an enemy stealth unit he now sees
 		/// detected (detectedEnemy), something he can build now that he could not at the last look
 		/// (availableForProduction). Nothing about what he sees and can build at the first look.
@@ -134,7 +134,7 @@ class RA3Eva : public Eva
 		void watchBuildList(UnsignedInt frame);		///< 6C9880
 		void watchPowers();		///< 71CF70
 
-		// OpenCNC (Red Alert 3, R6.8 (2)): Red Alert 3's announcements by name, the one Red Alert 3 has for each of the
+		// CustomSageEngine (Red Alert 3, R6.8 (2)): Red Alert 3's announcements by name, the one Red Alert 3 has for each of the
 		// engine's messages (in Red Alert 3 mode only these play), and when something may play again after a quiet one
 		std::map<AsciiString, RA3EvaCheckInfo *> m_ra3Events;
 		AsciiString m_ra3ForMessage[EVA_COUNT];
@@ -152,7 +152,7 @@ class RA3Eva : public Eva
 		Bool endLineWaits() const;
 		UnsignedInt m_ra3Asked = 0;											///< how many were asked for
 		UnsignedInt m_ra3ClockFrame = 0;								///< the frame the clocks stand at
-		// OpenCNC (Red Alert 3, R6.10 (3)): what the local player has been told he sees and can build: the enemy objects he
+		// CustomSageEngine (Red Alert 3, R6.10 (3)): what the local player has been told he sees and can build: the enemy objects he
 		// has seen, the enemy stealth units he sees detected now, what he could build at the last look (and the
 		// templates with an availableForProduction announcement), and when that look was and for whom
 		std::set<ObjectID> m_ra3Sighted;
@@ -173,6 +173,6 @@ class RA3Eva : public Eva
 		std::map<ObjectID, UnsignedInt> m_ra3HurtUntil;		///< till when one hurt (or one of its kind near it) is no news
 };
 
-/// OpenCNC (Red Alert 3, R6.8 (2)): the scenarios' "expect eva" -- an announcement asked for (played FALSE: it waits for
+/// CustomSageEngine (Red Alert 3, R6.8 (2)): the scenarios' "expect eva" -- an announcement asked for (played FALSE: it waits for
 /// its turn now; or there is no such announcement) and played
 extern void (*TheRA3EvaObserver)(const AsciiString &name, Bool played);

@@ -1,16 +1,16 @@
 # weapons_e275 (rules 4, E275 12-18, Cycle 5 #11: 4 weapon parity items):
-# 1. GGC_RA3_PREATTACK_WEAPON_OLD (WPN-8 / WC16-9, 7AD3E0 -> 79FAC0, E1 + E2): King Oni laser PreAttackWeapon fires melee shockwave
+# 1. CSE_RA3_PREATTACK_WEAPON_OLD (WPN-8 / WC16-9, 7AD3E0 -> 79FAC0, E1 + E2): King Oni laser PreAttackWeapon fires melee shockwave
 #    at self position when pre-attack delay > 0, throwing enemy infantry within 75 in 135 deg front arc (allies, vehicles, rear infantry,
 #    and PER_TARGET second shot on same target untouched; damage radius is 1 so health not checked).
-# 2. GGC_RA3_FIRE_STATUS_OLD (WPN-6, 6FEB30, E1 + E2): airborne Jet Tengu cannot fire its ground machine gun (forbids AIRBORNE_TARGET);
+# 2. CSE_RA3_FIRE_STATUS_OLD (WPN-6, 6FEB30, E1 + E2): airborne Jet Tengu cannot fire its ground machine gun (forbids AIRBORNE_TARGET);
 #    once landed back on the ground it fires normally.
-# 3. GGC_RA3_TARGET_BONE_OLD (WC16-2, 747810 -> 725D90, E1 + E2): Spectrum Tower link (AlliedBaseDefenseAdvancedPrismLink) targets
+# 3. CSE_RA3_TARGET_BONE_OLD (WC16-2, 747810 -> 725D90, E1 + E2): Spectrum Tower link (AlliedBaseDefenseAdvancedPrismLink) targets
 #    public bone FX_WeaponA on the receiving tower without drawing 0..12345678.
-# 4. GGC_RA3_TARGET_OBSTACLE_OLD (WPN-15, Flags bit 6, 7F6B40 / 82B930, E1 + E2): Tanya C4 ignores target as obstacle and paths straight
+# 4. CSE_RA3_TARGET_OBSTACLE_OLD (WPN-15, Flags bit 6, 7F6B40 / 82B930, E1 + E2): Tanya C4 ignores target as obstacle and paths straight
 #    to diagonal vehicle without detouring via attackSpot.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips
 0: anchor at 1520 1980
 
 # --- Group 1: King Oni PreAttackWeapon ---
@@ -50,8 +50,8 @@ timebase: 15
 10: ko attack tk
 every 5: tk heal
 # First shot pre-attack throws ei_front (d), leaves ei_back / fi_front / ev_front untouched
-25: ifr4new GGC_RA3_PREATTACK_WEAPON_OLD expect ei_front moved > 5
-25: ifr4old GGC_RA3_PREATTACK_WEAPON_OLD expect ei_front moved < 1
+25: ifr4new CSE_RA3_PREATTACK_WEAPON_OLD expect ei_front moved > 5
+25: ifr4old CSE_RA3_PREATTACK_WEAPON_OLD expect ei_front moved < 1
 25: expect ei_back moved < 1
 25: expect fi_front moved < 1
 25: expect ev_front moved < 1
@@ -67,14 +67,14 @@ every 5: tk heal
 5: tg ability RA3_SpecialPower_JAIV_Transform
 45: expect tg airborne
 50: tg attack eg
-85: ifr4new GGC_RA3_FIRE_STATUS_OLD expect eg health = 100
-85: ifr4old GGC_RA3_FIRE_STATUS_OLD expect eg health < 50
+85: ifr4new CSE_RA3_FIRE_STATUS_OLD expect eg health = 100
+85: ifr4old CSE_RA3_FIRE_STATUS_OLD expect eg health < 50
 # Transform back to ground once 15 s (225-frame) cooldown finishes at t=235
 235: tg stop
 240: tg ability RA3_SpecialPower_JAIV_Transform
 268: expect tg grounded
-270: ifr4new GGC_RA3_FIRE_STATUS_OLD tg attack eg
-295: ifr4new GGC_RA3_FIRE_STATUS_OLD expect eg health < 100
+270: ifr4new CSE_RA3_FIRE_STATUS_OLD tg attack eg
+295: ifr4new CSE_RA3_FIRE_STATUS_OLD expect eg health < 100
 
 # Group 4: Tanya straight-line C4 onto diagonal hv
 11: ta attack hv

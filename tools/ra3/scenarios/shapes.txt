@@ -5,7 +5,7 @@
 # 3.6 of 22.8 by 14.7), not the first one's 8.04; a conscript 20 to its left, on its left wing (a 15 by 5 box at y 20),
 # touches it, one 40 away does not; turned 90 degrees, its wing is 20 behind it. The Allied barracks: a flat base (45
 # by 45, 5 high) and its house (29.4 high): its bounding circle 63.64 (the base's).
-# GGC_RA3_SHAPES_OLD=1: the first shape only (no offset).
+# CSE_RA3_SHAPES_OLD=1: the first shape only (no offset).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 

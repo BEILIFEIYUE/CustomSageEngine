@@ -53,7 +53,7 @@ static GameWindow *textDisplayWindow = nullptr;
 static NameKeyType buttonQuitID = NAMEKEY_INVALID;
 static GameWindow *buttonQuitWindow = nullptr;
 
-// OpenCNC: a kick button per other player: 15 for 16 slots (the layout has 7, the rows of the later
+// CustomSageEngine: a kick button per other player: 15 for 16 slots (the layout has 7, the rows of the later
 // slots are added when it is read, GameClient/WindowSlotRows.h).  Button n is ButtonKickPlayer<n+1>.
 enum { DISCONNECT_VOTE_BUTTONS = MAX_SLOTS - 1 };
 static NameKeyType buttonVotePlayerID[DISCONNECT_VOTE_BUTTONS];

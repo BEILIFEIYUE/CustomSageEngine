@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3GameAPI.cpp -- OpenCNC (Red Alert 3, R7.5): see RA3GameAPI.h.
+// RA3GameAPI.cpp -- CustomSageEngine (Red Alert 3, R7.5): see RA3GameAPI.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameClient/RA3InGameUI.h"
@@ -71,7 +71,7 @@
 #include "Common/Recorder.h"
 #include "Common/ThingFactory.h"
 #include "Common/ThingTemplate.h"
-#include "Common/UserPreferences.h"	// OpenCNC (E243 12-13, V1 SKIRMISH_REMEMBER)
+#include "Common/UserPreferences.h"	// CustomSageEngine (E243 12-13, V1 SKIRMISH_REMEMBER)
 #include "GameClient/ControlBar.h"
 #include "GameLogic/RA3LogicCommandSet.h"
 #include "GameClient/CommandXlat.h"
@@ -136,7 +136,7 @@
 #include "GameLogic/Module/RA3StancesBehavior.h"
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"
 #include "GameLogic/Module/RA3SpecialPowerModule.h"
-#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"    // OpenCNC (E121 11-30, BTN-1) placedBuilding, unpackCode
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"    // CustomSageEngine (E121 11-30, BTN-1) placedBuilding, unpackCode
 #include "GameLogic/Module/RA3InvisibilityBroadcastUpdate.h"
 #include "GameLogic/Module/LifetimeUpdate.h"
 #include "GameLogic/Module/RA3LifetimeUpdate.h"
@@ -246,11 +246,11 @@ bool beaconTakes(const Object *obj)
 }
 namespace
 {
-/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35) GGC_RA3_AIM_HIDE_POINTER_OLD=1: the button's cursors while the radius
+/// CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 35) CSE_RA3_AIM_HIDE_POINTER_OLD=1: the button's cursors while the radius
 /// cursor is drawn, as before
 bool hidePointerOn()
 {
-	static const bool old = getenv("GGC_RA3_AIM_HIDE_POINTER_OLD") && getenv("GGC_RA3_AIM_HIDE_POINTER_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_AIM_HIDE_POINTER_OLD") && getenv("CSE_RA3_AIM_HIDE_POINTER_OLD")[0] == '1';
 	return !old;
 }
 const Object *resolveAimSource()
@@ -271,10 +271,10 @@ const Object *resolveAimSource()
 	}
 	return source;
 }
-/// GGC_RA3_AIM_STEPS_OLD=1: the pointer by the button's relationships and filter, and a place under a thing the power does not take is good
+/// CSE_RA3_AIM_STEPS_OLD=1: the pointer by the button's relationships and filter, and a place under a thing the power does not take is good
 bool aimStepsOn()
 {
-	static const bool old = getenv("GGC_RA3_AIM_STEPS_OLD") && getenv("GGC_RA3_AIM_STEPS_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_AIM_STEPS_OLD") && getenv("CSE_RA3_AIM_STEPS_OLD")[0] == '1';
 	return !old && s_powerTmpl != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && !Sage::tiberiumGame();
 }
 /// (A86C20 over 838500, A86CE0 over 838460) one of those it is aimed for may use the power on that thing, or there
@@ -349,14 +349,14 @@ int pointer(const Object *hovered, const Coord3D *worldPos)
 	{
 		s_hasAimWorldPos = false;
 	}
-	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35; the user's report of the original, E3: "while the circle is shown
+	// CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 35; the user's report of the original, E3: "while the circle is shown
 	// the original's mouse cursor is not drawn") while the power's radius cursor is drawn under the mouse (game.aimCursor gave it
 	// parts and a radius): no cursor (Mouse::NONE, InGameUI::setMouseCursor takes it; over the interface its own), whatever is under
-	// the mouse (B14480, E1: the circle's mode always puts the pointer away). GGC_RA3_AIM_HIDE_POINTER_OLD=1: the button's cursors
+	// the mouse (B14480, E1: the circle's mode always puts the pointer away). CSE_RA3_AIM_HIDE_POINTER_OLD=1: the button's cursors
 	if (hidePointerOn() && !s_components.empty() && s_radius > 0)
 		return Mouse::NONE;
-	// GGC_RA3_AIM_LOG=1: what is under the mouse while aiming (each change)
-	static const bool log = getenv("GGC_RA3_AIM_LOG") && getenv("GGC_RA3_AIM_LOG")[0] == '1';
+	// CSE_RA3_AIM_LOG=1: what is under the mouse while aiming (each change)
+	static const bool log = getenv("CSE_RA3_AIM_LOG") && getenv("CSE_RA3_AIM_LOG")[0] == '1';
 	static const Object *told = nullptr;
 	if (log && hovered != told)
 	{
@@ -432,7 +432,7 @@ int pointer(const Object *hovered, const Coord3D *worldPos)
 
 unsigned evaluateHighlightFor(const Object *obj, const Object *hovered, const Coord3D *worldPos)
 {
-	const char *hlOld = GGC_LOGIC_ENV("GGC_RA3_CANAFFECT_HIGHLIGHT_OLD");
+	const char *hlOld = CSE_LOGIC_ENV("CSE_RA3_CANAFFECT_HIGHLIGHT_OLD");
 	if (!obj || obj->isEffectivelyDead() || s_valid < 0 || !TheGlobalData || !TheGlobalData->m_ra3Only ||
 	    !RA3Pathfinder::ra3Rules4Game() || (hlOld != nullptr && hlOld[0] == '1'))
 		return 0;
@@ -722,10 +722,10 @@ void pushPlayer(lua_State *L, Player *p)
 	}
 }
 
-/// OpenCNC (rules 4, E273 12-18, CLOCK_RUNNING: R52-78 = R52C-19, A86DB0 / 6EBAF0 / 6D4AF0, E2 + E3)
+/// CustomSageEngine (rules 4, E273 12-18, CLOCK_RUNNING: R52-78 = R52C-19, A86DB0 / 6EBAF0 / 6D4AF0, E2 + E3)
 bool clockRunningOn()
 {
-	static const bool old = getenv("GGC_RA3_CLOCK_RUNNING_OLD") && getenv("GGC_RA3_CLOCK_RUNNING_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_CLOCK_RUNNING_OLD") && getenv("CSE_RA3_CLOCK_RUNNING_OLD")[0] == '1';
 	return !old && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 }
 
@@ -826,10 +826,10 @@ int gPlayers(lua_State *L)
 	return 1;
 }
 
-/// (A8E160, A87130, E1) its commands have an attack move: without one the attack move's button and key do nothing. GGC_RA3_ATTACK_MOVE_KEY_OLD=1: TRUE
+/// (A8E160, A87130, E1) its commands have an attack move: without one the attack move's button and key do nothing. CSE_RA3_ATTACK_MOVE_KEY_OLD=1: TRUE
 Bool attackMoves(const Object *o)
 {
-	if (!RA3ObjectExtension::isNew(getenv("GGC_RA3_ATTACK_MOVE_KEY_OLD")))
+	if (!RA3ObjectExtension::isNew(getenv("CSE_RA3_ATTACK_MOVE_KEY_OLD")))
 		return TRUE;
 	const RA3LogicCommandSet *set = TheRA3LogicCommandSetStore ? TheRA3LogicCommandSetStore->findForObject(o) : nullptr;
 	if (!set)
@@ -1008,7 +1008,7 @@ int gObject(lua_State *L)
 			lua_setfield(L, -2, "passengers");
 		}
 	}
-	// OpenCNC (E121 11-30, the interface package) what made it (Object::getProducerID: what it unpacked or packed from too,
+	// CustomSageEngine (E121 11-30, the interface package) what made it (Object::getProducerID: what it unpacked or packed from too,
 	// RA3SpecialAbilityUpdate::replaceSelf; 8-4, the build bar's sub-pages: a yard and its MCV keep their number); in a garrison
 	// (INSIDE_GARRISON; 8-1, BTN-1: the original's AD4500 does not place for one)
 	setInteger(L, "producer", static_cast<lua_Integer>(o->getProducerID()));
@@ -1057,7 +1057,7 @@ int gObject(lua_State *L)
 	}
 	setString(L, "displayName", shown.str());
 	{
-		const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+		const char *cc3HudOld = getenv("CSE_CC3_TACTICAL_HUD_OLD");
 		const bool cc3Hud = Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1');
 		std::string img = (transformed && hasObjHelp && !objHelp.buttonImageTransformed.empty())
 			? objHelp.buttonImageTransformed : std::string(RA3GameObjectTemplate::of(o->getTemplate()).getButtonImageName().str());
@@ -1087,7 +1087,7 @@ int gObject(lua_State *L)
 				setString(L, "unitTypeIconImage", objHelp.unitTypeIconImage.c_str());
 		}
 	}
-	// OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md) the rows Red Alert 3 draws under its health bar,
+	// CustomSageEngine (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md) the rows Red Alert 3 draws under its health bar,
 	// as the local player sees them ("bars": { kind ("production", "cargo", "ammoBar", "ammoPips"), queue, ratio, clip, left }:
 	// RA3UIData::overheadRows, 5282A0 / 528500 / 528680, E2); an ore node's ore left ("ore": { left, max }, money: the selection
 	// panel's, B207C0); a miner's load ("load": { now, max }); the panel's ammo ("ammo": { clip, left }: B20C90)
@@ -1135,7 +1135,7 @@ int gObject(lua_State *L)
 			lua_setfield(L, -2, "ammo");
 		}
 	}
-	// OpenCNC (E231 12-12, UI-4: the playtest 12-09 issues 36, 3, 4) its HealthBarTemplate's Length ("healthBar": 0 none), whether a
+	// CustomSageEngine (E231 12-12, UI-4: the playtest 12-09 issues 36, 3, 4) its HealthBarTemplate's Length ("healthBar": 0 none), whether a
 	// hover with no order's cursor outlines it white ("hoverWhite"), its selection flash now ("flash": 0 none, the peak 0.25), as the
 	// drawing takes them (the switches' answers: RA3UIData)
 	setInteger(L, "healthBar", RA3UIData::healthBarLength(o));
@@ -1144,7 +1144,7 @@ int gObject(lua_State *L)
 		float flash[3] = {0.0f, 0.0f, 0.0f};
 		setNumber(L, "flash", o->getDrawable() && RA3UIData::selectionFlash(o->getDrawable(), flash) ? flash[0] : 0.0f);
 	}
-	// OpenCNC (E243 12-13, V1 CREATE_FX) its onCreate effects ("createFx": 0 not looked at yet, 1 none played, 2 played; -1 no drawable)
+	// CustomSageEngine (E243 12-13, V1 CREATE_FX) its onCreate effects ("createFx": 0 not looked at yet, 1 none played, 2 played; -1 no drawable)
 	setInteger(L, "createFx", o->getDrawable() ? RA3DrawableExtension::createFXState(o->getDrawable()) : -1);
 	setBool(L, "locomotorTaxiing", o->getDrawable() && RA3DrawableExtension::getDrawConditions(o->getDrawable()).test(MODELCONDITION_LOCOMOTOR_TAXIING));
 	{
@@ -1154,7 +1154,7 @@ int gObject(lua_State *L)
 		Real shieldRatio = 0.0f;
 		if (RA3ShieldSphereUpdate::activeShieldRatioOf(o, shieldRatio))
 			setNumber(L, "shieldRatio", shieldRatio);
-		const char *tbOld = GGC_LOGIC_ENV("GGC_RA3_TIMEBOMB_BAR_OLD");
+		const char *tbOld = CSE_LOGIC_ENV("CSE_RA3_TIMEBOMB_BAR_OLD");
 		const Int tbBit = RA3GameObjectTemplate::kindOfBit("TIME_BOMB");
 		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		    !(tbOld != nullptr && tbOld[0] == '1') && o->getTemplate() && RA3GameObjectTemplate::of(o->getTemplate()).hasKindOf() &&
@@ -1294,8 +1294,8 @@ int gCommands(lua_State *L)
 	Player *owner = o->getControllingPlayer();
 	lua_Integer n = 0;
 	// (AB7070, AD4740, 83EA70, E1) what a map's scripts do not allow stays in its place, a lock on its button (UICommandButton's LockedImage of its
-	// owner's faction), and cannot be pressed. GGC_RA3_LOCKED_BUTTONS_OLD=1: it is not there, as before
-	const Bool showsLocked = RA3ObjectExtension::isNew( getenv("GGC_RA3_LOCKED_BUTTONS_OLD") );
+	// owner's faction), and cannot be pressed. CSE_RA3_LOCKED_BUTTONS_OLD=1: it is not there, as before
+	const Bool showsLocked = RA3ObjectExtension::isNew( getenv("CSE_RA3_LOCKED_BUTTONS_OLD") );
 	for (Int i = 0; i < set->getCommandCount(); ++i)
 	{
 		const RA3LogicCommand *cmd = set->getCommand(i);
@@ -1320,7 +1320,7 @@ int gCommands(lua_State *L)
 			cost = owner ? t->calcCostToBuild(owner) : 0;
 			const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 			why = cq ? cq->whyNot(t) : "not a construction yard";
-			const char *eggUiOld = getenv("GGC_RA3_EGG_QUEUE_UI_OLD");
+			const char *eggUiOld = getenv("CSE_RA3_EGG_QUEUE_UI_OLD");
 			if (!why && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(eggUiOld && eggUiOld[0] == '1'))
 			{
 				const AsciiString &qt = RA3GameObjectTemplate::of(t).getQueueType();
@@ -1347,7 +1347,7 @@ int gCommands(lua_State *L)
 			                                  "queue full", "no parking place", "as many as allowed"};
 			const CanMakeType can = TheBuildAssistant->canMakeUnit(o, t);
 			why = static_cast<unsigned>(can) < 7 ? CAN[can] : "it cannot";
-			const char *eggUiOld = getenv("GGC_RA3_EGG_QUEUE_UI_OLD");
+			const char *eggUiOld = getenv("CSE_RA3_EGG_QUEUE_UI_OLD");
 			if (!why && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(eggUiOld && eggUiOld[0] == '1'))
 			{
 				const AsciiString &qt = RA3GameObjectTemplate::of(t).getQueueType();
@@ -1384,8 +1384,8 @@ int gCommands(lua_State *L)
 			// (2026-10-30, the user's Advanced Clearance) an object upgrade is being researched while this one's queue has
 			// it: the player's mark of it stays after a cancel (ProductionUpdate::cancelUpgrade clears a player
 			// upgrade's only), and the button was grey for the rest of the game; and what it needs (allows: a
-			// refinery), grey before. GGC_RA3_UPGRADE_BUTTON_OLD=1: as before
-			static const bool buttonOld = getenv("GGC_RA3_UPGRADE_BUTTON_OLD") && getenv("GGC_RA3_UPGRADE_BUTTON_OLD")[0] == '1';
+			// refinery), grey before. CSE_RA3_UPGRADE_BUTTON_OLD=1: as before
+			static const bool buttonOld = getenv("CSE_RA3_UPGRADE_BUTTON_OLD") && getenv("CSE_RA3_UPGRADE_BUTTON_OLD")[0] == '1';
 			const RA3ProductionUpdate *ra3Pu = RA3ProductionUpdate::upgradeQueueOf(o);
 			const Bool researching = buttonOld || u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER ? (owner && RA3Player::of(owner)->hasRA3UpgradeInProduction(u))
 			                                                                                     : (ra3Pu && ra3Pu->isRA3UpgradeInQueue(u));
@@ -1395,12 +1395,12 @@ int gCommands(lua_State *L)
 			    // (rules 4, E83 11-29, UG-1) not grey for the money when it is paid for as it is made (ABB360, E1: a unit's button looks
 			    // at the money only for what takes no BuildTime; the upgrades' own button was not found: not ABB6F0, not ABBA10)
 			    : owner && !RA3ProductionUpdate::upgradePaysAsBuilt(o) && cost > static_cast<Int>(owner->getMoney()->countMoney()) ? "no money" : nullptr;
-			// OpenCNC (E227 12-11, UI-2: the playtest 12-09 issues 13 / 15, Q13 E3: the yard's upgrade grey while it builds) not
+			// CustomSageEngine (E227 12-11, UI-2: the playtest 12-09 issues 13 / 15, Q13 E3: the yard's upgrade grey while it builds) not
 			// while its producer cannot take it now: a construction yard's main queue busy (building, held or built and waiting:
 			// RA3ConstructionQueue::mainBusy, which MSG_RA3_RESEARCH refuses, RA3Commands.cpp, E2), its production queue full
-			// (RA3ProductionUpdate::canQueueRA3Upgrade). GGC_RA3_UPGRADE_BUTTON_BUSY_OLD=1: not looked at, as before
-			static const bool busyOld = getenv("GGC_RA3_UPGRADE_BUTTON_BUSY_OLD") && getenv("GGC_RA3_UPGRADE_BUTTON_BUSY_OLD")[0] == '1';
-			const char *gateOld = getenv("GGC_RA3_UNPACK_PROD_GATE_OLD");
+			// (RA3ProductionUpdate::canQueueRA3Upgrade). CSE_RA3_UPGRADE_BUTTON_BUSY_OLD=1: not looked at, as before
+			static const bool busyOld = getenv("CSE_RA3_UPGRADE_BUTTON_BUSY_OLD") && getenv("CSE_RA3_UPGRADE_BUTTON_BUSY_OLD")[0] == '1';
+			const char *gateOld = getenv("CSE_RA3_UNPACK_PROD_GATE_OLD");
 			if (!why && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(gateOld && gateOld[0] == '1'))
 			{
 				const RA3StructureUnpackUpdate *upk = RA3StructureUnpackUpdate::of(o);
@@ -1433,7 +1433,7 @@ int gCommands(lua_State *L)
 				setString(L, "image", RA3GameObjectTemplate::of(t).getButtonImageName().str());
 			else
 			{
-				const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+				const char *cc3HudOld = getenv("CSE_CC3_TACTICAL_HUD_OLD");
 				if (Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1'))
 				{
 					RA3UIData::ObjectHelp th;
@@ -1461,7 +1461,7 @@ int gCommands(lua_State *L)
 				}
 				if (!setUpgImg && u)
 				{
-					const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+					const char *cc3HudOld = getenv("CSE_CC3_TACTICAL_HUD_OLD");
 					if (Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1'))
 					{
 						RA3UIData::UpgradeHelp uh;
@@ -1469,7 +1469,7 @@ int gCommands(lua_State *L)
 							setString(L, "image", uh.iconImage.c_str());
 					}
 				}
-				// OpenCNC (E182 12-07, the interface package: PT6-C1) its tooltip's texts (its button's state: string keys) and research
+				// CustomSageEngine (E182 12-07, the interface package: PT6-C1) its tooltip's texts (its button's state: string keys) and research
 				// time (seconds)
 				if (!rc.states.empty())
 				{
@@ -1480,7 +1480,7 @@ int gCommands(lua_State *L)
 				if (u && owner)
 					setNumber(L, "buildTime", u->calcTimeToBuild(owner) / static_cast<lua_Number>(LOGICFRAMES_PER_SECOND));
 			}
-			const char *upgUiOld = getenv("GGC_RA3_UPGRADE_UI_EVA_BAR_OLD");
+			const char *upgUiOld = getenv("CSE_RA3_UPGRADE_UI_EVA_BAR_OLD");
 			if (u && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(upgUiOld && upgUiOld[0] == '1'))
 			{
 				// 0x00AD8B50 -> 0x00AD8BC0 -> 0x00ACE630 -> 0x00AC81B0 (E1 + E2): NeededUpgrade first, RequiredObject second
@@ -1585,7 +1585,7 @@ int gQueue(lua_State *L)
 
 /// (rules 4, E90 11-29, R42C-9b) game.holdByType() -> true when a unit's button holds and goes on by its type, the game deciding
 /// (the right click: every one of them not done on hold, or, none left to hold, the last taken off; the left click: those on
-/// hold go on first, none queued then: RA3ProductionUpdate::holdByType); false under GGC_RA3_PROD_HOLD_SKIP_OLD=1
+/// hold go on first, none queued then: RA3ProductionUpdate::holdByType); false under CSE_RA3_PROD_HOLD_SKIP_OLD=1
 int gHoldByType(lua_State *L)
 {
 	lua_pushboolean(L, RA3ProductionUpdate::holdByType() ? 1 : 0);
@@ -1655,7 +1655,7 @@ int gPick(lua_State *L)
 			}
 			else
 			{
-				const char *waterOld = GGC_LOGIC_ENV("GGC_RA3_SCREEN_TO_TERRAIN_WATER_OLD");
+				const char *waterOld = CSE_LOGIC_ENV("CSE_RA3_SCREEN_TO_TERRAIN_WATER_OLD");
 				if (RA3Pathfinder::ra3Rules4Game() && !(waterOld != nullptr && waterOld[0] == '1') &&
 				    fabsf(w.z - seaZ) <= 0.05f)
 				{
@@ -1674,13 +1674,13 @@ int gPick(lua_State *L)
 	return 1;
 }
 
-/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 49) GGC_RA3_WALL_DRAG_OLD=1: game.template's wallLine false (the build bar
+/// CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 49) CSE_RA3_WALL_DRAG_OLD=1: game.template's wallLine false (the build bar
 /// puts a wall piece down alone, as before)
 bool wallDragOn()
 {
 	if (RA3WallPiece::wallBuilderConnectOn())
 		return false;
-	const char *v = getenv("GGC_RA3_WALL_DRAG_OLD");
+	const char *v = getenv("CSE_RA3_WALL_DRAG_OLD");
 	return !(v && v[0] == '1');
 }
 
@@ -1714,15 +1714,15 @@ int gTemplate(lua_State *L)
 	setBool(L, "ship", RA3GameObjectTemplate::isNamedKindOf(t, "SHIP") != FALSE);
 	setNumber(L, "placementAngle", t->getPlacementViewAngle() * DEGREES);	// (R10.12)
 	setInteger(L, "subGroupPriority", RA3GameObjectTemplate::of(t).getSubGroupPriority());	// (R11.3)
-	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 49) a wall piece (RA3WallPiece): the build bar puts it down along a line
-	// (pressed, dragged, released: game.wallGhost, game.placeWall); false under GGC_RA3_WALL_DRAG_OLD=1
+	// CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 49) a wall piece (RA3WallPiece): the build bar puts it down along a line
+	// (pressed, dragged, released: game.wallGhost, game.placeWall); false under CSE_RA3_WALL_DRAG_OLD=1
 	setBool(L, "wallLine", wallDragOn() && RA3WallPiece::dataOf(t) != nullptr);
 	// (R11.3) its unit profile: the movie and its narration
 	if (!RA3GameObjectTemplate::of(t).getUnitIntroVideo().isEmpty())
 		setString(L, "unitIntro", RA3GameObjectTemplate::of(t).getUnitIntroVideo().str());
 	if (!RA3GameObjectTemplate::of(t).getUnitIntroAudio().isEmpty())
 		setString(L, "unitIntroAudio", RA3GameObjectTemplate::of(t).getUnitIntroAudio().str());
-	// OpenCNC (E182 12-07, the interface package: PT6-C1, R47D-12) what its tooltip shows (RA3UIData::objectHelp, read from the
+	// CustomSageEngine (E182 12-07, the interface package: PT6-C1, R47D-12) what its tooltip shows (RA3UIData::objectHelp, read from the
 	// asset: string keys, the interface looks them up): typeDescription, description, energy (EnergyProduction); prerequisites
 	// (GameDependency: { name, displayName (an object's) or key (an upgrade's string key), met: the local player has it now });
 	// prereqMet: every ProductionPrerequisite of the template is met for the local player (isSatisfied)
@@ -1730,7 +1730,7 @@ int gTemplate(lua_State *L)
 		RA3UIData::ObjectHelp help;
 		if (RA3UIData::objectHelp(t->getName().str(), help))
 		{
-			const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+			const char *cc3HudOld = getenv("CSE_CC3_TACTICAL_HUD_OLD");
 			if (Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1'))
 			{
 				if (RA3GameObjectTemplate::of(t).getButtonImageName().isEmpty())
@@ -1795,7 +1795,7 @@ int gTemplate(lua_State *L)
 					{
 						if (!uh.displayName.empty())
 							setString(L, "key", uh.displayName.c_str());
-						const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+						const char *cc3HudOld = getenv("CSE_CC3_TACTICAL_HUD_OLD");
 						if (Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1') && !uh.iconImage.empty())
 							setString(L, "image", uh.iconImage.c_str());
 					}
@@ -1852,7 +1852,7 @@ int gTemplate(lua_State *L)
 	return 1;
 }
 
-/// OpenCNC (E182 12-07, the interface package: PT6-C4 / R47D-11) game.overlayIcons() -> UnitOverlayIconSettings' ammo pips (the
+/// CustomSageEngine (E182 12-07, the interface package: PT6-C4 / R47D-11) game.overlayIcons() -> UnitOverlayIconSettings' ammo pips (the
 /// selection panel draws them as the heads-up rows do): { range (AmmoPipRange), scale (AmmoPipScale), pip, frame (the
 /// PackedTextureImages' names), pipWidth, pipHeight, frameWidth, frameHeight (their pixels) }; nil without it
 int gOverlayIcons(lua_State *L)
@@ -2023,7 +2023,7 @@ int gMode(lua_State *L)
 	else if (TheGameLogic && TheGameLogic->isInGame())
 		mode = "game";
 	// (E263 12-14, the tester's reports 2 and 3) "loading" too while a game is about to start and for the first drawn
-	// frames after a load (RA3Game::uiMode; GGC_RA3_START_PENDING_OLD=1, GGC_RA3_LOAD_HOLD_OLD=1: the answer above)
+	// frames after a load (RA3Game::uiMode; CSE_RA3_START_PENDING_OLD=1, CSE_RA3_LOAD_HOLD_OLD=1: the answer above)
 	mode = RA3Game::uiMode();
 	lua_pushstring(L, mode);
 	return 1;
@@ -2069,16 +2069,16 @@ int gLaunch(lua_State *L)
 	// (E263 12-14) for the scripts: Esc as before (hud/pausemenu.lua), the mode changes logged and the in-game interface
 	// hidden when a load follows a game (main.lua)
 	{
-		const char *escOld = getenv("GGC_RA3_ESC_PAUSE_OLD");
-		const char *pausePersOld = getenv("GGC_RA3_PAUSE_PERSONALITY_OLD");
-		const char *pendingOld = getenv("GGC_RA3_START_PENDING_OLD");
+		const char *escOld = getenv("CSE_RA3_ESC_PAUSE_OLD");
+		const char *pausePersOld = getenv("CSE_RA3_PAUSE_PERSONALITY_OLD");
+		const char *pendingOld = getenv("CSE_RA3_START_PENDING_OLD");
 		lua_pushboolean(L, escOld && escOld[0] == '1');
 		lua_setfield(L, -2, "escPauseOld");
 		lua_pushboolean(L, pausePersOld && pausePersOld[0] == '1');
 		lua_setfield(L, -2, "pausePersonalityOld");
 		lua_pushboolean(L, !(pendingOld && pendingOld[0] == '1'));
 		lua_setfield(L, -2, "startPending");
-		lua_pushboolean(L, getenv("GGC_RA3_UI_MODE_LOG") != nullptr);
+		lua_pushboolean(L, getenv("CSE_RA3_UI_MODE_LOG") != nullptr);
 		lua_setfield(L, -2, "modeLog");
 		// (tests/campaign/one.lua) which campaign mission to test, and for how many frames
 		if (const char *mission = getenv("CAMPAIGN_MISSION"))
@@ -2814,16 +2814,16 @@ int gStartSkirmish(lua_State *L)
 	return 1;
 }
 
-// --- OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 SKIRMISH_REMEMBER: the playtest 12-09 issue 1) the last skirmish's setup ------
+// --- CustomSageEngine (E243 12-13, the third cycle's group 2 no. 16 V1 SKIRMISH_REMEMBER: the playtest 12-09 issue 1) the last skirmish's setup ------
 // kept between games in the user's data folder (TheGlobalData->getPath_UserData() + RA3Skirmish.ini, UserPreferences "key = value" lines:
 // map, money, slot1 .. "<state> <faction> <color> <team> <position> <personality, - for none>"); the installation's folders are never
-// written. Not with GGC_RA3_SKIRMISH_REMEMBER_OLD=1 (nil / false: the default setup each time, as before), nor while a -ra3ui test script
+// written. Not with CSE_RA3_SKIRMISH_REMEMBER_OLD=1 (nil / false: the default setup each time, as before), nor while a -ra3ui test script
 // (tests/...) runs unless the call asks for the tests' own file (RA3SkirmishTest.ini). The front end only: no game's logic reads it.
 
 /// the file game.skirmishSaved / game.saveSkirmish use (argument arg true: the tests' own); false: not kept
 static bool skirmishFile(lua_State *L, int arg, AsciiString &file)
 {
-	static const bool old = getenv("GGC_RA3_SKIRMISH_REMEMBER_OLD") && getenv("GGC_RA3_SKIRMISH_REMEMBER_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_SKIRMISH_REMEMBER_OLD") && getenv("CSE_RA3_SKIRMISH_REMEMBER_OLD")[0] == '1';
 	const bool test = lua_toboolean(L, arg) != 0;
 	if (old || !TheGlobalData || (!test && TheGlobalData->m_ra3UI.startsWithNoCase("tests")))
 		return false;
@@ -4251,7 +4251,7 @@ int gPowerButton(lua_State *L)
 	}
 	pushButton(L, b);
 	setInteger(L, "targets", targets);
-	// OpenCNC (E121 11-30, the interface package BTN-3; r43_result_A-cont 8-2, R43A-13: B0F7C0 aims by the power's TargetType, E1)
+	// CustomSageEngine (E121 11-30, the interface package BTN-3; r43_result_A-cont 8-2, R43A-13: B0F7C0 aims by the power's TargetType, E1)
 	// what a pick is aimed at: its power's TargetType (0 LOCATION, 1 LOCATION_AND_ANGLE, 2 OBJECT, 3 OBJECT_OR_LOCATION, 4 NONE);
 	// a button aimed once for each of its powers: stepTypes, each step's
 	setInteger(L, "targetType", RA3UIData::powerTargetType(luaL_checkstring(L, 1)));
@@ -4351,7 +4351,7 @@ int gPlayerPowers(lua_State *L)
 		setInteger(L, "readyIn", ready > now ? static_cast<lua_Integer>(ready - now) : 0);
 		const bool usable = scriptAvail == RA3Scripts::POWER_AVAIL_AVAILABLE && TheRA3SpecialPowerStore->canUseSpecialPower(source, sp) != FALSE;
 		setBool(L, "usable", usable);
-		const char *packGreyOld = GGC_LOGIC_ENV("GGC_RA3_POWERS_MCV_PACK_GREY_OLD");
+		const char *packGreyOld = CSE_LOGIC_ENV("CSE_RA3_POWERS_MCV_PACK_GREY_OLD");
 		const bool packGreyOn = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(packGreyOld != nullptr && packGreyOld[0] == '1');
 		bool visible = usable;
@@ -4439,7 +4439,7 @@ int gAbilities(lua_State *L)
 		if (!c.object.empty())
 			setString(L, "object", c.object.c_str());
 		setBool(L, "toggle", c.toggle);
-		// OpenCNC (E121 11-30, BTN-1) its button's kind (RA3UIData::Command::kind: "Unpack", "AssembleStructure", ...)
+		// CustomSageEngine (E121 11-30, BTN-1) its button's kind (RA3UIData::Command::kind: "Unpack", "AssembleStructure", ...)
 		if (!c.kind.empty())
 			setString(L, "kind", c.kind.c_str());
 		lua_createtable(L, static_cast<int>(c.states.size()), 0);
@@ -4480,15 +4480,15 @@ int gAbilities(lua_State *L)
 				const bool canUse = TheRA3SpecialPowerStore->canUseSpecialPower(o, sp) != FALSE &&
 					(!Sage::cc3UnitAbilityGateOn() || (spm->ra3CanUse(nullptr) != FALSE && spm->ra3UpdateAllows(nullptr, INVALID_ANGLE) != FALSE));
 				setBool(L, "usable", scriptAvail == RA3Scripts::POWER_AVAIL_AVAILABLE && canUse);
-				// OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 45) the object throws its passengers out by its power
+				// CustomSageEngine (E227 12-11, UI-2: the playtest 12-09 issue 45) the object throws its passengers out by its power
 				// (RA3EjectPassengersUpdate: Red Alert 3's EjectPassengersSpecialAbilityUpdate, the Century bomber's paratroopers,
 				// the Bullfrog's man-cannon): hud/selection.lua greys its button while none of the selected ones carries anyone.
 				if (RA3SpecialPowerModule::isUpdateForPower(o->findUpdateModule(NAMEKEY("RA3EjectPassengersUpdate")), sp))
 					setBool(L, "ejects", true);
 			}
-			// OpenCNC (E121 11-30, BTN-1; r43_result_A-cont 8-1, R43A-12, E1) an Unpack / AssembleStructure button places a building:
+			// CustomSageEngine (E121 11-30, BTN-1; r43_result_A-cont 8-1, R43A-12, E1) an Unpack / AssembleStructure button places a building:
 			// which (RA3SpecialAbilityUpdate::placedBuilding: the first STRUCTURE it becomes / puts up)
-			const char *cc3HudOld = getenv("GGC_CC3_TACTICAL_HUD_OLD");
+			const char *cc3HudOld = getenv("CSE_CC3_TACTICAL_HUD_OLD");
 			const bool cc3UnpackCheck = Sage::tiberiumGame() && !(cc3HudOld && cc3HudOld[0] == '1');
 			if (sp && (c.kind == "Unpack" || c.kind == "AssembleStructure" || cc3UnpackCheck))
 				if (const ThingTemplate *tt = RA3SpecialAbilityUpdate::placedBuilding(o, sp))
@@ -4511,7 +4511,7 @@ int gHasUpgrade(lua_State *L)
 	Object *o = objectArg(L, 1);
 	const RA3UpgradeTemplate *u = upgradeArg(L, 2);
 	Player *owner = o ? o->getControllingPlayer() : nullptr;
-	const char *techFixOld = GGC_LOGIC_ENV("GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD");
+	const char *techFixOld = CSE_LOGIC_ENV("CSE_RA3_TECH_ROTATED_RANGE_LINES_OLD");
 	const bool checkSourceBroken = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(techFixOld != nullptr && techFixOld[0] == '1');
 	lua_pushboolean(L, o && u && (u->getUpgradeType() == RA3_UPGRADE_TYPE_PLAYER
@@ -4630,11 +4630,11 @@ Coord3D ground(lua_Number x, lua_Number y)
 }
 
 /// where an order goes to: on a bridge's deck, when one is over the place (the original's orders on a deck carry its height, t38d, E3). (Only the
-/// place on the map comes from the pointer: one that points at the ground under a deck gets the deck.) GGC_RA3_UI_DECK_OLD=1: always the ground
+/// place on the map comes from the pointer: one that points at the ground under a deck gets the deck.) CSE_RA3_UI_DECK_OLD=1: always the ground
 Coord3D orderPlace(lua_Number x, lua_Number y)
 {
 	Coord3D c = ground(x, y);
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UI_DECK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UI_DECK_OLD");
 	if (TheTerrainLogic == nullptr || Sage::tiberiumGame() || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return c;
 	for (Bridge *b = TheTerrainLogic->getFirstBridge(); b != nullptr; b = b->getNext())
@@ -4671,12 +4671,12 @@ int gGround(lua_State *L)
 	return 2;
 }
 
-/// OpenCNC (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12: B15000 / B14C70 -> A94B00 -> 5535F0 -> 4F6940 -> 4E7590, E1 + E2)
+/// CustomSageEngine (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12: B15000 / B14C70 -> A94B00 -> 5535F0 -> 4F6940 -> 4E7590, E1 + E2)
 /// game.canUnpack(unit, building, x, y, degrees) -> true, or nil and why: whether the unit's Unpack / AssembleStructure ability
 /// would put that building down there, turned so (RA3SpecialAbilityUpdate::unpackCode: the build assistant, the unit the
 /// builder). Where the unit's player does not see now (A94B00: shroud != CLEAR -> code != 5 && code != 9, where 4E7590 code 5 is
 /// slope LBC_NOT_FLAT_ENOUGH and code 9 is black shroud CELLSHROUD_SHROUDED / out of ground control), explored fog hides hidden
-/// blockers while black shroud, steep terrain, and off-map extent still fail (GGC_RA3_UI_PLACE_QUEUE_R3_OLD=1: as before)
+/// blockers while black shroud, steep terrain, and off-map extent still fail (CSE_RA3_UI_PLACE_QUEUE_R3_OLD=1: as before)
 int gCanUnpack(lua_State *L)
 {
 	Object *unit = objectArg(L, 1);
@@ -4695,7 +4695,7 @@ int gCanUnpack(lua_State *L)
 		? ThePartitionManager->getShroudStatusForPlayer(p->getPlayerIndex(), &at)
 		: CELLSHROUD_CLEAR;
 	const Bool seen = (shroud == CELLSHROUD_CLEAR);
-	const char *uiR3Env = GGC_LOGIC_ENV("GGC_RA3_UI_PLACE_QUEUE_R3_OLD");
+	const char *uiR3Env = CSE_LOGIC_ENV("CSE_RA3_UI_PLACE_QUEUE_R3_OLD");
 	const bool uiR3On = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(uiR3Env && uiR3Env[0] == '1');
 	bool ok = false;
 	if (CC3BuildAssistant::freePlacementOn())
@@ -4731,11 +4731,11 @@ int gCanUnpack(lua_State *L)
 	return fail(L, why);
 }
 
-/// OpenCNC (E121 11-30, BTN-3; r43_result_A-cont 8-2, R43A-13: the original's A86C20, the power's check of an object, E1)
+/// CustomSageEngine (E121 11-30, BTN-3; r43_result_A-cont 8-2, R43A-13: the original's A86C20, the power's check of an object, E1)
 /// game.powerTakes(power, target [, source]) -> true, or nil and why: whether the power may be aimed at that object: its
 /// ObjectFilter (when it has one; from the source, by default the local player's spell book) and its target's statuses
 /// (SpecialPowerTemplate::ra3TargetAllows), and all else the logic asks (838500: the power's module, ra3TargetValid; not with
-/// GGC_RA3_AIM_STEPS_OLD=1)
+/// CSE_RA3_AIM_STEPS_OLD=1)
 int gPowerTakes(lua_State *L)
 {
 	const char *name = luaL_checkstring(L, 1);
@@ -4755,7 +4755,7 @@ int gPowerTakes(lua_State *L)
 		return fail(L, "its ObjectFilter does not take it");
 	if (!sp->ra3TargetAllows(target))
 		return fail(L, "not on its target's state");
-	static const bool stepsOld = getenv("GGC_RA3_AIM_STEPS_OLD") && getenv("GGC_RA3_AIM_STEPS_OLD")[0] == '1';
+	static const bool stepsOld = getenv("CSE_RA3_AIM_STEPS_OLD") && getenv("CSE_RA3_AIM_STEPS_OLD")[0] == '1';
 	const char *why = nullptr;
 	if (!stepsOld && source && !Sage::tiberiumGame() && !RA3SpecialPowerModule::ra3TargetValid(source, sp, nullptr, target, &why))
 		return fail(L, why ? why : "not on that");
@@ -4791,7 +4791,7 @@ Coord3D gGhostRallyLocal = {0.0f, 0.0f, 0.0f};
 
 bool ghostRallyRefinementGridOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_GHOST_RALLY_REFINEMENT_GRID_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_GHOST_RALLY_REFINEMENT_GRID_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -4898,7 +4898,7 @@ int gRallyMarkers(lua_State *L)
 	return 1;
 }
 
-// --- OpenCNC (E121 11-30, the interface package BTN-2; r43_result_A-cont 8-3, R43A-14: B149B0, E1) the markers of a power picked
+// --- CustomSageEngine (E121 11-30, the interface package BTN-2; r43_result_A-cont 8-3, R43A-14: B149B0, E1) the markers of a power picked
 // more than once (the Surveillance Sweep): at each pick but the last its TargetMarkerTemplate (PlayerPowerTargetMarker:
 // DRAWABLE_ONLY, a drawable of no object here) and its TargetMarkerFXList played there --------------------------------------
 
@@ -5000,7 +5000,7 @@ int gPowerMarkers(lua_State *L)
 
 /// (rules 4, base package 1 / M-43; the original's AA31C0) game.placementHints(name) -> how many: the hints for placing that
 /// building shown while it is placed (RA3PlacementAssist::show: each HintDisplayObject see-through at its place, facing its
-/// ore node; game.snap snaps to them); game.placementHints(): none shown (placing over). Nothing under GGC_RA3_ASSIST_PLACE_OLD=1
+/// ore node; game.snap snaps to them); game.placementHints(): none shown (placing over). Nothing under CSE_RA3_ASSIST_PLACE_OLD=1
 /// or not under rules 4
 int gPlacementHints(lua_State *L)
 {
@@ -5028,20 +5028,20 @@ int gDragStarts(lua_State *L)
 	lua_pushboolean(L, atOnce ? 1 : 0);
 	return 2;
 }
-/// OpenCNC (E262 12-14: the tester's report 1) game.barYardMain() -> whether a building with a MAIN_STRUCTURE queue has that page for
-/// its own in the build bar (hud/commandbar.lua queuesOf). GGC_RA3_BAR_FOLLOW_MAIN_OLD=1: false, its first command's queue, as before
+/// CustomSageEngine (E262 12-14: the tester's report 1) game.barYardMain() -> whether a building with a MAIN_STRUCTURE queue has that page for
+/// its own in the build bar (hud/commandbar.lua queuesOf). CSE_RA3_BAR_FOLLOW_MAIN_OLD=1: false, its first command's queue, as before
 int gBarYardMain(lua_State *L)
 {
-	static const bool old = getenv("GGC_RA3_BAR_FOLLOW_MAIN_OLD") && getenv("GGC_RA3_BAR_FOLLOW_MAIN_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_BAR_FOLLOW_MAIN_OLD") && getenv("CSE_RA3_BAR_FOLLOW_MAIN_OLD")[0] == '1';
 	lua_pushboolean(L, old ? 0 : 1);
 	return 1;
 }
 
-/// OpenCNC (E262 12-14: the tester's report 4) game.hudFrameSkin() -> whether the upper sidebar's frame and the radar cover's pictures
-/// go to the player's faction's frame (hud/tactical.lua, hud/radar.lua). GGC_RA3_HUD_FRAME_SKIN_OLD=1: false, as before
+/// CustomSageEngine (E262 12-14: the tester's report 4) game.hudFrameSkin() -> whether the upper sidebar's frame and the radar cover's pictures
+/// go to the player's faction's frame (hud/tactical.lua, hud/radar.lua). CSE_RA3_HUD_FRAME_SKIN_OLD=1: false, as before
 int gHudFrameSkin(lua_State *L)
 {
-	static const bool old = getenv("GGC_RA3_HUD_FRAME_SKIN_OLD") && getenv("GGC_RA3_HUD_FRAME_SKIN_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_HUD_FRAME_SKIN_OLD") && getenv("CSE_RA3_HUD_FRAME_SKIN_OLD")[0] == '1';
 	lua_pushboolean(L, old ? 0 : 1);
 	return 1;
 }
@@ -5086,17 +5086,17 @@ int gSnapRotate(lua_State *L)
 	return 4;
 }
 
-/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 2) GGC_RA3_GHOST_WATER_OLD=1: the ghost never takes OVER_WATER, as before
+/// CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 2) CSE_RA3_GHOST_WATER_OLD=1: the ghost never takes OVER_WATER, as before
 bool ghostWaterOn()
 {
-	static const bool old = getenv("GGC_RA3_GHOST_WATER_OLD") && getenv("GGC_RA3_GHOST_WATER_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_GHOST_WATER_OLD") && getenv("CSE_RA3_GHOST_WATER_OLD")[0] == '1';
 	return !old;
 }
 
-/// OpenCNC (rules 4, E273 12-18, GHOST_STATE: R52-51 = R52C-21, A8D3F0 / B126E0, E2)
+/// CustomSageEngine (rules 4, E273 12-18, GHOST_STATE: R52-51 = R52C-21, A8D3F0 / B126E0, E2)
 bool ghostStateOn()
 {
-	static const bool old = getenv("GGC_RA3_GHOST_STATE_OLD") && getenv("GGC_RA3_GHOST_STATE_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_GHOST_STATE_OLD") && getenv("CSE_RA3_GHOST_STATE_OLD")[0] == '1';
 	return !old && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 }
 
@@ -5213,11 +5213,11 @@ int gGhost(lua_State *L)
 	Coord3D at = ground(luaL_checknumber(L, 2), luaL_checknumber(L, 3));
 	at.z = surface(at.x, at.y);   // (on the sea: on it, as it will float there)
 	d->setPosition(&at);
-	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 2; the user's Q2 sea / land screenshots, E3: on the sea the power plant's
+	// CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 2; the user's Q2 sea / land screenshots, E3: on the sea the power plant's
 	// ghost floats on its platform, on land it has none; the data, E2: AlliedPowerPlant's ModuleTag_Draw_Platform shows its Platform
 	// for OVER_WATER, which RA3BuildabilityGrid::settleOnWater sets on the building itself) the ghost on the sea takes OVER_WATER, on land
 	// not. BUILD_PLACEMENT_CURSOR (the placement states of 37 buildings' data) not set: the engine has no such condition, and who sets
-	// it in the original is E0 (IDA). GGC_RA3_GHOST_WATER_OLD=1: never, as before
+	// it in the original is E0 (IDA). CSE_RA3_GHOST_WATER_OLD=1: never, as before
 	if (ghostStateOn())
 		d->setModelConditionState(MODELCONDITION_BUILD_PLACEMENT_CURSOR);
 	if (ghostWaterOn())
@@ -5241,7 +5241,7 @@ int gGhost(lua_State *L)
 		rallyAt.y = at.y + gGhostRallyLocal.x * sn + gGhostRallyLocal.y * cs;
 		rallyAt.z = surface(rallyAt.x, rallyAt.y);
 		rd->setPosition(&rallyAt);
-		const char *refRallyOld = GGC_LOGIC_ENV("GGC_RA3_REFINERY_RALLY_OLD");
+		const char *refRallyOld = CSE_LOGIC_ENV("CSE_RA3_REFINERY_RALLY_OLD");
 		const bool keepFlagUnrotated = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(refRallyOld != nullptr && refRallyOld[0] == '1');
 		rd->setOrientation(keepFlagUnrotated ? 0.0f : angleRad);
@@ -5263,7 +5263,7 @@ const Real QUARTER_TURN = static_cast<Real>(3.14159265358979323846 / 2);
 const Real GRID_COS = cosf(RA3PlacementGrid::ANGLE), GRID_SIN = sinf(RA3PlacementGrid::ANGLE);
 
 /// (IDA round 12) the logic's placement grid is fixed on the map, translated by the map's playable height times sin 45
-/// along one of its axes (RA3BuildabilityGrid::gridTranslation): the grid shown here is that one. GGC_RA3_BUILDGRID_OLD=1:
+/// along one of its axes (RA3BuildabilityGrid::gridTranslation): the grid shown here is that one. CSE_RA3_BUILDGRID_OLD=1:
 /// through the map's corner, as before
 Real gridShift()
 {
@@ -5292,10 +5292,10 @@ Real snapAxis(Real v, Real half)
 }
 
 /// where a building put down at (x, y) goes: its footprint over whole cells; turned other than by quarters against the
-/// grid (its footprint then does not lie along it), its middle in the middle of a cell. GGC_RA3_GRIDSNAP=0: where it is
+/// grid (its footprint then does not lie along it), its middle in the middle of a cell. CSE_RA3_GRIDSNAP=0: where it is
 void snapToGrid(const ThingTemplate *t, Real angle, Real &x, Real &y)
 {
-	static const bool snap = !getenv("GGC_RA3_GRIDSNAP") || getenv("GGC_RA3_GRIDSNAP")[0] != '0';
+	static const bool snap = !getenv("CSE_RA3_GRIDSNAP") || getenv("CSE_RA3_GRIDSNAP")[0] != '0';
 	if (!snap)
 		return;
 	const GeometryInfo &g = t->getTemplateGeometryInfo();
@@ -5314,7 +5314,7 @@ void snapToGrid(const ThingTemplate *t, Real angle, Real &x, Real &y)
 
 /// game.snap(name, x, y, degrees): where and how turned a building put down there goes: x, y, degrees. (IDA round 12)
 /// As the original's interface: on the nearest point of the logic's grid, turned to the nearest of 45 + 90 n degrees
-/// (RA3BuildabilityGrid::snapToGrid); GGC_RA3_BUILDGRID_OLD=1: its footprint over whole cells, turned as asked
+/// (RA3BuildabilityGrid::snapToGrid); CSE_RA3_BUILDGRID_OLD=1: its footprint over whole cells, turned as asked
 int gSnap(lua_State *L)
 {
 	const ThingTemplate *t = templateArg(L, 1);
@@ -5331,7 +5331,7 @@ int gSnap(lua_State *L)
 		lua_pushboolean(L, 0);
 		return 4;
 	}
-	static const bool snap = !getenv("GGC_RA3_GRIDSNAP") || getenv("GGC_RA3_GRIDSNAP")[0] != '0';
+	static const bool snap = !getenv("CSE_RA3_GRIDSNAP") || getenv("CSE_RA3_GRIDSNAP")[0] != '0';
 	bool hinted = false;
 	if (snap && RA3BuildabilityGrid::gridRule())
 	{
@@ -5339,8 +5339,8 @@ int gSnap(lua_State *L)
 		at.x = x;
 		at.y = y;
 		at.z = 0;
-		// OpenCNC (rules 4, base package 1 / M-43) as the original's B126E0: the footprint's corner on the grid (544E40), then the
-		// placement hints (A867A0): RA3PlacementAssist::cursor (GGC_RA3_PLACE_CORNER_OLD=1 / GGC_RA3_ASSIST_PLACE_OLD=1: that part as
+		// CustomSageEngine (rules 4, base package 1 / M-43) as the original's B126E0: the footprint's corner on the grid (544E40), then the
+		// placement hints (A867A0): RA3PlacementAssist::cursor (CSE_RA3_PLACE_CORNER_OLD=1 / CSE_RA3_ASSIST_PLACE_OLD=1: that part as
 		// before: RA3BuildabilityGrid::snapToGrid(at, angle), no hints; not under rules 4: as before). A fourth answer: on a hint
 		hinted = RA3PlacementAssist::cursor(t, localPlayer(), at, angle);
 		x = at.x;
@@ -5464,25 +5464,25 @@ void dropGrid()
 /// (makeGrid works in the shifted grid, toGrid; RA3ModelDraw::renderPlacementGrid turns u, v by ANGLE alone, as the header says:
 /// since IDA round 12 the grid was drawn gridShift() away, about 3394 on map_mp_2_feasel1, and not seen), and a cell another
 /// building's StructurePlacementBehavior area takes shown as one the player may not build on (RA3BuildabilityGrid::restrictedCellAt:
-/// whyNotHere's test). GGC_RA3_GRID_DRAW_OLD=1: as before
+/// whyNotHere's test). CSE_RA3_GRID_DRAW_OLD=1: as before
 bool gridDrawOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_GRID_DRAW_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_GRID_DRAW_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
 
-/// OpenCNC (rules 4, terrain package R40C-1; IDA round 40 AA8B40 / 4F6940 / 4EFEC0 / A90830, E1 + E2; the user's original
+/// CustomSageEngine (rules 4, terrain package R40C-1; IDA round 40 AA8B40 / 4F6940 / 4EFEC0 / A90830, E1 + E2; the user's original
 /// recording of 11-27 21:56, E3) the original's grid: every cell judged on its own. The footprint's cells (the logic's, its
 /// PlacementShape under rules 4) and round them the display cells (the circle of the building's bounding radius + 90:
 /// RA3BuildabilityGrid::displayCells), by j then i, each through RA3BuildabilityGrid::cellVerdicts (4E7590: out of range 3, kept out 1,
 /// a corner off the map 1, the slope 2, the 30 -> 20 ground 1), then the units that stand in the cell (4D9550:
-/// RA3BuildAssistant::isKeptOutByUnits, as when it is built; GGC_RA3_GRID_UNITS_OLD=1: what blockersNear finds, and under
-/// GGC_RA3_BUILD_CELL20_OLD=1 the ground's 3 x 3 samples too, as cellFree). A cell is drawn bad when
+/// RA3BuildAssistant::isKeptOutByUnits, as when it is built; CSE_RA3_GRID_UNITS_OLD=1: what blockersNear finds, and under
+/// CSE_RA3_BUILD_CELL20_OLD=1 the ground's 3 x 3 samples too, as cellFree). A cell is drawn bad when
 /// not 0 (the slope, out of range, refused: the same red), not drawn when its centre is off the map, drawn good when only
-/// refused (1) and the player does not see it now (its shroud not clear). GGC_RA3_GRID_CELLCHECK_OLD=1: makeGrid as before
+/// refused (1) and the player does not see it now (its shroud not clear). CSE_RA3_GRID_CELLCHECK_OLD=1: makeGrid as before
 bool gridCellCheckOn()
 {
-	static const bool old = getenv("GGC_RA3_GRID_CELLCHECK_OLD") && getenv("GGC_RA3_GRID_CELLCHECK_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_GRID_CELLCHECK_OLD") && getenv("CSE_RA3_GRID_CELLCHECK_OLD")[0] == '1';
 	return !old && gridDrawOn() && RA3BuildabilityGrid::gridRule();
 }
 
@@ -5502,15 +5502,15 @@ bool cellClearOf(Real u0, Real v0, const std::vector<const Object *> &blockers)
 	return true;
 }
 
-/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 21; the user's Q21 screenshot, E3: the original's grid for a prospector
+/// CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 21; the user's Q21 screenshot, E3: the original's grid for a prospector
 /// unpacking its outpost outside the yard's build area: every cell grey (may build), its footprint green; our unpack itself never
 /// looked at the build areas: RA3SpecialAbilityUpdate::unpackCode, E2) anyRange: a unit placing what it unpacks into (game.grid with
 /// its ok given, no construction queue): the cells not judged against the player's build areas (RA3BuildabilityGrid::cellVerdicts'
 /// anyRange; the old grid: no coversCell); a yard's building, the scenarios' placegrid (RA3PlacementGrid::judge) as before.
-/// GGC_RA3_GRID_UNPACK_RANGE_OLD=1: judged as a yard's building, as before
+/// CSE_RA3_GRID_UNPACK_RANGE_OLD=1: judged as a yard's building, as before
 bool gridUnpackAnyRangeOn()
 {
-	static const bool old = getenv("GGC_RA3_GRID_UNPACK_RANGE_OLD") && getenv("GGC_RA3_GRID_UNPACK_RANGE_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_GRID_UNPACK_RANGE_OLD") && getenv("CSE_RA3_GRID_UNPACK_RANGE_OLD")[0] == '1';
 	return !old;
 }
 
@@ -5545,7 +5545,7 @@ void makeGridCells(const ThingTemplate *t, const Coord3D &at, Real angle, Player
 	Real blockerReach = t->getTemplateGeometryInfo().getBoundingCircleRadius() + 90.0f + 3 * GRID;
 	if (!exitFoot.empty())
 		blockerReach += 120.0f;
-	static const bool unitsOld = getenv("GGC_RA3_GRID_UNITS_OLD") && getenv("GGC_RA3_GRID_UNITS_OLD")[0] == '1';
+	static const bool unitsOld = getenv("CSE_RA3_GRID_UNITS_OLD") && getenv("CSE_RA3_GRID_UNITS_OLD")[0] == '1';
 	const bool byUnits = !unitsOld && RA3BuildAssistant::placesByCells() != FALSE;
 	if (!byUnits)
 		blockersNear(at, blockerReach, player, blockers);
@@ -5619,16 +5619,16 @@ void makeGridCells(const ThingTemplate *t, const Coord3D &at, Real angle, Player
 	++RA3PlacementGrid::s_version;
 }
 /// the cells around a building there: those whose middles are under its footprint, or no further from it than
-/// GGC_RA3_GRID_MARGIN cells (5: as the original's, a power plant's grid twelve cells across)
+/// CSE_RA3_GRID_MARGIN cells (5: as the original's, a power plant's grid twelve cells across)
 void makeGrid(const ThingTemplate *t, const Coord3D &at, Real angle, bool ok, Player *player, bool anyRange = false)	// (E229 12-11: anyRange)
 {
-	// (rules 4, terrain package R40C-1) the original's grid, every cell judged (GGC_RA3_GRID_CELLCHECK_OLD=1: as below)
+	// (rules 4, terrain package R40C-1) the original's grid, every cell judged (CSE_RA3_GRID_CELLCHECK_OLD=1: as below)
 	if (gridCellCheckOn())
 	{
 		makeGridCells(t, at, angle, player, nullptr, anyRange);
 		return;
 	}
-	static const Real margin = (getenv("GGC_RA3_GRID_MARGIN") ? static_cast<Real>(atof(getenv("GGC_RA3_GRID_MARGIN"))) : 5.0f) * GRID;
+	static const Real margin = (getenv("CSE_RA3_GRID_MARGIN") ? static_cast<Real>(atof(getenv("CSE_RA3_GRID_MARGIN"))) : 5.0f) * GRID;
 	const GeometryInfo &g = t->getTemplateGeometryInfo();
 	const bool box = g.getGeomType() == GEOMETRY_BOX;
 	const Real hx = g.getMajorRadius(), hy = box ? g.getMinorRadius() : g.getMajorRadius();
@@ -5733,13 +5733,13 @@ int gAimCursor(lua_State *L)
 			c.clear();
 		// (2026-10-29) the mouse cursor meanwhile (the button's ValidTargetCursor / InvalidTargetCursor); what it is aimed
 		// at: game.aimCursor(power, step, target ("position", "object", "either"), relations (the LogicCommand's
-		// NEED_TARGET_ENEMY/NEUTRAL/ALLY_OBJECT bits)), else its power's TargetType. GGC_RA3_AIM_POINTER_OLD=1: the cursor
+		// NEED_TARGET_ENEMY/NEUTRAL/ALLY_OBJECT bits)), else its power's TargetType. CSE_RA3_AIM_POINTER_OLD=1: the cursor
 		// as before (the selection's hints)
-		static const bool pointerOld = getenv("GGC_RA3_AIM_POINTER_OLD") && getenv("GGC_RA3_AIM_POINTER_OLD")[0] == '1';
+		static const bool pointerOld = getenv("CSE_RA3_AIM_POINTER_OLD") && getenv("CSE_RA3_AIM_POINTER_OLD")[0] == '1';
 		std::string valid, invalid;
 		RA3UIData::powerAimCursors(power, step, valid, invalid);
 		{
-			const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+			const char *hudResetOld = CSE_LOGIC_ENV("CSE_RA3_HUD_CURSOR_RESET_OLD");
 			if (!strcmp(power, "rallyPoint") && TheGlobalData && TheGlobalData->m_ra3Only &&
 			    RA3Pathfinder::ra3Rules4Game() && !(hudResetOld != nullptr && hudResetOld[0] == '1'))
 			{
@@ -5764,9 +5764,9 @@ int gAimCursor(lua_State *L)
 		const ObjectID sourceID = (RA3InGameUI::cursorChainOn() && lua_isinteger(L, 5))
 		                              ? static_cast<ObjectID>(lua_tointeger(L, 5))
 		                              : INVALID_ID;
-		// (2026-10-30, test6) the power's ObjectFilter, when it has one, decides over an object. GGC_RA3_AIM_FILTER_OLD=1:
+		// (2026-10-30, test6) the power's ObjectFilter, when it has one, decides over an object. CSE_RA3_AIM_FILTER_OLD=1:
 		// the relationships only, as before
-		static const bool filterOld = getenv("GGC_RA3_AIM_FILTER_OLD") && getenv("GGC_RA3_AIM_FILTER_OLD")[0] == '1';
+		static const bool filterOld = getenv("CSE_RA3_AIM_FILTER_OLD") && getenv("CSE_RA3_AIM_FILTER_OLD")[0] == '1';
 		if (!pointerOld)
 			RA3AimCursor::setPointer(engineCursor(valid), engineCursor(invalid), target, relations,
 			                         aimed && !filterOld ? aimed->getRA3ObjectFilter() : nullptr,
@@ -5780,8 +5780,8 @@ int gAimCursor(lua_State *L)
 	else
 		RA3AimCursor::setPointer(-1, -1, RA3AimCursor::TARGET_POSITION, 0, nullptr, nullptr, INVALID_ID);
 	RA3AimCursor::set(c, c.empty() ? 0.0f : radius);
-	// OpenCNC (E229 12-11, UI-3: issue 35) nothing aimed now: a cursor hidden for the radius cursor comes back (nothing else sets
-	// one until the mouse moves); GGC_RA3_AIM_HIDE_POINTER_OLD=1: never hidden, nothing to do
+	// CustomSageEngine (E229 12-11, UI-3: issue 35) nothing aimed now: a cursor hidden for the radius cursor comes back (nothing else sets
+	// one until the mouse moves); CSE_RA3_AIM_HIDE_POINTER_OLD=1: never hidden, nothing to do
 	if (RA3AimCursor::hidePointerOn() && !RA3AimCursor::aiming() && TheMouse && TheMouse->getMouseCursor() == Mouse::NONE)
 		TheMouse->setCursor(Mouse::ARROW);
 	if (RA3InGameUI::cursorChainOn() && TheInGameUI)
@@ -6126,7 +6126,7 @@ int gCommandMode(lua_State *L)
 		lua_pushnil(L);
 		return 1;
 	}
-	const char *tactModesOld = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+	const char *tactModesOld = CSE_LOGIC_ENV("CSE_RA3_TACTICAL_CMD_MODES_OLD");
 	const bool tactModes = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(tactModesOld != nullptr && tactModesOld[0] == '1');
 	if (!lua_isnoneornil(L, 1))
@@ -6190,7 +6190,7 @@ int gGrid(lua_State *L)
 	}
 	Object *yard = objectArg(L, 1);
 	const RA3ConstructionQueue *cq = yard ? RA3ConstructionQueue::of(yard) : nullptr;
-	// OpenCNC (E121 11-30, BTN-1) a unit placing what it unpacks into: its ok given (game.canUnpack's)
+	// CustomSageEngine (E121 11-30, BTN-1) a unit placing what it unpacks into: its ok given (game.canUnpack's)
 	if (!cq && (!yard || lua_isnoneornil(L, 6)))
 		return fail(L, yard ? "not a construction yard" : "no such object");
 	const ThingTemplate *t = templateArg(L, 2);
@@ -6250,7 +6250,7 @@ int gGrid(lua_State *L)
 	return 1;
 }
 
-// --- OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 49; the user 12-11: "what is missing is drawing a line to put walls down")
+// --- CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 49; the user 12-11: "what is missing is drawing a line to put walls down")
 // the wall pieces a line would put down, drawn see-through while it is dragged (drawables of no object, as the ghost; the logic
 // hears only the line: game.placeWall -> RA3ConstructionQueue::placeLine) ----------------------------------------------------------
 
@@ -6399,10 +6399,10 @@ int cHold(lua_State *L)
 }
 
 /// game.tabPlace(id, page [, place]) -> its place among that page's producers as its ProductionUpdateInfo keeps it (AA9A90), nil: it has no
-/// such module, or no place yet. GGC_RA3_TAB_PLACE_OLD=1: nil, nothing kept, as before
+/// such module, or no place yet. CSE_RA3_TAB_PLACE_OLD=1: nil, nothing kept, as before
 int cTabPlace(lua_State *L)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TAB_PLACE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TAB_PLACE_OLD");
 	const Object *o = objectArg(L, 1);
 	RA3ProductionUpdateInfo *info = o && !(old && old[0] == '1') ? RA3ProductionUpdateInfo::of(o) : nullptr;
 	const Int page = static_cast<Int>(luaL_checkinteger(L, 2));
@@ -6543,7 +6543,7 @@ int cPower(lua_State *L)
 	{
 		const Coord3D at = orderPlace(lua_tonumber(L, 3), lua_tonumber(L, 4));
 		const Real angle = lua_isnoneornil(L, 5) ? INVALID_ANGLE : static_cast<Real>(luaL_checknumber(L, 5) / DEGREES);
-		// OpenCNC (E121 11-30, the interface package BTN-2; r43_result_A-cont 8-3, R43A-14 / T24-9, E1 + E3: one command with every
+		// CustomSageEngine (E121 11-30, the interface package BTN-2; r43_result_A-cont 8-3, R43A-14 / T24-9, E1 + E3: one command with every
 		// point) game.power(source, power, x, y, degrees | nil, { {x, y}, ... }): the places picked after the first
 		std::vector<Coord3D> more;
 		if (lua_istable(L, 6))
@@ -6600,7 +6600,7 @@ int cCancelPower(lua_State *L)
 int cRally(lua_State *L)
 {
 	NEED_OBJECT(o, 1);
-	const char *tactModesOld = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+	const char *tactModesOld = CSE_LOGIC_ENV("CSE_RA3_TACTICAL_CMD_MODES_OLD");
 	const bool tactModes = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(tactModesOld != nullptr && tactModesOld[0] == '1');
 	const Object *under = (tactModes && !lua_isnoneornil(L, 4)) ? objectArg(L, 4) : nullptr;
@@ -6624,7 +6624,7 @@ int cSelect(lua_State *L)
 {
 	const std::vector<const Object *> objects = objectsArg(L, 1);
 	const bool clientOnly = lua_toboolean(L, 2) != 0;
-	const char *selCurOld = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
+	const char *selCurOld = CSE_LOGIC_ENV("CSE_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
 	const bool syncClientUI = clientOnly || (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(selCurOld != nullptr && selCurOld[0] == '1'));
 	if (syncClientUI && TheInGameUI)
@@ -7327,7 +7327,7 @@ int gTutorial(lua_State *L)
 	{
 		setString(L, "subtitle", "");
 	}
-	const char *uiInputCamOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+	const char *uiInputCamOld = CSE_LOGIC_ENV("CSE_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 	const bool exportPresentationAlways = (TheGlobalData && TheGlobalData->m_ra3Only &&
 		((RA3Pathfinder::ra3Rules4Game() && !(uiInputCamOld != nullptr && uiInputCamOld[0] == '1')) ||
 		 Sage::tiberiumCampaignMissionsOn()));
@@ -8995,7 +8995,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"engagingContent", gEngagingContent},
 	{"postgame", gPostGame},
 	{"postgameStatsOn", [](lua_State *L) -> int {
-		const char *v = getenv("GGC_RA3_POSTGAME_STATS_OLD");
+		const char *v = getenv("CSE_RA3_POSTGAME_STATS_OLD");
 		const bool on = !RA3Game::postGame().recorded
 			? (TheGlobalData && TheGlobalData->m_ra3Only && !Sage::tiberiumGame() && !(v && v[0] == '1'))
 			: (ScoreKeeper::ra3PostGameStatsOn() != FALSE);
@@ -9440,21 +9440,21 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"restartTutorial", gRestartTutorial},
 	{"tutorial", gTutorial},
 	{"uiInputCamLetterbox", [](lua_State *L) -> int {
-		const char *v = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+		const char *v = CSE_LOGIC_ENV("CSE_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 		const bool on = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(v != nullptr && v[0] == '1');
 		lua_pushboolean(L, on ? 1 : 0);
 		return 1;
 	}},
 	{"uiSelCursorOverlay", [](lua_State *L) -> int {
-		const char *v = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
+		const char *v = CSE_LOGIC_ENV("CSE_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
 		const bool on = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(v != nullptr && v[0] == '1');
 		lua_pushboolean(L, on ? 1 : 0);
 		return 1;
 	}},
 	{"tacticalCmdModes", [](lua_State *L) -> int {
-		const char *v = GGC_LOGIC_ENV("GGC_RA3_TACTICAL_CMD_MODES_OLD");
+		const char *v = CSE_LOGIC_ENV("CSE_RA3_TACTICAL_CMD_MODES_OLD");
 		const bool on = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(v != nullptr && v[0] == '1');
 		lua_pushboolean(L, on ? 1 : 0);
@@ -9538,7 +9538,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 		return 1;
 	}},
 	{"ww3dAssetMgrState", [](lua_State *L) -> int {
-		const char *splitOld = GGC_LOGIC_ENV("GGC_RA3_WW3D_ASSETMGR_SPLIT_OLD");
+		const char *splitOld = CSE_LOGIC_ENV("CSE_RA3_WW3D_ASSETMGR_SPLIT_OLD");
 		const bool splitActive = TheGlobalData && TheGlobalData->m_ra3Only && !(splitOld != nullptr && splitOld[0] == '1');
 		const bool sageUI = TheInGameUI && TheInGameUI->isModernDeviceInGameUI();
 		const bool assetMgrNull = TheDisplay && !TheDisplay->hasLegacyWW3DAssetManager();
@@ -9623,8 +9623,8 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 
 } // namespace
 
-/// OpenCNC (E262 12-14: the tester's report 8; RA3GameAPI.h) what is being placed is drawn: the ghost, or a wall line's pieces.
-/// GGC_RA3_PLACE_HIDE_POINTER_OLD=1: never (the mouse cursor drawn while placing, as before)
+/// CustomSageEngine (E262 12-14: the tester's report 8; RA3GameAPI.h) what is being placed is drawn: the ghost, or a wall line's pieces.
+/// CSE_RA3_PLACE_HIDE_POINTER_OLD=1: never (the mouse cursor drawn while placing, as before)
 namespace RA3AimCursor
 {
 void setBeacon(int type, float radius)
@@ -9644,7 +9644,7 @@ void setBeacon(int type, float radius)
 }
 bool placing()
 {
-	static const bool old = getenv("GGC_RA3_PLACE_HIDE_POINTER_OLD") && getenv("GGC_RA3_PLACE_HIDE_POINTER_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_PLACE_HIDE_POINTER_OLD") && getenv("CSE_RA3_PLACE_HIDE_POINTER_OLD")[0] == '1';
 	return !old && (ghost() != nullptr || !gWallIds.empty());
 }
 }
@@ -9718,10 +9718,10 @@ Filter parseFilter(const AsciiString &line)
 	return f;
 }
 
-/// (AA31C0, 6E0740, 71BC40) GGC_RA3_HINT_STEPS_OLD=1: the hints by the filters below, not by the original's (RA3ObjectFilter)
+/// (AA31C0, 6E0740, 71BC40) CSE_RA3_HINT_STEPS_OLD=1: the hints by the filters below, not by the original's (RA3ObjectFilter)
 bool hintStepsOn()
 {
-	return !switchSet(getenv("GGC_RA3_HINT_STEPS_OLD")) && !Sage::tiberiumGame();
+	return !switchSet(getenv("CSE_RA3_HINT_STEPS_OLD")) && !Sage::tiberiumGame();
 }
 
 const RA3ObjectFilter &hintFilter(const AsciiString &line)
@@ -9735,7 +9735,7 @@ const RA3ObjectFilter &hintFilter(const AsciiString &line)
 	return made;
 }
 
-/// as before GGC_RA3_HINT_STEPS_OLD: the named things take it, the excluded kinds refuse it, then the rule on the included kinds
+/// as before CSE_RA3_HINT_STEPS_OLD: the named things take it, the excluded kinds refuse it, then the rule on the included kinds
 bool templatePasses(const Filter &f, const ThingTemplate *t)
 {
 	if (!f.set)
@@ -9849,18 +9849,18 @@ void dropShown()
 
 bool on()
 {
-	return RA3Pathfinder::ra3Rules4Game() && !switchSet(GGC_LOGIC_ENV("GGC_RA3_ASSIST_PLACE_OLD"));
+	return RA3Pathfinder::ra3Rules4Game() && !switchSet(CSE_LOGIC_ENV("CSE_RA3_ASSIST_PLACE_OLD"));
 }
 
 bool cornerOn()
 {
-	return RA3Pathfinder::ra3Rules4Game() && RA3BuildabilityGrid::gridRule() && !switchSet(GGC_LOGIC_ENV("GGC_RA3_PLACE_CORNER_OLD"));
+	return RA3Pathfinder::ra3Rules4Game() && RA3BuildabilityGrid::gridRule() && !switchSet(CSE_LOGIC_ENV("CSE_RA3_PLACE_CORNER_OLD"));
 }
 
 static bool uiPlaceQueueR3On()
 {
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game()
-	       && !switchSet(GGC_LOGIC_ENV("GGC_RA3_UI_PLACE_QUEUE_R3_OLD"));
+	       && !switchSet(CSE_LOGIC_ENV("CSE_RA3_UI_PLACE_QUEUE_R3_OLD"));
 }
 
 void build(const ThingTemplate *placed, const Player *player, std::vector<Hint> &out)
@@ -9972,7 +9972,7 @@ static void snapCornerRadii(float a, float b, Coord3D &pos, float angle)
 void snapCorner(const ThingTemplate *t, Coord3D &pos, float angle)
 {
 	// 4E0720 (E1 + E2): A, B from PlacementShape if present (+104), else composite GeometryInfo +36/+40 (max |offset|+radius
-	// across shapes), multiplied by ThingTemplate +0x90 (+144) AssetScale (GGC_RA3_UI_PLACE_QUEUE_R3_OLD=1: scale 1, as before);
+	// across shapes), multiplied by ThingTemplate +0x90 (+144) AssetScale (CSE_RA3_UI_PLACE_QUEUE_R3_OLD=1: scale 1, as before);
 	// its corner at (A, B) turned by the angle; 4DC9E0: that corner on the grid, each axis to (int)(q / 30 + 0.5) x 30, back.
 	if (!t)
 		return;
@@ -9980,7 +9980,7 @@ void snapCorner(const ThingTemplate *t, Coord3D &pos, float angle)
 	const float scale = uiPlaceQueueR3On() ? t->getAssetScale() : 1.0f;
 	float a = g.getMajorRadius() * scale;
 	float b = (g.getGeomType() == GEOMETRY_BOX ? g.getMinorRadius() : g.getMajorRadius()) * scale;
-	const char *specSnapOld = GGC_LOGIC_ENV("GGC_RA3_SPECTRUM_SNAP_OLD");
+	const char *specSnapOld = CSE_LOGIC_ENV("CSE_RA3_SPECTRUM_SNAP_OLD");
 	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	    !(specSnapOld != nullptr && specSnapOld[0] == '1') && RA3GeometryInfo::shapesOf(g) && !RA3GeometryInfo::shapesOf(g)->empty())
 	{
@@ -10067,7 +10067,7 @@ bool cursor(const ThingTemplate *placed, const Player *player, Coord3D &pos, flo
 bool dragOn()
 {
 	return CC3BuildAssistant::freePlacementOn() ||
-	       (RA3Pathfinder::ra3Rules4Game() && RA3BuildabilityGrid::gridRule() && !switchSet(GGC_LOGIC_ENV("GGC_RA3_PLACE_DRAGROT_OLD")));
+	       (RA3Pathfinder::ra3Rules4Game() && RA3BuildabilityGrid::gridRule() && !switchSet(CSE_LOGIC_ENV("CSE_RA3_PLACE_DRAGROT_OLD")));
 }
 
 bool dragStarts(double dx, double dy, bool *atOnce)
@@ -10078,7 +10078,7 @@ bool dragStarts(double dx, double dy, bool *atOnce)
 			*atOnce = true;
 		return dx * dx + dy * dy >= 36.0;
 	}
-	static const bool old = getenv("GGC_RA3_DRAG_START_OLD") && getenv("GGC_RA3_DRAG_START_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_DRAG_START_OLD") && getenv("CSE_RA3_DRAG_START_OLD")[0] == '1';
 	if (atOnce)
 		*atOnce = !old;
 	const double d2 = dx * dx + dy * dy;
@@ -10088,7 +10088,7 @@ bool dragStarts(double dx, double dy, bool *atOnce)
 bool rotate(const ThingTemplate *placed, const Player *player, Coord3D &pos, const Coord3D &to, float &angle)
 {
 	// B129E0 (E2 capstone): the angle from the building's place to the mouse's ground point (fpatan), through 544E30; the place
-	// through 544E40 again, with the new angle (GGC_RA3_PLACE_CORNER_OLD=1: RA3BuildabilityGrid::snapToGrid); then A867A0 (on a hint:
+	// through 544E40 again, with the new angle (CSE_RA3_PLACE_CORNER_OLD=1: RA3BuildabilityGrid::snapToGrid); then A867A0 (on a hint:
 	// its place and angle, the preview's angle too). The original keeps the place it gets as the next drag's (its entry +0xC).
 	// CC3 1.9 (0x7DE2AD / 0x7DE739 -> 0x568B23): continuous 360-degree atan2(dy, dx) around fixed pos, no grid/angle quantization.
 	pos.z = surface(pos.x, pos.y);
@@ -10187,7 +10187,7 @@ bool judge(const ThingTemplate *t, Player *player, const Coord3D &at, float angl
 
 static bool buildRangeFrameOn()
 {
-	static const bool old = getenv("GGC_RA3_BUILD_RANGE_FRAME_OLD") && getenv("GGC_RA3_BUILD_RANGE_FRAME_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_BUILD_RANGE_FRAME_OLD") && getenv("CSE_RA3_BUILD_RANGE_FRAME_OLD")[0] == '1';
 	return !old && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 }
 
@@ -10235,7 +10235,7 @@ bool buildCloudBoxAddOn()
 {
 	if (CC3BuildAssistant::freePlacementOn())
 		return false;
-	const char *v = getenv("GGC_RA3_BUILD_CLOUD_BOX_ADD_OLD");
+	const char *v = getenv("CSE_RA3_BUILD_CLOUD_BOX_ADD_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 

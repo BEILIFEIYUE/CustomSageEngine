@@ -1,10 +1,10 @@
-# pf3_t38_4 (rules 4; E49 11-27, the pathfinding small package: GGC_RA3_NEWREQ_FAIL_IDLE_OLD; claude_docs/pf3_1127.md): the
+# pf3_t38_4 (rules 4; E49 11-27, the pathfinding small package: CSE_RA3_NEWREQ_FAIL_IDLE_OLD; claude_docs/pf3_1127.md): the
 # original's t21r5 f7102 (T38-4; claude_docs/r39_result_B_p2.md section 7.1, E3): the Guardian 1002 (AlliedAntiVehicleVehicleTech1)
 # standing on the bay's north shore at (1001, 1341, 207.5) ordered into the deep water to (1004.06, 1122.37): its pick takes
 # no cell (10 rings, 421 cells), 6ACF10 moves the goal to (1001, 1121); the line refused; the route search (count 8023), then
 # the NORMAL search at its cap (n 501 > 500) with no best cell (best 0): no partial path, no extend, 85 failed (999998 -> 0):
 # it stays at (1001, 1341). Ours (e49pf3ac, E3): the goal (1000.5, 1120.5), the route search count 8007, the 20-unit search
-# none at count 501: no path, it stays. Before (the HEAD; GGC_RA3_NEWREQ_FAIL_IDLE_OLD=1): the closest path, a step south to
+# none at count 501: no path, it stays. Before (the HEAD; CSE_RA3_NEWREQ_FAIL_IDLE_OLD=1): the closest path, a step south to
 # (1000.5, 1320.5) (sg2_1122.md, D22's replay W2). Then a plain order (sg2_snap5's reference (1081, 1381)): it moves both ways.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -14,18 +14,18 @@ messages: on
 # to (1001, 1341) as sg2_snap5's P4
 10: g move at 987.1 1322.0
 58: report g
-58: ifr4new GGC_RA3_GOAL_SURFGATE_OLD expect g distance at 1001 1341 < 3
+58: ifr4new CSE_RA3_GOAL_SURFGATE_OLD expect g distance at 1001 1341 < 3
 60: measure g
 # the order into the deep water (t21r5 f7102)
 62: g move at 1004.06 1122.37
 64: report g
 70: report g
 108: report g
-108: ifr4new GGC_RA3_NEWREQ_FAIL_IDLE_OLD expect g distance at 1001 1341 < 0.5
-108: ifr4new GGC_RA3_NEWREQ_FAIL_IDLE_OLD expect g moved < 0.5
-108: ifr4new GGC_RA3_NEWREQ_FAIL_IDLE_OLD expect g still
-108: ifr4old GGC_RA3_NEWREQ_FAIL_IDLE_OLD expect g distance at 1000.5 1320.5 < 1
-108: ifr4old GGC_RA3_NEWREQ_FAIL_IDLE_OLD expect g still
+108: ifr4new CSE_RA3_NEWREQ_FAIL_IDLE_OLD expect g distance at 1001 1341 < 0.5
+108: ifr4new CSE_RA3_NEWREQ_FAIL_IDLE_OLD expect g moved < 0.5
+108: ifr4new CSE_RA3_NEWREQ_FAIL_IDLE_OLD expect g still
+108: ifr4old CSE_RA3_NEWREQ_FAIL_IDLE_OLD expect g distance at 1000.5 1320.5 < 1
+108: ifr4old CSE_RA3_NEWREQ_FAIL_IDLE_OLD expect g still
 110: measure g report
 # a plain order: it moves (both ways)
 112: g move at 1081.4 1380.2

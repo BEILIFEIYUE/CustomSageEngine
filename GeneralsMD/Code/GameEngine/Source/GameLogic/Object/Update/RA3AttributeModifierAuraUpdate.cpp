@@ -68,7 +68,7 @@ void RA3AttributeModifierAuraUpdateModuleData::buildFieldParse(MultiIniFieldPars
 		{ "Filter", parseFilter, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_filter) },
 		{ "AllowSelf", INI::parseBool, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_allowSelf) },
 		{ "AllowPowerWhenAttacking", INI::parseBool, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_allowPowerWhenAttacking) },
-		// OpenCNC (rules 4, E101 11-30, the garrison aura package)
+		// CustomSageEngine (rules 4, E101 11-30, the garrison aura package)
 		{ "RA3ContainedOnly", INI::parseBool, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_ra3ContainedOnly) },
 		{ "RA3AttacheeOnly", INI::parseBool, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_ra3AttacheeOnly) },
 		{ "RA3HordeMembersOnly", INI::parseBool, nullptr, offsetof(RA3AttributeModifierAuraUpdateModuleData, m_ra3HordeMembersOnly) },
@@ -98,24 +98,24 @@ RA3AttributeModifierAuraUpdate::~RA3AttributeModifierAuraUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E101 11-30, the garrison aura package: r42 result B part 2 six-2, claude_docs/aurapkg_1130.md) its parts: the
+/** CustomSageEngine (rules 4, E101 11-30, the garrison aura package: r42 result B part 2 six-2, claude_docs/aurapkg_1130.md) its parts: the
 	new way in a Red Alert 3 game of rules 4 (RA3Pathfinder::ra3Rules4Game) unless the part's _OLD switch is 1 */
 static Bool ra3AuraPart(const char *old)
 {
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
-Bool RA3AttributeModifierAuraUpdate::containedOn() { return ra3AuraPart(GGC_LOGIC_ENV("GGC_RA3_AURA_CONTAINED_OLD")); }
-Bool RA3AttributeModifierAuraUpdate::condOn() { return ra3AuraPart(GGC_LOGIC_ENV("GGC_RA3_AURA_COND_OLD")); }
-Bool RA3AttributeModifierAuraUpdate::staggerOn() { return ra3AuraPart(GGC_LOGIC_ENV("GGC_RA3_AURA_STAGGER_OLD")); }
+Bool RA3AttributeModifierAuraUpdate::containedOn() { return ra3AuraPart(CSE_LOGIC_ENV("CSE_RA3_AURA_CONTAINED_OLD")); }
+Bool RA3AttributeModifierAuraUpdate::condOn() { return ra3AuraPart(CSE_LOGIC_ENV("CSE_RA3_AURA_COND_OLD")); }
+Bool RA3AttributeModifierAuraUpdate::staggerOn() { return ra3AuraPart(CSE_LOGIC_ENV("CSE_RA3_AURA_STAGGER_OLD")); }
 
 //-------------------------------------------------------------------------------------------------
 UpdateSleepTime RA3AttributeModifierAuraUpdate::update()
 {
 	const RA3AttributeModifierAuraUpdateModuleData *d = getRA3AttributeModifierAuraUpdateModuleData();
 	Object *obj = getObject();
-	// OpenCNC (rules 4, E101 11-30, AM-8; 756520, E1) RequiredObjectStatusFlags: while none of those Red Alert 3 statuses is on,
+	// CustomSageEngine (rules 4, E101 11-30, AM-8; 756520, E1) RequiredObjectStatusFlags: while none of those Red Alert 3 statuses is on,
 	// nothing, again after the refresh (before the dying test, as the original's order); dying, it goes on with RunWhileDead.
-	// GGC_RA3_AURA_COND_OLD=1: always on, asleep for good once dying, as before
+	// CSE_RA3_AURA_COND_OLD=1: always on, asleep for good once dying, as before
 	const Bool ra3Cond = condOn();
 	if (ra3Cond && !d->m_ra3RequiredStatus.empty())
 	{
@@ -132,11 +132,11 @@ UpdateSleepTime RA3AttributeModifierAuraUpdate::update()
 		return ra3AuraSleep();
 	if (obj->isEffectivelyDead() && !(ra3Cond && d->m_ra3RunWhileDead))
 		return UPDATE_SLEEP_FOREVER;
-	// OpenCNC (rules 4, E101 11-30, AM-2; 756520, E1) its targets as the original's: ContainedOnly the riders of its container,
+	// CustomSageEngine (rules 4, E101 11-30, AM-2; 756520, E1) its targets as the original's: ContainedOnly the riders of its container,
 	// whatever their distance (722860 with the container's mode; a rider that is a horde: its members too, no
 	// Red Alert 3 data); AttacheeOnly the parent it is attached to (6DDD60, +44: the one
 	// its first attach module is on); HordeMembersOnly the members of its horde (no data has a horde); else the scan below.
-	// GGC_RA3_AURA_CONTAINED_OLD=1: the scan within Range always, as before (a garrison's Range 0: nobody)
+	// CSE_RA3_AURA_CONTAINED_OLD=1: the scan within Range always, as before (a garrison's Range 0: nobody)
 	if (containedOn() && (d->m_ra3ContainedOnly || d->m_ra3AttacheeOnly || d->m_ra3HordeMembersOnly))
 	{
 		if (d->m_ra3AttacheeOnly)
@@ -154,8 +154,8 @@ UpdateSleepTime RA3AttributeModifierAuraUpdate::update()
 		return ra3AuraSleep();
 	}
 	// (756520: its filters 6DEB20 and 6DE850, 9968A0, E1 + E2) whoever is there but itself, dead or not, on or off the map as it is; with
-	// AllowSelf itself after them. GGC_RA3_AURA_SCAN_OLD=1: nobody dead, whoever is off the map too, itself never (the scan leaves it out)
-	if (ra3AuraPart(GGC_LOGIC_ENV("GGC_RA3_AURA_SCAN_OLD")))
+	// AllowSelf itself after them. CSE_RA3_AURA_SCAN_OLD=1: nobody dead, whoever is off the map too, itself never (the scan leaves it out)
+	if (ra3AuraPart(CSE_LOGIC_ENV("CSE_RA3_AURA_SCAN_OLD")))
 	{
 		PartitionFilterSameMapStatus sameMap(obj);
 		PartitionFilter *filters[] = { &sameMap, nullptr };
@@ -174,19 +174,19 @@ UpdateSleepTime RA3AttributeModifierAuraUpdate::update()
 	{
 		if ((o == obj && !d->m_allowSelf) || o->isEffectivelyDead())
 			continue;
-		// (rules 4, E101 11-30) the filter and the modifier: ra3Affect (with GGC_RA3_AURA_COND_OLD=1 just those, as before)
+		// (rules 4, E101 11-30) the filter and the modifier: ra3Affect (with CSE_RA3_AURA_COND_OLD=1 just those, as before)
 		ra3Affect(o);
 	}
 	return ra3AuraSleep();
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E101 11-30, the garrison aura package; 722860, E1) its modifier on one target: not one whose Red Alert 3
+/** CustomSageEngine (rules 4, E101 11-30, the garrison aura package; 722860, E1) its modifier on one target: not one whose Red Alert 3
 	KindOf has IGNORED_IN_GUI (48); its filter (the emitter's player); not itself without AllowSelf; not one above MaxActiveRank
 	(its tracker's rank, 0 at first: our veterancy level; no data has it); AntiCategory: the target pool's categories held till
 	the modifier would end (now + its frames, 999999 for good; no data has it; 4D73D0); then the modifier for its own Duration
 	(7181F0(target, modifier, -1)). Not here, as neither game's data has them: the wall-top test (an emitter that is WALK_ON_TOP_OF_WALL) and AntiFX.
-	GGC_RA3_AURA_COND_OLD=1: the filter and the modifier only, as before */
+	CSE_RA3_AURA_COND_OLD=1: the filter and the modifier only, as before */
 void RA3AttributeModifierAuraUpdate::ra3Affect(Object *target)
 {
 	const RA3AttributeModifierAuraUpdateModuleData *d = getRA3AttributeModifierAuraUpdateModuleData();
@@ -221,10 +221,10 @@ void RA3AttributeModifierAuraUpdate::ra3AffectRider(Object *rider, void *aura)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E101 11-30, R42B-16; 6D9C10, E2) the frames till the next refresh: trunc(G x 15 x RefreshDelay) (the x87's
+/** CustomSageEngine (rules 4, E101 11-30, R42B-16; 6D9C10, E2) the frames till the next refresh: trunc(G x 15 x RefreshDelay) (the x87's
 	PC_24: a float product, truncated; G, GameLogic +0x1BC, 1: below) + (its id mod (15 >> 1)): the
 	garrisons' 0.5 s 7..13 frames, the short circuit's 0.2 s 3..9, the burst drone's 0.25 s 3..9, the Iron Curtain's 0.1 s 1..7;
-	0: 1 (4F81F0, E1: whatever answers less than 1 is asked again the next frame). GGC_RA3_AURA_STAGGER_OLD=1 (or no RA3RefreshSeconds):
+	0: 1 (4F81F0, E1: whatever answers less than 1 is asked again the next frame). CSE_RA3_AURA_STAGGER_OLD=1 (or no RA3RefreshSeconds):
 	RefreshDelay's frames (rounded up), as before.
 	G: 604D90 alone sets it (4D5840; the constructor, 4E2EC6, 1.0), as a game begins: 100 / the lobby's GameSpeed in a skirmish or a network game,
 	1 in any other. GameSpeed is 100 at first (8505F0), and none of the original's lobby screens has the slider that would change it: 1 in every game */

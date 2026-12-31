@@ -1,6 +1,6 @@
-// SageSettingsLog.cpp -- GGC_RA3_SETTINGS_LOG=1: the global settings the engine runs with, once they are all in, one
+// SageSettingsLog.cpp -- CSE_RA3_SETTINGS_LOG=1: the global settings the engine runs with, once they are all in, one
 // "[settings] <name> = <value> (<bits>)" line each: what a SAGE game's settings assets (Common/SageSettings) gave it. For
-// comparing two builds, or a run with a changed value (SageSettingsSource.h, GGC_RA3_SETTING_TEST).
+// comparing two builds, or a run with a changed value (SageSettingsSource.h, CSE_RA3_SETTING_TEST).
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 
@@ -37,7 +37,7 @@ void integer(const char *name, Int v)
 
 void SageSettings::logEngineValues()
 {
-	const char *on = getenv("GGC_RA3_SETTINGS_LOG");
+	const char *on = getenv("CSE_RA3_SETTINGS_LOG");
 	if (on == nullptr || on[0] != '1' || !TheGlobalData)
 		return;
 

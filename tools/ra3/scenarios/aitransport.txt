@@ -9,7 +9,7 @@
 
 # (162_8, 12-26) The computer drew its personality, and the draws before it have changed: the one this was made with is set.
 # (162_11, 12-26) Its attack takes the Bullfrog along: whoever is a team's and has room carries the others (8CFE50, 8A89C0: UseTransports), and they get out where it meets the enemy.
-# So the five are aboard at 300, and at the Allied base at 600, dropped. Run on u25. GGC_RA3_AI_TRANSPORT_OLD=1 with the old rules: they stand where they were at 600, then go on foot.
+# So the five are aboard at 300, and at the Allied base at 600, dropped. Run on u25. CSE_RA3_AI_TRANSPORT_OLD=1 with the old rules: they stand where they were at 600, then go on foot.
 players: 2
 observe: on
 ai p2: hard 2SovietShockSpecialist
@@ -22,14 +22,14 @@ faction: Soviet Allies
 0: spawn c5 p2 SovietAntiInfantryInfantry at 2250 1250
 0: spawn bf p2 SovietAntiAirShip at 2350 1250
 every 300: report bf c1 c5
-# (E152 12-05, package 8B: with COMBAT's orders and SIEGE (GGC_RA3_AI_MICRO_COMBAT_OLD / _SIEGE_OLD unset) the team wins its
+# (E152 12-05, package 8B: with COMBAT's orders and SIEGE (CSE_RA3_AI_MICRO_COMBAT_OLD / _SIEGE_OLD unset) the team wins its
 0: expect bf passengers = 0
-600: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect bf passengers = 5
-600: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect c5 inside bf
-600: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect bf distance at 3381 2372 < 60
-1200: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect bf distance at 3648 3705 < 60
-1200: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect bf passengers = 0
-1200: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect bf passengers = 0
-1200: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect c5 distance at 2250 1250 < 1
-2000: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect c5 outside
+600: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect bf passengers = 5
+600: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect c5 inside bf
+600: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect bf distance at 3381 2372 < 60
+1200: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect bf distance at 3648 3705 < 60
+1200: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect bf passengers = 0
+1200: ifr4old CSE_RA3_AI_TEAM_MICRO_OLD expect bf passengers = 0
+1200: ifr4old CSE_RA3_AI_TEAM_MICRO_OLD expect c5 distance at 2250 1250 < 1
+2000: ifr4old CSE_RA3_AI_TEAM_MICRO_OLD expect c5 outside
 2010: quit

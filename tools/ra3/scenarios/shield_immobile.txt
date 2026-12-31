@@ -1,4 +1,4 @@
-# shield_immobile (rules 4, E235 12-12, the third cycle's P2 "the playtest logic package", GGC_RA3_SHIELD_IMMOBILE_OLD; the playtest of 12-09
+# shield_immobile (rules 4, E235 12-12, the third cycle's P2 "the playtest logic package", CSE_RA3_SHIELD_IMMOBILE_OLD; the playtest of 12-09
 # item 22; diag/e235). The original (R50-52 = R50C-6; 78A050 / 73ED50, E2, the analysis session's check): the Athena's shield up writes
 # Red Alert 3's status 51 IMMOBILE in (78A0B5 `or [obj+84h], 80000h`), its shield down takes it off (73ED87); so from the frame it goes up
 # a move order is refused (the move's enter fails: our ra3Immobile / ra3MoveBlocked), and from the frame it goes down the Athena moves
@@ -10,7 +10,7 @@
 #     (R51-C6; the recording R-E235-1); here a report only. Ours (e235pk2): GENERIC_TOGGLE_STATE and IMMOBILE on from 20, yet it drives
 #     on to its goal (130 moved by 60, 330 by 120): the move under way is not stopped by IMMOBILE (E235-D4).
 # Calibration e235pk2 (diag_shield, per frame): the shield and IMMOBILE up at 10 (the ability's frame) and both off at 311 (301 frames).
-# GGC_RA3_SHIELD_IMMOBILE_OLD=1 (as before): no IMMOBILE, the orders taken: the ifr4old lines.
+# CSE_RA3_SHIELD_IMMOBILE_OLD=1 (as before): no IMMOBILE, the orders taken: the ifr4old lines.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor, as
 # shield.txt / lookathena.txt); without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -27,15 +27,15 @@ every 1: within 295 340 report at
 9: expect at nostatus GENERIC_TOGGLE_STATE
 9: expect at nostatus IMMOBILE
 every 1: within 10 310 expect at status GENERIC_TOGGLE_STATE
-every 1: within 10 310 ifr4new GGC_RA3_SHIELD_IMMOBILE_OLD expect at status IMMOBILE
-every 1: within 10 310 ifr4old GGC_RA3_SHIELD_IMMOBILE_OLD expect at nostatus IMMOBILE
+every 1: within 10 310 ifr4new CSE_RA3_SHIELD_IMMOBILE_OLD expect at status IMMOBILE
+every 1: within 10 310 ifr4old CSE_RA3_SHIELD_IMMOBILE_OLD expect at nostatus IMMOBILE
 20: measure at
 20: at move near at 300 0
-60: ifr4new GGC_RA3_SHIELD_IMMOBILE_OLD expect at displacement < 1
-60: ifr4new GGC_RA3_SHIELD_IMMOBILE_OLD expect at still
-60: ifr4old GGC_RA3_SHIELD_IMMOBILE_OLD expect at displacement > 20
+60: ifr4new CSE_RA3_SHIELD_IMMOBILE_OLD expect at displacement < 1
+60: ifr4new CSE_RA3_SHIELD_IMMOBILE_OLD expect at still
+60: ifr4old CSE_RA3_SHIELD_IMMOBILE_OLD expect at displacement > 20
 110: at move near at 0 300
-160: ifr4new GGC_RA3_SHIELD_IMMOBILE_OLD expect at displacement < 1
+160: ifr4new CSE_RA3_SHIELD_IMMOBILE_OLD expect at displacement < 1
 311: expect at nostatus GENERIC_TOGGLE_STATE
 311: expect at nostatus IMMOBILE
 360: measure at

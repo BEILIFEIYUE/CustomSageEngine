@@ -139,7 +139,7 @@ void RA3AddToLiftSpecialPower::executeAt(const Coord3D &center)
 
 Bool RA3AddToLiftSpecialPower::ownSteps()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_YURIKO_STORE_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RAU_YURIKO_STORE_OLD"));
 }
 
 /// (7D9010 -> 7ABCE0, 7D5FC0) kept once, and lifted. (91F0C0, 91BFE0: a thing with a body of its own is held still first; ours has none)

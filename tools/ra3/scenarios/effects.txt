@@ -5,21 +5,21 @@
 # on a line to the target and 200 beyond).
 # Map: -ra3skirmish map_mp_2_feasel1 (open ground west of the first start position; Natasha on the plateau north of
 # it: 620 south of it is a lake, and since R5.6 what stands on its bottom is under the water); without graphics:
-#   -headless -noFPSLimit; GGC_RA3_DAMAGE=1 logs every hit.
+#   -headless -noFPSLimit; CSE_RA3_DAMAGE=1 logs every hit.
 # (164, 12-26) One thrown while it gets up does not lie down anew: being stunned leaves what is left of its frames (757950), and at the end of its way a new time
-# to lie is drawn only when none is left (7CE130: +220 <= 0), so it goes on getting up. GGC_RA3_STUN_KEEPS_FRAMES_OLD=1: it lies again.
+# to lie is drawn only when none is left (7CE130: +220 <= 0), so it goes on getting up. CSE_RA3_STUN_KEEPS_FRAMES_OLD=1: it lies again.
 # (164, 12-26) Where it is thrown to is a cell (THROW_LANDCELL: 771420, 6A75A0): for one of an odd footprint trunc(x / 20) (688400, 68CDD0), put down on that
 # cell's low corner (69D520). So from 1140 the second throw, 16.4 on, comes down on 1140 again: 40 from pk, where the shotgun's wave still reaches (79C240: not
 # above its radius).
 
 # (E226 12-11, L2 KNOCKDOWN_NODISABLE: R49-10, E1 + E2 + E3) under rules 4 the knock-down puts no disable, as the original's (its look
-# only: STUNNED_FLAILING / STUNNED / STUNNED_STANDING_UP on its own frames, knock_nodisable.txt). GGC_RA3_KNOCKDOWN_NODISABLE_OLD=1:
+# only: STUNNED_FLAILING / STUNNED / STUNNED_STANDING_UP on its own frames, knock_nodisable.txt). CSE_RA3_KNOCKDOWN_NODISABLE_OLD=1:
 # DISABLED_PARALYZED till it is up, as before.
 # the shotgun: k1 straight ahead at 25 is thrown back and down (DISABLED_PARALYZED); the next shot, while it gets up,
 # throws it again, the third no longer reaches it (healed, so it lives)
 # (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
 # the flat grass north of the bay: "start" is this point)
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 0: spawn pk me AlliedAntiInfantryInfantry near start -420 -140 facing 0
 0: spawn k1 enemy SovietAntiInfantryInfantry near pk 25 0 facing 180
@@ -61,15 +61,15 @@ every 10: report k1
 every 20: k1 heal
 # (P2, the ballistic flight: the original's curve for its velocity, 771420) thrown about 19 (50 a second outwards, a
 # quarter of that up at least), 6 logic frames in the air (logic frame 9 to 15), 1 s lying, 1.5 s getting up (up at
-# logic frame 52); then the next shot throws it again (logic frame 57). Before (GGC_RA3_BALLISTIC_OLD=1): about 78,
+# logic frame 52); then the next shot throws it again (logic frame 57). Before (CSE_RA3_BALLISTIC_OLD=1): about 78,
 # 1.6 s in the air (gravity 64)
-60: ifr4old GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect k1 disabled PARALYZED
-60: ifr4new GGC_RA3_KNOCKDOWN_NODISABLE_OLD expect k1 enabled
-60: ifr4old GGC_RA3_THROW_LANDCELL_OLD expect k1 distance pk > 40
-60: ifr4new GGC_RA3_THROW_LANDCELL_OLD expect k1 distance pk = 40
+60: ifr4old CSE_RA3_KNOCKDOWN_NODISABLE_OLD expect k1 disabled PARALYZED
+60: ifr4new CSE_RA3_KNOCKDOWN_NODISABLE_OLD expect k1 enabled
+60: ifr4old CSE_RA3_THROW_LANDCELL_OLD expect k1 distance pk > 40
+60: ifr4new CSE_RA3_THROW_LANDCELL_OLD expect k1 distance pk = 40
 # (test9, 11-01: the original throws one lying or getting up again (only STUNNED_FLAILING is forbidden): the second
 # shot, at about logic frame 31 while it gets up, throws it again (to 47 from pk); it lies to about 50 and is up at
-# about 72; the third (logic 54) no longer reaches it. GGC_RA3_SHOCK_RESTUN_OLD=1: up at 52, as before)
+# about 72; the third (logic 54) no longer reaches it. CSE_RA3_SHOCK_RESTUN_OLD=1: up at 52, as before)
 150: expect k1 enabled
 # (R5.7) what it shows meanwhile: flailing in the air (STUNNED_FLAILING), lying (STUNNED), getting up
 # (STUNNED_STANDING_UP), then none of them (in the air at 14-24, rules 4 at 12-22: its native attack fires a frame sooner; checked at 22)
@@ -77,14 +77,14 @@ every 20: k1 heal
 40: expect k1 condition STUNNED
 40: expect k1 nocondition STUNNED_FLAILING
 # (174) the second shot (test9) throws it again whichever way the frames are kept: in the air at 60 and 62. After the third pk stops, and it gets up for good
-62: ifr4new GGC_RA3_THROW_LANDCELL_OLD expect k1 condition STUNNED_FLAILING
+62: ifr4new CSE_RA3_THROW_LANDCELL_OLD expect k1 condition STUNNED_FLAILING
 112: pk stop
-64: ifr4old GGC_RA3_STUN_KEEPS_FRAMES_OLD expect k1 nocondition STUNNED_STANDING_UP
-80: ifr4old GGC_RA3_STUN_KEEPS_FRAMES_OLD expect k1 condition STUNNED
-80: ifr4new GGC_RA3_STUN_KEEPS_FRAMES_OLD expect k1 nocondition STUNNED
-80: ifr4old GGC_RA3_STUN_KEEPS_FRAMES_OLD expect k1 nocondition STUNNED_STANDING_UP
-80: ifr4new GGC_RA3_STUN_KEEPS_FRAMES_OLD expect k1 condition STUNNED_STANDING_UP
-104: ifr4old GGC_RA3_STUN_KEEPS_FRAMES_OLD expect k1 condition STUNNED_STANDING_UP
+64: ifr4old CSE_RA3_STUN_KEEPS_FRAMES_OLD expect k1 nocondition STUNNED_STANDING_UP
+80: ifr4old CSE_RA3_STUN_KEEPS_FRAMES_OLD expect k1 condition STUNNED
+80: ifr4new CSE_RA3_STUN_KEEPS_FRAMES_OLD expect k1 nocondition STUNNED
+80: ifr4old CSE_RA3_STUN_KEEPS_FRAMES_OLD expect k1 nocondition STUNNED_STANDING_UP
+80: ifr4new CSE_RA3_STUN_KEEPS_FRAMES_OLD expect k1 condition STUNNED_STANDING_UP
+104: ifr4old CSE_RA3_STUN_KEEPS_FRAMES_OLD expect k1 condition STUNNED_STANDING_UP
 104: expect k1 nocondition STUNNED
 # (with every switch at 1, THROW_LANDCELL too, the second throw is longer, 60 to 68, and the third shot does not reach it, as the numbers above say)
 150: report pk k1 na n1 n2

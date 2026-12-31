@@ -1,9 +1,9 @@
-# ocl_rising_balloon (rules 4, the OCL package 1, E128 12-01; claude_docs/oclpkg1_1201.md; OC-1; GGC_RA3_OCL_MOVE_OLD): a balloon
+# ocl_rising_balloon (rules 4, the OCL package 1, E128 12-01; claude_docs/oclpkg1_1201.md; OC-1; CSE_RA3_OCL_MOVE_OLD): a balloon
 # bomb killed in the air (JapanBalloonBombProjectile's CreateObjectDie, DieMux RequiredStatus AIRBORNE_TARGET) leaves a rising
 # balloon (OCL_JapanRisingBalloon: RELATIVE_ANGLE FALL_TO_GROUND, ISSUE_MOVE_AFTER_CREATION; JapanRisingBalloon, 3 s). The
 # importer dropped that nugget before (and so the module and the object): none. Now kept for rules 4 (made at the bomb, told
 # to move to the ground below it: 7CFBB0 -> 7CFE10), its object defined last (prepareMap: the others' numbers stay).
-# GGC_RA3_OCL_MOVE_OLD=1 (the package's o run): none. The bombs from powers5.txt's Balloon Attack.
+# CSE_RA3_OCL_MOVE_OLD=1 (the package's o run): none. The bombs from powers5.txt's Balloon Attack.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 
 faction: Japan Allies
@@ -20,14 +20,14 @@ faction: Japan Allies
 90: find bb JapanBalloonBomb near start 310 900
 90: report bb
 90: expect bb height > 200
-90: ifr4new GGC_RA3_OCL_MOVE_OLD expect bb status AIRBORNE_TARGET
+90: ifr4new CSE_RA3_OCL_MOVE_OLD expect bb status AIRBORNE_TARGET
 92: bb kill
 94: expect objects JapanRisingBalloon >= 0
-94: ifr4new GGC_RA3_OCL_MOVE_OLD expect objects JapanRisingBalloon = 1
-94: ifr4old GGC_RA3_OCL_MOVE_OLD expect objects JapanRisingBalloon = 0
-94: ifr4new GGC_RA3_OCL_MOVE_OLD find rb JapanRisingBalloon near start 310 900
-96: ifr4new GGC_RA3_OCL_MOVE_OLD report rb
-120: ifr4new GGC_RA3_OCL_MOVE_OLD report rb
+94: ifr4new CSE_RA3_OCL_MOVE_OLD expect objects JapanRisingBalloon = 1
+94: ifr4old CSE_RA3_OCL_MOVE_OLD expect objects JapanRisingBalloon = 0
+94: ifr4new CSE_RA3_OCL_MOVE_OLD find rb JapanRisingBalloon near start 310 900
+96: ifr4new CSE_RA3_OCL_MOVE_OLD report rb
+120: ifr4new CSE_RA3_OCL_MOVE_OLD report rb
 # (e128oclc4: made where the bomb died, 558 up, still there 13 frames later: its physics' gravity -1 against the move down)
 200: expect objects JapanRisingBalloon = 0
 201: quit

@@ -1,4 +1,4 @@
--- tests/game/radarjam.lua -- OpenCNC (12-24): the in-game interface's radar jammed and hacked, as the scenario
+-- tests/game/radarjam.lua -- CustomSageEngine (12-24): the in-game interface's radar jammed and hacked, as the scenario
 -- tools/ra3/scenarios/radarjam.txt has it: open; jammed, its cover shut, the message over it counting down (B198A0, AE5FE0,
 -- AEF1C0); back, the message gone. In a window with VK8_DUMP_DIR: radarjam_<frame>.bmp.
 

@@ -1,4 +1,4 @@
--- hud/pausemenu.lua -- OpenCNC (R7.6): the pause menu (igm_pauseMenu), over the in-game interface; Esc opens it
+-- hud/pausemenu.lua -- CustomSageEngine (R7.6): the pause menu (igm_pauseMenu), over the in-game interface; Esc opens it
 -- (hud/tactical.lua: when nothing else takes the key) and closes it again.
 --
 -- The screen, and what its class did (done here): its mode "Skirmish" (skirmishMC shown; campaignMC, the campaign's
@@ -34,7 +34,7 @@ local FACTIONS = { Allies = "Allies", Soviet = "Soviet", Japan = "Japan", Factio
 
 local s = nil	-- while it is open
 -- (E263 12-14, the tester's report 9) Esc held: the key's auto-repeat does not shut the menu it opened
--- (GGC_RA3_ESC_PAUSE_OLD=1: any Esc down shuts it, as before)
+-- (CSE_RA3_ESC_PAUSE_OLD=1: any Esc down shuts it, as before)
 local ESC_OLD = game.launch().escPauseOld == true
 local PAUSE_PERSONALITY_OLD = game.launch().pausePersonalityOld == true
 

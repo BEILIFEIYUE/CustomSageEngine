@@ -72,7 +72,7 @@ python sage_dump.py compare out/data/mod.manifest --schemas ... --source "RA3 MO
 | `gen_xml_layout.py` | 从一个游戏的 XSD 生成它全部"Xml"组类型的编译布局表 `Core/GameEngine/Source/Common/System/SageXmlLayout_<游戏>.inl`（`Sage::XmlView` 按字段名读，见下文"五个游戏的统一读取"） |
 | `xmlcheck.py` | 引擎按布局表读出的每个"Xml"组资源（`stream_test` 的 `XMLDUMP`）和 `xmldecode.py` 逐个对照 |
 | `unitcheck.py` | （多游戏接入 0.4）导入后的单位（`stream_test` 的 `IMPORTDUMP`）和 SDK 的原版 XML 对数值：血量、造价、建造时间、视野、速度、护甲、武器的射程 / 弹夹 / 伤害。`python unitcheck.py --xml "<SDK>/Tiberium Wars/Xml" --dump <IMPORTDUMP 的输出> --game cc3 [--cmp <离线测试的 cmp_cc3.txt>] [--known unitcheck_known.txt]`。对不上的分成"导入的问题"和"源数据说不清的"（数据是补丁后的版本、SDK 里有两份、值来自常量、`unitcheck_known.txt` 写明原因的）。引擎名字的前缀（0.5：红警 3 的物体不带、定义带 `RA3_`；CC3 / 凯恩之怒 / CC4 都带 `CC3_` / `KW_` / `CC4_`）按 `--game` 认 |
-| `drawcheck.py` | （多游戏接入 1.1）`lineup` 场景（`tools/ra3/scenarios/cc3_all_*.txt`）带 `GGC_RA3_DRAWREPORT=1` 跑出的日志：每个摆出的物体画的是什么模型、第几个模型状态和动画状态，没画出来的原因（没有绘制模块、没有模型、从没画过），缺的 Effect，引擎没有的模型条件。`python drawcheck.py <日志>`。小队（1.3.1）自己不画，引擎在日志里写 `[ra3horde] <小队>: <n> members: <成员> x<数量>`，成员都画出来就算小队画出来了。不开游戏时：`python drawcheck.py --offline <stream_test DRAWCHECK=all 的输出> --effects <Sage<游戏>EffectData.cpp> [--xml <XMLDUMP 的输出> --bitflags GeneralsMD/Code/GameEngine/Source/Common/BitFlags.cpp]`，汇总没有模型的物体（小队另算）、没打包的 Effect、数据里没有的贴图、数据里没有的动画、别的骨架做的动画，以及数据里有、引擎没有的模型条件 |
+| `drawcheck.py` | （多游戏接入 1.1）`lineup` 场景（`tools/ra3/scenarios/cc3_all_*.txt`）带 `CSE_RA3_DRAWREPORT=1` 跑出的日志：每个摆出的物体画的是什么模型、第几个模型状态和动画状态，没画出来的原因（没有绘制模块、没有模型、从没画过），缺的 Effect，引擎没有的模型条件。`python drawcheck.py <日志>`。小队（1.3.1）自己不画，引擎在日志里写 `[ra3horde] <小队>: <n> members: <成员> x<数量>`，成员都画出来就算小队画出来了。不开游戏时：`python drawcheck.py --offline <stream_test DRAWCHECK=all 的输出> --effects <Sage<游戏>EffectData.cpp> [--xml <XMLDUMP 的输出> --bitflags GeneralsMD/Code/GameEngine/Source/Common/BitFlags.cpp]`，汇总没有模型的物体（小队另算）、没打包的 Effect、数据里没有的贴图、数据里没有的动画、别的骨架做的动画，以及数据里有、引擎没有的模型条件 |
 | `learn_enums.py` | 从对照差异推断枚举的起始值 |
 | `compare.py` | 与源 XML 对照 |
 | `sage_dump.py` | 命令行入口 |
@@ -255,7 +255,7 @@ W3D 类型（`xas:typeGroup="W3D"`）的布局规则和"Xml"组相同，另有�
 ### 散文件界面的读取（R7.8 C2）
 
 - `Library::addFolder(<目录>)`：找目录下所有 `<界面>.apt`（旁边要有 `.const`），按名字先于资源流里的同名界面使用；同名出现两次时取路径排序在前的。`Screen::loadFolder` 读 `.apt/.const/.dat`、`<界面>_geometry\<n>.ru`（跳过 `.ru.o`），`.dat` 用到的图集读 `art\Textures\apt_<界面>_<n>.tga`，转成 32 位 DDS 放进界面自己的 Texture 资源，绘制代码不用改。
-- 引擎：环境变量 `OPENCNC_APT_FOLDER=<目录>`（`-ra3apt`、`-ra3ui` 都能用）。路径里不要有中文（Windows 下按 ANSI 代码页传）。
+- 引擎：环境变量 `CSE_APT_FOLDER=<目录>`（`-ra3apt`、`-ra3ui` 都能用）。路径里不要有中文（Windows 下按 ANSI 代码页传）。
 - `stream_test`：`APTDIR=<目录>`；`APT=all` 时是目录里的全部界面。
 - 结果（用户的 CC3 界面，71 个）：全部读出，几何 1531 个全部找到；引擎读到的和 `apt.py check` 再读一遍逐行相同；图集缺 6 处（`LoadScreen` 4 处没有图集文件，`TacticalHUDCommonCommandBar` 的 97 号是 `.jpg`）；导入找不到 54 个，来自不在这批文件里的 `libHUD`（30）、`MPGameSetup`（17）、`MenuFrameAndBg`（5）、`TOWContentLoader`（2）。红警 3 的 187 个界面读法不变（同样 0 处不同）。
 

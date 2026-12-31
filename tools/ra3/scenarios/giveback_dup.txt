@@ -1,4 +1,4 @@
-# giveback_dup (E33 11-23; the give-back package, rules 4: F-21a GGC_RA3_GIVEBACK_REMEMBER_OLD, F-21b GGC_RA3_GIVEBACK_SEGMENT_OLD;
+# giveback_dup (E33 11-23; the give-back package, rules 4: F-21a CSE_RA3_GIVEBACK_REMEMBER_OLD, F-21b CSE_RA3_GIVEBACK_SEGMENT_OLD;
 # IDA round 37 B R37-21 (a) / (b), E1: the give-back 7DA0D9 in the unit's AI update 7D9F10 (489, before its machine at 511)
 # forgets the repeated-command memory (AI+0x4A4 = -1, +0x504 = 0) and gives the stored command through 787500, so 6EFC50
 # never drops it and remembers it (its b byte set), the frame stamped: a player's same command within 75 frames after the
@@ -36,8 +36,8 @@ every 10: report p1 p2
 46: p1 move near start 49.5 -300
 124: expect p2 distance at 1569.5 1530 > 100
 125: p2 move near start 49.5 -450
-450: ifr4new GGC_RA3_GIVEBACK_REMEMBER_OLD expect p1 distance at 1550 1680 < 14
-450: ifr4old GGC_RA3_GIVEBACK_REMEMBER_OLD expect p1 distance at 1550 1680 > 16
+450: ifr4new CSE_RA3_GIVEBACK_REMEMBER_OLD expect p1 distance at 1550 1680 < 14
+450: ifr4old CSE_RA3_GIVEBACK_REMEMBER_OLD expect p1 distance at 1550 1680 > 16
 450: expect p2 distance at 1550 1530 > 16
 450: expect p1 still
 450: expect p2 still

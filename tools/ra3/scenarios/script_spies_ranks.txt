@@ -2,7 +2,7 @@
 # (7508C0, Duration -1 s), INFILTRATED_ENERGY on the power plants for EnergyProduction x Amount seconds (7B4770: 100 x 0.2 = 20 s);
 # TEAM_SET_EXPERIENCE_POINTS (57D110, 6DCD20) only raises the rank; NAMED_DESTROYED_BY_OBJECTTYPE (594350) is never true;
 # SOUND_DISABLE_TYPE / SOUND_ENABLE_TYPE (56EC50, 56EBE0); SHOW_MILITARY_CAPTION for 0 s stays (AC4CB0, A78170).
-# GGC_RA3_SCRIPT_OPS_OLD=1: as before.
+# CSE_RA3_SCRIPT_OPS_OLD=1: as before.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -39,15 +39,15 @@ faction: Allies Soviet
 20: campaign5 act TEAM_SET_EXPERIENCE_POINTS @enemyteam 6000
 21: expect foe level = 2
 22: campaign5 act TEAM_SET_EXPERIENCE_POINTS @enemyteam 0
-23: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect foe level = 2
-23: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect foe level = 0
+23: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect foe level = 2
+23: ifr4old CSE_RA3_SCRIPT_OPS_OLD expect foe level = 0
 250: expect s1 gone
 250: expect s2 gone
-250: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Dock INFILTRATED_VISION = 1
-250: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Plant INFILTRATED_ENERGY = 1
-250: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Other INFILTRATED_ENERGY = 1
-250: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Dock INFILTRATED_VISION = 0
-255: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 caption = SCRIPT:A01_HELPTEXT_06
+250: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Dock INFILTRATED_VISION = 1
+250: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Plant INFILTRATED_ENERGY = 1
+250: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Other INFILTRATED_ENERGY = 1
+250: ifr4old CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Dock INFILTRATED_VISION = 0
+255: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 caption = SCRIPT:A01_HELPTEXT_06
 570: expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Plant INFILTRATED_ENERGY = 0
-570: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Dock INFILTRATED_VISION = 1
+570: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond UNIT_HAS_MODELCONDITION Unit_Dock INFILTRATED_VISION = 1
 575: quit

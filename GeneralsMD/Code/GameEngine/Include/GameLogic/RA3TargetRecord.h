@@ -64,15 +64,15 @@ struct RA3TargetChooserData
 class RA3TargetRecord
 {
 public:
-	/// Red Alert 3's (and Uprising's) rules. GGC_RA3_CHOOSER_OLD=1: the looks as before, by AIUpdateInterface::getNextMoodTarget
+	/// Red Alert 3's (and Uprising's) rules. CSE_RA3_CHOOSER_OLD=1: the looks as before, by AIUpdateInterface::getNextMoodTarget
 	static Bool on();
-	/// PICK_STAYS: an attack of its own leaves what it picked its pick. GGC_RA3_PICK_STAYS_OLD=1: it is given to all as an order's is, as before
+	/// PICK_STAYS: an attack of its own leaves what it picked its pick. CSE_RA3_PICK_STAYS_OLD=1: it is given to all as an order's is, as before
 	static Bool pickStays();
-	/// a passenger told to fire at the ground has the point for its target, and no order (82CB60, 6DDBF0). GGC_RA3_PASSENGER_POINT_OLD=1: an order, as before
+	/// a passenger told to fire at the ground has the point for its target, and no order (82CB60, 6DDBF0). CSE_RA3_PASSENGER_POINT_OLD=1: an order, as before
 	static Bool passengersKeepPlace();
 	/// (7AF7B0 over 7AE610) it may attack that one by itself: from where it is, or after a move it may make by itself
 	static Bool mayAttackByItself( const Object *obj, const Object *target );
-	/// (839170 with 4) that one's player is an enemy of the player, not only its team made one by a script. GGC_RA3_PICK_PLAYER_OLD=1: always TRUE
+	/// (839170 with 4) that one's player is an enemy of the player, not only its team made one by a script. CSE_RA3_PICK_PLAYER_OLD=1: always TRUE
 	static Bool isEnemyPlayers( const Player *player, const Object *other );
 
 	/// turret, above: a turret's, with its unit's (nullptr: the unit has none)
@@ -113,7 +113,7 @@ public:
 	Bool sees( const Object *target );			///< the same, and in view (719630)
 	Bool isInArc( const Object *target ) const { return inArc( target ); }		///< 7F2940
 	/// (837270) the first of these that is a target at all, by UnitAISettings' CompleteTargetingCompareList (+132: the nearest, in both games' data)
-	/// and as if without a weapon; they are left in that order. GGC_RA3_SQUAD_PICK_OLD=1: in its own order
+	/// and as if without a weapon; they are left in that order. CSE_RA3_SQUAD_PICK_OLD=1: in its own order
 	Object *firstOf( std::vector<Object *> &among ) const;
 	Bool takes( const Object *target ) const { return acceptable( target ); }
 	Bool inReach( const Object *target ) const;	///< 7F2B40, 7FE210

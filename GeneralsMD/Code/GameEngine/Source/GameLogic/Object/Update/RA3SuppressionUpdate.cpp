@@ -272,7 +272,7 @@ std::map<ObjectID, RA3SuppressionState> s_ra3Objects;
 
 Bool ra3SuppressionLog()
 {
-	static const Bool on = getenv("GGC_RA3_SUPPRESSION_LOG") != nullptr;
+	static const Bool on = getenv("CSE_RA3_SUPPRESSION_LOG") != nullptr;
 	return on;
 }
 
@@ -363,9 +363,9 @@ void ra3SuppressionLook(const RA3SuppressionUpdate *module, Object *obj, RA3Supp
 		if (s.on && !s.modifierOn)
 		{
 			s.modifierOn = pool->add(d.m_ra3SuppressedModifier);
-			// (6F7530, E1 + E2) the shots counted as on their way to it no more: it is shot at again. GGC_RA3_SUPPRESS_FORGETS_OLD=1: still counted
+			// (6F7530, E1 + E2) the shots counted as on their way to it no more: it is shot at again. CSE_RA3_SUPPRESS_FORGETS_OLD=1: still counted
 			RA3ActiveBody *body = RA3ActiveBody::ra3Of(obj);
-			if (body != nullptr && !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SUPPRESS_FORGETS_OLD")))
+			if (body != nullptr && !Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SUPPRESS_FORGETS_OLD")))
 				body->ra3ForgetAllHits();
 		}
 		else if (!s.on && s.modifierOn)
@@ -385,10 +385,10 @@ Bool RA3Suppression::on()
 {
 	if (Sage::tiberiumGame())
 	{
-		const char *cc3Old = GGC_LOGIC_ENV("GGC_CC3_SUPPRESSION_UPDATE_OLD");
+		const char *cc3Old = CSE_LOGIC_ENV("CSE_CC3_SUPPRESSION_UPDATE_OLD");
 		return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(cc3Old != nullptr && cc3Old[0] == '1');
 	}
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SUPPRESSION_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SUPPRESSION_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -410,10 +410,10 @@ void RA3Suppression::addEntry(const Object *firer, const Coord3D &at, Real radiu
 			static_cast<int>(firer->getControllingPlayer()->getPlayerIndex()), static_cast<unsigned>(e.source), at.x, at.y, amount, e.radius, static_cast<int>(e.frames));
 }
 
-/// GGC_RA3_SUPPRESS_LOOK_OLD=1: all are looked at together, before the frame's commands, the first time in the frame after they were made
+/// CSE_RA3_SUPPRESS_LOOK_OLD=1: all are looked at together, before the frame's commands, the first time in the frame after they were made
 Bool RA3Suppression::byModule()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SUPPRESS_LOOK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SUPPRESS_LOOK_OLD");
 	return on() && !(old != nullptr && old[0] == '1');
 }
 

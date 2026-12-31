@@ -1,4 +1,4 @@
-# kp_chase (rules 4, R40D-6 keep the path when a move ends, E68 11-28; GGC_RA3_MOVEEND_KEEPPATH_OLD; claude_docs/keeppath_1128.md;
+# kp_chase (rules 4, R40D-6 keep the path when a move ends, E68 11-28; CSE_RA3_MOVEEND_KEEPPATH_OLD; claude_docs/keeppath_1128.md;
 # the user 11-27 23:51 Toronto: as the original). A Guardian (AGGRESSIVE) and a Guardian (GUARD) chase a Hammer each (HOLD_FIRE)
 # that drives 400 away at 40. While the target runs, 7FDC60 sets status 157 RESET_GOAL_POSITION every 17 frames and the attack
 # machine's 86 is left for 84 (SetGoalToTarget, one frame) -> 83 -> 85. The original's 86 cleanup 802FD0 drops no path with 157
@@ -26,19 +26,19 @@
 114: measure gu
 118: measure ag report
 118: measure gu report
-118: ifr4new GGC_RA3_MOVEEND_KEEPPATH_OLD expect ag moved > 4
-118: ifr4old GGC_RA3_MOVEEND_KEEPPATH_OLD expect ag moved < 1
-118: ifr4new GGC_RA3_MOVEEND_KEEPPATH_OLD expect gu moved > 4
-118: ifr4old GGC_RA3_MOVEEND_KEEPPATH_OLD expect gu moved < 1
+118: ifr4new CSE_RA3_MOVEEND_KEEPPATH_OLD expect ag moved > 4
+118: ifr4old CSE_RA3_MOVEEND_KEEPPATH_OLD expect ag moved < 1
+118: ifr4new CSE_RA3_MOVEEND_KEEPPATH_OLD expect gu moved > 4
+118: ifr4old CSE_RA3_MOVEEND_KEEPPATH_OLD expect gu moved < 1
 # the second (t 75): its step (new 5.0 both; =1: 0.0)
 148: measure ag
 148: measure gu
 152: measure ag report
 152: measure gu report
-152: ifr4new GGC_RA3_MOVEEND_KEEPPATH_OLD expect ag moved > 4
-152: ifr4old GGC_RA3_MOVEEND_KEEPPATH_OLD expect ag moved < 1
-152: ifr4new GGC_RA3_MOVEEND_KEEPPATH_OLD expect gu moved > 4
-152: ifr4old GGC_RA3_MOVEEND_KEEPPATH_OLD expect gu moved < 1
+152: ifr4new CSE_RA3_MOVEEND_KEEPPATH_OLD expect ag moved > 4
+152: ifr4old CSE_RA3_MOVEEND_KEEPPATH_OLD expect ag moved < 1
+152: ifr4new CSE_RA3_MOVEEND_KEEPPATH_OLD expect gu moved > 4
+152: ifr4old CSE_RA3_MOVEEND_KEEPPATH_OLD expect gu moved < 1
 # ag from t 77 to 115 (two more re-goals): new 185.0 in 37 moving frames of 37; =1 185.3 in 35 (made up at 5.3): reported only
 154: measure ag
 230: measure ag report

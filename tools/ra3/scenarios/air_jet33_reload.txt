@@ -1,4 +1,4 @@
-# Rules 4, C37-3 (GGC_RA3_JET33_RELOAD_OLD; IDA round 37 C R37-42 #49, E1 + E2): the jets' root 33
+# Rules 4, C37-3 (CSE_RA3_JET33_RELOAD_OLD; IDA round 37 C R37-42 #49, E1 + E2): the jets' root 33
 # JetAIAttackMoveToGoalState (80F710 / 80EE50; success / failure 0 / 0) has the condition { 7F2540 -> 54 }: attack-moving,
 # once its weapons need reloading (every weapon's clip empty, none AUTO_RELOAD: 7F2540 / 7251E0) a jet goes back to land
 # and reload at once (54 UnitAIReturnForLandingState, 812990), as on the attack roots (air_rearm.txt).
@@ -61,7 +61,7 @@ messages: on
 1140: expect vi ammo >= 0
 961: vi attackmove near start 300 -1000
 1150: expect vi shots >= 2
-1150: ifr4new GGC_RA3_JET33_RELOAD_OLD expect vi height < 8
-1150: ifr4new GGC_RA3_JET33_RELOAD_OLD expect vi distance near a2 0 0 < 80
-1150: ifr4old GGC_RA3_JET33_RELOAD_OLD expect vi distance near a2 0 0 > 600
+1150: ifr4new CSE_RA3_JET33_RELOAD_OLD expect vi height < 8
+1150: ifr4new CSE_RA3_JET33_RELOAD_OLD expect vi distance near a2 0 0 < 80
+1150: ifr4old CSE_RA3_JET33_RELOAD_OLD expect vi distance near a2 0 0 > 600
 1151: quit

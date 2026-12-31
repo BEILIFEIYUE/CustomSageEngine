@@ -6,7 +6,7 @@
 #      Options bit 20), it triggers and its stage begins (RP11: it slides the 40 to the place, turns to 315 in 4 frames, becomes the
 #      yard). 6 frames after the order (inside its stage: E0 till the first run, the calibration's [ra3ability] lines) it is told to move
 #      300 south. New: from its trigger UNPACKING and IGNORE_AI_COMMAND (busy 30 frames): the move kept, its stage goes on, the yard there
-#      at the place (the kept move goes with the MCV: E0, R47B-4); GGC_RA3_REPLACE_TRIGGER_BUSY_OLD=1 (the HEAD's): the move calls its
+#      at the place (the kept move goes with the MCV: E0, R47B-4); CSE_RA3_REPLACE_TRIGGER_BUSY_OLD=1 (the HEAD's): the move calls its
 #      stage off (callOff): no yard, the MCV drives south.
 #  jc: a Japanese power plant core told the same way, 20 north (its radius 22.4 + 2: in range at once; no NewObjectUnpackTime: not
 #      busy), told to move 6 frames after its order: called
@@ -17,7 +17,7 @@
 # The process: the statuses the frame after the trigger (the [ra3ability] "its trigger's unit: UNPACKING, busy till" line, new), where
 # the MCV is when told, the yard's frame. Frames E0 till the first run (the calibration: d, o, b = REPLACE_TRIGGER_BUSY alone).
 # Logic frames (timebase 15); "messages: on". Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay:
-# anchor; the places as unpack_fullhp's D / E); without graphics: -headless -noFPSLimit. GGC_RA3_ABILITY=1: the ability's steps.
+# anchor; the places as unpack_fullhp's D / E); without graphics: -headless -noFPSLimit. CSE_RA3_ABILITY=1: the ability's steps.
 timebase: 15
 messages: on
 faction: Soviet Allies
@@ -29,21 +29,21 @@ faction: Soviet Allies
 5: all stop
 every 5: report mc jc
 20: mc ability RA3_SpecialPower_UnpackReplaceSelf near start -150 -260 facing 315
-24: ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc status UNPACKING
-24: ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc status IGNORE_AI_COMMAND
-24: ifr4old GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc nostatus UNPACKING
-24: ifr4old GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc nostatus IGNORE_AI_COMMAND
+24: ifr4new CSE_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc status UNPACKING
+24: ifr4new CSE_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc status IGNORE_AI_COMMAND
+24: ifr4old CSE_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc nostatus UNPACKING
+24: ifr4old CSE_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc nostatus IGNORE_AI_COMMAND
 26: measure mc
 26: mc move near mc 0 -300
-60: ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc gone
-60: ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect objects AlliedConstructionYard = 2
-60: ifr4old GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc alive
-60: ifr4old GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect objects AlliedConstructionYard = 1
-60: ifr4old GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc nostatus UNPACKING
-120: ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect objects AlliedConstructionYard = 2
-120: ifr4old GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc displacement > 50
+60: ifr4new CSE_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc gone
+60: ifr4new CSE_RA3_REPLACE_TRIGGER_BUSY_OLD expect objects AlliedConstructionYard = 2
+60: ifr4old CSE_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc alive
+60: ifr4old CSE_RA3_REPLACE_TRIGGER_BUSY_OLD expect objects AlliedConstructionYard = 1
+60: ifr4old CSE_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc nostatus UNPACKING
+120: ifr4new CSE_RA3_REPLACE_TRIGGER_BUSY_OLD expect objects AlliedConstructionYard = 2
+120: ifr4old CSE_RA3_REPLACE_TRIGGER_BUSY_OLD expect mc displacement > 50
 200: jc ability RA3_SpecialPower_UnpackReplaceSelf near start 0 170 facing 0
-204: ifr4new GGC_RA3_REPLACE_TRIGGER_BUSY_OLD expect jc status UNPACKING
+204: ifr4new CSE_RA3_REPLACE_TRIGGER_BUSY_OLD expect jc status UNPACKING
 204: expect jc nostatus IGNORE_AI_COMMAND
 206: measure jc
 206: jc move near jc 0 -200

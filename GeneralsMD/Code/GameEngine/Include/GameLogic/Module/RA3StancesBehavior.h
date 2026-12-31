@@ -70,9 +70,9 @@ public:
 	virtual void onObjectCreated() override;
 	/// (rules 4, E47 11-24, STRUCT_STANCE) a structure's: once, in the frame it is made (77D260); else never called
 	virtual UpdateSleepTime update() override;
-	/// (rules 4, E47) a structure, rules 4, GGC_RA3_STRUCT_STANCE_OLD not 1: its first update in the frame it is made
+	/// (rules 4, E47) a structure, rules 4, CSE_RA3_STRUCT_STANCE_OLD not 1: its first update in the frame it is made
 	static Bool ra3PlacedFrame(const Object *obj);
-	/// (7F23C0) the object has a stance: it has the module, and that has given it one. GGC_RA3_STANCE_UNTOLD_OLD=1: every object has
+	/// (7F23C0) the object has a stance: it has the module, and that has given it one. CSE_RA3_STANCE_UNTOLD_OLD=1: every object has
 	static Bool hasStance(const Object *obj);
 	/// it is made: none till its first update (71D3DA: 4)
 	void waitForFirst() { m_waits = TRUE; }

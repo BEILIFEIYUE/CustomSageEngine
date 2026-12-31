@@ -1,4 +1,4 @@
-# sea_z744_akula (E210 12-08, the 12-07 order's 9-8 SEA_Z744; diag/e210/dl/s_seaz.py; GGC_RA3_SEA_Z744_OLD): the Akula's sea-level step as
+# sea_z744_akula (E210 12-08, the 12-07 order's 9-8 SEA_Z744; diag/e210/dl/s_seaz.py; CSE_RA3_SEA_Z744_OLD): the Akula's sea-level step as
 # the original's 744630 / 6FAF10 read (claude_docs/r47_result_C.md 2 (c), R47C-10: E1; its data E2, claude_docs/loco_tools/c9_loco.xml):
 # NO RECORDING of an Akula (E1 + E2 only; a recording request is drafted in diag/e210/decisions_phaseA.txt).
 #  - NORMAL (SovietAntiNavyShipTech2Locomotor: PreferredHeight -40, TakeOffAndLandingSpeed 0, SlowDownDelta 25, SlowDownTime 2 s, no
@@ -12,8 +12,8 @@
 # Told at 150 to attack a Naginata 400 off (as resubmerge: under the water first, ATTACKING in its aim state), stopped at 230 (as
 # resubmerge: up some 20 frames, the Naginata alive). The frames of the rise and the dive: the calibration's (the AI's approach),
 # each step checked by tools/chk744.py on the [ra3sea] log.
-# The coordinator 12-08: behind the sub-switch GGC_RA3_SEA_Z744_AKULA_OLD too (the new values with both unset; either = 1: the HEAD's).
-# GGC_RA3_SEA_Z744_OLD=1 or GGC_RA3_SEA_Z744_AKULA_OLD=1 (the HEAD's): -40 at once; up at 1.5 a frame (SeaLevelZSpeed 22.5 / s), down at once after the lock.
+# The coordinator 12-08: behind the sub-switch CSE_RA3_SEA_Z744_AKULA_OLD too (the new values with both unset; either = 1: the HEAD's).
+# CSE_RA3_SEA_Z744_OLD=1 or CSE_RA3_SEA_Z744_AKULA_OLD=1 (the HEAD's): -40 at once; up at 1.5 a frame (SeaLevelZSpeed 22.5 / s), down at once after the lock.
 # Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, as sub.txt / resubmerge.txt); without graphics:
 #   -headless -noFPSLimit.
 timebase: 15
@@ -24,17 +24,17 @@ timebase: 15
 3: tg stop
 every 1: report ak
 1: expect ak status SUBMERGED
-1: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak z = 198.6667
-2: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak z = 197.3778
-3: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak z = 196.1319
-10: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak z = 188.4989
-30: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak z = 174.4665
-60: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak z = 165.232
-100: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak z = 161.3481
-2: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -40
-2: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
-100: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -40
-100: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
+1: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak z = 198.6667
+2: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak z = 197.3778
+3: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak z = 196.1319
+10: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak z = 188.4989
+30: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak z = 174.4665
+60: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak z = 165.232
+100: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak z = 161.3481
+2: ifr4old CSE_RA3_SEA_Z744_OLD expect ak height = -40
+2: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
+100: ifr4old CSE_RA3_SEA_Z744_OLD expect ak height = -40
+100: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
 149: measure ak vs tg
 150: ak attack tg
 225: expect ak height = -9
@@ -42,15 +42,15 @@ every 1: report ak
 230: ak stop
 231: expect ak height = -9
 # (12-27) as long as it is held up (45 frames), and not SUBMERGED: a change of locomotor leaves both alone (7A9750, 73AAE0, 744630, E1).
-# GGC_RA3_SEA_STATUS_KEEP_OLD=1: SUBMERGED from the stop on, where no gun for ships could hit it
-231: ifr4new GGC_RA3_SEA_STATUS_KEEP_OLD expect ak status SURFACED
-231: ifr4old GGC_RA3_SEA_STATUS_KEEP_OLD expect ak status SUBMERGED
-270: ifr4new GGC_RA3_SEA_STATUS_KEEP_OLD expect ak status SURFACED
-270: ifr4new GGC_RA3_SEA_STATUS_KEEP_OLD expect ak nostatus SUBMERGED
-275: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak status SUBMERGED
-400: ifr4new GGC_RA3_SEA_Z744_OLD ifr4new GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -39.5673
-400: ifr4old GGC_RA3_SEA_Z744_OLD expect ak height = -40
-400: ifr4new GGC_RA3_SEA_Z744_OLD ifr4old GGC_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
+# CSE_RA3_SEA_STATUS_KEEP_OLD=1: SUBMERGED from the stop on, where no gun for ships could hit it
+231: ifr4new CSE_RA3_SEA_STATUS_KEEP_OLD expect ak status SURFACED
+231: ifr4old CSE_RA3_SEA_STATUS_KEEP_OLD expect ak status SUBMERGED
+270: ifr4new CSE_RA3_SEA_STATUS_KEEP_OLD expect ak status SURFACED
+270: ifr4new CSE_RA3_SEA_STATUS_KEEP_OLD expect ak nostatus SUBMERGED
+275: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak status SUBMERGED
+400: ifr4new CSE_RA3_SEA_Z744_OLD ifr4new CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -39.5673
+400: ifr4old CSE_RA3_SEA_Z744_OLD expect ak height = -40
+400: ifr4new CSE_RA3_SEA_Z744_OLD ifr4old CSE_RA3_SEA_Z744_AKULA_OLD expect ak height = -40
 400: expect ak status SUBMERGED
 400: measure ak report
 401: quit

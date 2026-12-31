@@ -99,13 +99,13 @@ Bool RA3InGameUI::cursorChainOn()
 {
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *env = getenv("GGC_RA3_TACTICAL_CURSOR_CHAIN_OLD");
+	const char *env = getenv("CSE_RA3_TACTICAL_CURSOR_CHAIN_OLD");
 	return (env && env[0] == '1') ? FALSE : TRUE;
 }
 
 static Bool ra3UiSelCursorOverlayOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_UI_SEL_CURSOR_OVERLAY_OLD");
 	return (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	        !(v != nullptr && v[0] == '1')) ? TRUE : FALSE;
 }
@@ -297,7 +297,7 @@ void RA3InGameUI::refreshWorldCursor()
 //-------------------------------------------------------------------------------------------------
 Bool RA3InGameUI::mouseIsOnInterface() const
 {
-	const char *hudResetOld = GGC_LOGIC_ENV("GGC_RA3_HUD_CURSOR_RESET_OLD");
+	const char *hudResetOld = CSE_LOGIC_ENV("CSE_RA3_HUD_CURSOR_RESET_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(hudResetOld != nullptr && hudResetOld[0] == '1') && RA3UI::mouseOverInterface();
 }
 
@@ -313,7 +313,7 @@ Bool RA3InGameUI::takesCursor( Mouse::MouseCursor &c ) const
 		return TRUE;
 	}
 
-	// OpenCNC (Red Alert 3, 2026-10-29): a power or an ability aimed through the interface (game.aimCursor): its button's
+	// CustomSageEngine (Red Alert 3, 2026-10-29): a power or an ability aimed through the interface (game.aimCursor): its button's
 	// cursors over the world, the valid one over what it can be aimed at, else the invalid one (the stop sign)
 	if (RA3AimCursor::aiming() && c != Mouse::SCROLL && !RA3UI::mouseOverInterface() && TheGameClient)
 	{
@@ -345,14 +345,14 @@ Bool RA3InGameUI::takesCursor( Mouse::MouseCursor &c ) const
 		const Int p = RA3AimCursor::pointer(hovered ? hovered->getObject() : nullptr, hasAimWorldPos ? &aimWorldPos : nullptr);
 		if (p > Mouse::NONE && p < Mouse::getCursorCount())
 			c = (Mouse::MouseCursor)p;
-		// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35) none while a radius cursor is drawn (RA3AimCursor::pointer's
-		// Mouse::NONE; GGC_RA3_AIM_HIDE_POINTER_OLD=1: never)
+		// CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 35) none while a radius cursor is drawn (RA3AimCursor::pointer's
+		// Mouse::NONE; CSE_RA3_AIM_HIDE_POINTER_OLD=1: never)
 		else if (p == Mouse::NONE)
 			c = Mouse::NONE;
 	}
-	// OpenCNC (E262 12-14: the tester's report 8, E3: the original draws no mouse cursor while a building is being placed) the ghost
+	// CustomSageEngine (E262 12-14: the tester's report 8, E3: the original draws no mouse cursor while a building is being placed) the ghost
 	// shown (RA3AimCursor::placing: game.ghost's, a wall line's) and the mouse over the world: none. Over the interface its own
-	// (where the original puts it away: not found, RA3GameAPI.h). GGC_RA3_PLACE_HIDE_POINTER_OLD=1: placing() never, as before
+	// (where the original puts it away: not found, RA3GameAPI.h). CSE_RA3_PLACE_HIDE_POINTER_OLD=1: placing() never, as before
 	else if (RA3AimCursor::placing() && c != Mouse::SCROLL && !RA3UI::mouseOverInterface())
 		c = Mouse::NONE;
 	return FALSE;
@@ -361,13 +361,13 @@ Bool RA3InGameUI::takesCursor( Mouse::MouseCursor &c ) const
 //-------------------------------------------------------------------------------------------------
 void RA3InGameUI::updateCursor()
 {
-	// OpenCNC (Red Alert 3, 2026-10-29): while something is aimed through the interface (game.aimCursor), its cursor each
+	// CustomSageEngine (Red Alert 3, 2026-10-29): while something is aimed through the interface (game.aimCursor), its cursor each
 	// frame: over the world setMouseCursor makes it the aim's, over the interface the pointer
 	if (RA3AimCursor::aiming() && TheMouse)
 		TheInGameUI->setMouseCursor(RA3UI::mouseOverInterface() ? Mouse::ARROW : TheMouse->getMouseCursor());
-	// OpenCNC (E262 12-14: the tester's report 8) while a building is being placed (the interface has the mouse: nothing else sets
+	// CustomSageEngine (E262 12-14: the tester's report 8) while a building is being placed (the interface has the mouse: nothing else sets
 	// the cursor) each frame: none over the world, the pointer over the interface; placed no more: a cursor hidden for it comes back
-	// (nothing else sets one until the mouse moves). GGC_RA3_PLACE_HIDE_POINTER_OLD=1: placing() never, nothing done
+	// (nothing else sets one until the mouse moves). CSE_RA3_PLACE_HIDE_POINTER_OLD=1: placing() never, nothing done
 	else if (TheMouse)
 	{
 		if (RA3AimCursor::placing())
@@ -385,7 +385,7 @@ void RA3InGameUI::updateCursor()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (GGC_RA3_UI_SEL_CURSOR_OVERLAY_OLD) a unit of the player's, not a structure where there is one
+/// (CSE_RA3_UI_SEL_CURSOR_OVERLAY_OLD) a unit of the player's, not a structure where there is one
 void RA3InGameUI::pickOfSeveral( const Drawable *&draw, const Object *&obj ) const
 {
 	const DrawableList *selected = TheInGameUI->getAllSelectedDrawables();
@@ -428,13 +428,13 @@ Bool RA3InGameUI::hintCursor( GameMessage::Type hint, const Object *obj, Bool se
 //-------------------------------------------------------------------------------------------------
 void RA3InGameUI::onInputDisabled()
 {
-	const char *uiOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+	const char *uiOld = CSE_LOGIC_ENV("CSE_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 	if (TheLookAtTranslator && RA3Pathfinder::ra3Rules4Game() && !(uiOld != nullptr && uiOld[0] == '1'))
 		TheLookAtTranslator->stopScrolling();
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (Red Alert 3, R6.8 (2)): a power's announcement when its target is to be picked
+/// CustomSageEngine (Red Alert 3, R6.8 (2)): a power's announcement when its target is to be picked
 /// (EvaEventToPlayWhenSelectingTarget), when it was not being picked already
 void RA3InGameUI::onTargetPicking( const CommandButton *command )
 {
@@ -471,7 +471,7 @@ Bool RA3InGameUI::styleMessage( Color &color1, Color &color2, AsciiString &font,
 			color2 = GameMakeColor(md.color2[0], md.color2[1], md.color2[2], 255);
 			if (!md.font.name.empty())
 				font = md.font.name.c_str();
-			const char *fontScaleOld = GGC_LOGIC_ENV("GGC_RA3_MSG_FONT_SCALE_OLD");
+			const char *fontScaleOld = CSE_LOGIC_ENV("CSE_RA3_MSG_FONT_SCALE_OLD");
 			if (RA3Pathfinder::ra3Rules4Game() &&
 			    !(fontScaleOld != nullptr && fontScaleOld[0] == '1'))
 			{
@@ -516,7 +516,7 @@ Bool RA3InGameUI::placeMessages( Int &x, Int &y ) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3InGameUI::screenTextOn()
 {
-	static const Bool s_old = getenv("GGC_RA3_SCREEN_TEXT_OLD") != nullptr && getenv("GGC_RA3_SCREEN_TEXT_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_SCREEN_TEXT_OLD") != nullptr && getenv("CSE_RA3_SCREEN_TEXT_OLD")[0] == '1';
 	return !s_old && RA3TacticalUIData::tacticalUIDataOn();
 }
 
@@ -598,7 +598,7 @@ static Bool isKeptFromViewer( const Object *obj )
 	* original (no power of Red Alert 3's brings any) */
 void RA3InGameUI::addPowerCashText( const Object *user, Int money, const Coord3D &at )
 {
-	const char *cashOld = GGC_LOGIC_ENV( "GGC_RA3_CASH_FLOATING_TEXT_OLD" );
+	const char *cashOld = CSE_LOGIC_ENV( "CSE_RA3_CASH_FLOATING_TEXT_OLD" );
 	const Player *owner = user != nullptr ? user->getControllingPlayer() : nullptr;
 	if (owner == nullptr || money == 0 || TheInGameUI == nullptr || TheGameText == nullptr || !Sage::isRedAlert3Family() || !screenTextOn() ||
 		(cashOld != nullptr && cashOld[0] == '1') || isKeptFromViewer( user ))
@@ -615,7 +615,7 @@ void RA3InGameUI::addCashFloatingText(const Object *whereObj, Int amount, const 
 {
 	if (whereObj == nullptr || cashOwner == nullptr || amount <= 0 || !TheInGameUI || !TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return;
-	const char *cashOld = GGC_LOGIC_ENV("GGC_RA3_CASH_FLOATING_TEXT_OLD");
+	const char *cashOld = CSE_LOGIC_ENV("CSE_RA3_CASH_FLOATING_TEXT_OLD");
 	if (cashOld != nullptr && cashOld[0] == '1')
 		return;
 	if (screenTextOn())
@@ -676,10 +676,10 @@ void RA3InGameUI::rankOf( const Player *player, UnsignedInt &rank, UnsignedInt &
 
 //-------------------------------------------------------------------------------------------------
 /// Its command bar is its own (hud/commandbar.lua). Zero Hour's fills windows that are not there, and read the UpgradeTemplate of a queue
-/// entry that has a RA3UpgradeTemplate: a crash when a building at work on an upgrade was selected. GGC_RA3_CONTROL_BAR_OLD=1: updated as before
+/// entry that has a RA3UpgradeTemplate: a crash when a building at work on an upgrade was selected. CSE_RA3_CONTROL_BAR_OLD=1: updated as before
 Bool RA3InGameUI::runsControlBar() const
 {
-	static const char *old = getenv( "GGC_RA3_CONTROL_BAR_OLD" );
+	static const char *old = getenv( "CSE_RA3_CONTROL_BAR_OLD" );
 	return old && old[0] == '1';
 }
 
@@ -696,19 +696,19 @@ void RA3InGameUI::beforeMouseMade()
 	RA3Cursor::add();
 }
 
-/// OpenCNC (R10.1): its cursors
+/// CustomSageEngine (R10.1): its cursors
 void RA3InGameUI::onMouseMade()
 {
 	RA3Game::importMouse();
 }
 
-/// OpenCNC (R6.8 (2)): its announcements, when its data is loaded
+/// CustomSageEngine (R6.8 (2)): its announcements, when its data is loaded
 void RA3InGameUI::onEvaMade()
 {
 	RA3Game::importEva();
 }
 
-/// OpenCNC (R9.1) the local network's lobby and game setup (GameClient/RA3Lan.h)
+/// CustomSageEngine (R9.1) the local network's lobby and game setup (GameClient/RA3Lan.h)
 void RA3InGameUI::onClientUpdate()
 {
 	const UnsignedInt time = timeGetTime();
@@ -738,10 +738,10 @@ Bool RA3InGameUI::selectionIsLocked() const
 
 //-------------------------------------------------------------------------------------------------
 /** (ABFD00 -> A82250, E2) always the same: one's own, others and what the scripts made a target (0xA2). Its question to the mode (D179A4) is answered by none, so
-	* neither the forced attack nor a command adds anything. GGC_RA3_PICK_TYPES_OLD=1: they do */
+	* neither the forced attack nor a command adds anything. CSE_RA3_PICK_TYPES_OLD=1: they do */
 Bool RA3InGameUI::pickTypes( UnsignedInt &types ) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PICK_TYPES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PICK_TYPES_OLD");
 	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
 		return FALSE;
 	types = PICK_TYPE_SELECTABLE;
@@ -749,7 +749,7 @@ Bool RA3InGameUI::pickTypes( UnsignedInt &types ) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (multi-game 1.3.4): a Command & Conquer 3 squad's member is selected as its squad (whatever selects it)
+/// CustomSageEngine (multi-game 1.3.4): a Command & Conquer 3 squad's member is selected as its squad (whatever selects it)
 const Drawable *RA3InGameUI::standIn( const Drawable *draw ) const
 {
 	return RA3HordeMemberUpdate::standIn( draw );
@@ -798,18 +798,18 @@ Bool RA3InGameUI::showsInFog( const Object *obj, Int playerIndex ) const
 
 //-------------------------------------------------------------------------------------------------
 /// (B186D0 through B187A0, E1) another one of the last 10 seconds within 600 keeps it away, not one anywhere on the map.
-/// GGC_RA3_RADAR_EVENT_MERGE_OLD=1: as before
+/// CSE_RA3_RADAR_EVENT_MERGE_OLD=1: as before
 Real RA3InGameUI::underAttackEventRange() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_RADAR_EVENT_MERGE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_RADAR_EVENT_MERGE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1') ? 600.0f : 0.0f;
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (ACA8D0, E1) a unit and a copy of one (CLONED) are not selected with each other. GGC_RA3_SELECT_CLONES_OLD=1: they are
+/// (ACA8D0, E1) a unit and a copy of one (CLONED) are not selected with each other. CSE_RA3_SELECT_CLONES_OLD=1: they are
 Int RA3InGameUI::matchingKind( const Object *obj ) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELECT_CLONES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SELECT_CLONES_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
 		return 0;
 	return RA3WeaponStatuses::isOn( obj, "CLONED" ) ? 1 : 0;
@@ -817,14 +817,14 @@ Int RA3InGameUI::matchingKind( const Object *obj ) const
 
 //-------------------------------------------------------------------------------------------------
 /// (509BB0, E1) a sound is not begun below AudioSettings' MinVolumeBeforeFade, the player's sliders not counted. Its volume so far
-/// away is the mixer's own (MilesAudioManager::getEffectiveVolume). GGC_RA3_SOUND_QUIET_OLD=1: it is begun
+/// away is the mixer's own (MilesAudioManager::getEffectiveVolume). CSE_RA3_SOUND_QUIET_OLD=1: it is begun
 Bool RA3InGameUI::soundIsTooQuiet( const AudioEventRTS *event, Real distance ) const
 {
-	// Used only in GGC_RA3_AUDIO_ENGINE_OLD=1 rollback mode; default decoupled RA3AudioManager
+	// Used only in CSE_RA3_AUDIO_ENGINE_OLD=1 rollback mode; default decoupled RA3AudioManager
 	// runs native 0x509BB0 / 0x50EE40 perceptual gating directly without SoundManager.
 	if (RA3AudioEngine::isActive())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SOUND_QUIET_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SOUND_QUIET_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
 		return FALSE;
 	const AudioEventInfo *info = event->getAudioEventInfo();

@@ -74,9 +74,9 @@ local steps = {
       local p = bar.placing()
       memo.log = string.format("after 1 click: placing=%s wall=%s", tostring(p and p.name), tostring(p and p.wall))
       scenario.log("allies_playtest17 #1: " .. memo.log)
-      if swNew("GGC_RA3_INSTANT_BUILD_PLACE_OLD") then
+      if swNew("CSE_RA3_INSTANT_BUILD_PLACE_OLD") then
         local ok = (p ~= nil and p.name == "AlliedWallPiece")
-        if swNew("GGC_RA3_WALL_BUILDER_CONNECT_OLD") then
+        if swNew("CSE_RA3_WALL_BUILDER_CONNECT_OLD") then
           ok = ok and (p.wall == nil)
         end
         bar.cancelPlacing()
@@ -96,7 +96,7 @@ local steps = {
       local gx2, gy2 = game.snap("AlliedWallPiece", 1420, 2080, tWall and tWall.placementAngle or 0)
       memo.log = string.format("tur=(%.2f,%.2f) wall=(%.2f,%.2f)", gx1 or -1, gy1 or -1, gx2 or -1, gy2 or -1)
       scenario.log("allies_playtest17 #2 snap: " .. memo.log)
-      if swNew("GGC_RA3_FOOTPRINT_EXIT_GRID_OLD") then
+      if swNew("CSE_RA3_FOOTPRINT_EXIT_GRID_OLD") then
         return gx1 ~= nil and gx2 ~= nil and math.abs(gx1 - gx2) < 0.05 and math.abs(gy1 - gy2) < 0.05
       else
         return gx1 ~= nil and gx2 ~= nil
@@ -122,12 +122,12 @@ local steps = {
         tostring(st and st.GUARD), tostring(st and st.AGGRESSIVE),
         #circles, tostring(oTn and oTn.unitTypeIconImage), tostring(oPk and oPk.unitTypeIconImage))
       scenario.log("allies_playtest17 #3/#5/#6/#12: " .. memo.log)
-      if swNew("GGC_RA3_DEFENSE_STOP_CLEAR_OLD") then
+      if swNew("CSE_RA3_DEFENSE_STOP_CLEAR_OLD") then
         if not (st and st.HOLD_POSITION == true and st.HOLD_FIRE == true and not st.GUARD and not st.AGGRESSIVE) then
           return false
         end
       end
-      if swNew("GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD") then
+      if swNew("CSE_RA3_OVERLAY_PIPS_TYPEICON_OLD") then
         if not (oTn and oTn.unitTypeIconImage and oTn.unitTypeIconImage ~= "") then
           return false
         end
@@ -174,7 +174,7 @@ local steps = {
       memo.log = string.format("nearG=%s farG=%s nearU=%s locNear=%s locFar=%s",
         tostring(curNearGround), tostring(curFarGround), tostring(curNearUnit), tostring(locNearOk), tostring(locFarOk))
       scenario.log("allies_playtest17 #8 EMP cursor: " .. memo.log)
-      if swNew("GGC_RA3_SP_MIN_RANGE_CURSOR_OLD") then
+      if swNew("CSE_RA3_SP_MIN_RANGE_CURSOR_OLD") then
         aim.at(nearX, nearY, { x = nearX, y = nearY })
         local stillAiming = (aim.what() == emp.power)
         aim.cancel()

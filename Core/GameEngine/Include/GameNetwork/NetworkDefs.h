@@ -58,7 +58,7 @@ struct TransportMessageHeader
 };
 #pragma pack(pop)
 
-// OpenCNC: 16 slots (the original game had 8).  At most MAX_PLAYING_SLOTS of them play, the
+// CustomSageEngine: 16 slots (the original game had 8).  At most MAX_PLAYING_SLOTS of them play, the
 // others can only observe; up to MAX_SLOT_TEAMS teams (6v6, 4v4v4, 3v3v3v3, ...).
 static constexpr const Int MAX_SLOTS = MAX_PLAYER+1;
 static constexpr const Int MAX_PLAYING_SLOTS = 12;
@@ -71,7 +71,7 @@ static constexpr const Int RETAIL_SLOT_COUNT = 8;
 // layouts and the 8 slots of the GameSpy protocol.  The other slots stay closed in games set up there.
 static constexpr const Int SETUP_SLOT_COUNT = RETAIL_SLOT_COUNT;
 
-// The slots of the LAN / direct connect setup screen: all of them (OpenCNC network protocol).  As in
+// The slots of the LAN / direct connect setup screen: all of them (CustomSageEngine network protocol).  As in
 // skirmish, the layout's rows of slots 9-16 are added when it is read and 8 rows are shown at a time.
 static constexpr const Int LAN_SETUP_SLOT_COUNT = MAX_SLOTS;
 
@@ -90,8 +90,8 @@ static constexpr const Int MAX_UDP_PAYLOAD_SIZE = 1100;
 static constexpr const Int RETAIL_GAME_PACKET_SIZE = 476;
 
 // TheSuperHackers @info The legacy lanapi cannot use a larger packet size without breaking the gameinfo command
-// OpenCNC: with the non retail networking the LAN messages use the bigger packets too, for the slot
-// list of 16 slots (the protocol differs from the original game's anyway, see OPENCNC_MAGIC_NUMBER).
+// CustomSageEngine: with the non retail networking the LAN messages use the bigger packets too, for the slot
+// list of 16 slots (the protocol differs from the original game's anyway, see CSE_MAGIC_NUMBER).
 #if RETAIL_COMPATIBLE_NETWORKING
 static constexpr const Int MAX_LANAPI_PACKET_SIZE = RETAIL_GAME_PACKET_SIZE;
 #endif
@@ -106,7 +106,7 @@ static constexpr const Int MAX_NETWORK_MESSAGE_LEN = MAX_UDP_PAYLOAD_SIZE;
 static constexpr const Int MAX_LANAPI_PACKET_SIZE = MAX_PACKET_SIZE;
 #endif
 
-// OpenCNC: a set of slots, bit n for slot n (e.g. the players a network command is relayed to).  The
+// CustomSageEngine: a set of slots, bit n for slot n (e.g. the players a network command is relayed to).  The
 // original game used a byte: 8 slots.
 typedef UnsignedShort SlotMask;
 static_assert(MAX_SLOTS <= 16, "SlotMask has a bit per slot");
@@ -239,11 +239,11 @@ enum PlayerLeaveCode CPP_11(: Int) {
 // Magic number for identifying a Generals packet.
 static constexpr const UnsignedShort GENERALS_MAGIC_NUMBER = 0xF00D;
 
-// OpenCNC: the magic number of the packets of OpenCNC's network protocol (16 slots, 16 bit slot masks,
-// bigger packets), in place of GENERALS_MAGIC_NUMBER: the original game and OpenCNC ignore each
+// CustomSageEngine: the magic number of the packets of CustomSageEngine's network protocol (16 slots, 16 bit slot masks,
+// bigger packets), in place of GENERALS_MAGIC_NUMBER: the original game and CustomSageEngine ignore each
 // other's packets, so they don't see each other's LAN games.  Change it when the protocol changes.
 // (The firewall helper's packets to the NAT servers keep GENERALS_MAGIC_NUMBER.)
-static constexpr const UnsignedShort OPENCNC_MAGIC_NUMBER = 0x0CC1;
+static constexpr const UnsignedShort CSE_MAGIC_NUMBER = 0x0CC1;
 
 // The number of fps history entries.
 //static constexpr const Int NETWORK_FPS_HISTORY_LENGTH = 30;

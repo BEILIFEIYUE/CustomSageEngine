@@ -25,12 +25,12 @@
 # the factory's three drones
 50: expect objects AlliedWarFactoryRepairDrone = 3
 # the two damaged tanks near it, one drone each, 20 a second; the one far from it not
-300: ifr4old GGC_RA3_ATTACH_SCAN_OLD expect t1 health > 250
-300: ifr4old GGC_RA3_ATTACH_SCAN_OLD expect t3 health > 340
-300: ifr4old GGC_RA3_ATTACH_SCAN_OLD expect t1 status UNDERGOING_REPAIR
+300: ifr4old CSE_RA3_ATTACH_SCAN_OLD expect t1 health > 250
+300: ifr4old CSE_RA3_ATTACH_SCAN_OLD expect t3 health > 340
+300: ifr4old CSE_RA3_ATTACH_SCAN_OLD expect t1 status UNDERGOING_REPAIR
 300: expect t2 health = 144
-600: ifr4old GGC_RA3_ATTACH_SCAN_OLD expect t1 health = 480
-600: ifr4old GGC_RA3_ATTACH_SCAN_OLD expect t3 health = 480
+600: ifr4old CSE_RA3_ATTACH_SCAN_OLD expect t1 health = 480
+600: ifr4old CSE_RA3_ATTACH_SCAN_OLD expect t3 health = 480
 600: expect t1 nostatus UNDERGOING_REPAIR
 600: expect t2 health = 144
 # one shot down (it falls for 3 s): another 10 s later
@@ -72,7 +72,7 @@
 # attacks; test11b D4: 277-718 from it); here the tank holds its fire, so the leash holds, looked at every 10 frames
 # (SLAVE_FRAMES) and the way back on its turning radius: its distance from its master reported every 5 frames.
 # (test11b D1) Its turns at full speed are about 75 across (FastTurnRadius; 68-82, about 100 degrees a second),
-# measured from the GGC_RA3_WINGS_LOG=1 log
+# measured from the CSE_RA3_WINGS_LOG=1 log
 500: spawn h2 me SovietAntiVehicleVehicleTech1 near start -400 0 facing 0
 500: spawn e2 enemy AlliedAntiVehicleVehicleTech1 near start -400 -100 facing 90
 500: h2 stance HOLD_FIRE
@@ -97,11 +97,11 @@ every 30: report e2
 every 5: report ld hm l2 h2
 # (test10: 7.5-13.5 s between its shots, 4 s at least: the clip of one missile, 2 s firing and 2 s reloading; test11b:
 # 8.3 s): the second within 13.5 s after
-# (rules 4, the armor package, E95 11-30: GGC_RA3_ARMOR_AIRSRC_OLD; 75BF70, E1 + E2) the drone is in the air: no side
+# (rules 4, the armor package, E95 11-30: CSE_RA3_ARMOR_AIRSRC_OLD; 75BF70, E1 + E2) the drone is in the air: no side
 # scalar on its missiles (150 each, not 157.5), two leave 180 (one 330); =1: 165 as before
 # (asked at 1000, at 1080 before: four hits have killed it by 1046)
-1000: ifr4old GGC_RA3_ARMOR_AIRSRC_OLD expect e2 health < 180
-1000: ifr4new GGC_RA3_ARMOR_AIRSRC_OLD expect e2 health <= 180
+1000: ifr4old CSE_RA3_ARMOR_AIRSRC_OLD expect e2 health < 180
+1000: ifr4new CSE_RA3_ARMOR_AIRSRC_OLD expect e2 health <= 180
 # the engineer's tent
 0: spawn ae me AlliedEngineer near start 400 -300 facing 0
 0: spawn gi me AlliedAntiInfantryInfantry near ae 50 0 facing 0
@@ -122,9 +122,9 @@ every 5: report ld hm l2 h2
 # (rules 4, the repair drones package M-36, E60 11-28) t1 and t3 are 212 from the factory's centre: the original's scan
 # takes its Range (200) from the factory's centre in XY, no edge (IDA round 39 B R39B-19 (2), E3: t22b-1 987 marked at
 # 193.6, not by the looks at about 212.6 / 208.8 just before): no drone goes to them. The lines at 300 / 600 above (Range
-# plus the tank's edge, 223.3) hold for GGC_RA3_ATTACH_SCAN_OLD=1; drone_repair.txt has the repair the new way
-300: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t1 health = 144
-300: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t3 health = 240
-300: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t1 nostatus TARGETED_FOR_REPAIR
-600: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t1 health = 144
-600: ifr4new GGC_RA3_ATTACH_SCAN_OLD expect t3 health = 240
+# plus the tank's edge, 223.3) hold for CSE_RA3_ATTACH_SCAN_OLD=1; drone_repair.txt has the repair the new way
+300: ifr4new CSE_RA3_ATTACH_SCAN_OLD expect t1 health = 144
+300: ifr4new CSE_RA3_ATTACH_SCAN_OLD expect t3 health = 240
+300: ifr4new CSE_RA3_ATTACH_SCAN_OLD expect t1 nostatus TARGETED_FOR_REPAIR
+600: ifr4new CSE_RA3_ATTACH_SCAN_OLD expect t1 health = 144
+600: ifr4new CSE_RA3_ATTACH_SCAN_OLD expect t3 health = 240

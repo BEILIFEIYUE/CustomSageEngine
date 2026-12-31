@@ -31,4 +31,4 @@
 
 小型测试模型由 `tools/gltf/generate_fixtures.py` 生成。额外验证使用 Khronos glTF Sample Assets 中的 [BoxTextured](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/BoxTextured) 和 [CesiumMan](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CesiumMan)，模型由 Cesium 提供，采用 CC BY 4.0；其标志另有商标说明。下载版本、文件摘要和许可说明保存在本机验证资料中，未加入引擎源码。法线处理依据 [glTF 2.0 规范](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html)。
 
-本机完整日志、截图、命令、依赖下载记录和交付摘要位于仓库外的 `../evidence/opencnc/`。关键记录为 `delivery_manifest.json`、`gltf-unit-tests.log`、`gltf_gpu_results.json`、`gltf_pixel_checks.json`、`ww3d-gltf-render.log`、`naval_crc_comparison.json` 和 `launcher-verification.json`。
+本机完整日志、截图、命令、依赖下载记录和交付摘要位于仓库外的 `../evidence/customsageengine/`。关键记录为 `delivery_manifest.json`、`gltf-unit-tests.log`、`gltf_gpu_results.json`、`gltf_pixel_checks.json`、`ww3d-gltf-render.log`、`naval_crc_comparison.json` 和 `launcher-verification.json`。

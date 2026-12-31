@@ -6,11 +6,11 @@
 # was not idle (the turn kept through the idle's first update: AIIdleState::doInitIdleState asks ra3HitKeepsTurn); a hit of another
 # death does nothing. The process: the until, its stop (moving / still) in the frames after, its facing. A real dog's maul at c3: the
 # conscript's until set in the frame of the bite B (B + 30), it stops (the paralysis holds its turn).
-# GGC_RA3_HIT_REACTION_OLD=1 (the HEAD): it walks on.
+# CSE_RA3_HIT_REACTION_OLD=1 (the HEAD): it walks on.
 # hituntil is a logic frame (the scenario's + 2). E195 cal e195ca1 / diagnosis e195dg1: the stop's move cleanup (AIUpdateInterface::update,
 # the next AI update) cleared the turn: kept since (s_dmg.py, ra3HitTurnPending); e195ca2: stopped at 31, turned 45 degrees a frame, 180 at
 # 34. The dog's real bite at c3 (scenario 76 = logic 78) kills it: the deadly hit reacts too (until 108).
-# (E248 12-13, BITE_SPLIT: t50a e-2, r50_t50a_result_B 3-2, E3; AlliedScoutInfantryMaul's nuggets, E2) with GGC_RA3_BITE_SPLIT_OLD unset the
+# (E248 12-13, BITE_SPLIT: t50a e-2, r50_t50a_result_B 3-2, E3; AlliedScoutInfantryMaul's nuggets, E2) with CSE_RA3_BITE_SPLIT_OLD unset the
 # dog's nuggets but its warhead go off in the frame it leaps (logic 72 = t 70: the 1.0 BITTEN, c3's reaction, until 102), the warhead where
 # it lands, at once (logic 75 = t 73: dead; that hit takes no new reaction, 75 is not > 102), as the original's F / F+3 (31257 / 31260). =1:
 # the HEAD's (the whole weapon 3 frames after the landing, 11.4 / (125 / 30): at t 76, the deadly hit reacting, until 108).
@@ -34,30 +34,30 @@ every 1: within 70 82 report c3
 30: expect c2 moving
 # a BITTEN hit from the dog (west) while it walks
 30: cs hit 1 UNRESISTABLE BITTEN by dg
-30: ifr4new GGC_RA3_HIT_REACTION_OLD expect cs hituntil = 62
-30: ifr4old GGC_RA3_HIT_REACTION_OLD expect cs hituntil = 0
+30: ifr4new CSE_RA3_HIT_REACTION_OLD expect cs hituntil = 62
+30: ifr4old CSE_RA3_HIT_REACTION_OLD expect cs hituntil = 0
 # stopped from its next AI update (S: the first frame still); turned to 180 by F2
-31: ifr4new GGC_RA3_HIT_REACTION_OLD expect cs still
-31: ifr4new GGC_RA3_HIT_REACTION_OLD expect cs moved < 0.1
-33: ifr4old GGC_RA3_HIT_REACTION_OLD expect cs moving
-33: ifr4new GGC_RA3_HIT_REACTION_OLD expect cs facing = 136
-34: ifr4new GGC_RA3_HIT_REACTION_OLD expect cs facing = 180
-40: ifr4new GGC_RA3_HIT_REACTION_OLD expect cs facing = 180
-45: ifr4old GGC_RA3_HIT_REACTION_OLD expect cs facing = 0
+31: ifr4new CSE_RA3_HIT_REACTION_OLD expect cs still
+31: ifr4new CSE_RA3_HIT_REACTION_OLD expect cs moved < 0.1
+33: ifr4old CSE_RA3_HIT_REACTION_OLD expect cs moving
+33: ifr4new CSE_RA3_HIT_REACTION_OLD expect cs facing = 136
+34: ifr4new CSE_RA3_HIT_REACTION_OLD expect cs facing = 180
+40: ifr4new CSE_RA3_HIT_REACTION_OLD expect cs facing = 180
+45: ifr4old CSE_RA3_HIT_REACTION_OLD expect cs facing = 0
 # another death: nothing
 30: c2 hit 1 UNRESISTABLE NORMAL by dg
 30: expect c2 hituntil = 0
 35: expect c2 moving
 # a real dog's maul at c3 (its leap and bite at 76: e195ca2)
 40: d2 attack c3
-70: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 health = 99   # (E248: the 1.0 at the leap)
-70: ifr4new GGC_RA3_HIT_REACTION_OLD ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 hituntil = 102
-70: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c3 health = 100
-76: ifr4old GGC_RA3_BITE_SPLIT_OLD ifr4new GGC_RA3_HIT_REACTION_OLD expect c3 hituntil = 108
-76: ifr4new GGC_RA3_HIT_REACTION_OLD ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 hituntil = 102   # (E248: the reaction at the leap, logic 72)
-76: ifr4old GGC_RA3_HIT_REACTION_OLD expect c3 hituntil = 0
+70: ifr4new CSE_RA3_BITE_SPLIT_OLD expect c3 health = 99   # (E248: the 1.0 at the leap)
+70: ifr4new CSE_RA3_HIT_REACTION_OLD ifr4new CSE_RA3_BITE_SPLIT_OLD expect c3 hituntil = 102
+70: ifr4old CSE_RA3_BITE_SPLIT_OLD expect c3 health = 100
+76: ifr4old CSE_RA3_BITE_SPLIT_OLD ifr4new CSE_RA3_HIT_REACTION_OLD expect c3 hituntil = 108
+76: ifr4new CSE_RA3_HIT_REACTION_OLD ifr4new CSE_RA3_BITE_SPLIT_OLD expect c3 hituntil = 102   # (E248: the reaction at the leap, logic 72)
+76: ifr4old CSE_RA3_HIT_REACTION_OLD expect c3 hituntil = 0
 76: expect c3 dead
-75: ifr4old GGC_RA3_BITE_SPLIT_OLD expect c3 alive
-72: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 alive   # (E248: F+2)
-73: ifr4new GGC_RA3_BITE_SPLIT_OLD expect c3 dead   # (E248: the landing, F+3: the warhead at once)
+75: ifr4old CSE_RA3_BITE_SPLIT_OLD expect c3 alive
+72: ifr4new CSE_RA3_BITE_SPLIT_OLD expect c3 alive   # (E248: F+2)
+73: ifr4new CSE_RA3_BITE_SPLIT_OLD expect c3 dead   # (E248: the landing, F+3: the warhead at once)
 150: quit

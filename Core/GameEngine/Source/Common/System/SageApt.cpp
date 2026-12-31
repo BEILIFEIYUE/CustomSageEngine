@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// SageApt.cpp -- OpenCNC (Red Alert 3, R7.2): see SageApt.h. Standard library only.
+// SageApt.cpp -- CustomSageEngine (Red Alert 3, R7.2): see SageApt.h. Standard library only.
 
 #include "Common/SageTextCase.h"
 #include "Common/SageApt.h"

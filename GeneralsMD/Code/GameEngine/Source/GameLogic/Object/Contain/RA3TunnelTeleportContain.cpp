@@ -78,12 +78,12 @@ Bool RA3TunnelTeleportContain::tunnelTeleportOn()
 {
 	if (Sage::tiberiumGame())
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_CC3_TUNNEL_TELEPORT_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_CC3_TUNNEL_TELEPORT_OLD");
 		return !(old != nullptr && old[0] == '1');
 	}
 	if (Sage::isRedAlert3Family())
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_RA3_TUNNEL_TELEPORT_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_RA3_TUNNEL_TELEPORT_OLD");
 		return !(old != nullptr && old[0] == '1');
 	}
 	return FALSE;

@@ -1,5 +1,5 @@
-# Map: -ra3skirmish map_mp_2_feasel5 (Snow Plow). Rules 4, bridge package 2 (E45 11-24; GGC_RA3_SCN_DECKZ_OLD /
-# GGC_RA3_DECK_GOAL_OLD; claude_docs/bridge2_plan_1123.md, bridge2_1124.md). Units in the water ordered onto bridge 1's deck
+# Map: -ra3skirmish map_mp_2_feasel5 (Snow Plow). Rules 4, bridge package 2 (E45 11-24; CSE_RA3_SCN_DECKZ_OLD /
+# CSE_RA3_DECK_GOAL_OLD; claude_docs/bridge2_plan_1123.md, bridge2_1124.md). Units in the water ordered onto bridge 1's deck
 # (the high one: deck 280, the river's surface 200 under it), as the player orders (messages: on: the order's point at the
 # deck's height, z 280, as the client's pick gives it). What the original shows (E3); the times ours, the original's frames
 # counted from the order:
@@ -69,7 +69,7 @@ messages: on
 # 20-unit search found no best cell (6AEA20's height gate, Pathfinder's bestCell0 why 2, refuses every candidate) and P0-5's
 # closest-path fallback took it under the click. Green since that package (E49 11-27, claude_docs/pf3_1127.md: such an
 # extend keeps its path, as the original's, t22e E3: no best cell f231-f250, then on by the south ramp, on the deck at the
-# cell's centre at t=596 = the order + 526, the original's +526); red still with GGC_RA3_EXTEND_NONE_KEEP_OLD=1.
+# cell's centre at t=596 = the order + 526, the original's +526); red still with CSE_RA3_EXTEND_NONE_KEEP_OLD=1.
 696: expect a1 layer bridge
 696: expect a1 z > 270
 696: expect a1 distance at 970 3530 < 10

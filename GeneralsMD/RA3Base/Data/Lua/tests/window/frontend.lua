@@ -1,7 +1,7 @@
--- tests/window/frontend.lua -- OpenCNC (R10.7): pictures of the front end to hold against Red Alert 3's own, in a
+-- tests/window/frontend.lua -- CustomSageEngine (R10.7): pictures of the front end to hold against Red Alert 3's own, in a
 -- window:
 --
---   generalszh.exe ... -win -xres 2048 -yres 1152 -ra3ui tests/window/frontend     (VK8_DUMP_DIR: where they go)
+--   customsageengine.exe ... -win -xres 2048 -yres 1152 -ra3ui tests/window/frontend     (VK8_DUMP_DIR: where they go)
 --
 -- the main menu (fe_menu), the campaign's heading opened (fe_campaign), the skirmish's setup (fe_skirmish) and the
 -- settings, graphics tab (fe_options). Nothing is changed or saved; then it quits. The log has "[ra3lua] frontend: ..."

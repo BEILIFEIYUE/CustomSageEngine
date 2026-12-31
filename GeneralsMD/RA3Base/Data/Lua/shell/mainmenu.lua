@@ -1,4 +1,4 @@
--- shell/mainmenu.lua -- OpenCNC (R7.7): the main menu (feg_m_mainMenu3D), the controller of the screen
+-- shell/mainmenu.lua -- CustomSageEngine (R7.7): the main menu (feg_m_mainMenu3D), the controller of the screen
 -- "feg_m_mainmenu3d".
 --
 -- The screen, and what its class did (done here): a room seen in 3D (obj.xrotation, .yrotation, .z; Flash's

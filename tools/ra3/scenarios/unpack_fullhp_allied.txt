@@ -2,7 +2,7 @@
 # unpack 758F70 / 775270 does not touch the health, E1; no InitialHealth in the data, E2; the Allies' placement is the Soviets'
 # 7CE3C0, whose full health the user saw (12-04, E3); the coordinator's 12-04 widening): an Allied power plant (BuildTime 10,
 # built in the queue, then put down; its UnpackTime 3 s: 45 frames) at its full health from the frame it is put down to its
-# end; GGC_RA3_UNPACK_FULLHP_ALL_OLD=1 (the HEAD's): from 1 up by its full health / 45 a frame. The places as unpackpause.txt's
+# end; CSE_RA3_UNPACK_FULLHP_ALL_OLD=1 (the HEAD's): from 1 up by its full health / 45 a frame. The places as unpackpause.txt's
 # (the player Allied there). Logic frames (timebase 15); "messages: on": carried out the frame after the line. Map:
 # -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -15,14 +15,14 @@ every 10: report ap1
 200: ay place ap1 AlliedPowerPlant at 1665 1934 facing 0
 200: ay place ap1 AlliedPowerPlant at 1965 2084 facing 0
 201: expect ap1 status UNDER_CONSTRUCTION
-201: ifr4new GGC_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct >= 99.9
-201: ifr4old GGC_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct < 20
-220: ifr4new GGC_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct >= 99.9
-220: ifr4old GGC_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct < 60
+201: ifr4new CSE_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct >= 99.9
+201: ifr4old CSE_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct < 20
+220: ifr4new CSE_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct >= 99.9
+220: ifr4old CSE_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct < 60
 # hurt while it unpacks: it keeps its loss (no ramp), finished as it is; the HEAD's ramp is below 70 % then (the cut does nothing)
 225: ap1 health 70
-226: ifr4new GGC_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct <= 70.1
+226: ifr4new CSE_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct <= 70.1
 260: expect ap1 nostatus UNDER_CONSTRUCTION
-260: ifr4new GGC_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct <= 70.1
-260: ifr4old GGC_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct >= 99.9
+260: ifr4new CSE_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct <= 70.1
+260: ifr4old CSE_RA3_UNPACK_FULLHP_ALL_OLD expect ap1 healthpct >= 99.9
 261: quit

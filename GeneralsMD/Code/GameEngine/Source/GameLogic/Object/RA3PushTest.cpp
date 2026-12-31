@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3PushTest.cpp -- OpenCNC (rules 4, M3): the unit test of GameLogic/RA3Push.h against IDA round 17's samples S1, S2,
+// RA3PushTest.cpp -- CustomSageEngine (rules 4, M3): the unit test of GameLogic/RA3Push.h against IDA round 17's samples S1, S2,
 // S3a, S3b (tools/ra3/ref/r17_push/*.tsv, copied from the delivery's b1/samples). Their queue columns are the original
 // 76D230 (writes) and 7559A0 (consume) run in its CPU on given inputs: positions and pairs as the samples prescribe,
 // every receiver's radius 18, a source's 18 (S2's five Conscripts: 6), a source's facing its matrix's X column

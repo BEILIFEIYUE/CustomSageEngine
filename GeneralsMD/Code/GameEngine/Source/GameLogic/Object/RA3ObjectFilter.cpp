@@ -80,7 +80,7 @@ Bool matchesFilterThingHash(const std::vector<UnsignedInt> &hashes, const AsciiS
 
 Bool ra3KindOfNew()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_KINDOF_OLD") && GGC_LOGIC_ENV("GGC_RA3_KINDOF_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_KINDOF_OLD") && CSE_LOGIC_ENV("CSE_RA3_KINDOF_OLD")[0] == '1';
 	return !old && RA3Pathfinder::ra3Rules4Game();
 }
 
@@ -163,7 +163,7 @@ void RA3ObjectFilter::initFromTokenObject(const Sage::TokenObject &tok, Sage::Ga
 
 	Sage::ScopedGame sg(game);
 	m_set = TRUE;
-	const char *cc3AiOld = GGC_LOGIC_ENV("GGC_CC3_AI_SPECIAL_POWER_OLD");
+	const char *cc3AiOld = CSE_LOGIC_ENV("CSE_CC3_AI_SPECIAL_POWER_OLD");
 	if ((game == Sage::Game::TiberiumWars || game == Sage::Game::KanesWrath) && !(cc3AiOld != nullptr && cc3AiOld[0] == '1'))
 		m_gameKindsAlways = TRUE;
 
@@ -390,11 +390,11 @@ Bool RA3ObjectFilter::relationshipAllows(const Object *victim, const Object *sou
 	if (!m_relationships)
 		return TRUE;
 	const Player *player = source ? source->getControllingPlayer() : nullptr;
-	if (!player && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_FILTER_NOBODY_OLD")))
+	if (!player && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_FILTER_NOBODY_OLD")))
 		return (m_relationships & 4u) != 0;
 	if (!source)
 		return TRUE;
-	if (player && victim && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_FILTER_PLAYER_OLD")))
+	if (player && victim && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_FILTER_PLAYER_OLD")))
 		return passesFor(m_relationships, victim, player);
 	const Relationship to = source->getRelationship(victim);
 	const UnsignedInt own = player && player == victim->getControllingPlayer() ? 8u : 0u;
@@ -408,8 +408,8 @@ Bool RA3ObjectFilter::relationshipAllowsPlayer(const Object *victim, const Playe
 	if (!m_relationships)
 		return TRUE;
 	if (!sourcePlayer)
-		return !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_FILTER_NOBODY_OLD")) || (m_relationships & 4u) != 0;
-	if (victim && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_FILTER_PLAYER_OLD")))
+		return !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_FILTER_NOBODY_OLD")) || (m_relationships & 4u) != 0;
+	if (victim && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_FILTER_PLAYER_OLD")))
 		return passesFor(m_relationships, victim, sourcePlayer);
 	const Team *team = victim ? victim->getTeam() : nullptr;
 	const Relationship to = team ? sourcePlayer->getRelationship(team) : NEUTRAL;
@@ -471,7 +471,7 @@ Bool RA3ObjectFilter::excludesThingTemplate(const ThingTemplate *tmpl) const
 			return TRUE;
 	if (matchesFilterThingHash(m_excludeThingHashes, name))
 		return TRUE;
-	const Bool old2 = GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD")[0] == '1';
+	const Bool old2 = CSE_LOGIC_ENV("CSE_RA3_FILTER2_OLD") && CSE_LOGIC_ENV("CSE_RA3_FILTER2_OLD")[0] == '1';
 	if (!old2)
 	{
 		if (TheThingFactory && m_excludeTemplatesResolved != TheThingFactory->friend_getGeneration())
@@ -549,7 +549,7 @@ Bool RA3ObjectFilter::matchesTemplate(const ThingTemplate *vt, const Player *vic
 		if ((m_relationships & bits) == 0)
 			return FALSE;
 	}
-	const Bool old2 = GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD")[0] == '1';
+	const Bool old2 = CSE_LOGIC_ENV("CSE_RA3_FILTER2_OLD") && CSE_LOGIC_ENV("CSE_RA3_FILTER2_OLD")[0] == '1';
 	const AsciiString &name = vt->getName();
 	if (old2)
 	{
@@ -596,7 +596,7 @@ Bool RA3ObjectFilter::matchesTemplate(const ThingTemplate *vt, const Player *vic
 Bool RA3ObjectFilter::restAllows(const Object *victim) const
 {
 	const ThingTemplate *vt = victim->getTemplate();
-	const Bool old2 = GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER2_OLD")[0] == '1';
+	const Bool old2 = CSE_LOGIC_ENV("CSE_RA3_FILTER2_OLD") && CSE_LOGIC_ENV("CSE_RA3_FILTER2_OLD")[0] == '1';
 	if (old2)	// (a name alone was enough)
 	{
 		for (const AsciiString &t : m_includeThings)
@@ -650,14 +650,14 @@ Bool RA3ObjectFilter::matchesRA3(const Object *victim, const Object *source, Boo
 }
 
 //-------------------------------------------------------------------------------------------------
-/** the rest below is GGC_RA3_FILTER_OLD=1's and Zero Hour's */
+/** the rest below is CSE_RA3_FILTER_OLD=1's and Zero Hour's */
 Bool RA3ObjectFilter::matches(const Object *victim, const Object *source, Bool ignoreRelationship) const
 {
 	if (!m_set)
 		return TRUE;
 	if (!victim)
 		return FALSE;
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_FILTER_OLD") && CSE_LOGIC_ENV("CSE_RA3_FILTER_OLD")[0] == '1';
 	if (!old && TheGlobalData->m_ra3Only)
 		return matchesRA3(victim, source, ignoreRelationship);
 	const AsciiString &name = victim->getTemplate()->getName();
@@ -696,14 +696,14 @@ Bool RA3ObjectFilter::matchesRA3Player(const Object *victim, const Player *sourc
 }
 
 //-------------------------------------------------------------------------------------------------
-/** the rest below is GGC_RA3_FILTER_OLD=1's and Zero Hour's */
+/** the rest below is CSE_RA3_FILTER_OLD=1's and Zero Hour's */
 Bool RA3ObjectFilter::matchesForPlayer(const Object *victim, const Player *sourcePlayer) const
 {
 	if (!m_set)
 		return TRUE;
 	if (!victim)
 		return FALSE;
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FILTER_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_FILTER_OLD") && CSE_LOGIC_ENV("CSE_RA3_FILTER_OLD")[0] == '1';
 	if (!old && TheGlobalData->m_ra3Only)
 		return matchesRA3Player(victim, sourcePlayer);
 	const AsciiString &name = victim->getTemplate()->getName();

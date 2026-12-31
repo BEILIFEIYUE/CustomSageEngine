@@ -1,4 +1,4 @@
-# upgrade_undo (rules 4, the upgrade undo + computer refinery order package, E104 11-30; GGC_RA3_UPGRADE_UNDO_OLD;
+# upgrade_undo (rules 4, the upgrade undo + computer refinery order package, E104 11-30; CSE_RA3_UPGRADE_UNDO_OLD;
 # claude_docs/undoref_1130.md): UG-4 / R42C-14 / R42C-19. As the original (75D4B0, E1: an upgrade taken away from an object,
 # each upgrade module it had started and that is not Permanent is undone: StatusBitsUpgrade 79B140 clears its StatusToSet,
 # AttributeModifierUpgrade 79AAF0 takes its modifier off). A: an engineer in a Multigunner IFV (its passenger's upgrade
@@ -6,13 +6,13 @@
 # Leech_AlliedAntiAir_Upgrade (a test's cheat: WEAPON_UPGRADED_01) leeches a V4 (Leech_V4RocketUpgrade:
 # AttributeModifier_AntiStructure_VisionIncrease, vision 330 -> 630; RA3KillListener takes the anti-air upgrade away:
 # WEAPON_UPGRADED_01 off), then a Guardian (Leech_AlliedTankCannonUpgrade; the V4's taken away: vision 330 again).
-# GGC_RA3_UPGRADE_UNDO_OLD=1 (as before, the ifr4old lines): the status, the WEAPON_UPGRADED_01 and the vision modifier stay.
+# CSE_RA3_UPGRADE_UNDO_OLD=1 (as before, the ifr4old lines): the status, the WEAPON_UPGRADED_01 and the vision modifier stay.
 # The numbers: E104's calibrations e104urc1 / e104urc2 (11-30).
 # (199, 12-26) B, what the leech beam gives: 1.12 gives the first one's and never another's, and takes nothing away for it (7B1A00, 792EF0, E2: the listener's
 # +20, that nothing clears: its other callers 7B19C0 and 792DE0 do not touch it, nor does 77C980). So the undoing is tested by the cheat removeupgrade, as in
-# upgrade_undo_cheat: the anti-air's at 110, the V4's at 451. GGC_RA3_LISTENER_ONCE_OLD=1: the V4's takes the anti-air's place, the Guardian's the V4's.
+# upgrade_undo_cheat: the anti-air's at 110, the V4's at 451. CSE_RA3_LISTENER_ONCE_OLD=1: the V4's takes the anti-air's place, the Guardian's the V4's.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
-# The user in the original (12-26): the first stolen weapon is kept ("the first one stays"); a second vehicle leeched changes nothing (7B1A00, E2; GGC_RA3_LISTENER_ONCE_OLD)
+# The user in the original (12-26): the first stolen weapon is kept ("the first one stays"); a second vehicle leeched changes nothing (7B1A00, E2; CSE_RA3_LISTENER_ONCE_OLD)
 timebase: 15
 0: anchor at 1520 1980
 0: spawn ifv me AlliedAntiAirVehicleTech1 near start -400 -450 facing 0
@@ -35,17 +35,17 @@ every 50: report ifv en hm v4 gt
 25: expect hm unmodified AttributeModifier_AntiStructure_VisionIncrease
 100: expect v4 dead
 100: expect hm upgraded RA3_Leech_V4RocketUpgrade
-100: ifr4new GGC_RA3_LISTENER_ONCE_OLD expect hm upgraded RA3_Leech_AlliedAntiAir_Upgrade
-100: ifr4old GGC_RA3_LISTENER_ONCE_OLD expect hm notupgraded RA3_Leech_AlliedAntiAir_Upgrade
+100: ifr4new CSE_RA3_LISTENER_ONCE_OLD expect hm upgraded RA3_Leech_AlliedAntiAir_Upgrade
+100: ifr4old CSE_RA3_LISTENER_ONCE_OLD expect hm notupgraded RA3_Leech_AlliedAntiAir_Upgrade
 100: expect hm modified AttributeModifier_AntiStructure_VisionIncrease
 100: expect hm vision > 600
-100: ifr4new GGC_RA3_LISTENER_ONCE_OLD expect hm status WEAPON_UPGRADED_01
-100: ifr4old GGC_RA3_LISTENER_ONCE_OLD ifr4new GGC_RA3_UPGRADE_UNDO_OLD expect hm nostatus WEAPON_UPGRADED_01
-100: ifr4old GGC_RA3_UPGRADE_UNDO_OLD expect hm status WEAPON_UPGRADED_01
+100: ifr4new CSE_RA3_LISTENER_ONCE_OLD expect hm status WEAPON_UPGRADED_01
+100: ifr4old CSE_RA3_LISTENER_ONCE_OLD ifr4new CSE_RA3_UPGRADE_UNDO_OLD expect hm nostatus WEAPON_UPGRADED_01
+100: ifr4old CSE_RA3_UPGRADE_UNDO_OLD expect hm status WEAPON_UPGRADED_01
 110: hm removeupgrade RA3_Leech_AlliedAntiAir_Upgrade
 115: expect hm notupgraded RA3_Leech_AlliedAntiAir_Upgrade
-115: ifr4new GGC_RA3_UPGRADE_UNDO_OLD expect hm nostatus WEAPON_UPGRADED_01
-115: ifr4old GGC_RA3_UPGRADE_UNDO_OLD expect hm status WEAPON_UPGRADED_01
+115: ifr4new CSE_RA3_UPGRADE_UNDO_OLD expect hm nostatus WEAPON_UPGRADED_01
+115: ifr4old CSE_RA3_UPGRADE_UNDO_OLD expect hm status WEAPON_UPGRADED_01
 120: expect ifv passengers = 1
 120: expect ifv upgraded RA3_Uprade_IFV_Repair
 120: expect ifv status REPAIR_ALLIES_WHEN_IDLE
@@ -53,20 +53,20 @@ every 50: report ifv en hm v4 gt
 150: en exit
 200: expect ifv passengers = 0
 200: expect ifv notupgraded RA3_Uprade_IFV_Repair
-200: ifr4new GGC_RA3_UPGRADE_UNDO_OLD expect ifv nostatus REPAIR_ALLIES_WHEN_IDLE
-200: ifr4old GGC_RA3_UPGRADE_UNDO_OLD expect ifv status REPAIR_ALLIES_WHEN_IDLE
-# B: then the Guardian: nothing changes; then the V4's upgrade taken away (GGC_RA3_UPGRADE_UNDO_OLD=1: its vision modifier stays)
+200: ifr4new CSE_RA3_UPGRADE_UNDO_OLD expect ifv nostatus REPAIR_ALLIES_WHEN_IDLE
+200: ifr4old CSE_RA3_UPGRADE_UNDO_OLD expect ifv status REPAIR_ALLIES_WHEN_IDLE
+# B: then the Guardian: nothing changes; then the V4's upgrade taken away (CSE_RA3_UPGRADE_UNDO_OLD=1: its vision modifier stays)
 300: hm attack gt
 450: expect gt dead
-450: ifr4new GGC_RA3_LISTENER_ONCE_OLD expect hm notupgraded RA3_Leech_AlliedTankCannonUpgrade
-450: ifr4new GGC_RA3_LISTENER_ONCE_OLD expect hm upgraded RA3_Leech_V4RocketUpgrade
-450: ifr4new GGC_RA3_LISTENER_ONCE_OLD expect hm modified AttributeModifier_AntiStructure_VisionIncrease
-450: ifr4old GGC_RA3_LISTENER_ONCE_OLD expect hm upgraded RA3_Leech_AlliedTankCannonUpgrade
-450: ifr4old GGC_RA3_LISTENER_ONCE_OLD expect hm notupgraded RA3_Leech_V4RocketUpgrade
+450: ifr4new CSE_RA3_LISTENER_ONCE_OLD expect hm notupgraded RA3_Leech_AlliedTankCannonUpgrade
+450: ifr4new CSE_RA3_LISTENER_ONCE_OLD expect hm upgraded RA3_Leech_V4RocketUpgrade
+450: ifr4new CSE_RA3_LISTENER_ONCE_OLD expect hm modified AttributeModifier_AntiStructure_VisionIncrease
+450: ifr4old CSE_RA3_LISTENER_ONCE_OLD expect hm upgraded RA3_Leech_AlliedTankCannonUpgrade
+450: ifr4old CSE_RA3_LISTENER_ONCE_OLD expect hm notupgraded RA3_Leech_V4RocketUpgrade
 451: hm removeupgrade RA3_Leech_V4RocketUpgrade
 455: expect hm notupgraded RA3_Leech_V4RocketUpgrade
-455: ifr4new GGC_RA3_UPGRADE_UNDO_OLD expect hm unmodified AttributeModifier_AntiStructure_VisionIncrease
-455: ifr4new GGC_RA3_UPGRADE_UNDO_OLD expect hm vision < 400
-455: ifr4old GGC_RA3_UPGRADE_UNDO_OLD expect hm modified AttributeModifier_AntiStructure_VisionIncrease
-455: ifr4old GGC_RA3_UPGRADE_UNDO_OLD expect hm vision > 600
+455: ifr4new CSE_RA3_UPGRADE_UNDO_OLD expect hm unmodified AttributeModifier_AntiStructure_VisionIncrease
+455: ifr4new CSE_RA3_UPGRADE_UNDO_OLD expect hm vision < 400
+455: ifr4old CSE_RA3_UPGRADE_UNDO_OLD expect hm modified AttributeModifier_AntiStructure_VisionIncrease
+455: ifr4old CSE_RA3_UPGRADE_UNDO_OLD expect hm vision > 600
 456: quit

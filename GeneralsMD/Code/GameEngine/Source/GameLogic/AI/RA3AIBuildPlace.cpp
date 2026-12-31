@@ -107,10 +107,10 @@ Coord3D onGround( Real x, Real y )
 	return at;
 }
 
-/// (the terrain's slot 56, 5C6290, E1) all the borders the map has, whichever is in force. GGC_RA3_GRID_BORDER_OLD=1: that one
+/// (the terrain's slot 56, 5C6290, E1) all the borders the map has, whichever is in force. CSE_RA3_GRID_BORDER_OLD=1: that one
 void wholeMap( Region3D &map )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_GRID_BORDER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_GRID_BORDER_OLD");
 	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
 		TheTerrainLogic->getExtent( &map );
 	else
@@ -238,7 +238,7 @@ Bool RA3AIBuild::isBaseBuilding( const Object *o ) const
 	const ThingTemplate *t = o->getTemplate();
 	if (!o->isKindOf( KINDOF_STRUCTURE ) || o->getControllingPlayer() != player() || o->isOffMap())
 		return FALSE;
-	const Bool kind112 = newStep( GGC_LOGIC_ENV("GGC_RA3_AI_BASE_BLDG_KIND_OLD") );
+	const Bool kind112 = newStep( CSE_LOGIC_ENV("CSE_RA3_AI_BASE_BLDG_KIND_OLD") );
 	if (kind112 ? (!hasKind( t, "GARRISON" ) || !hasKind( t, "CIVILIAN_BUILDING" )) : (!hasKind( t, "GARRISON" ) && !hasKind( t, "CIVILIAN_BUILDING" )))
 		return TRUE;
 	static const char *const OURS[] = {"FS_AIR_FIELD", "FS_BARRACKS", "FS_BASE_DEFENSE", "FS_CASH_PRODUCER", "FS_FACTORY", "FS_MONEY_STORAGE", "FS_POWER",
@@ -265,7 +265,7 @@ Coord3D RA3AIBuild::middleOf( const Base &b ) const
 
 RA3AIBuild::Base &RA3AIBuild::makeBase( UnsignedInt flags, const Coord3D &at )
 {
-	if (m_nextBase == 0 && newStep( GGC_LOGIC_ENV("GGC_RA3_AI_BASE_NUMBER_OLD") ))
+	if (m_nextBase == 0 && newStep( CSE_LOGIC_ENV("CSE_RA3_AI_BASE_NUMBER_OLD") ))
 		m_nextBase = 1;		// (893320, 8C7EF0: 0 means no base)
 	Base b;
 	b.number = m_nextBase++;
@@ -362,7 +362,7 @@ void RA3AIBuild::scriptedBase( const Coord3D &pos )
 	if (best == nullptr)
 	{
 		// (8B4620, E1) no base is made at 0, 0, 0
-		if (!newStep( GGC_LOGIC_ENV("GGC_RA3_AI_BASE_AT_ZERO_OLD") ) || std::fabs( pos.x ) > FLT_EPSILON || std::fabs( pos.y ) > FLT_EPSILON || std::fabs( pos.z ) > FLT_EPSILON)
+		if (!newStep( CSE_LOGIC_ENV("CSE_RA3_AI_BASE_AT_ZERO_OLD") ) || std::fabs( pos.x ) > FLT_EPSILON || std::fabs( pos.y ) > FLT_EPSILON || std::fabs( pos.z ) > FLT_EPSILON)
 			makeBase( BASE_MAIN | BASE_POINT, pos );
 		return;
 	}
@@ -576,8 +576,8 @@ void RA3AIBuild::watchBase( Base &b )
 		const Bool look = now >= b.enemiesNext;
 		if (look)
 			b.flags &= ~BASE_ENEMIES_IN;
-		// (6FE3A0, 6FBA90, E1) only what is out of its player's shroud. GGC_RA3_AI_BASE_FOG_OLD=1: whatever is there
-		const char *oldFog = GGC_LOGIC_ENV("GGC_RA3_AI_BASE_FOG_OLD");
+		// (6FE3A0, 6FBA90, E1) only what is out of its player's shroud. CSE_RA3_AI_BASE_FOG_OLD=1: whatever is there
+		const char *oldFog = CSE_LOGIC_ENV("CSE_RA3_AI_BASE_FOG_OLD");
 		const Bool fogged = !Sage::tiberiumGame() && !(oldFog != nullptr && oldFog[0] == '1');
 		const Int me = player()->getPlayerIndex();
 		Bool hit = FALSE;
@@ -845,7 +845,7 @@ Int RA3AIBuild::place( Item &item )
 		return 9;
 	const ThingTemplate *t = item.what;
 	const RA3AI::SkAIInfo &info = RA3AI::skaiOf( t );
-	if (m_ai.m_useRebuildSystem && newStep( GGC_LOGIC_ENV("GGC_RA3_AI_REBUILD_PLACE_OLD") ))
+	if (m_ai.m_useRebuildSystem && newStep( CSE_LOGIC_ENV("CSE_RA3_AI_REBUILD_PLACE_OLD") ))
 	{
 		// (8D7820 -> 89FCA0, E1) campaign rebuild places directly onto the matching empty RebuildSlot
 		if (!item.placed)
@@ -963,8 +963,8 @@ const Object *RA3AIBuild::hostFor( const Site &s, const Base &b, Real way, Int k
 	}
 	const Real size = radiusOf( s.what );
 	// (89F480, E1) its query asks for his, a STRUCTURE and that radius, not whether it is alive: one that falls down counts.
-	// GGC_RA3_AI_HOST_DYING_OLD=1: it does not
-	if (newStep( GGC_LOGIC_ENV("GGC_RA3_AI_HOST_DYING_OLD") ))
+	// CSE_RA3_AI_HOST_DYING_OLD=1: it does not
+	if (newStep( CSE_LOGIC_ENV("CSE_RA3_AI_HOST_DYING_OLD") ))
 	{
 		const Object *best = nullptr;
 		Real least = 99999.0f;
@@ -1088,10 +1088,10 @@ Real RA3AIBuild::facingAt( const Site &s, const Coord3D &at ) const
 }
 
 /// (89F360, 5BA720, E1) its middle on a cell of the map where nothing may be built: not there, and no word of the cells, so it is not pushed on from
-/// there. GGC_RA3_AI_SITE_NOBUILD_OLD=1, and the other games: only the cells tell
+/// there. CSE_RA3_AI_SITE_NOBUILD_OLD=1, and the other games: only the cells tell
 static Bool middleMayNotBeBuiltOn( const Coord3D &at )
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_AI_SITE_NOBUILD_OLD" ) ) && TheTerrainLogic->isNoBuildCell( at.x, at.y );
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_AI_SITE_NOBUILD_OLD" ) ) && TheTerrainLogic->isNoBuildCell( at.x, at.y );
 }
 
 /// (89F360) on the grid, and free. cells: those it takes, and which of them are not
@@ -1324,8 +1324,8 @@ Bool RA3AIBuild::findNodeSite( Site &s )
 	const Criteria closeness = criteriaOf( info.closeness );
 	const Real reach = p.view.real( "ResourceNodeSearchRadius" );
 	std::vector<Mine> mines;
-	// (882550, E1) only those that have room for one more harvester, and none that is off the map. GGC_RA3_AI_SITE_OPEN_NODE_OLD=1: all, as before
-	const char *oldNodes = GGC_LOGIC_ENV("GGC_RA3_AI_SITE_OPEN_NODE_OLD");
+	// (882550, E1) only those that have room for one more harvester, and none that is off the map. CSE_RA3_AI_SITE_OPEN_NODE_OLD=1: all, as before
+	const char *oldNodes = CSE_LOGIC_ENV("CSE_RA3_AI_SITE_OPEN_NODE_OLD");
 	const Bool openOnly = !Sage::tiberiumGame() && !(oldNodes != nullptr && oldNodes[0] == '1');
 	for (const ObjectID id : globalObjectSet( SET_ORE_MINES ))
 	{
@@ -1597,8 +1597,8 @@ Bool RA3AIBuild::placeToUnpack( Object *unit, const ThingTemplate *building, con
 		return FALSE;
 	}
 	// (8C9B70, E2) one that may unpack beside a construction yard (kind 143: the refinery's core) does not mind its way out.
-	// GGC_RA3_AI_UNPACK_YARD_OLD=1: it does, as before
-	const char *oldYard = GGC_LOGIC_ENV("GGC_RA3_AI_UNPACK_YARD_OLD");
+	// CSE_RA3_AI_UNPACK_YARD_OLD=1: it does, as before
+	const char *oldYard = CSE_LOGIC_ENV("CSE_RA3_AI_UNPACK_YARD_OLD");
 	const Bool besideYard = !Sage::tiberiumGame() && !(oldYard != nullptr && oldYard[0] == '1') && hasKind( unit->getTemplate(), "AI_CAN_UNPACK_NEAR_CONYARD" );
 	if (!besideYard && m_ai.m_buildStarted && started() > def.ignoreConyardEntranceTime)
 		for (const ObjectID id : playerObjectSet( player()->getPlayerIndex(), SET_CONYARDS ))
@@ -1866,9 +1866,9 @@ void RA3AIBuild::whereToUnpack( Object *unit, const RA3SpecialPowerTemplate *pow
 				node = o;
 			}
 	const RA3SpecialAbilityUpdate *ability = RA3SpecialAbilityUpdate::replacingInto( unit, building );
-	// (8893F0 with 83FA00, E1) each side is asked for as an order there would be. GGC_RA3_AI_NODE_USABLE_OLD=1: once, and neither the clock, the money,
+	// (8893F0 with 83FA00, E1) each side is asked for as an order there would be. CSE_RA3_AI_NODE_USABLE_OLD=1: once, and neither the clock, the money,
 	// what disables it nor what it carries
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_NODE_USABLE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_NODE_USABLE_OLD");
 	const Bool asOrder = !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 	if (node == nullptr || ability == nullptr || TheRA3SpecialPowerStore == nullptr || (!asOrder && !TheRA3SpecialPowerStore->canUseSpecialPower( unit, power )))
 		return;
@@ -1990,8 +1990,8 @@ Bool RA3AIBuild::nodeIsOpen( const Object *node ) const
 /// something of an enemy's but his walls
 Bool RA3AIBuild::enemyNearNode( const Object *node, Real reach ) const
 {
-	// (C202E4 in all four: 88848F, 88A485, 8A84E6, 8A98B4; E2) only what it sees. GGC_RA3_AI_NODE_HIDDEN_OLD=1: hidden or not
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_NODE_HIDDEN_OLD");
+	// (C202E4 in all four: 88848F, 88A485, 8A84E6, 8A98B4; E2) only what it sees. CSE_RA3_AI_NODE_HIDDEN_OLD=1: hidden or not
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_NODE_HIDDEN_OLD");
 	const Bool seenOnly = !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange( node->getPosition(), reach, FROM_BOUNDINGSPHERE_2D );
 	MemoryPoolObjectHolder hold( iter );

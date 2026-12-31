@@ -3,7 +3,7 @@
 # from: its spell book when that has the power's module, else its own object with the module and the lowest ID, ready or not
 # (whether it is ready is the per-unit check's). Two vacuum imploders: w1 (spawned first, not charged) and w2 (charged at once);
 # sixteen of the local player's Guardian tanks stand together (ten or more: Command_VacuumBomb's MinTargetsHit, as aipowers).
-# GGC_RA3_AI_POWER_SOURCE_OLD: the power is w1's, not ready: not used (w2 stays charged). =1: the first one found that is
+# CSE_RA3_AI_POWER_SOURCE_OLD: the power is w1's, not ready: not used (w2 stays charged). =1: the first one found that is
 # ready: w2's, used at t 901.
 # Expectations: ours (the E132 12-01 calibration apwc7, RA3_AI_POWERS=1 RA3_AI_REPORT=10); when follows the computer's own
 # choices (any change to them may move it).
@@ -11,7 +11,7 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
 # (162_8, 12-26) 1.12's computer uses its player's powers from its first frame on, looking once a second (8CC130 -> 8C34E0 -> 8B8ED0, E1): not only after 60 s.
 # And whatever of its has the module uses it itself (8B8ED0 goes through them by their IDs, 8A5B70 and 8970C0 get the one it is at; E1): w2 is ready, w2 fires.
-# GGC_RA3_AI_POWER_SOURCE_OLD tells apart only with GGC_RA3_AI_PLAYER_POWERS_OLD=1.
+# CSE_RA3_AI_POWER_SOURCE_OLD tells apart only with CSE_RA3_AI_PLAYER_POWERS_OLD=1.
 players: 2
 ai p2: hard 2SovietShockSpecialist
 faction: Allies Soviet
@@ -25,14 +25,14 @@ faction: Allies Soviet
 0: spawn pp3 p2 SovietPowerPlant near cy -350 350
 0: squad gt me AlliedAntiVehicleVehicleTech1 16 near start 600 0 spacing 30
 10: w2 charge RA3_SpecialPowerVacuumBomb
-1700: ifr4old GGC_RA3_AI_BUILD_OLD expect w2 charged RA3_SpecialPowerVacuumBomb > 90
-1700: ifr4new GGC_RA3_AI_BUILD_OLD expect w2 charged RA3_SpecialPowerVacuumBomb < 50
-1700: ifr4old GGC_RA3_AI_BUILD_OLD expect objects AlliedAntiVehicleVehicleTech1 > 15
-1700: ifr4new GGC_RA3_AI_BUILD_OLD expect objects AlliedAntiVehicleVehicleTech1 < 16
+1700: ifr4old CSE_RA3_AI_BUILD_OLD expect w2 charged RA3_SpecialPowerVacuumBomb > 90
+1700: ifr4new CSE_RA3_AI_BUILD_OLD expect w2 charged RA3_SpecialPowerVacuumBomb < 50
+1700: ifr4old CSE_RA3_AI_BUILD_OLD expect objects AlliedAntiVehicleVehicleTech1 > 15
+1700: ifr4new CSE_RA3_AI_BUILD_OLD expect objects AlliedAntiVehicleVehicleTech1 < 16
 2400: expect w1 charged RA3_SpecialPowerVacuumBomb < 50
-2400: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD ifr4new GGC_RA3_AI_POWER_SOURCE_OLD expect w2 charged RA3_SpecialPowerVacuumBomb > 90
-2400: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD expect w2 charged RA3_SpecialPowerVacuumBomb < 50
-2400: ifr4old GGC_RA3_AI_PLAYER_POWERS_OLD ifr4new GGC_RA3_AI_POWER_SOURCE_OLD expect objects AlliedAntiVehicleVehicleTech1 > 15
-2400: ifr4new GGC_RA3_AI_PLAYER_POWERS_OLD expect objects AlliedAntiVehicleVehicleTech1 < 16
-2400: ifr4old GGC_RA3_AI_POWER_SOURCE_OLD expect w2 charged RA3_SpecialPowerVacuumBomb < 50
+2400: ifr4old CSE_RA3_AI_PLAYER_POWERS_OLD ifr4new CSE_RA3_AI_POWER_SOURCE_OLD expect w2 charged RA3_SpecialPowerVacuumBomb > 90
+2400: ifr4new CSE_RA3_AI_PLAYER_POWERS_OLD expect w2 charged RA3_SpecialPowerVacuumBomb < 50
+2400: ifr4old CSE_RA3_AI_PLAYER_POWERS_OLD ifr4new CSE_RA3_AI_POWER_SOURCE_OLD expect objects AlliedAntiVehicleVehicleTech1 > 15
+2400: ifr4new CSE_RA3_AI_PLAYER_POWERS_OLD expect objects AlliedAntiVehicleVehicleTech1 < 16
+2400: ifr4old CSE_RA3_AI_POWER_SOURCE_OLD expect w2 charged RA3_SpecialPowerVacuumBomb < 50
 2410: quit

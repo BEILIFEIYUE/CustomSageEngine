@@ -1,5 +1,5 @@
 /*
-**	Command & Conquer Generals Zero Hour(tm) / OpenCNC
+**	Command & Conquer Generals Zero Hour(tm) / CustomSageEngine
 **	Navigation redesign, Phase 1 (P1-S2): ORCA continuous steering layer.
 **
 **	See NAVIGATION-REDESIGN.md section 3.3/4. A per-frame pass, run after the AI
@@ -7,7 +7,7 @@
 **	the ground units that have a path, replacing the spring-repulsion local
 **	avoidance. The solved velocities act through the locomotors (B2): the next
 **	frame's doLocomotor bends its goal and caps its speed with them.
-**	Gated by OpenCNCRules::pathPart(PATH_STEERING) (the rules'
+**	Gated by CustomSageRules::pathPart(PATH_STEERING) (the rules'
 **	FEATURE_NEW_PATHFINDING; -ra3steering for tests on one machine): off by
 **	default, the engine behaves exactly as before.
 **
@@ -47,7 +47,7 @@ public:
 	void unregisterUnit(ObjectID id);
 
 	/// (C1) Not used by default: RVO2 avoids units only (structures and cliffs
-	/// are the path's and the grid probe's; GGC_STEER_OBSTACLES=1 as before).
+	/// are the path's and the grid probe's; CSE_STEER_OBSTACLES=1 as before).
 	/// P1-S3: a structure's real footprint as a static obstacle polygon (a
 	/// rotated box's four true corners; a circle as a 12-gon). Called from
 	/// Pathfinder::classifyObjectFootprint (insert=true/false); the object

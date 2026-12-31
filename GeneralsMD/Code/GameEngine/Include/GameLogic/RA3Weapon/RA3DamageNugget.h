@@ -72,7 +72,7 @@ public:
 		Int damageFXType, Bool forceFXToVictim, Object *source, ObjectID creditID, DamageInfo &damageInfo);
 	/// (742A60) whose shield caught the shot that goes off now: its blast is his alone; nullptr: none did
 	static Object *shieldOwnerOf(const RA3WeaponHitContext &hit);
-	static Bool logDamage();	///< GGC_RA3_DAMAGE=1: every hit in the log (prints only)
+	static Bool logDamage();	///< CSE_RA3_DAMAGE=1: every hit in the log (prints only)
 	static Bool isOfALandedShot(const DamageInfo *damageInfo);	///< the damage being dealt now is a projectile's where it lands
 
 protected:
@@ -91,7 +91,7 @@ protected:
 	void showBlast(const RA3WeaponHitContext &hit) const;
 	/// (vt+92's place) before one victim's damage, whole but for its armour: the damage over time's record
 	virtual void beforeDealt(Object *victim, Real amount, ObjectID creditID) const {}
-	/// GGC_RA3_LEECH_AT_HIT_OLD=1: the leech nuggets heal with each victim's damage (onDealt), not at the hit (afterStrike)
+	/// CSE_RA3_LEECH_AT_HIT_OLD=1: the leech nuggets heal with each victim's damage (onDealt), not at the hit (afterStrike)
 	static Bool leechesAtHit();
 	/// after the damage: what the shooter gets of it (the leech nuggets)
 	virtual void onDealt(ObjectID creditID, Real dealt, Real victimMaxHealth) const {}

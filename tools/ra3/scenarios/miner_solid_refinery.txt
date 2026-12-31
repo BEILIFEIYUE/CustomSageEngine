@@ -3,7 +3,7 @@
 # refinery's own cells (it has no exit path, EXPANSION_UNIT: 7B6A00); the Soviet one drives out first (80FD40's 7). Both refineries stand
 # where the original's stood in t38m (978 and 984), on flat ground: on a cliff's cells, where 1.12 does not let one be built, the miner
 # cannot leave (its own cell is the cliff's: 6A7900, 696FC0), so powers6's stands elsewhere now too.
-# GGC_RA3_G20_STARTPASS_OLD=1 (the start's own building not let through) with the closest-path fallback gone: the Allied one stays.
+# CSE_RA3_G20_STARTPASS_OLD=1 (the start's own building not let through) with the closest-path fallback gone: the Allied one stays.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 0: money 0

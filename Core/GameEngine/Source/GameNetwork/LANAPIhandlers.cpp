@@ -389,7 +389,7 @@ void LANAPI::handleRequestJoin( LANMessage *msg, UnsignedInt senderIP )
 			}
 
 			// TheSuperHackers @bugfix Stubbjax 26/09/2025 Players can now join open slots regardless of starting spots on the map.
-			// OpenCNC: into any of the MAX_SLOTS slots (OpenCNC network protocol).
+			// CustomSageEngine: into any of the MAX_SLOTS slots (CustomSageEngine network protocol).
 			for (player = 0; canJoin && player<MAX_SLOTS; ++player)
 			{
 				if (m_currentGame->getLANSlot(player)->isOpen())
@@ -447,7 +447,7 @@ void LANAPI::handleJoinAccept( LANMessage *msg, UnsignedInt senderIP )
 		{
 			m_currentGame = LookupGame(UnicodeString(msg->GameJoined.gameName));
 
-			// OpenCNC: LAN games have MAX_SLOTS slots.
+			// CustomSageEngine: LAN games have MAX_SLOTS slots.
 			if (msg->GameJoined.slotPosition < 0 || msg->GameJoined.slotPosition >= MAX_SLOTS)
 			{
 				DEBUG_LOG(("LANAPI::handleJoinAccept - refusing slot %d, LAN games have %d slots", msg->GameJoined.slotPosition, MAX_SLOTS));

@@ -3,7 +3,7 @@
 # building it captured at once (Object::onCapture), and the tech buildings its engineers took were gone as soon as they
 # were taken: here the computer's engineers take the observation post and the oil derrick south of the first start;
 # both stay there, the computer's, not sold. And an oil derrick of the player's own: the player's sell order (as the
-# sell mode's click sends it) does not sell it. GGC_RA3_SELLALL=1 (sold as before) makes it fail. Map:
+# sell mode's click sends it) does not sell it. CSE_RA3_SELLALL=1 (sold as before) makes it fail. Map:
 # -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 faction: Allies Soviet
 0: find op ObservationPostTechStructure at 2898 3310

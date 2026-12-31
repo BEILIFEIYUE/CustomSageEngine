@@ -18,7 +18,7 @@
 
 // RA3PushGameOld.inl -- included by RA3PushGame.cpp
 
-/// GGC_RA3_PATHPRIO_OLD=1: a dozer over the others, a vehicle over infantry
+/// CSE_RA3_PATHPRIO_OLD=1: a dozer over the others, a vehicle over infantry
 Int ra3OldPriorityOrder( const Object *me, const Object *other )
 {
 	const Bool d1 = me->isKindOf( KINDOF_DOZER ), d2 = other->isKindOf( KINDOF_DOZER );

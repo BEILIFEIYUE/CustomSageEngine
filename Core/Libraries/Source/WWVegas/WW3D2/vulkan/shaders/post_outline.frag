@@ -1,5 +1,5 @@
 #version 450
-// Selection outlines (OpenCNC, R10.4), the second of two passes: the blurred image of
+// Selection outlines (CustomSageEngine, R10.4), the second of two passes: the blurred image of
 // the marked colours (post_outline_blur.frag) blended over the scene by its alpha, only
 // where nothing is marked -- the glow lies around what is selected, not over it.
 layout(location = 0) in vec2 vUv;

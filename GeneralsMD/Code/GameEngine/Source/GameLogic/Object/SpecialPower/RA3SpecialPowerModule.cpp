@@ -193,10 +193,10 @@ RA3SpecialPowerModule::RA3SpecialPowerModule( Thing *thing, const ModuleData *mo
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (7C1C90, RA3ObjectExtension::makeModules) an object's modules are made before it has its owner. GGC_RA3_TEAM_FIRST_OLD=1, and Command & Conquer 3's: after
+/// (7C1C90, RA3ObjectExtension::makeModules) an object's modules are made before it has its owner. CSE_RA3_TEAM_FIRST_OLD=1, and Command & Conquer 3's: after
 Bool RA3SpecialPowerModule::ownerComesLast()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_TEAM_FIRST_OLD" ) );
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_TEAM_FIRST_OLD" ) );
 }
 
 /** (737EA0; 737EE0 and 737EC0 for what is made whole) told that all its object's modules are there: it has its owner by now, whose clock may be the one that
@@ -222,10 +222,10 @@ static Bool ra3Is112( const char *old )
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
 }
 
-/// GGC_RA3_SP_CHARGE_OLD=1: when it counts, is ready, is paused (RA3SpecialPowerModuleOld.inl)
-Bool RA3SpecialPowerModule::ra3ChargeOn() { return ra3Is112( GGC_LOGIC_ENV( "GGC_RA3_SP_CHARGE_OLD" ) ); }
-/// GGC_RA3_SP_FIRE_OLD=1: what it asks and does when it is used (RA3SpecialPowerModuleOld.inl)
-Bool RA3SpecialPowerModule::ra3FireOn() { return ra3Is112( GGC_LOGIC_ENV( "GGC_RA3_SP_FIRE_OLD" ) ); }
+/// CSE_RA3_SP_CHARGE_OLD=1: when it counts, is ready, is paused (RA3SpecialPowerModuleOld.inl)
+Bool RA3SpecialPowerModule::ra3ChargeOn() { return ra3Is112( CSE_LOGIC_ENV( "CSE_RA3_SP_CHARGE_OLD" ) ); }
+/// CSE_RA3_SP_FIRE_OLD=1: what it asks and does when it is used (RA3SpecialPowerModuleOld.inl)
+Bool RA3SpecialPowerModule::ra3FireOn() { return ra3Is112( CSE_LOGIC_ENV( "CSE_RA3_SP_FIRE_OLD" ) ); }
 
 //-------------------------------------------------------------------------------------------------
 /** (720300) its object is done (737EE0; one loaded from the map as it wakes, 737EC0): it counts from now, or is ready at once
@@ -294,7 +294,7 @@ const AudioEventRTS &RA3SpecialPowerModule::getInitiateSound() const
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerModule::ra3ClickVoiceOn()
 {
-	return ra3VoiceSwitch( GGC_LOGIC_ENV("GGC_RA3_ABILITY_VOICE_CLICK_OLD") );
+	return ra3VoiceSwitch( CSE_LOGIC_ENV("CSE_RA3_ABILITY_VOICE_CLICK_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -309,9 +309,9 @@ const AudioEventRTS *RA3SpecialPowerModule::getNamedVoice( Int firstSlot ) const
 	const RA3SpecialPowerTemplate *spt = getRA3SpecialPowerModuleData()->m_specialPowerTemplate;
 	const BodyModuleInterface *body = getObject()->getBodyModule();
 	const UnsignedInt *lastDmg = body != nullptr ? body->getLastDamageTimestamp() : nullptr;
-	// (87AFF0, E1: 7188A0 and 877870) hurt within the data's time and an enemy within its range; GGC_RA3_VOICE_ATTACK_TIME_OLD=1:
+	// (87AFF0, E1: 7188A0 and 877870) hurt within the data's time and an enemy within its range; CSE_RA3_VOICE_ATTACK_TIME_OLD=1:
 	// hurt within 5 seconds
-	const Bool byData = ra3VoiceSwitch( GGC_LOGIC_ENV("GGC_RA3_VOICE_ATTACK_TIME_OLD") );
+	const Bool byData = ra3VoiceSwitch( CSE_LOGIC_ENV("CSE_RA3_VOICE_ATTACK_TIME_OLD") );
 	const Real seconds = byData ? RA3AudioSettings4::voiceAttackSeconds() : 5.0f;
 	Bool underAttack = lastDmg != nullptr && *lastDmg != 0 && *lastDmg != 0xFFFFFFFFu &&
 		TheGameLogic->getFrame() <= *lastDmg + (UnsignedInt)(LOGICFRAMES_PER_SECOND * seconds);
@@ -329,11 +329,11 @@ const AudioEventRTS *RA3SpecialPowerModule::getNamedVoice( Int firstSlot ) const
 		const AudioEventRTS *named = getObject()->getTemplate()->getPerUnitSound(AsciiString(Sage::namedSoundKey(hash).c_str()));
 		return named != nullptr && !named->getEventName().isEmpty() ? named : nullptr;
 	};
-	// (87AFF0, E1: 878D40, 878C10) a unit that has no such line has the ordinary one: the MiG called home. GGC_RA3_ABILITY_VOICE_FALLBACK_OLD=1: it says nothing
+	// (87AFF0, E1: 878D40, 878C10) a unit that has no such line has the ordinary one: the MiG called home. CSE_RA3_ABILITY_VOICE_FALLBACK_OLD=1: it says nothing
 	if (const UnsignedInt hurried = underAttack ? spt->getRA3VoiceHash(firstSlot + 2) : 0u)
 	{
 		const AudioEventRTS *line = its( hurried );
-		if (line != nullptr || !ra3VoiceSwitch( GGC_LOGIC_ENV("GGC_RA3_ABILITY_VOICE_FALLBACK_OLD") ))
+		if (line != nullptr || !ra3VoiceSwitch( CSE_LOGIC_ENV("CSE_RA3_ABILITY_VOICE_FALLBACK_OLD") ))
 			return line;
 	}
 	return its( spt->getRA3VoiceHash(firstSlot) );
@@ -422,7 +422,7 @@ Bool RA3SpecialPowerModule::isModuleForPower( const RA3SpecialPowerTemplate *spe
 //-------------------------------------------------------------------------------------------------
 /** (70A580) not one that a script has set off and that is not over, nor with its object still unpacking. One with a clock of its own is not ready while that
 	* stands still (70A5EB, E2: +52 must be 0); a shared one's does not. (GameLogic's +165, off only while a game is made).
-	* GGC_RA3_SP_PAUSED_READY_OLD=1: a power held past its frame was ready, and could not be used */
+	* CSE_RA3_SP_PAUSED_READY_OLD=1: a power held past its frame was ready, and could not be used */
 Bool RA3SpecialPowerModule::isReady() const
 {
 	if( !ra3ChargeOn() )
@@ -434,7 +434,7 @@ Bool RA3SpecialPowerModule::isReady() const
 	const UnsignedInt now = TheGameLogic->getFrame();
 	Player *player = obj->getControllingPlayer();
 	if( player == nullptr || sp == nullptr || !sp->ra3SharedSync() )
-		return now >= m_availableOnFrame && ( m_pausedCount == 0 || !ra3Is112( GGC_LOGIC_ENV( "GGC_RA3_SP_PAUSED_READY_OLD" ) ) );
+		return now >= m_availableOnFrame && ( m_pausedCount == 0 || !ra3Is112( CSE_LOGIC_ENV( "CSE_RA3_SP_PAUSED_READY_OLD" ) ) );
 	// (83EC70) without a clock of his: never
 	RA3PlayerTechManager *clocks = RA3Player::techManagerOf( player );
 	return clocks != nullptr && clocks->hasSharedPowerTimer( sp ) && now >= clocks->getOrStartSpecialPowerReadyFrame( sp );
@@ -482,8 +482,8 @@ Real RA3SpecialPowerModule::getPercentReady() const
 		return m_pausedPercent;
 	const RA3SpecialPowerTemplate *sp = getSpecialPowerTemplate();
 	const Drawable *look = obj->getDrawable();
-	// (6EBB54, E2: +160's bit 12 is STRUCTURE_UNPACKING, a building put down.) GGC_RA3_SP_UNPACK_PERCENT_OLD=1: UNPACKING, a unit that gets its ability out
-	const ModelConditionFlagType unpacks = ra3Is112( GGC_LOGIC_ENV( "GGC_RA3_SP_UNPACK_PERCENT_OLD" ) ) ? MODELCONDITION_STRUCTURE_UNPACKING : MODELCONDITION_UNPACKING;
+	// (6EBB54, E2: +160's bit 12 is STRUCTURE_UNPACKING, a building put down.) CSE_RA3_SP_UNPACK_PERCENT_OLD=1: UNPACKING, a unit that gets its ability out
+	const ModelConditionFlagType unpacks = ra3Is112( CSE_LOGIC_ENV( "CSE_RA3_SP_UNPACK_PERCENT_OLD" ) ) ? MODELCONDITION_STRUCTURE_UNPACKING : MODELCONDITION_UNPACKING;
 	if( sp == nullptr || ( look != nullptr && look->getModelConditionFlags().test( unpacks ) ) )
 		return 0.0f;
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -622,10 +622,10 @@ static void ra3PlayOn(UnsignedInt fx, const Object *obj)
 //-------------------------------------------------------------------------------------------------
 /** 73F6E0 (E1): with a target or a place, and not an IMMOBILE one, its machine begins with the way there (1), and leaving that drops a path that is
 	* left over (7F6D30); else it begins with 99 (7EE300, 758730), which leaves the path alone, as the order's own way does (787500, 787EC0, 7F56E0).
-	* Without an update for the power there is no machine. GGC_RA3_ABILITY_PATH_APPROACH_OLD=1, and the other games: always dropped */
+	* Without an update for the power there is no machine. CSE_RA3_ABILITY_PATH_APPROACH_OLD=1, and the other games: always dropped */
 static Bool ra3DropsPath( const Object *obj, Bool hasUpdate, Bool aimed )
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_PATH_APPROACH_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_ABILITY_PATH_APPROACH_OLD" );
 	return Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ) || ( hasUpdate && aimed && !obj->isKindOf( KINDOF_IMMOBILE ) );
 }
 
@@ -665,7 +665,7 @@ void RA3SpecialPowerModule::begin( Object *target, const Coord3D *at, UnsignedIn
 	if( d->m_idleWhenStarting && ai != nullptr )
 	{
 		// (76B600 -> 54B0A0, E1: a command as any other, remembered by 6EFC50)
-		RA3AIUpdateInterface::Ra3DupOrderScope asCommand( !Sage::tiberiumGame() && RA3AIUpdateInterface::ra3DupModuleOn( "GGC_RA3_DUPCMD_ABILITY_OLD" ) );
+		RA3AIUpdateInterface::Ra3DupOrderScope asCommand( !Sage::tiberiumGame() && RA3AIUpdateInterface::ra3DupModuleOn( "CSE_RA3_DUPCMD_ABILITY_OLD" ) );
 		RA3Orders::aiIdle( ai, RA3Orders::ORIGIN_EFFECT, CMD_FROM_AI );
 	}
 	if( update != nullptr && update->isActive() && BitIsSet( options, COMMAND_FIRED_BY_SCRIPT ) )
@@ -820,10 +820,10 @@ static Bool ra3SPPpSwitch( const char *v )
 {
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( v != nullptr && v[0] == '1' );
 }
-Bool RA3SpecialPowerModule::ra3DisablePauseOn() { return ra3SPPpSwitch( GGC_LOGIC_ENV( "GGC_RA3_PP_DISABLEPAUSE_OLD" ) ); }
-Bool RA3SpecialPowerModule::ra3LeechOn() { return ra3SPPpSwitch( GGC_LOGIC_ENV( "GGC_RA3_PP_LEECH_OLD" ) ); }
-Bool RA3SpecialPowerModule::ra3AreaFilterOn() { return ra3SPPpSwitch( GGC_LOGIC_ENV( "GGC_RA3_PP_AREAMOD_FILTER_OLD" ) ); }
-Bool RA3SpecialPowerModule::ra3DisabledGateOn() { return ra3SPPpSwitch( GGC_LOGIC_ENV( "GGC_RA3_SP_DISABLED_GATE_OLD" ) ); }
+Bool RA3SpecialPowerModule::ra3DisablePauseOn() { return ra3SPPpSwitch( CSE_LOGIC_ENV( "CSE_RA3_PP_DISABLEPAUSE_OLD" ) ); }
+Bool RA3SpecialPowerModule::ra3LeechOn() { return ra3SPPpSwitch( CSE_LOGIC_ENV( "CSE_RA3_PP_LEECH_OLD" ) ); }
+Bool RA3SpecialPowerModule::ra3AreaFilterOn() { return ra3SPPpSwitch( CSE_LOGIC_ENV( "CSE_RA3_PP_AREAMOD_FILTER_OLD" ) ); }
+Bool RA3SpecialPowerModule::ra3DisabledGateOn() { return ra3SPPpSwitch( CSE_LOGIC_ENV( "CSE_RA3_SP_DISABLED_GATE_OLD" ) ); }
 
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerModule::ra3PausesFor( const DisabledMaskType &flags ) const
@@ -848,9 +848,9 @@ void RA3SpecialPowerModule::ra3Leech( const RA3PlayerTech *tech )
 		return;
 	const RA3SpecialPowerTemplate *from = TheRA3SpecialPowerStore->findSpecialPowerTemplate( md->m_leechFrom );
 	RA3SpecialPowerModule *low = from != nullptr ? RA3ObjectExtension::specialPowerModule(getObject(), from ) : nullptr;
-	// (70AAD0, E2: 6EC980 is not come to when the lower one is ready: this one charges on as it was.) GGC_RA3_LEECH_ASKS_READY_OLD=1: then this one was ready as
-	// well, but for GGC_RA3_LEECH_READY_OLD=1
-	const char *readyOld = GGC_LOGIC_ENV( "GGC_RA3_LEECH_READY_OLD" ), *asksOld = GGC_LOGIC_ENV( "GGC_RA3_LEECH_ASKS_READY_OLD" );
+	// (70AAD0, E2: 6EC980 is not come to when the lower one is ready: this one charges on as it was.) CSE_RA3_LEECH_ASKS_READY_OLD=1: then this one was ready as
+	// well, but for CSE_RA3_LEECH_READY_OLD=1
+	const char *readyOld = CSE_LOGIC_ENV( "CSE_RA3_LEECH_READY_OLD" ), *asksOld = CSE_LOGIC_ENV( "CSE_RA3_LEECH_ASKS_READY_OLD" );
 	const Bool readyToo = !Sage::tiberiumGame() && !( readyOld != nullptr && readyOld[0] == '1' ) && asksOld != nullptr && asksOld[0] == '1';
 	if( low == nullptr || low == this || ( !readyToo && low->isReady() ) || low->getSpecialPowerTemplate()->ra3SharedSync() ||
 		low->getSpecialPowerTemplate()->isSharedNSync() )
@@ -928,10 +928,10 @@ template <class F> Bool ra3AnyInCircle( const Coord3D &p, Real r, Real step, F f
 
 /** the points of its circle that are asked, whole numbers, a fifth of its radius apart. (6EBF70, E1) for the water: at least 2, those nearer than the whole
 	* number of its radius, and its middle; (6EC330, E1) for cliffs and what is in the way: at least 1, those nearer than its radius or 1; without a radius its
-	* middle as a whole number. GGC_RA3_SP_CIRCLE_OLD=1: from its middle outwards, not on whole numbers */
+	* middle as a whole number. CSE_RA3_SP_CIRCLE_OLD=1: from its middle outwards, not on whole numbers */
 template <class F> Bool ra3AnyTried( const Coord3D &p, Real r, Bool water, F f )
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_SP_CIRCLE_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_SP_CIRCLE_OLD" );
 	const Int whole = (Int)r, least = water ? 2 : 1;
 	if( Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ) )
 		return ra3AnyInCircle( p, r, r / 5.0f > (Real)least ? r / 5.0f : (Real)least, f );
@@ -1011,11 +1011,11 @@ Bool RA3SpecialPowerModule::order( Object *user, const RA3SpecialPowerTemplate *
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (7204C0's end: 6DDCA0, its +24) what its update says; without one, yes. GGC_RA3_SP_ASK_UPDATE_OLD=1: not asked, as before */
+/** (7204C0's end: 6DDCA0, its +24) what its update says; without one, yes. CSE_RA3_SP_ASK_UPDATE_OLD=1: not asked, as before */
 Bool RA3SpecialPowerModule::ra3UpdateAllows( const Coord3D *at, Real angle ) const
 {
 	const RA3SpecialPowerTemplate *sp = getSpecialPowerTemplate();
-	if( !ra3Is112( GGC_LOGIC_ENV( "GGC_RA3_SP_ASK_UPDATE_OLD" ) ) || sp == nullptr )
+	if( !ra3Is112( CSE_LOGIC_ENV( "CSE_RA3_SP_ASK_UPDATE_OLD" ) ) || sp == nullptr )
 		return TRUE;
 	// (ours alone: the computer and the tests give one that is to be turned no turn; its update picks it)
 	if( at != nullptr && angle == INVALID_ANGLE && sp->getRA3TargetType() == RA3_SPTARGET_LOCATION_AND_ANGLE )
@@ -1034,19 +1034,19 @@ Bool RA3SpecialPowerModule::ra3SharedBuiltOn()
 {
 	if( !ra3BuiltChargeOn() )
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_SHARED_SYNC_BUILT_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_SHARED_SYNC_BUILT_OLD" );
 	return !( old != nullptr && old[0] == '1' );
 }
 
 Bool RA3SpecialPowerModule::ra3SharedPauseOn()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_PP_SHAREDPAUSE_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_PP_SHAREDPAUSE_OLD" );
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
 Bool RA3SpecialPowerModule::ra3SharedTimerLog()
 {
-	static const Bool on = getenv( "GGC_RA3_SHARED_TIMER_LOG" ) != nullptr && getenv( "GGC_RA3_SHARED_TIMER_LOG" )[0] == '1';
+	static const Bool on = getenv( "CSE_RA3_SHARED_TIMER_LOG" ) != nullptr && getenv( "CSE_RA3_SHARED_TIMER_LOG" )[0] == '1';
 	return on;
 }
 
@@ -1063,7 +1063,7 @@ Bool RA3SpecialPowerModule::ra3SharedSourceUsable() const
 
 Bool RA3SpecialPowerModule::ra3BuiltChargeOn()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_BUILT_POWER_CHARGE_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_BUILT_POWER_CHARGE_OLD" );
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -1107,16 +1107,16 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 		*why = nullptr;
 	if( user == nullptr || sp == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || sp->getRA3TargetType() < 0 )
 		return TRUE;
-	const Bool shroudOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_SHROUD_OLD" ) );
-	const Bool swarmOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_NANOSWARM_OLD" ) );
-	const Bool stateOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_USERSTATE_OLD" ) );
-	const Bool terrainOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_TERRAIN_OLD" ) );
-	const Bool forbiddenOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_FORBIDDEN_OLD" ) );
-	const Bool filterOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_OBJFILTER_OLD" ) );
-	const Bool castOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_CASTLIMIT_OLD" ) );
-	const Bool cmdOn = !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_CMDCHECK_OLD" ) );
-	const Bool shapeOn = !Sage::tiberiumGame() && !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_FORBIDDEN_SHAPE_OLD" ) );
-	const Bool deckOn = !Sage::tiberiumGame() && !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_WATER_DECK_OLD" ) );
+	const Bool shroudOn = !ra3SptOld( CSE_LOGIC_ENV( "CSE_RA3_SP_SHROUD_OLD" ) );
+	const Bool swarmOn = !ra3SptOld( CSE_LOGIC_ENV( "CSE_RA3_SP_NANOSWARM_OLD" ) );
+	const Bool stateOn = !ra3SptOld( CSE_LOGIC_ENV( "CSE_RA3_SP_USERSTATE_OLD" ) );
+	const Bool terrainOn = !ra3SptOld( CSE_LOGIC_ENV( "CSE_RA3_SP_TERRAIN_OLD" ) );
+	const Bool forbiddenOn = !ra3SptOld( CSE_LOGIC_ENV( "CSE_RA3_SP_FORBIDDEN_OLD" ) );
+	const Bool filterOn = !ra3SptOld( CSE_LOGIC_ENV( "CSE_RA3_SP_OBJFILTER_OLD" ) );
+	const Bool castOn = !ra3SptOld( CSE_LOGIC_ENV( "CSE_RA3_CASTLIMIT_OLD" ) );
+	const Bool cmdOn = !ra3SptOld( CSE_LOGIC_ENV( "CSE_RA3_SP_CMDCHECK_OLD" ) );
+	const Bool shapeOn = !Sage::tiberiumGame() && !ra3SptOld( CSE_LOGIC_ENV( "CSE_RA3_SP_FORBIDDEN_SHAPE_OLD" ) );
+	const Bool deckOn = !Sage::tiberiumGame() && !ra3SptOld( CSE_LOGIC_ENV( "CSE_RA3_SP_WATER_DECK_OLD" ) );
 	const Int tt = sp->getRA3TargetType();
 	const char *no = nullptr;
 	auto dependency = [&]() -> const char *
@@ -1217,7 +1217,7 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 			if( !found )
 				return refuse( "nothing there its ObjectFilter takes (NEEDS_OBJECT_FILTER; SPT-5)" );
 		}
-		// (6EBF70, 6904B0, E1) the cell on the layer each point is on: a bridge's deck is no water. GGC_RA3_SP_WATER_DECK_OLD=1: the ground's height alone
+		// (6EBF70, 6904B0, E1) the cell on the layer each point is on: a bridge's deck is no water. CSE_RA3_SP_WATER_DECK_OLD=1: the ground's height alone
 		const RA3Pathfinder *waterGrid = deckOn ? RA3Pathfinder::get() : nullptr;
 		if( waterGrid != nullptr && !waterGrid->ra3Spot20Cells() )
 			waterGrid = nullptr;
@@ -1243,7 +1243,7 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 		}
 		if( forbiddenOn && sp->getRA3ForbiddenObjectFilter() != nullptr && ThePartitionManager != nullptr )
 		{
-			// (6EC2A0, 9970F0's test 4, E1) any part of it within the range, not its middle, whoever it is. GGC_RA3_SP_FORBIDDEN_SHAPE_OLD=1: its middle, and
+			// (6EC2A0, 9970F0's test 4, E1) any part of it within the range, not its middle, whoever it is. CSE_RA3_SP_FORBIDDEN_SHAPE_OLD=1: its middle, and
 			// not the user
 			const Real range = sp->getRA3ForbiddenObjectRange();
 			SimpleObjectIterator *it = ThePartitionManager->iterateObjectsInRange( loc, range, shapeOn ? FROM_BOUNDINGSPHERE_2D : FROM_CENTER_2D );
@@ -1260,9 +1260,9 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 		if( terrainOn && ( sp->ra3PathableOnly() || sp->ra3PathableOnlyNoLoco() || sp->ra3NotCliffCell() || sp->ra3NotOnObstacles() ) && TheAI != nullptr && TheTerrainLogic != nullptr )
 		{
 			const AIUpdateInterface *ai = user->getAI();
-			// (6EC330, 68B0B0, E1) the cells of 20, each on the point's own layer. GGC_RA3_POWER_CELL20_OLD=1: ours of 10 on the ground, as before
+			// (6EC330, 68B0B0, E1) the cells of 20, each on the point's own layer. CSE_RA3_POWER_CELL20_OLD=1: ours of 10 on the ground, as before
 			RA3Pathfinder *grid = RA3Pathfinder::get();
-			const Bool cells20 = grid != nullptr && grid->ra3Spot20Cells() && RA3Pathfinder::ra3Search23( GGC_LOGIC_ENV("GGC_RA3_POWER_CELL20_OLD") );
+			const Bool cells20 = grid != nullptr && grid->ra3Spot20Cells() && RA3Pathfinder::ra3Search23( CSE_LOGIC_ENV("CSE_RA3_POWER_CELL20_OLD") );
 			if( sp->ra3PathableOnly() && !sp->ra3PathableOnlyNoLoco() && ai != nullptr && ai->hasCurLocomotor() &&
 				!( cells20 ? grid->ra3MoverMayBeOver( (PathfindLayerEnum)grid->ra3LayerOfPoint( *loc ), user, *loc )
 					: TheAI->pathfinder()->validMovementPosition( user->getCrusherLevel() > 0, LAYER_GROUND, ai->getPathfindLocoProps(), loc ) ) )
@@ -1369,24 +1369,24 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialPowerModule::ra3PathLineOn()
 {
-	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SWEEP_PATHLINE_OLD" ) );
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !ra3SptOld( CSE_LOGIC_ENV( "CSE_RA3_SWEEP_PATHLINE_OLD" ) );
 }
 
 Bool RA3SpecialPowerModule::ra3PointsUncheckedOn()
 {
-	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !ra3SptOld( GGC_LOGIC_ENV( "GGC_RA3_SP_MULTIPOINT_OLD" ) );
+	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !ra3SptOld( CSE_LOGIC_ENV( "CSE_RA3_SP_MULTIPOINT_OLD" ) );
 }
 
 Bool RA3SpecialPowerModule::s_ra3FromAI = FALSE;
 
 //-------------------------------------------------------------------------------------------------
 /** 81D5E0 (E1): an order to use a power, a player's or a computer's, waits while its unit leaves its factory (93). The power itself asks nothing of the
-	* kind: what a script fires (option 8: 7B5E70, 7B5ED0, 7B5F30) begins at once. GGC_RA3_SCRIPT_POWER_LEAVING_OLD=1, and the other games: that waits too */
+	* kind: what a script fires (option 8: 7B5E70, 7B5ED0, 7B5F30) begins at once. CSE_RA3_SCRIPT_POWER_LEAVING_OLD=1, and the other games: that waits too */
 static Bool ra3SPHeldWhileLeaving( Object *me, const RA3SpecialPowerTemplate *power, const Object *target, const Coord3D *pos,
 	Real angle, UnsignedInt options )
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_SCRIPT_POWER_LEAVING_OLD" );
-	const char *heldOld = GGC_LOGIC_ENV( "GGC_RA3_ABILITY_HELD_OLD" );	// (RA3SpecialAbilityUpdate.cpp)
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_SCRIPT_POWER_LEAVING_OLD" );
+	const char *heldOld = CSE_LOGIC_ENV( "CSE_RA3_ABILITY_HELD_OLD" );	// (RA3SpecialAbilityUpdate.cpp)
 	const Bool noOrder = RA3AIUpdateInterface::ra3AbilityStartsFirst() && !( heldOld != nullptr && heldOld[0] == '1' ) && !RA3Orders::givingPowerOrder();
 	if( ( noOrder || BitIsSet( options, COMMAND_FIRED_BY_SCRIPT ) ) && RA3SpecialPowerModule::ra3FireOn() && !( old != nullptr && old[0] == '1' ) )
 		return FALSE;
@@ -1404,12 +1404,12 @@ static Bool ra3FiredByScript( UnsignedInt commandOptions )
 
 //-------------------------------------------------------------------------------------------------
 /// (7B5F30, 7B5FA0, E1) what is disabled, whatever by, is told of no place. In Uprising (7C5870, 7C58D0, 7C5930, all by 71D600, E2) it is asked as without one:
-/// not stopped by what its power ignores (pauses: ra3PausesFor). GGC_RAU_PLACE_DISABLED_OLD=1: as in Red Alert 3
+/// not stopped by what its power ignores (pauses: ra3PausesFor). CSE_RAU_PLACE_DISABLED_OLD=1: as in Red Alert 3
 static Bool ra3PlaceRefused( const Object *obj, Bool pauses )
 {
 	if( Sage::isUprisingData() )
 	{
-		const char *old = GGC_LOGIC_ENV( "GGC_RAU_PLACE_DISABLED_OLD" );
+		const char *old = CSE_LOGIC_ENV( "CSE_RAU_PLACE_DISABLED_OLD" );
 		if( !( old != nullptr && old[0] == '1' ) )
 			return pauses;
 	}

@@ -72,7 +72,7 @@ public:
 	void reset( Int playerIdx );			///< Zero out the variables
 	Int calculateScore();				///< Performs the equation to calculate the score
 
-	/// SAGE 2.0 RA3 1.12 / Uprising 1.0 postgame statistics contract (gated by GGC_RA3_POSTGAME_STATS_OLD)
+	/// SAGE 2.0 RA3 1.12 / Uprising 1.0 postgame statistics contract (gated by CSE_RA3_POSTGAME_STATS_OLD)
 	static Bool ra3PostGameStatsOn();
 	static Bool isRA3ScoringStructure( const ThingTemplate *tt );
 	static Bool isRA3ScoringUnit( const ThingTemplate *tt );

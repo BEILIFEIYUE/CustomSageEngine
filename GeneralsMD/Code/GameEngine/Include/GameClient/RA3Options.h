@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3Options.h -- OpenCNC (Red Alert 3, R7.7): Red Alert 3's settings (its options screen, feg_m_optionsSettings) on
+// RA3Options.h -- CustomSageEngine (Red Alert 3, R7.7): Red Alert 3's settings (its options screen, feg_m_optionsSettings) on
 // the engine's.
 //
 // Each setting has Red Alert 3's name (what its screen asked the game for: GFX_SETTING?Setting=GFX_RESOLUTION, ...;

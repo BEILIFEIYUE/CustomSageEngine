@@ -1,10 +1,10 @@
 /*
-**	Command & Conquer Generals Zero Hour(tm) / OpenCNC
+**	Command & Conquer Generals Zero Hour(tm) / CustomSageEngine
 **	Navigation redesign, Phase 2 (P2-2): tiled navmesh global layer on Detour.
 **
 **	The map's pathfind grid (a 10-unit cell sampling of the world) is turned
 **	into a tiled Detour navmesh, 40x40 cells a tile. Each tile is built with
-**	Recast from the grid as it is (OpenCNC batch B1, 2026-10-31): the ground
+**	Recast from the grid as it is (CustomSageEngine batch B1, 2026-10-31): the ground
 **	layer's CLEAR cells become one-voxel spans of a flat heightfield, eroded by
 **	the size class's radius, partitioned into regions, traced into contours and
 **	polygons (Recast's tiled build: a border round the tile, the polygons'
@@ -18,9 +18,9 @@
 **	cells, so a tank does not get a path through a one-cell gap.
 **
 **	The mesh is flat (height 0, Detour's y); waypoint heights come from the
-**	terrain. Gated by OpenCNCRules::pathPart(PATH_NAVMESH)
+**	terrain. Gated by CustomSageRules::pathPart(PATH_NAVMESH)
 **	(FEATURE_NEW_PATHFINDING; -ra3navmesh on one machine; default off).
-**	GGC_NAVMESH_STATS=1 prints the queries' outcomes every 900 frames.
+**	CSE_NAVMESH_STATS=1 prints the queries' outcomes every 900 frames.
 */
 
 #pragma once
@@ -43,7 +43,7 @@ public:
 	/// the mesh serves a unit or a goal on this pathfind layer: the ground, or a custom bridge deck layer
 	static Bool layerServed(Int layer);
 
-	/// what became of the path queries (GGC_NAVMESH_STATS)
+	/// what became of the path queries (CSE_NAVMESH_STATS)
 	enum Outcome
 	{
 		OUTCOME_SERVED = 0,		///< the navmesh gave the path

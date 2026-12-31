@@ -151,55 +151,55 @@ const char *CC3Modules::engineClass(const char *className)
 		return className;
 	if (strcmp(className, "RA3StealthDetectorUpdate") == 0)
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_CC3_INVISIBILITY_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_CC3_INVISIBILITY_OLD");
 		return (old != nullptr && old[0] == '1') ? className : "CC3StealthDetectorUpdate";
 	}
 	if (strcmp(className, "RA3SpotlightDraw") == 0)
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_CC3_SPOTLIGHT_DRAW_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_CC3_SPOTLIGHT_DRAW_OLD");
 		return (old != nullptr && old[0] == '1') ? className : "CC3SpotlightDraw";
 	}
 	if (strcmp(className, "RA3ModelDraw") == 0)
 	{
-		const char *old = getenv("GGC_CC3_MODEL_ANIM_OLD");
+		const char *old = getenv("CSE_CC3_MODEL_ANIM_OLD");
 		return (old != nullptr && old[0] == '1') ? className : "CC3ModelDraw";
 	}
 	if (strcmp(className, "RA3ScriptedModelDraw") == 0)
 	{
-		const char *old = getenv("GGC_CC3_MODEL_ANIM_OLD");
+		const char *old = getenv("CSE_CC3_MODEL_ANIM_OLD");
 		return (old != nullptr && old[0] == '1') ? className : "CC3ScriptedModelDraw";
 	}
 	if (strcmp(className, "RA3TankDraw") == 0)
 	{
-		const char *old = getenv("GGC_CC3_MODEL_ANIM_OLD");
+		const char *old = getenv("CSE_CC3_MODEL_ANIM_OLD");
 		return (old != nullptr && old[0] == '1') ? className : "CC3TankDraw";
 	}
 	if (strcmp(className, "RA3TruckDraw") == 0)
 	{
-		const char *old = getenv("GGC_CC3_MODEL_ANIM_OLD");
+		const char *old = getenv("CSE_CC3_MODEL_ANIM_OLD");
 		return (old != nullptr && old[0] == '1') ? className : "CC3TruckDraw";
 	}
 	if (strcmp(className, "RA3HordeContain") == 0)
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_CONTAIN_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_CC3_HORDE_CONTAIN_OLD");
 		return (old != nullptr && old[0] == '1') ? className : "CC3HordeContain";
 	}
 	if (strcmp(className, "RA3HordeMemberUpdate") == 0)
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_CONTAIN_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_CC3_HORDE_CONTAIN_OLD");
 		return (old != nullptr && old[0] == '1') ? className : "CC3HordeMemberUpdate";
 	}
 	if (strcmp(className, "RA3HordeAIUpdate") == 0)
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_CC3_HORDE_CONTAIN_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_CC3_HORDE_CONTAIN_OLD");
 		return (old != nullptr && old[0] == '1') ? "CC3AIUpdateInterface" : "CC3HordeAIUpdate";
 	}
 	if (strcmp(className, "RA3BuildingBehavior") == 0)
 	{
-		const char *old = GGC_LOGIC_ENV("GGC_CC3_BUILDING_BEHAVIOR_OLD");
+		const char *old = CSE_LOGIC_ENV("CSE_CC3_BUILDING_BEHAVIOR_OLD");
 		return (old != nullptr && old[0] == '1') ? className : "CC3BuildingBehavior";
 	}
-	const char *subOld = GGC_LOGIC_ENV("GGC_CC3_SHARED_SUBMODULES_OLD");
+	const char *subOld = CSE_LOGIC_ENV("CSE_CC3_SHARED_SUBMODULES_OLD");
 	if (!(subOld != nullptr && subOld[0] == '1'))
 	{
 		for (const ClassPair &p : s_sharedSubmodules)

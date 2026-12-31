@@ -58,10 +58,10 @@
 #include "GameLogic/Weapon.h"
 
 //-------------------------------------------------------------------------------------------------
-/// Red Alert 3's own rules below; GGC_RA3_ACTION_RULES_OLD=1: Generals', as before
+/// Red Alert 3's own rules below; CSE_RA3_ACTION_RULES_OLD=1: Generals', as before
 static Bool ownRulesOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ACTION_RULES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ACTION_RULES_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -103,11 +103,11 @@ static Bool inFogFor( const Object *source, const Object *target, CommandSourceT
 }
 
 //-------------------------------------------------------------------------------------------------
-/// Red Alert 3's own steps, and nothing of Generals' between them; GGC_RA3_ACTION_STEPS_OLD=1, GGC_RA3_ACTION_RULES_OLD=1, Command & Conquer 3
+/// Red Alert 3's own steps, and nothing of Generals' between them; CSE_RA3_ACTION_STEPS_OLD=1, CSE_RA3_ACTION_RULES_OLD=1, Command & Conquer 3
 /// and Kane's Wrath: RA3ActionManagerOld.inl
 static Bool ownStepsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ACTION_STEPS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ACTION_STEPS_OLD");
 	return ownRulesOn() && !(old != nullptr && old[0] == '1');
 }
 
@@ -397,15 +397,15 @@ CanAttackResult RA3ActionManager::getCanRidersAttack( const Object *obj, const O
 }
 
 /// (83AEE0, E1: its fourth argument 0, or 16 for one asked for what he is in) one who is PARALYZED: no new attack without force, whoever tells him; the
-/// one he is at goes on. GGC_RA3_PARALYZED_GOING_OLD=1: not that either. GGC_RA3_PARALYZED_FORCED_OLD=1: not when his player tells him
+/// one he is at goes on. CSE_RA3_PARALYZED_GOING_OLD=1: not that either. CSE_RA3_PARALYZED_FORCED_OLD=1: not when his player tells him
 static Bool isTooStiff( const Object *obj, CommandSourceType commandSource, AbleToAttackType attackType )
 {
 	if( !obj->isDisabledByType( DISABLED_PARALYZED ) )
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_PARALYZED_FORCED_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_PARALYZED_FORCED_OLD");
 	if( Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ) )
 		return commandSource == CMD_FROM_PLAYER;
-	const char *goingOld = GGC_LOGIC_ENV("GGC_RA3_PARALYZED_GOING_OLD");
+	const char *goingOld = CSE_LOGIC_ENV("CSE_RA3_PARALYZED_GOING_OLD");
 	return attackType == ATTACK_NEW_TARGET || (goingOld != nullptr && goingOld[0] == '1' && attackType != ATTACK_NEW_TARGET_FORCED && attackType != ATTACK_CONTINUED_TARGET_FORCED);
 }
 
@@ -464,5 +464,5 @@ Bool RA3ActionManager::canPlayerGarrison( const Player *player, const Object *ta
 }
 
 //-------------------------------------------------------------------------------------------------
-// GGC_RA3_ACTION_STEPS_OLD=1, GGC_RA3_ACTION_RULES_OLD=1, Command & Conquer 3 and Kane's Wrath
+// CSE_RA3_ACTION_STEPS_OLD=1, CSE_RA3_ACTION_RULES_OLD=1, Command & Conquer 3 and Kane's Wrath
 #include "RA3ActionManagerOld.inl"

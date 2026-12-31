@@ -256,7 +256,7 @@ public:
 
 	UnsignedInt			m_data;			// Threat and value use as the value.  Sighting uses it for a Timestamp
 
-	/// OpenCNC: the eye height (PartitionManager::getEyeHeight) of a look, for its undo; CIRCLE_SIGHT: a circle as Zero Hour's
+	/// CustomSageEngine: the eye height (PartitionManager::getEyeHeight) of a look, for its undo; CIRCLE_SIGHT: a circle as Zero Hour's
 	static constexpr Real CIRCLE_SIGHT = -3.4028235e38f;
 	Real						m_eyeHeight;
 
@@ -408,7 +408,7 @@ private:
 	ObjectShroudStatus					m_shroudednessPrevious[MAX_PLAYER_COUNT];	///<previous frames value of m_shroudedness
 	Bool												m_everSeenByPlayer[MAX_PLAYER_COUNT];		///<whether this object has ever been seen by a given player.
 	const PartitionCell					*m_lastCell;							///< The last cell I thought my center was in.
-	void												*m_indexEntry;						///< OpenCNC: see friend_getIndexEntry
+	void												*m_indexEntry;						///< CustomSageEngine: see friend_getIndexEntry
 
 	/**
 		Given a shape's geometry and size parameters, calculate the maximum number of COIs
@@ -558,7 +558,7 @@ public:
 	void friend_setShroudednessPrevious(Int playerIndex,ObjectShroudStatus status); ///<only used to restore state after map border resizing and/or xfer!
 	ObjectShroudStatus friend_getShroudednessPrevious(Int playerIndex) {return m_shroudednessPrevious[playerIndex];}
 
-	/// OpenCNC: its place in what the game's manager keeps besides the cells (nullptr: none, as in Zero Hour)
+	/// CustomSageEngine: its place in what the game's manager keeps besides the cells (nullptr: none, as in Zero Hour)
 	void *friend_getIndexEntry() const { return m_indexEntry; }
 	void friend_setIndexEntry( void *entry ) { m_indexEntry = entry; }
 
@@ -614,7 +614,7 @@ class PartitionFilter
 {
 public:
 	virtual Bool allow(Object *objOther) = 0;
-	/// OpenCNC (Red Alert 3's +12): its query is to find the map's props too. Asked by RA3PartitionManager only
+	/// CustomSageEngine (Red Alert 3's +12): its query is to find the map's props too. Asked by RA3PartitionManager only
 	virtual Bool takesProps() const { return FALSE; }
 #if defined(RTS_DEBUG)
 	virtual const char* debugGetName() = 0;
@@ -1248,7 +1248,7 @@ protected:
 	system. It maintains the set of PartitionCells that correspond to the world system,
 	and updates the PartitionDatas as needed during update phase.
 
-	OpenCNC: what both games share. A game's rules are its own class's: ZHPartitionManager (Zero Hour), RA3PartitionManager (the
+	CustomSageEngine: what both games share. A game's rules are its own class's: ZHPartitionManager (Zero Hour), RA3PartitionManager (the
 	SAGE games)
 */
 class PartitionManager : public SubsystemInterface, public Snapshot
@@ -1282,22 +1282,22 @@ protected:
 
 protected:
 
-	/// OpenCNC: from obj, else pos, every object within maxDist that the filters let through, into iter in the game's order
+	/// CustomSageEngine: from obj, else pos, every object within maxDist that the filters let through, into iter in the game's order
 	virtual void findInRange( const Object *obj, const Coord3D *pos, Real maxDist, DistanceCalculationType dc, PartitionFilter **filters,
 		IterOrderType order, SimpleObjectIterator *iter );
-	/// OpenCNC: the nearest of them, how far and which way it is (nullptr: not wanted)
+	/// CustomSageEngine: the nearest of them, how far and which way it is (nullptr: not wanted)
 	virtual Object *findClosest( const Object *obj, const Coord3D *pos, Real maxDist, DistanceCalculationType dc, PartitionFilter **filters,
 		Real *closestDist, Coord3D *closestVec );
-	/// OpenCNC: whether the cells find the objects that may collide
+	/// CustomSageEngine: whether the cells find the objects that may collide
 	virtual Bool findsContactsByCells() const { return TRUE; }
-	/// OpenCNC: a look's time is over
+	/// CustomSageEngine: a look's time is over
 	virtual void undoSight( const SightingInfo &sight );
 
 	/**
 		This is an internal function that is used to implement the public
 		getClosestObject and iterateObjects calls.
 
-		OpenCNC: with calcRadiusVec Zero Hour's alone once GGC_RA3_PART_QUERY_OLD is gone
+		CustomSageEngine: with calcRadiusVec Zero Hour's alone once CSE_RA3_PART_QUERY_OLD is gone
 	*/
 	Object *getClosestObjects(
 		const Object *obj,
@@ -1343,21 +1343,21 @@ protected:
 
 public:
 
-	static PartitionManager *create();		///< OpenCNC: the current game's
+	static PartitionManager *create();		///< CustomSageEngine: the current game's
 
-	/// OpenCNC: for what a game keeps besides the cells: an object has come, goes, has moved, may have another owner
+	/// CustomSageEngine: for what a game keeps besides the cells: an object has come, goes, has moved, may have another owner
 	virtual void onRegistered( PartitionData *data ) { }
 	virtual void onUnregister( PartitionData *data ) { }
 	virtual void onMoved( PartitionData *data ) { }
 	virtual void onOwnerMayChange( PartitionData *data ) { }
-	/// OpenCNC: the cells one of this shape covers, each once (whole: all its shapes, nullptr: only this one is known). FALSE: as the fills do
+	/// CustomSageEngine: the cells one of this shape covers, each once (whole: all its shapes, nullptr: only this one is known). FALSE: as the fills do
 	virtual Bool findCellsCovered( const GeometryInfo *whole, GeometryType type, Bool isSmall, Real major, Real minor, const Coord3D &pos, Real angle,
 		std::vector<PartitionCell *> &cells ) { return FALSE; }
 
-	/// OpenCNC: whether the player does not even see what obj was when he last looked there, with all its cells in the fog
+	/// CustomSageEngine: whether the player does not even see what obj was when he last looked there, with all its cells in the fog
 	virtual Bool isHiddenInFog( const Object *obj, Int playerIndex, Bool everSeen ) const;
 
-	/// OpenCNC: how high obj's eyes are over the ground, for doShroudReveal: a cell higher than that over the middle one is not seen
+	/// CustomSageEngine: how high obj's eyes are over the ground, for doShroudReveal: a cell higher than that over the middle one is not seen
 	static constexpr Real UNLIMITED_EYE_HEIGHT = 3.4028235e38f;
 	virtual Real getEyeHeight( const Object *obj ) const { return SightingInfo::CIRCLE_SIGHT; }
 
@@ -1410,7 +1410,7 @@ public:
 
 	/// A convenience function to reveal shroud at some location
 	// Queuing does not give you control of the timestamp to enforce the queue.  I own the delay, you don't.
-	// OpenCNC: an undo wants the eye height of its reveal. Here circles without one
+	// CustomSageEngine: an undo wants the eye height of its reveal. Here circles without one
 	virtual void doShroudReveal( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask, Real eyeHeight = UNLIMITED_EYE_HEIGHT );
 	virtual void undoShroudReveal( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask, Real eyeHeight = UNLIMITED_EYE_HEIGHT );
 	virtual void queueUndoShroudReveal( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask, Real eyeHeight = UNLIMITED_EYE_HEIGHT );
@@ -1419,7 +1419,7 @@ public:
 	void undoShroudCover( Real centerX, Real centerY, Real radius, PlayerMaskType playerMask);
 
 	/// Perform threat map and value map updates.
-	// OpenCNC: nothing asks for the threat; the cells of Red Alert 3's shroud (52 bytes, 98FEB0) have neither
+	// CustomSageEngine: nothing asks for the threat; the cells of Red Alert 3's shroud (52 bytes, 98FEB0) have neither
 	virtual void doThreatAffect( Real centerX, Real centerY, Real radius, UnsignedInt threatVal, PlayerMaskType playerMask) { }
 	virtual void undoThreatAffect( Real centerX, Real centerY, Real radius, UnsignedInt threatVal, PlayerMaskType playerMask) { }
 	void doValueAffect( Real centerX, Real centerY, Real radius, UnsignedInt valueVal, PlayerMaskType playerMask);

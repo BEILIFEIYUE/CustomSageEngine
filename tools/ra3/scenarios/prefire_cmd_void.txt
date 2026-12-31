@@ -1,4 +1,4 @@
-# prefire_cmd_void (rules 4, E268 12-16, the fifth cycle's no. 4 PREFIRE_CMD_CLEAR; diag/e268/dl/s_e268.py; GGC_RA3_PREFIRE_CMD_CLEAR_OLD;
+# prefire_cmd_void (rules 4, E268 12-16, the fifth cycle's no. 4 PREFIRE_CMD_CLEAR; diag/e268/dl/s_e268.py; CSE_RA3_PREFIRE_CMD_CLEAR_OLD;
 # R52TB-14 / -15, t52a (E3): a command clears the record's targets; its scan timer not due in that frame: no scan, the weapon's target
 # changed to none: 75A070 ends the PreFire in that frame, no round spent (35860 -> 35862); 12096 of t50a the same (E221-PA-TARGET)).
 # R-E221-1's second timing: no scan in the command's frame.
@@ -12,7 +12,7 @@
 #      its shot at 89, both ways.
 #  gc, gd: the controls, no order: their first shots at logic 74 / 84.
 # The new way and =1 differ by the frame the PreFire ends only (the CRC the same): the status lines at 68 / 70 and the [prefire] lines.
-# The process (rule 11-3): GGC_RA3_PREFIRE_LOG=1's [prefire] lines above.
+# The process (rule 11-3): CSE_RA3_PREFIRE_LOG=1's [prefire] lines above.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 messages: on
@@ -39,10 +39,10 @@ every 5: report ga gb gc gd
 every 1: within 60 135 report ga gb gc gd
 67: gb stop
 69: ga move near ga 0 40
-68: ifr4new GGC_RA3_PREFIRE_CMD_CLEAR_OLD expect gb nostatus IS_FIRING_WEAPON
-68: ifr4old GGC_RA3_PREFIRE_CMD_CLEAR_OLD expect gb status IS_FIRING_WEAPON
-70: ifr4new GGC_RA3_PREFIRE_CMD_CLEAR_OLD expect ga nostatus IS_FIRING_WEAPON
-70: ifr4old GGC_RA3_PREFIRE_CMD_CLEAR_OLD expect ga status IS_FIRING_WEAPON
+68: ifr4new CSE_RA3_PREFIRE_CMD_CLEAR_OLD expect gb nostatus IS_FIRING_WEAPON
+68: ifr4old CSE_RA3_PREFIRE_CMD_CLEAR_OLD expect gb status IS_FIRING_WEAPON
+70: ifr4new CSE_RA3_PREFIRE_CMD_CLEAR_OLD expect ga nostatus IS_FIRING_WEAPON
+70: ifr4old CSE_RA3_PREFIRE_CMD_CLEAR_OLD expect ga status IS_FIRING_WEAPON
 80: expect ga shots = 0
 80: expect gb shots = 0
 80: expect gc shots = 1

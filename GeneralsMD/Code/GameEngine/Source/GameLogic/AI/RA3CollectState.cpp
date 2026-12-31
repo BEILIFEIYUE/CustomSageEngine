@@ -127,7 +127,7 @@ void RA3Collect::setBuilt()
 //-------------------------------------------------------------------------------------------------
 Bool RA3Collect::on()
 {
-	return s_built && RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_CRATE_COLLECT_OLD") );
+	return s_built && RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_CRATE_COLLECT_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------

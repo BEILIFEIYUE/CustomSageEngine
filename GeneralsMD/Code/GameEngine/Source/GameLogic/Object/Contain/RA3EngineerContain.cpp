@@ -93,7 +93,7 @@ RA3EngineerContainModuleData::RA3EngineerContainModuleData()
 	: m_fxForCapture(nullptr), m_fxForRepair(nullptr)
 {
 	m_containMax = 1;
-	const char *pipsOld = GGC_LOGIC_ENV("GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
+	const char *pipsOld = CSE_LOGIC_ENV("CSE_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD");
 	if (!(pipsOld && pipsOld[0] == '1'))
 		m_showPips = FALSE;
 }
@@ -132,22 +132,22 @@ Bool RA3EngineerContain::ra3EngineerContainExactOn()
 {
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_CONTAIN_EXACT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_INFILTRATE_CONTAIN_EXACT_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (7C5990, E1) EvaEventForCapture is asked for whatever the building itself says (7AEDB0). GGC_RA3_CAPTURE_EVA_OLD=1: only when it says nothing
+/// (7C5990, E1) EvaEventForCapture is asked for whatever the building itself says (7AEDB0). CSE_RA3_CAPTURE_EVA_OLD=1: only when it says nothing
 static Bool bothAnnounce()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_CAPTURE_EVA_OLD") );
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_CAPTURE_EVA_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
-/** GGC_RA3_ENGINEER_OLD=1: he goes in first, and what he does comes a frame later, as before */
+/** CSE_RA3_ENGINEER_OLD=1: he goes in first, and what he does comes a frame later, as before */
 Bool RA3EngineerContain::atOnceOn()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_ENGINEER_OLD") );
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_ENGINEER_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -213,8 +213,8 @@ void RA3EngineerContain::onCollide( Object *other, const Coord3D *loc, const Coo
 		return;
 	}
 	AIUpdateInterface *ai = other != nullptr ? other->getAIUpdateInterface() : nullptr;
-	// (its status 137) he still waits before it (801BB0, CaptureWaitTime): not yet. GGC_RA3_ENGINEER_WAIT_OLD=1: the touch is enough
-	if (ai != nullptr && RA3WeaponStatuses::isOn(other, "DELAYED_ENTER_STRUCTURE") && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ENGINEER_WAIT_OLD")))
+	// (its status 137) he still waits before it (801BB0, CaptureWaitTime): not yet. CSE_RA3_ENGINEER_WAIT_OLD=1: the touch is enough
+	if (ai != nullptr && RA3WeaponStatuses::isOn(other, "DELAYED_ENTER_STRUCTURE") && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_ENGINEER_WAIT_OLD")))
 		return;
 	if (ai != nullptr && ai->getEnterTarget() == getObject() && other->getContainedBy() != getObject())
 	{
@@ -322,7 +322,7 @@ UpdateSleepTime RA3EngineerContain::update()
 }
 
 //-------------------------------------------------------------------------------------------------
-// as before GGC_RA3_ENGINEER_OLD
+// as before CSE_RA3_ENGINEER_OLD
 //-------------------------------------------------------------------------------------------------
 Bool RA3EngineerContain::isValidContainerForOld( const Object *obj, Bool checkCapacity ) const
 {

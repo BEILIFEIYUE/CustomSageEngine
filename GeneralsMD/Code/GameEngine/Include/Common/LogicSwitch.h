@@ -16,18 +16,18 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// LogicSwitch.h -- OpenCNC (net0, P0-7 of the network test plan, claude_docs, the network readiness note of 11-05): the game logic's
+// LogicSwitch.h -- CustomSageEngine (net0, P0-7 of the network test plan, claude_docs, the network readiness note of 11-05): the game logic's
 // test switches.
 //
 // A logic switch is an environment variable that changes what the game logic does, and so the CRC: the *_OLD, *_OFF and
-// *_ON switches and the value switches such as GGC_RA3_BRIDGE_CLEARANCE=<v>. They are read through GGC_LOGIC_ENV("NAME")
+// *_ON switches and the value switches such as CSE_RA3_BRIDGE_CLEARANCE=<v>. They are read through CSE_LOGIC_ENV("NAME")
 // (a literal name) or ggcLogicEnv(name) (a name in a variable), not through getenv. Diagnostic switches (logs, traces,
-// dumps, reports: GGC_CRC_LOG, GGC_HANG_DUMP, GGC_CRASH_TRACE...) and the drawing's own switches are still plain getenv;
+// dumps, reports: CSE_CRC_LOG, CSE_HANG_DUMP, CSE_CRASH_TRACE...) and the drawing's own switches are still plain getenv;
 // the list of which is which: ~/p2tools/net0/classify.py.
 //
 // In a network game, and in the replay of one (the replay's header says it was a LAN or internet game), every logic
 // switch reads as not set: the defaults, the same on every machine. The first time a game finds one set it says so,
-// once per switch: "[switch] GGC_RA3_X=1 ignored in a network game". Single-player games, skirmishes, the scenario tool
+// once per switch: "[switch] CSE_RA3_X=1 ignored in a network game". Single-player games, skirmishes, the scenario tool
 // and the replays of those read the switches as before.
 //
 // Each read site keeps what it read for the game it is in: startGame (GameLogic::tryStartNewGame, before the game reads
@@ -41,11 +41,11 @@
 // (LANAPIhandlers.cpp, SAGE games) compares the fingerprints: a player who has used a logic switch cannot join a host who
 // has not (or another one), and is told which; start the game again without it.
 //
-// For tests on one machine, GGC_NET_ALLOW_SWITCHES=1 lets network games read the switches. It goes into the fingerprint
-// with every GGC_* / RA3_* variable set that is not a log, trace, dump or report, so the join check refuses a player whose
+// For tests on one machine, CSE_NET_ALLOW_SWITCHES=1 lets network games read the switches. It goes into the fingerprint
+// with every CSE_* / RA3_* variable set that is not a log, trace, dump or report, so the join check refuses a player whose
 // variables are not the host's: in practice it only works for a local multi-instance test (all instances started from the
-// same environment). The rules' own switches (GGC_RULES_ON / OFF, GGC_FSM_ONLY, GGC_FSM_CRC_OFF, GGC_RA3_BRIDGE_OFF and
-// the command line's path switches: OpenCNCRules::startGame) stay refused in network games with it too.
+// same environment). The rules' own switches (CSE_RULES_ON / OFF, CSE_FSM_ONLY, CSE_FSM_CRC_OFF, CSE_RA3_BRIDGE_OFF and
+// the command line's path switches: CustomSageRules::startGame) stay refused in network games with it too.
 //
 // The read sites are for the game logic's thread (a site's cache is not locked).
 
@@ -87,16 +87,16 @@ bool isNetworkGame();
 /// whether the game being played reads the logic switches as not set
 bool ignoring();
 
-/// whether this game goes back to an old way anywhere: a GGC_*_OLD variable is 1 and the game reads it. For what only the old
+/// whether this game goes back to an old way anywhere: a CSE_*_OLD variable is 1 and the game reads it. For what only the old
 /// ways need and is not made without them (Zero Hour's cells of 10, the navmesh)
 bool anyOld();
 
-/// for the join check: 0 when this program has read no logic switch as set and GGC_NET_ALLOW_SWITCHES is not set; else a
-/// CRC of the switches read as set (name=value) and, with GGC_NET_ALLOW_SWITCHES=1, of every GGC_* / RA3_* variable set
+/// for the join check: 0 when this program has read no logic switch as set and CSE_NET_ALLOW_SWITCHES is not set; else a
+/// CRC of the switches read as set (name=value) and, with CSE_NET_ALLOW_SWITCHES=1, of every CSE_* / RA3_* variable set
 /// that is not a log, trace, dump or report
 unsigned fingerprint();
 
-/// what fingerprint() counted, for a message: "GGC_RA3_SPEED_OLD=1 GGC_NET_ALLOW_SWITCHES=1"; empty when nothing
+/// what fingerprint() counted, for a message: "CSE_RA3_SPEED_OLD=1 CSE_NET_ALLOW_SWITCHES=1"; empty when nothing
 const char *fingerprintText();
 
 /// (P0-8) the SAGE game's data this program plays by: a CRC of the game's asset streams (each stream's name, checksum,
@@ -107,7 +107,7 @@ unsigned dataFingerprint();
 }
 
 /// a logic switch by its literal name: getenv's answer, or nullptr in a network game (each site reads once per game)
-#define GGC_LOGIC_ENV(name) ([]() -> const char * { static LogicSwitch::Site s_ggcLogicSite; return LogicSwitch::at(s_ggcLogicSite, name); }())
+#define CSE_LOGIC_ENV(name) ([]() -> const char * { static LogicSwitch::Site s_ggcLogicSite; return LogicSwitch::at(s_ggcLogicSite, name); }())
 
 /// a logic switch by a name in a variable (no cache: getenv each time, unless the game ignores the switches)
 inline const char *ggcLogicEnv(const char *name) { return LogicSwitch::read(name); }

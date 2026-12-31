@@ -1080,7 +1080,7 @@ void WOLLobbyMenuUpdate( WindowLayout * layout, void *userData)
 						else
 						{
 							isHostPresent = FALSE;
-							// OpenCNC: the GameSpy player list holds the original 8 slots.
+							// CustomSageEngine: the GameSpy player list holds the original 8 slots.
 							for (Int i=0; i<RETAIL_SLOT_COUNT; ++i)
 							{
 								AsciiString hostName;
@@ -1219,7 +1219,7 @@ void WOLLobbyMenuUpdate( WindowLayout * layout, void *userData)
 								GameSpyGameSlot *slot = room.getGameSpySlot(i);
 								if (slot && i >= RETAIL_SLOT_COUNT)
 								{
-									// OpenCNC: the GameSpy server keys hold the original 8 slots; the others are closed.
+									// CustomSageEngine: the GameSpy server keys hold the original 8 slots; the others are closed.
 									slot->setState(SLOT_CLOSED);
 								}
 								else if (slot)
@@ -1601,7 +1601,7 @@ WindowMsgHandledType WOLLobbyMenuSystem( GameWindow *window, UnsignedInt msg,
 									GSMessageBoxOk(TheGameText->fetch("GUI:JoinFailedDefault"), TheGameText->fetch("GUI:JoinFailedUnknownLadder"));
 									break;
 								}
-								// OpenCNC: a GameSpy room lists at most the original 8 slots.
+								// CustomSageEngine: a GameSpy room lists at most the original 8 slots.
 								if (roomToJoin->getNumPlayers() >= RETAIL_SLOT_COUNT)
 								{
 									GSMessageBoxOk(TheGameText->fetch("GUI:JoinFailedDefault"), TheGameText->fetch("GUI:JoinFailedRoomFull"));

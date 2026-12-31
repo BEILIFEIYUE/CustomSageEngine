@@ -1,6 +1,6 @@
--- tests/shell/rau_pure.lua -- OpenCNC: Switch 1 (Pure RAU standalone front-end UI) test:
+-- tests/shell/rau_pure.lua -- CustomSageEngine: Switch 1 (Pure RAU standalone front-end UI) test:
 --
---   generalszh.exe ... -raugame <RAU dir> -win -xres 1280 -yres 720 -ra3ui tests/shell/rau_pure
+--   customsageengine.exe ... -raugame <RAU dir> -win -xres 1280 -yres 720 -ra3ui tests/shell/rau_pure
 --
 -- Verifies Uprising's 7-heading main menu (no Versus / LAN / Online, ComLink hidden, Tutorial open,
 -- top-level Skirmish button, personalityImageMC hero image loaded) and navigation to Skirmish.

@@ -5,11 +5,11 @@
 # told to attack an Allied Guardian tank tk 200 east.
 #  new: attached in the frame it runs into the tank (e258ck3: t 33 on the tank); =1 (the HEAD's): t 37, it hovers 23 short 3 frames (the distance left /
 #  WeaponSpeed).
-# The process: GGC_RA3_ABILITY=1's [ra3ability] "... goes off on its target" then "... goes off at once (SELF_WARHEAD_NOW)" in d, only the
+# The process: CSE_RA3_ABILITY=1's [ra3ability] "... goes off on its target" then "... goes off at once (SELF_WARHEAD_NOW)" in d, only the
 # first in o.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 # (164, 12-26) It flies as any shell (SELF_FLIGHT: 776C30, E2, its machine code; 7ABC50, E1): SecondHeight 20 above, to the top of the tank (USE_ATTACHPOS_ON_VICTIM), so it touches it
-# only at the end of its way (t 36), and there it goes off at its next update (7ABC50 -> 7C3640 with nobody -> 7B0420). GGC_RA3_SELF_FLIGHT_OLD=1: lower, against
+# only at the end of its way (t 36), and there it goes off at its next update (7ABC50 -> 7C3640 with nobody -> 7B0420). CSE_RA3_SELF_FLIGHT_OLD=1: lower, against
 # its front (35).
 timebase: 15
 0: anchor at 1520 1980
@@ -19,11 +19,11 @@ timebase: 15
 5: all stop
 every 1: within 10 90 report bd tk
 10: bd attack tk
-36: ifr4old GGC_RA3_SELF_FLIGHT_OLD ifr4new GGC_RA3_SELF_WARHEAD_NOW_OLD expect bd status ATTACHED
-35: ifr4new GGC_RA3_SELF_FLIGHT_OLD expect bd nostatus ATTACHED
-39: ifr4new GGC_RA3_SELF_WARHEAD_NOW_OLD expect bd status ATTACHED
-# (174) since GGC_RA3_SPEED_DELAY_OLD every warhead goes off at once: the wait is there with both at 1 (attached at 40 or 41)
-39: ifr4old GGC_RA3_SELF_WARHEAD_NOW_OLD ifr4old GGC_RA3_SPEED_DELAY_OLD expect bd nostatus ATTACHED
+36: ifr4old CSE_RA3_SELF_FLIGHT_OLD ifr4new CSE_RA3_SELF_WARHEAD_NOW_OLD expect bd status ATTACHED
+35: ifr4new CSE_RA3_SELF_FLIGHT_OLD expect bd nostatus ATTACHED
+39: ifr4new CSE_RA3_SELF_WARHEAD_NOW_OLD expect bd status ATTACHED
+# (174) since CSE_RA3_SPEED_DELAY_OLD every warhead goes off at once: the wait is there with both at 1 (attached at 40 or 41)
+39: ifr4old CSE_RA3_SELF_WARHEAD_NOW_OLD ifr4old CSE_RA3_SPEED_DELAY_OLD expect bd nostatus ATTACHED
 90: expect bd status ATTACHED
 90: expect tk status VEHICLE_ATTACHED
 91: quit

@@ -32,12 +32,12 @@ ZH 的类只留默认什么都不做的虚函数或扩展对象，由 `create()`
 
 | 内容 | 原版（1.12） | 以前 | 换回旧行为 |
 | :-- | :-- | :-- | :-- |
-| 碾压的状态限制 | `7A34E0`、`716770`：克隆体不能碾；被附着的、自己钩住的不能被碾 | 没有这些限制 | `GGC_RA3_CRUSH_STATUS_OLD=1` |
-| 碾压致死 | `7A34E0`、`78E220`：等碾压延时到了才死 | 接触时又立即杀一次 | `GGC_RA3_SQUISH_TWICE_OLD=1` |
-| 百合子念力的动作 | `7CD840`：步兵 `REACT_1`、建筑 `REACT_3`、其余 `REACT_2`，保持到抓下一个；坠机的不设 | 不设，三种动作都不出现 | `GGC_RA3_REACTION_STATES_OLD=1` |
+| 碾压的状态限制 | `7A34E0`、`716770`：克隆体不能碾；被附着的、自己钩住的不能被碾 | 没有这些限制 | `CSE_RA3_CRUSH_STATUS_OLD=1` |
+| 碾压致死 | `7A34E0`、`78E220`：等碾压延时到了才死 | 接触时又立即杀一次 | `CSE_RA3_SQUISH_TWICE_OLD=1` |
+| 百合子念力的动作 | `7CD840`：步兵 `REACT_1`、建筑 `REACT_3`、其余 `REACT_2`，保持到抓下一个；坠机的不设 | 不设，三种动作都不出现 | `CSE_RA3_REACTION_STATES_OLD=1` |
 | 附着的动作 | `73B690` 设 `ATTACHED`，`7A9BE0` 清 | 只设数据里写的状态，爆裂机器人没有抱住的动作 | 同上 |
 | 受击的动作 | `72C4F0` 设 `HIT_REACTION` 和 `HIT_LEVEL_1…3`，`703EC0` 清 | 只有转身，没有动作 | 同上 |
-| 镜头锁定的高度 | `5EB7D0`：眼睛在目标上方 `CameraLockHeightDelta`（350） | 保持原来的高度（550） | `GGC_RA3_CAMERA_OLD=1`（连同其他镜头改动） |
+| 镜头锁定的高度 | `5EB7D0`：眼睛在目标上方 `CameraLockHeightDelta`（350） | 保持原来的高度（550） | `CSE_RA3_CAMERA_OLD=1`（连同其他镜头改动） |
 | 镜头拴住时的跟随 | `5EB7D0`：每帧走剩余路程的 `CameraEaseFactor`（0.2） | 0.5 | 同上 |
 
 镜头锁定只有地图脚本用到（`CAMERA_FOLLOW_NAMED`、`PLAYER_CAMERA_TETHER_NAMED` 等）。

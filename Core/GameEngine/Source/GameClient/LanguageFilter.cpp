@@ -167,7 +167,7 @@ Bool LanguageFilter::readWord(File *file1, WideChar *buf) {
 
 	while (buf[index] != L' ') {
 		++index;
-		// OpenCNC: the callers' buffers hold 128 characters (Red Alert 3's langdata.dat is another format)
+		// CustomSageEngine: the callers' buffers hold 128 characters (Red Alert 3's langdata.dat is another format)
 		if (index >= 127) {
 			buf[index] = 0;
 			break;

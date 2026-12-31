@@ -1,4 +1,4 @@
--- hud/techstore.lua -- OpenCNC (R7.6): the protocol store, igm_PlayerTechStoreDialog, shown over the in-game interface
+-- hud/techstore.lua -- CustomSageEngine (R7.6): the protocol store, igm_PlayerTechStoreDialog, shown over the in-game interface
 -- when the experience panel's store button is clicked (hud/experience.lua).
 --
 -- The movie, and what its scripts did (done here): "dialog" holds "rows" (rows "0".."4", in each the buttons
@@ -59,7 +59,7 @@ function techstore.isOpen()
 end
 
 local function multiConfirmOn()
-  return not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TECHSTORE_MULTI_CONFIRM_OLD")
+  return not game.ruleSwitch or game.ruleSwitch("CSE_RA3_TECHSTORE_MULTI_CONFIRM_OLD")
 end
 
 function techstore.chosen()
@@ -264,7 +264,7 @@ end
 function techstore.onShow(screen, args)
   args = args or {}
   s = { screen = screen, buttons = {}, chosen = nil, staged = {} }
-  -- OpenCNC (E225 12-11, UI-1: the playtest 12-09 issue 37, Q37) the store's own help box: its movie loads HelpBox.swf into its root's
+  -- CustomSageEngine (E225 12-11, UI-1: the playtest 12-09 issue 37, Q37) the store's own help box: its movie loads HelpBox.swf into its root's
   -- helpBox (depth 163, over the dialog; GetHelpBox: igm_PlayerTechStoreDialog, E2); the HUD's gives way to it until the store
   -- closes (helpbox.over / back); the store's stage 1024 x 768 (its movie's, E2)
   local helpStage = screen:child("helpBox")

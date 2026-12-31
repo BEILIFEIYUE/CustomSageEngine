@@ -54,7 +54,7 @@ void parseScatterFilter(INI *ini, void *, void *store, const void *)
 
 bool logScatter()
 {
-	static const bool on = getenv("GGC_RA3_SCATTER") && getenv("GGC_RA3_SCATTER")[0] == '1';
+	static const bool on = getenv("CSE_RA3_SCATTER") && getenv("CSE_RA3_SCATTER")[0] == '1';
 	return on;
 }
 
@@ -70,7 +70,7 @@ Real ra3NodeReach(const WeaponTemplate *w)
 Bool ra3NodeSees(Object *node, Object *o)
 {
 	// (719630, E1) a SUBMARINE is looked for where it is, not at its top
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCATTER_BORN_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SCATTER_BORN_OLD");
 	const Bool low = !(old != nullptr && old[0] == '1') && Sage::isRedAlert3Family() && RA3GameObjectTemplate::isNamedKindOf(o->getTemplate(), "SUBMARINE");
 	if (!ThePartitionManager->isClearLineOfSightTerrain(node, *node->getPosition(), low ? nullptr : o, *o->getPosition()))
 		return FALSE;
@@ -82,7 +82,7 @@ Bool ra3ScatterLineOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCATTER_LINE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SCATTER_LINE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -129,11 +129,11 @@ Bool ra3SegmentMeets(const RA3ShapeTest::Placed &s, const Coord3D &a, const Coor
 
 /** 986130, 9386E0 (E1) the line against one shape's surface: a sphere is a ball; a round one that has the whole line within it does not stop
 	* it, nor one the line leaves through its top or bottom. Whether it comes in by one of these is asked round the object's own middle, not the shape's:
-	* the original's oddity. A box as ra3SegmentMeets has it. GGC_RA3_SCATTER_SHAPE_OLD=1: a sphere is an upright
+	* the original's oddity. A box as ra3SegmentMeets has it. CSE_RA3_SCATTER_SHAPE_OLD=1: a sphere is an upright
 	* cylinder, and being within counts */
 Bool ra3LineStops(const RA3ShapeTest::Placed &s, const Coord3D &a, const Coord3D &b, const Coord3D &middle)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCATTER_SHAPE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SCATTER_SHAPE_OLD");
 	if (s.type == GEOMETRY_BOX || !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1'))
 		return ra3SegmentMeets(s, a, b);
 	const Bool ball = s.type == GEOMETRY_SPHERE;
@@ -241,7 +241,7 @@ RA3WeaponScatterEffectUpdate::~RA3WeaponScatterEffectUpdate() {}
 
 static Bool bornAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCATTER_BORN_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SCATTER_BORN_OLD");
 	return Sage::isRedAlert3Family() && RA3WeaponScatterEffectUpdate::ra3PickOn() && !(old != nullptr && old[0] == '1');
 }
 
@@ -308,7 +308,7 @@ RA3WeaponScatterEffectUpdate *RA3WeaponScatterEffectUpdate::of( const Object *ob
 
 Bool RA3WeaponScatterEffectUpdate::ra3PickOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_SCATTER_PICK_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_SCATTER_PICK_OLD");
 	return TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -475,8 +475,8 @@ void RA3WeaponScatterEffectUpdate::ra3Collect(Object *mainTarget, const Coord3D 
 {
 	const RA3WeaponScatterEffectUpdateModuleData *d = getRA3WeaponScatterEffectUpdateModuleData();
 	Object *self = getObject();
-	// (6FC830, 7BCD70, E1) a small missile can be picked, no other projectile. GGC_RA3_SCATTER_KINDS_OLD=1: none
-	const char *kindsOld = GGC_LOGIC_ENV("GGC_RA3_SCATTER_KINDS_OLD");
+	// (6FC830, 7BCD70, E1) a small missile can be picked, no other projectile. CSE_RA3_SCATTER_KINDS_OLD=1: none
+	const char *kindsOld = CSE_LOGIC_ENV("CSE_RA3_SCATTER_KINDS_OLD");
 	const Bool missiles = Sage::isRedAlert3Family() && !(kindsOld != nullptr && kindsOld[0] == '1');
 	SimpleObjectIterator *iter = ThePartitionManager->iterateObjectsInRange(&c, r + 100.0f, FROM_BOUNDINGSPHERE_2D, nullptr, ITER_FASTEST);
 	MemoryPoolObjectHolder hold(iter);

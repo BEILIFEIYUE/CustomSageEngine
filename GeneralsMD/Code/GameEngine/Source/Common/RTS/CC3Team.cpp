@@ -63,7 +63,7 @@ Int countHordeAwareUnits( const Team *team, Bool ignoreDead )
 //-------------------------------------------------------------------------------------------------
 Bool CC3Team::active()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_TEAM_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_TEAM_OLD");
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 

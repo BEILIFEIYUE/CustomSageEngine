@@ -1,5 +1,5 @@
 # cut_capture_keep (12-24; Red Alert 3 cut from Zero Hour: claude_docs 14_managers.md 9.4)
-# GGC_RA3_AI_KEEP_CAPTURED_OLD (779710, E1): a computer that takes a faction building puts it into its own list and keeps it; =1: it sells
+# CSE_RA3_AI_KEEP_CAPTURED_OLD (779710, E1): a computer that takes a faction building puts it into its own list and keeps it; =1: it sells
 # it at once, as Zero Hour's Object::onCapture (only what is of a
 # Generals FS_ kind for us: the airfield, not a power plant). The enemy's engineer takes my airfield.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -12,9 +12,9 @@ ai: easy
 0: spawn e1 enemy SovietEngineer near pp -60 0 facing 0
 0: everyone stance HOLD_FIRE
 5: e1 enter pp
-160: ifr4new GGC_RA3_AI_KEEP_CAPTURED_OLD expect pp owner enemy
-160: ifr4new GGC_RA3_AI_KEEP_CAPTURED_OLD expect pp nostatus SOLD
-160: ifr4new GGC_RA3_AI_KEEP_CAPTURED_OLD expect pp health > 0
-160: ifr4old GGC_RA3_AI_KEEP_CAPTURED_OLD expect pp gone
+160: ifr4new CSE_RA3_AI_KEEP_CAPTURED_OLD expect pp owner enemy
+160: ifr4new CSE_RA3_AI_KEEP_CAPTURED_OLD expect pp nostatus SOLD
+160: ifr4new CSE_RA3_AI_KEEP_CAPTURED_OLD expect pp health > 0
+160: ifr4old CSE_RA3_AI_KEEP_CAPTURED_OLD expect pp gone
 every 20: report pp e1
 161: quit

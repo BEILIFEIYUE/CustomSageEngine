@@ -225,13 +225,13 @@ void SageFXList::playAtXform(const RA3Render::Xform &where, int depth, const flo
 		return;
 
 	// FXList.@PlayEvenIfShrouded (+24, default false), with retail 0x0052A660 / 0x006FBA90 dying/projectile cell fallback
-	static const bool shroudOff = getenv("GGC_RA3_FX_SHROUD") && getenv("GGC_RA3_FX_SHROUD")[0] == '0';
+	static const bool shroudOff = getenv("CSE_RA3_FX_SHROUD") && getenv("CSE_RA3_FX_SHROUD")[0] == '0';
 	if (!shroudOff && !m_playEvenIfShrouded && ThePartitionManager)
 	{
 		if (const Player *obs = rts::getObservedOrLocalPlayer())
 		{
 			const Int pIdx = obs->getPlayerIndex();
-			const char *hitLifeOldEnv = getenv("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+			const char *hitLifeOldEnv = getenv("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 			const bool hitLifeNew = !(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1');
 			if (primary && !(hitLifeNew && (primary->isEffectivelyDead() || primary->isDestroyed() ||
 			    primary->isKindOf(KINDOF_PROJECTILE) || primary->friend_getPartitionData() == nullptr ||
@@ -589,7 +589,7 @@ void SageFXListStore::renderClientVisuals(const RA3Render::View &view, double cl
 				Drawable *d = TheGameClient ? TheGameClient->findDrawableByID(am.drawableId) : nullptr;
 				if (!d)
 				{
-					const char *hitLifeOldEnv = getenv("GGC_RA3_HIT_PARTICLE_LIFE_OLD");
+					const char *hitLifeOldEnv = getenv("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 					if (hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1')
 						continue;
 					am.drawableId = INVALID_DRAWABLE_ID;

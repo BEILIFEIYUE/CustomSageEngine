@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// W3DWorldExtension.h -- OpenCNC: what a game draws of the world itself, beside or in the place of the engine's W3D scene, and what it
+// W3DWorldExtension.h -- CustomSageEngine: what a game draws of the world itself, beside or in the place of the engine's W3D scene, and what it
 // reads of its maps. The class itself is Zero Hour's way: each hook here does and changes nothing.
 
 #pragma once

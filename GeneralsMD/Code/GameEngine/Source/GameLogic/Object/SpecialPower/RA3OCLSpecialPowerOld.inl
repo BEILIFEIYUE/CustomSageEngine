@@ -1,4 +1,4 @@
-// RA3OCLSpecialPowerOld.inl: the power that makes things as it went before (GGC_RA3_OCL_POWER_OLD=1; Command & Conquer 3's games).
+// RA3OCLSpecialPowerOld.inl: the power that makes things as it went before (CSE_RA3_OCL_POWER_OLD=1; Command & Conquer 3's games).
 // Part of RA3OCLSpecialPower.cpp
 
 //-------------------------------------------------------------------------------------------------

@@ -5,7 +5,7 @@
 # (AttributeMod_SovietScoutParalyzeWeapon: SPEED 0 for 1.2 s): ordered to move, it stays while another one goes
 # (it gives the order up); afterwards it goes.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
-#   -headless -noFPSLimit; GGC_RA3_DAMAGE=1 logs every hit.
+#   -headless -noFPSLimit; CSE_RA3_DAMAGE=1 logs every hit.
 
 # (R3.12: the land west of the first start position is sea since the heights are read right; the tests stand on
 # the flat grass north of the bay: "start" is this point)

@@ -3,8 +3,8 @@
 # (mode 2: 81E420 too) attacks the enemy Apollo ea in the air; vi, a Vindicator (mode 4, jet: 811FC0, a pass after
 # another, no aiming state: the root's weapon set fires on the way) attacks the war factory wf; t2, a second Twinblade,
 # attacks the ground (9: 8274F0, 1 -> 92 when in reach, 81C560) and is force-attacking g2 (11: 81E720) after. Everyone
-# holds fire, so only the orders shoot. The switches: GGC_RA3_AIRCRAFT_OLD=1 (HeliAIStateMachine, Generals' attacks; the
-# expectations hold there too), GGC_RA3_AIRCRAFT_MODES=13 (only the Twinblades native), GGC_RA3_ATTACK_OLD=1 (the
+# holds fire, so only the orders shoot. The switches: CSE_RA3_AIRCRAFT_OLD=1 (HeliAIStateMachine, Generals' attacks; the
+# expectations hold there too), CSE_RA3_AIRCRAFT_MODES=13 (only the Twinblades native), CSE_RA3_ATTACK_OLD=1 (the
 # attacks neutral, the rest of F10 native).
 # Expectations: OURS, provisional: the heights and the Vindicator's are air.txt's / airfield.txt's (our runs: the same
 # units, the same map); the rest set loose until F10's first native run (f10q1) sets them, as F3-1 did. No original

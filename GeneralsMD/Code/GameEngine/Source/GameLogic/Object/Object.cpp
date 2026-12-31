@@ -1774,7 +1774,7 @@ ObjectID Object::getLastVictimID() const
 //=============================================================================
 // Object::getRelationship
 //=============================================================================
-// (OpenCNC, R11.4) the object the interface weighs an order on as the local player last saw it, and its team then
+// (CustomSageEngine, R11.4) the object the interface weighs an order on as the local player last saw it, and its team then
 static const Object *s_seenObject = nullptr;
 static Team *s_seenTeam = nullptr;
 
@@ -3999,7 +3999,7 @@ void Object::updateObjValuesFromMapProperties(Dict* properties)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (2026-11-04): the drawable's part of updateObjValuesFromMapProperties, as it was there (moved out unchanged),
+/** CustomSageEngine (2026-11-04): the drawable's part of updateObjValuesFromMapProperties, as it was there (moved out unchanged),
 	* for a drawable without an object too (a map's ambient sounds) */
 //-------------------------------------------------------------------------------------------------
 void Object::updateDrawableValuesFromMapProperties( Drawable *drawable, Dict *properties )
@@ -4810,7 +4810,7 @@ void Object::xfer( Xfer *xfer )
 			NameKeyType moduleIdentifierKey = TheNameKeyGenerator->nameToKey(moduleIdentifier);
 
 			// find the module with this identifier in the module list
-			// (OpenCNC: Red Alert 3's objects may have several of one: they are saved in their order, the next one each time)
+			// (CustomSageEngine: Red Alert 3's objects may have several of one: they are saved in their order, the next one each time)
 			module = nullptr;
 			Int same = (Int)std::count( keysRead.begin(), keysRead.end(), moduleIdentifierKey );
 			keysRead.push_back( moduleIdentifierKey );
@@ -6558,7 +6558,7 @@ SpecialAbilityUpdate* Object::findSpecialAbilityUpdate( SpecialPowerType type ) 
 		SpecialPowerUpdateInterface *spInterface = (*u)->getSpecialPowerUpdateInterface();
 		if( spInterface && spInterface->isSpecialAbility() )
 		{
-			// OpenCNC (multi-game 1.3.13): only the engine's SpecialAbilityUpdate (a later engine's is a
+			// CustomSageEngine (multi-game 1.3.13): only the engine's SpecialAbilityUpdate (a later engine's is a
 			// special ability too, and not one of these: a Command & Conquer 3 saboteur bumped into crashed here)
 			SpecialAbilityUpdate *spUpdate = dynamic_cast<SpecialAbilityUpdate*>( spInterface );
 			if( spUpdate && spUpdate->getSpecialPowerType() == type )

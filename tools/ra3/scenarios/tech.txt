@@ -32,8 +32,8 @@
 5: ay research RA3_Upgrade_AlliedTech2
 5: jb research RA3_Upgrade_JapanBarracksTech2
 # (rules 4, E83 11-29, UG-1: an upgrade queued without the money, paid for step by step as it is made: 7898A0 / 70F440)
-6: ifr4old GGC_RA3_UPGRADE_PAY_OLD expect money = 8000
-6: ifr4new GGC_RA3_UPGRADE_PAY_OLD expect money = 10000
+6: ifr4old CSE_RA3_UPGRADE_PAY_OLD expect money = 8000
+6: ifr4new CSE_RA3_UPGRADE_PAY_OLD expect money = 10000
 6: expect ay queue = 1
 6: ay build AlliedPowerPlant
 7: expect ay construct AlliedPowerPlant none

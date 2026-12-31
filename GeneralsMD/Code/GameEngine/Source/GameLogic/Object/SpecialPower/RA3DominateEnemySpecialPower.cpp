@@ -63,7 +63,7 @@ RA3DominateEnemySpecialPower::~RA3DominateEnemySpecialPower() {}
 
 //-------------------------------------------------------------------------------------------------
 /** (7C7960) then its target is its owner's, or with none all those within DominateRadius are: those a ball of that radius round it touches (9969C0), whom
-	* the power's own ObjectFilter takes as well (6DEB30). GGC_RA3_DOMINATE_AREA_OLD=1: from centre to centre, and that filter is not asked. (TriggerFX plays at its goal: with none that is the
+	* the power's own ObjectFilter takes as well (6DEB30). CSE_RA3_DOMINATE_AREA_OLD=1: from centre to centre, and that filter is not asked. (TriggerFX plays at its goal: with none that is the
 	* map's corner, where nobody sees it. The original's, not played here) */
 void RA3DominateEnemySpecialPower::trigger()
 {
@@ -75,7 +75,7 @@ void RA3DominateEnemySpecialPower::trigger()
 		return;
 	}
 	const Real radius = getRA3DominateEnemySpecialPowerModuleData()->m_dominateRadius;
-	const Bool own = RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_DOMINATE_AREA_OLD" ) );
+	const Bool own = RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_DOMINATE_AREA_OLD" ) );
 	const RA3SpecialPowerTemplate *power = getRA3DominateEnemySpecialPowerModuleData()->m_specialPowerTemplate;
 	const RA3ObjectFilter *takes = own && power != nullptr ? power->getRA3ObjectFilter() : nullptr;
 	std::vector<Object *> around;
@@ -137,7 +137,7 @@ void RA3DominateEnemySpecialPower::dominate( Object *target )
 	if( target == obj || owner == nullptr || target->getTeam() == obj->getTeam() || !d->m_dominateFilter.matches( target, obj ) ||
 		target->testStatus( OBJECT_STATUS_UNDER_CONSTRUCTION ) || target->isAirborneTarget() )
 		return;
-	const char *old = GGC_LOGIC_ENV( "GGC_RA3_BRIBE_HANDS_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_RA3_BRIBE_HANDS_OLD" );
 	if( Sage::tiberiumGame() || ( old != nullptr && old[0] == '1' ) )
 	{
 		target->setTeam( owner->getDefaultTeam() );

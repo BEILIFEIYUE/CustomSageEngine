@@ -16,11 +16,11 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3AIBaseOld.inl -- where a building or an unpacking unit goes, as the computers chose it before RA3AIBuild (GGC_RA3_AI_BUILD_OLD=1) and as those of the
+// RA3AIBaseOld.inl -- where a building or an unpacking unit goes, as the computers chose it before RA3AIBuild (CSE_RA3_AI_BUILD_OLD=1) and as those of the
 // other games still do. Included by RA3AIBase.cpp. Their STAND-INs are not settled: Red Alert 3's own way is RA3AIBuildPlace.cpp
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E82 11-29, BASE1-4 / R41B-10 / R41B-11; GGC_RA3_AI_REFINERY_SPOT_OLD; claude_docs/oredump_1129.md) the
+/** CustomSageEngine (rules 4, E82 11-29, BASE1-4 / R41B-10 / R41B-11; CSE_RA3_AI_REFINERY_SPOT_OLD; claude_docs/oredump_1129.md) the
 	* original's refinery place (8C2370, E1: place37.c; 8A95E0, E1: ref41.c), for the three refineries' SkirmishAIInformation
 	* (BaseBuildingLocation NEAR_RESOURCE_NODE, ORE). Over the ore mines (STAND-IN: openNodes' nearest five, in its order; the
 	* original's key 8A9780 not read) a first pass: each mine's suggested place (a refinery with AssistedPlacementBehavior: the
@@ -32,11 +32,11 @@
 	* mine from there (8A95E0, NEAR_RESOURCE_NODE; pi without one; its AdditionalRotation not imported: none in the data),
 	* snapped as before. STAND-IN: every mine's first pass before any ring (the original puts a mine whose suggested place fails
 	* back into its sorted tree for its second pass; where it sorts, E0); no nudges (8C2140, BaseBuildingMaxNudges). Its other
-	* buildings (not refineries) keep off the refinery places (88BD30: ra3OnRefinerySpot). GGC_RA3_AI_REFINERY_SPOT_OLD=1, or not
+	* buildings (not refineries) keep off the refinery places (88BD30: ra3OnRefinerySpot). CSE_RA3_AI_REFINERY_SPOT_OLD=1, or not
 	* rules 4: as before (16 directions round from the base's way, facing it, one ring more; nothing kept off the places) */
 static Bool ra3RefinerySpotOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_REFINERY_SPOT_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_REFINERY_SPOT_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -123,7 +123,7 @@ Bool RA3AIPlayer::ra3RefinerySpot( const ThingTemplate *t, const Object *builder
 	return FALSE;
 }
 
-/** OpenCNC (rules 4, E104 11-30, R42A-13; GGC_RA3_AI_REFINERY_ORDER_OLD; claude_docs/undoref_1130.md; corrects OD-6 (1)(2) of
+/** CustomSageEngine (rules 4, E104 11-30, R42A-13; CSE_RA3_AI_REFINERY_ORDER_OLD; claude_docs/undoref_1130.md; corrects OD-6 (1)(2) of
 	* the refinery-spot package) the original's candidates (8C2370 -> 882550 over the AI's ore mines (+1796) with 8A9780, E1):
 	* every ore mine of its (m_nodes; not the nearest five), less those with SKIRMISH_AI_DO_NOT_TAKE (194) and those with
 	* anything within the request's +68 (R1, its name E0; STAND-IN: our nodeTaken (a refinery / a nanocore's place there) and
@@ -134,11 +134,11 @@ Bool RA3AIPlayer::ra3RefinerySpot( const ThingTemplate *t, const Object *builder
 	* the first pass before the second -> none of its own list-42 objects within 200 (CB26EC = 40000.0, E2; STAND-IN its own
 	* refineries) -> the nearer a base (distance squared; no base: last). Each time the head: its first pass (the suggested
 	* place); failing, it goes back in for its second pass (8A0F30: b13 = 1), so a mine in the base radius rings before a mine
-	* out of it is tried at all. Equal keys: the older mine first (E0). GGC_RA3_AI_REFINERY_ORDER_OLD=1: the refinery-spot
+	* out of it is tried at all. Equal keys: the older mine first (E0). CSE_RA3_AI_REFINERY_ORDER_OLD=1: the refinery-spot
 	* package's way (openNodes' nearest five, every first pass before any second) */
 static Bool ra3RefineryOrderOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_REFINERY_ORDER_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_REFINERY_ORDER_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -268,9 +268,9 @@ Bool RA3AIPlayer::ra3OnRefinerySpot( const ThingTemplate *refinery, const std::v
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md, spec F / AP17 / R46A-19; the original's 8A5DB0 (the
+/** CustomSageEngine (rules 4, E149 12-05, the computer package: claude_docs/aipkg_1205.md, spec F / AP17 / R46A-19; the original's 8A5DB0 (the
 	* DEPLOY record's vt+4, C65094), 883650, 838460: E1, the recovered pseudocode; the distances its power's MaxCastRange (+228) and
-	* MinCastRange (+232): E2, the layout; GGC_RA3_AI_DEPLOY_SPOT_OLD) where the computer sends a DEPLOY power:
+	* MinCastRange (+232): E2, the layout; CSE_RA3_AI_DEPLOY_SPOT_OLD) where the computer sends a DEPLOY power:
 	*   0 NumTargets not 1: none (FALSE); no power: the unit's place;
 	*   1 R: its team's place (team +1097 / +516: STAND-IN not made, E0 which of ours) else the end of its AI's path (+0x374 -> +0x150
 	*     -> +20: STAND-IN the path's last node, E0 whether the original's is its head); none of them: 4;
@@ -286,7 +286,7 @@ Bool RA3AIPlayer::ra3OnRefinerySpot( const ThingTemplate *refinery, const std::v
 //-------------------------------------------------------------------------------------------------
 Bool RA3AI::deploySpotOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_DEPLOY_SPOT_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_DEPLOY_SPOT_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -308,7 +308,7 @@ Bool RA3AI::deployPoint( Object *unit, const AbilityDef &a, Coord3D &out, const 
 	if (a.power == nullptr)
 		return give(me, "self");
 	const Real mx = a.maxCastRange, mn = a.minCastRange;
-	static const Bool tell = getenv("GGC_RA3_ORDERS_LOG") != nullptr && getenv("GGC_RA3_ORDERS_LOG")[0] == '1';    // (prints only)
+	static const Bool tell = getenv("CSE_RA3_ORDERS_LOG") != nullptr && getenv("CSE_RA3_ORDERS_LOG")[0] == '1';    // (prints only)
 	auto passes = [&](const Coord3D &p) -> Bool
 	{
 		if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z))
@@ -389,7 +389,7 @@ Bool RA3AI::deployPoint( Object *unit, const AbilityDef &a, Coord3D &out, const 
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E132 12-01, R43A-18 / LCM-3a: r43_result_A-cont 7-(d), E1: 8893F0; GGC_RA3_AI_UNPACK_SPOT_OLD) where and turned
+/** CustomSageEngine (rules 4, E132 12-01, R43A-18 / LCM-3a: r43_result_A-cont 7-(d), E1: 8893F0; CSE_RA3_AI_UNPACK_SPOT_OLD) where and turned
 	* how a unit unpacks into a building, as the original's computer chooses (its UNPACK record's vt+8):
 	*   1 the angle: the unit's facing; the building an FS_FACTORY: towards the nearest within 9999 that the filters take (BEC210 +
 	*     relationship mode 1; STAND-IN: its own structures, not walls nor under construction);
@@ -401,12 +401,12 @@ Bool RA3AI::deployPoint( Object *unit, const AbilityDef &a, Coord3D &out, const 
 	*   4 both pass: the nearer to the unit (3D; equal: the second); one: that; none, or no P: the unit's place;
 	*   5 sent with that angle (501 + 512).
 	* STAND-IN: the unit stands at the place our planner chose (pos in; the managers' half that brings it there: E0). FALSE, nothing
-	* changed: GGC_RA3_AI_UNPACK_SPOT_OLD=1 or not rules 4 */
+	* changed: CSE_RA3_AI_UNPACK_SPOT_OLD=1 or not rules 4 */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::unpackSpot( Object *user, const RA3SpecialPowerTemplate *power, const ThingTemplate *building, Coord3D &pos,
 							  Real &angle )
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_UNPACK_SPOT_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_UNPACK_SPOT_OLD");
 	if (!RA3Pathfinder::ra3Rules4Game() || (v != nullptr && v[0] == '1') || user == nullptr || building == nullptr)
 		return FALSE;
 	if (m_build)		// (read anew: by an ore mine, not by a building of its own; a factory faces the enemy)
@@ -511,13 +511,13 @@ Bool RA3AIPlayer::unpackSpot( Object *user, const RA3SpecialPowerTemplate *power
 	* step nearer the mine), the game forked and ai2 / aiemergency lost their expansions (bombers, a long way round).
 	* STAND-IN: the AI's test is our own; how the original's AI picks the place, whether it keeps failed places off and where
 	* it checks an unpack ordered without an angle (the ordered place or where the unit stands) are not known (round 32, with
-	* its scheduling and orders again). GGC_RA3_AI_EXPAND_PLACE_OLD=1, or not rules 4: as before */
+	* its scheduling and orders again). CSE_RA3_AI_EXPAND_PLACE_OLD=1, or not rules 4: as before */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::expandPlaceNew()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_EXPAND_PLACE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_EXPAND_PLACE_OLD");
 	const Bool old = v != nullptr && v[0] == '1';
-	const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+	const Bool rules4 = CustomSageRules::has(CustomSageRules::FEATURE_NEW_PHYSICS) || CustomSageRules::has(CustomSageRules::FEATURE_RA3_STATE_MACHINE);
 	return !old && rules4;
 }
 
@@ -582,10 +582,10 @@ Bool RA3AIPlayer::findRefineryPlace( const ThingTemplate *t, const Object *build
 	if (nodes.size() > 5)
 		nodes.resize(5);
 	const Real mine = radiusOf(t);
-	// OpenCNC (rules 4, E82 11-29, BASE1-4 / R41B-10) the original's way (ra3RefinerySpot); GGC_RA3_AI_REFINERY_SPOT_OLD=1 (or not
+	// CustomSageEngine (rules 4, E82 11-29, BASE1-4 / R41B-10) the original's way (ra3RefinerySpot); CSE_RA3_AI_REFINERY_SPOT_OLD=1 (or not
 	// rules 4): the rings below, as before
-	// OpenCNC (rules 4, E104 11-30, R42A-13) the original's candidates and order (ra3RefineryOrdered); with the refinery-spot
-	// way only. GGC_RA3_AI_REFINERY_ORDER_OLD=1: the nearest five above, as the refinery-spot package
+	// CustomSageEngine (rules 4, E104 11-30, R42A-13) the original's candidates and order (ra3RefineryOrdered); with the refinery-spot
+	// way only. CSE_RA3_AI_REFINERY_ORDER_OLD=1: the nearest five above, as the refinery-spot package
 	if (ra3RefinerySpotOn() && ra3RefineryOrderOn())
 		return ra3RefineryOrdered(t, builder, atYard, pos, angle, avoid);
 	if (ra3RefinerySpotOn())

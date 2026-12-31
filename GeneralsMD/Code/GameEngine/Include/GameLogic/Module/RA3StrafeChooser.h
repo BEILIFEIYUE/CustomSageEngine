@@ -29,7 +29,7 @@ class WeaponTemplate;
 class ThingTemplate;
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER: R48B-4 fsq48; 471D40's offsets E2) StrafeAreaTargetChooser's data: Radius
+/// CustomSageEngine (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER: R48B-4 fsq48; 471D40's offsets E2) StrafeAreaTargetChooser's data: Radius
 /// (+8), MaxAttacksPerTarget (+12, -1: none), OverflowOptions bit 0 CHOOSE_RANDOM_POSITION (+16), ObjectFilter (+20)
 class RA3StrafeChooserModuleData : public BehaviorModuleData
 {
@@ -43,7 +43,7 @@ public:
 };
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) Red Alert 3's StrafeAreaTargetChooser (vtable C30280): asked by a plane at its
+/// CustomSageEngine (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) Red Alert 3's StrafeAreaTargetChooser (vtable C30280): asked by a plane at its
 /// Preattack frame (RA3StrafeAreaUpdate::ra3SeedChoice); no update
 class RA3StrafeChooser : public BehaviorModule
 {

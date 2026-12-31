@@ -185,7 +185,7 @@ void LANGameInfo::resetAccepted()
 	if (TheLAN)
 	{
 		TheLAN->ResetGameStartTimer();
-		// (OpenCNC, R9.1: another front end has no such button)
+		// (CustomSageEngine, R9.1: another front end has no such button)
 		if (TheLAN->GetMyGame() == this && TheLAN->AmIHost() && !TheLANFrontEnd)
 			LANEnableStartButton(true);
 	}
@@ -290,7 +290,7 @@ Bool ParseGameOptionsString(LANGameInfo *game, AsciiString options)
 	if (!TheLAN || !game)
 		return false;
 
-	// OpenCNC: LAN games have all MAX_SLOTS slots (the OpenCNC network protocol carries them)
+	// CustomSageEngine: LAN games have all MAX_SLOTS slots (the CustomSageEngine network protocol carries them)
 
 	Int oldLocalSlotNum = (game->isInGame()) ? game->getLocalSlotNum() : -1;
 	Bool wasInGame = oldLocalSlotNum >= 0;

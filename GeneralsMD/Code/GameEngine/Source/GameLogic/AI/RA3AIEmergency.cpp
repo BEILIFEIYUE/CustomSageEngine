@@ -16,14 +16,14 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3AIEmergency.cpp -- OpenCNC (R8.8): Red Alert 3's skirmish AI, its emergency manager (AIEmergencyManager) and its
+// RA3AIEmergency.cpp -- CustomSageEngine (R8.8): Red Alert 3's skirmish AI, its emergency manager (AIEmergencyManager) and its
 // MCVs. Once the opening is done, every second (our own rules, from the data's parameters; not in its red alert):
 //   - Its MCVs (what unpacks into a construction yard): one that no operation has taken for MCV_WAIT (the RetreatMCVToLand,
 //     RetreatMCVToWater states send one to a safe ore mine to unpack by) unpacks by its base when no enemy that can attack
 //     is within SAFE_RADIUS of it, else by the safest building of its or its allies' (else where it is).
 //   - No construction yard (EmergencyManagerHandleNoConyardAtDifficulty), and no MCV: it makes one (at a factory that
 //     can: the war factory's, the naval yard's "..._Naval"); till then it saves for it (the unit builder makes nothing).
-//   - The construction yard in danger and Under attack: packYardInDanger, callOffUnderAttack (each frame). GGC_RA3_AI_EMERGENCY_OLD=1, as follows:
+//   - The construction yard in danger and Under attack: packYardInDanger, callOffUnderAttack (each frame). CSE_RA3_AI_EMERGENCY_OLD=1, as follows:
 //   - The construction yard in danger (EmergencyManagerHandleConyardInDangerAtDifficulty): under attack within
 //     ConyardInDangerEmergencyUnderAttackTime and below ConyardInDangerEmergencyHealthPercent of its health, or an enemy
 //     engineer that could capture it within ConyardInDangerEmergencyEngineerDistance: it is packed up (its MCV then goes
@@ -116,7 +116,7 @@ Bool hitWithin(const Object *o, Real seconds)
 	const BodyModuleInterface *body = o->getBodyModule();
 	const UnsignedInt *last = body ? body->getLastDamageTimestamp() : nullptr;
 	const UnsignedInt now = TheGameLogic->getFrame();
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_HIT_WITHIN_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_HIT_WITHIN_OLD");
 	if (Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 		return last && *last != 0xffffffffu && now <= *last + static_cast<UnsignedInt>(seconds * LOGICFRAMES_PER_SECOND);	// (7188A0, E1)
 	return last && *last > 0 && now <= *last + static_cast<UnsignedInt>(seconds * LOGICFRAMES_PER_SECOND);
@@ -266,7 +266,7 @@ void RA3AIPlayer::deployMCV( Object *mcv )
 			say("%s: no place for %s near %.0f %.0f", nameOf(m_player), u.building->getName().str(), center.x, center.y);
 		return;
 	}
-	// OpenCNC (rules 4, E132 12-01, R43A-18; GGC_RA3_AI_UNPACK_SPOT_OLD) where and turned how as the original's 8893F0
+	// CustomSageEngine (rules 4, E132 12-01, R43A-18; CSE_RA3_AI_UNPACK_SPOT_OLD) where and turned how as the original's 8893F0
 	Real unpackAngle = INVALID_ANGLE;
 	unpackSpot(mcv, u.power, u.building, pos, unpackAngle);
 	RA3Orders::aiPlayerPowerAtLocation(mcv, spm, &pos, unpackAngle, 0);
@@ -281,11 +281,11 @@ void RA3AIPlayer::deployMCV( Object *mcv )
 		say("%s: %s to unpack at %.0f %.0f", nameOf(m_player), mcv->getTemplate()->getName().str(), pos.x, pos.y);
 }
 
-/// GGC_RA3_AI_EMERGENCY_OLD=1, and the other games: a yard hit in the last ten seconds and hurt is packed up, once in two minutes; idle units go to a
+/// CSE_RA3_AI_EMERGENCY_OLD=1, and the other games: a yard hit in the last ten seconds and hurt is packed up, once in two minutes; idle units go to a
 /// building under attack
 static Bool emergenciesAsOriginal()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_EMERGENCY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_EMERGENCY_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 

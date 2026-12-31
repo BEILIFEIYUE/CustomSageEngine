@@ -1,4 +1,4 @@
--- hud/energy.lua -- OpenCNC (R7.6): the power meter of the in-game interface, TacticalHUDEnergyMeter, which
+-- hud/energy.lua -- CustomSageEngine (R7.6): the power meter of the in-game interface, TacticalHUDEnergyMeter, which
 -- hud/tactical.lua loads into upperSidebarLayer.upperSidebar.energyMeter.
 --
 -- The movie: "powerBar" (turned upright) holds "pips", an empty clip the meter fills with 38 "RA3PowerBarPip"s, 5 apart
@@ -9,7 +9,7 @@
 -- and the base is short), red above; the marker stands at what is used.
 --
 -- Until the player has made or used any power the movie is as it begins: all the pips seen and green (its Initialize; AEE9E0
--- calls SetValues only when one of the two is not 0). GGC_RA3_ENERGY_FIRST_OLD=1: one pip, as before.
+-- calls SetValues only when one of the two is not 0). CSE_RA3_ENERGY_FIRST_OLD=1: one pip, as before.
 --
 -- energy.attach(stage) when the meter is loaded; energy.update() each frame; energy.show(production, consumption).
 
@@ -42,7 +42,7 @@ function energy.attach(stage)
     button.x, button.y = -3, -3
     button.scaleX = (2 * 3 + PIPS * PIP_WIDTH) / 100
     button.scaleY = (2 * 3 + PIP_HEIGHT) / 100
-    -- OpenCNC (E182 12-07, the interface package: PT6-C1; the screenshots 07 / 08, E3) its tooltip: what the base makes and uses
+    -- CustomSageEngine (E182 12-07, the interface package: PT6-C1; the screenshots 07 / 08, E3) its tooltip: what the base makes and uses
     -- (HelpEnergyMeter), the box's top right at the sidebar's energyMeterHelpSite
     local site = stage.parent and stage.parent:child("energyMeterHelpSite")
     button:on("enter", function()
@@ -111,7 +111,7 @@ function energy.update()
     return
   end
   local p = game.player()
-  if p and s.production == nil and p.powerProduced == 0 and p.powerConsumed == 0 and game.ownSwitch("GGC_RA3_ENERGY_FIRST_OLD") then
+  if p and s.production == nil and p.powerProduced == 0 and p.powerConsumed == 0 and game.ownSwitch("CSE_RA3_ENERGY_FIRST_OLD") then
     return   -- (AEE9E0) told nothing while there is neither: as the movie begins, every pip green
   end
   if p and (p.powerProduced ~= s.production or p.powerConsumed ~= s.consumption) then

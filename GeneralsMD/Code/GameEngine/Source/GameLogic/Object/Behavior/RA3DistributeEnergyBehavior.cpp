@@ -92,7 +92,7 @@ void RA3DistributeEnergyBehavior::grantToAlliesOf(Player *owner)
 	revokeAll();
 	if (!owner || !ThePlayerList || owner == ThePlayerList->getNeutralPlayer())
 		return;
-	const char *infOld = GGC_LOGIC_ENV("GGC_RA3_INFILTRATE_HELPER_OLD");
+	const char *infOld = CSE_LOGIC_ENV("CSE_RA3_INFILTRATE_HELPER_OLD");
 	const Bool ra3Inf = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(infOld != nullptr && infOld[0] == '1');
 	const Int baseProd = RA3GameObjectTemplate::of(getObject()->getTemplate()).getEnergyProduction();
 	const Int bonus = ra3Inf

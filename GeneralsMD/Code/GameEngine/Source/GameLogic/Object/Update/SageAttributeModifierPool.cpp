@@ -136,19 +136,19 @@ static Bool ra3AttrModPart(const char *old)
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
-Bool SageAttributeModifierPool::foldOn()      { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_FOLD_OLD")); }
+Bool SageAttributeModifierPool::foldOn()      { return ra3AttrModPart(CSE_LOGIC_ENV("CSE_RA3_ATTRMOD_FOLD_OLD")); }
 /** (4ECC60, 4E5C10, 4E8C40, 4E8EA0, E1) the conditions, statuses and the armor set of a modifier go on once, as it comes, and off as its
 	* last layer goes, though another has the same ones. Nor is a POWER_BOOST (31) put into the player's power as it comes: 84C730 asks for it
-	* where the building is counted in (no data gives one to anything). GGC_RA3_ATTRMOD_DIRECT_OLD=1: what all of them together have */
+	* where the building is counted in (no data gives one to anything). CSE_RA3_ATTRMOD_DIRECT_OLD=1: what all of them together have */
 Bool SageAttributeModifierPool::directOn()
 {
-	return foldOn() && ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_DIRECT_OLD"));
+	return foldOn() && ra3AttrModPart(CSE_LOGIC_ENV("CSE_RA3_ATTRMOD_DIRECT_OLD"));
 }
-Bool SageAttributeModifierPool::framesOn()    { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_FRAMES_OLD")); }
-Bool SageAttributeModifierPool::zeroOn()      { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_ZERO_OLD")); }
-Bool SageAttributeModifierPool::armorStepOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_ARMORSTEP_OLD")); }
-Bool SageAttributeModifierPool::broadcastOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_BROADCAST_OLD")); }
-Bool SageAttributeModifierPool::resistEmpOn() { return ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_RESIST_EMP_OLD")); }
+Bool SageAttributeModifierPool::framesOn()    { return ra3AttrModPart(CSE_LOGIC_ENV("CSE_RA3_ATTRMOD_FRAMES_OLD")); }
+Bool SageAttributeModifierPool::zeroOn()      { return ra3AttrModPart(CSE_LOGIC_ENV("CSE_RA3_ATTRMOD_ZERO_OLD")); }
+Bool SageAttributeModifierPool::armorStepOn() { return ra3AttrModPart(CSE_LOGIC_ENV("CSE_RA3_ATTRMOD_ARMORSTEP_OLD")); }
+Bool SageAttributeModifierPool::broadcastOn() { return ra3AttrModPart(CSE_LOGIC_ENV("CSE_RA3_ATTRMOD_BROADCAST_OLD")); }
+Bool SageAttributeModifierPool::resistEmpOn() { return ra3AttrModPart(CSE_LOGIC_ENV("CSE_RA3_ATTRMOD_RESIST_EMP_OLD")); }
 
 //-------------------------------------------------------------------------------------------------
 SageAttributeModifierPool *SageAttributeModifierPool::of(const Object *obj)
@@ -291,10 +291,10 @@ Bool SageAttributeModifierPool::addFold(const AsciiString &name, const RA3Attrib
 
 //-------------------------------------------------------------------------------------------------
 /** (4ECC60, 4ED0EA to 4ED122 -> 74DAF0, E1) one with ARMOR above 0, better or worse than none, put on or a layer more: the hits on their way to it were reckoned without it,
-	* so it is worth a shot again. GGC_RA3_ATTRMOD_FORGETS_OLD=1: they count till they land */
+	* so it is worth a shot again. CSE_RA3_ATTRMOD_FORGETS_OLD=1: they count till they land */
 void SageAttributeModifierPool::armorForgets(const RA3AttributeModifier *d)
 {
-	if (d == nullptr || !directOn() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_FORGETS_OLD")))
+	if (d == nullptr || !directOn() || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_ATTRMOD_FORGETS_OLD")))
 		return;
 	for (const RA3AttributeModifier::Entry &mod : d->getModifiers())
 	{
@@ -365,7 +365,7 @@ void SageAttributeModifierPool::healthLayer(const RA3AttributeModifier *d, Bool 
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (718300, 6DE0A0, 4E5C10, E1) a layer less; the last one: gone, with its EndFX. The loop below is GGC_RA3_ATTRMOD_FOLD_OLD=1's */
+/** (718300, 6DE0A0, 4E5C10, E1) a layer less; the last one: gone, with its EndFX. The loop below is CSE_RA3_ATTRMOD_FOLD_OLD=1's */
 void SageAttributeModifierPool::remove(const AsciiString &name)
 {
 	if (foldOn())
@@ -492,13 +492,13 @@ const Sage::Asset *SageAttributeModifierPool::shaderOverride() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (77DD90 -> 779840, E1) they are gone from the list; what they had put on, and the health they gave, stays. GGC_RA3_ATTRMOD_RUBBLE_OLD=1:
+/** (77DD90 -> 779840, E1) they are gone from the list; what they had put on, and the health they gave, stays. CSE_RA3_ATTRMOD_RUBBLE_OLD=1:
 	* they stay */
 void SageAttributeModifierPool::forgetAll(Object *obj)
 {
 	SageAttributeModifierPool *its = of(obj);
 	if (its == nullptr || its->m_active.empty() || !directOn() || !Sage::isRedAlert3Family() ||
-			!ra3AttrModPart(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_RUBBLE_OLD")))
+			!ra3AttrModPart(CSE_LOGIC_ENV("CSE_RA3_ATTRMOD_RUBBLE_OLD")))
 		return;
 	its->m_active.clear();
 	its->applyValues();
@@ -751,10 +751,10 @@ void SageAttributeModifierPool::onVeterancyLevelChanged(Int newLevel)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (4E8EA0, E1) a kind of disabling begins. GGC_RA3_ATTRMOD_DISABLED_OLD=1: looked at when the first of all begins, and at each update
+/// (4E8EA0, E1) a kind of disabling begins. CSE_RA3_ATTRMOD_DISABLED_OLD=1: looked at when the first of all begins, and at each update
 static Bool endsAsItBegins()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_ATTRMOD_DISABLED_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_ATTRMOD_DISABLED_OLD"));
 }
 
 void SageAttributeModifierPool::disablingBegins(DisabledType type)
@@ -947,7 +947,7 @@ void SageAttributeModifierPool::apply()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_ATTRMOD_DIRECT_OLD=1, and the games without the rules
+/// CSE_RA3_ATTRMOD_DIRECT_OLD=1, and the games without the rules
 void SageAttributeModifierPool::applyAll()
 {
 	Object *obj = getObject();
@@ -1163,7 +1163,7 @@ void SageAttributeModifierPool::applyValues()
 	}
 	m_speedMult = speed;
 
-	const Bool geomScaleOld = GGC_LOGIC_ENV("GGC_RA3_GEOM_SCALE_OLD") && GGC_LOGIC_ENV("GGC_RA3_GEOM_SCALE_OLD")[0] == '1';
+	const Bool geomScaleOld = CSE_LOGIC_ENV("CSE_RA3_GEOM_SCALE_OLD") && CSE_LOGIC_ENV("CSE_RA3_GEOM_SCALE_OLD")[0] == '1';
 	if (TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !geomScaleOld)
 	{
 		Real g = multiplier(COLLISION_GEOMETRY_SIZE_MULT);

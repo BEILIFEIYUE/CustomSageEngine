@@ -632,7 +632,7 @@ GameMessageDisposition SelectionTranslator::onMouseLeftDoubleClick(MAYBE_UNUSED 
 	if (picked == nullptr)
 		return KEEP_MESSAGE;
 
-	picked = const_cast<Drawable *>( InGameUIExtension::get().standIn( picked ) );	// OpenCNC: (and the ones like it)
+	picked = const_cast<Drawable *>( InGameUIExtension::get().standIn( picked ) );	// CustomSageEngine: (and the ones like it)
 
 	if (!picked->isMassSelectable())
 		return KEEP_MESSAGE;
@@ -1079,7 +1079,7 @@ GameMessageDisposition SelectionTranslator::onRawMouseLeftButtonUp(MAYBE_UNUSED 
 
 		//Added support to cancel the GUI command without deselecting the unit(s) involved
 		//when you right click.
-		// OpenCNC (P0-3): no keyboard without a window (-headless): no modifier held
+		// CustomSageEngine (P0-3): no keyboard without a window (-headless): no modifier held
 		if( !TheInGameUI->getGUICommand() &&
 		    !(TheKeyboard && (TheKeyboard->isShift() || TheKeyboard->isCtrl() || TheKeyboard->isAlt())) )
 		{

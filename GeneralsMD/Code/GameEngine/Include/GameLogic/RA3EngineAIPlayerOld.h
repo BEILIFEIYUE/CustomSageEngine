@@ -17,11 +17,11 @@
 */
 
 // RA3EngineAIPlayerOld.h /////////////////////////////////////////////////////////////////////////
-// OpenCNC: a Red Alert 3 computer player on Generals' classes, only for GGC_RA3_ENGINE_AI_OLD=1 and GGC_RA3_TEAM_BUILD_OLD=1. It goes
+// CustomSageEngine: a Red Alert 3 computer player on Generals' classes, only for CSE_RA3_ENGINE_AI_OLD=1 and CSE_RA3_TEAM_BUILD_OLD=1. It goes
 // with those two switches.
 //
-// GGC_RA3_ENGINE_AI_OLD=1: a player with a RA3AIPlayer: this one does nothing (RA3AIPlayer was his only AI object, with these functions
-// empty); one without: Generals' functions. GGC_RA3_TEAM_BUILD_OLD=1: the map's teams are made by Generals' rules
+// CSE_RA3_ENGINE_AI_OLD=1: a player with a RA3AIPlayer: this one does nothing (RA3AIPlayer was his only AI object, with these functions
+// empty); one without: Generals' functions. CSE_RA3_TEAM_BUILD_OLD=1: the map's teams are made by Generals' rules
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
@@ -58,7 +58,7 @@ protected:
 	virtual Bool isSupplyCenter( Object *bldg ) const override;
 
 	Bool hasWork() const;
-	/// GGC_RA3_ENGINE_AI_OLD=1 and the player has a skirmish AI of the game's: this object does nothing
+	/// CSE_RA3_ENGINE_AI_OLD=1 and the player has a skirmish AI of the game's: this object does nothing
 	Bool idle() const;
 };
 

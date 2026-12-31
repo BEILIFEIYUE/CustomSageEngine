@@ -1,6 +1,6 @@
 # New pathfinding survey on Red Alert 3 maps (2026-11-01): a Soviet against a Japanese computer (hard), the local player
-# watching, twenty minutes. Run with -ra3skirmish <a two-player map>, the new pathfinding's switches, GGC_PATH_STUCKLOG,
-# GGC_NAVMESH_STATS, GGC_PATH_SLOWLOG and -perfReport; nothing is checked here.
+# watching, twenty minutes. Run with -ra3skirmish <a two-player map>, the new pathfinding's switches, CSE_PATH_STUCKLOG,
+# CSE_NAVMESH_STATS, CSE_PATH_SLOWLOG and -perfReport; nothing is checked here.
 
 players: 2
 observe: on

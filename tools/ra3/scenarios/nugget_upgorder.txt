@@ -1,11 +1,11 @@
 # nugget_upgorder (E204 12-08, the 12-07 order's 8f-1, UPGNUG_ORDER; diag/e204/dl/s_dmgleft8f1.py). NUG-9 / P10B-5 (75A5D0 runs a weapon's
 # nuggets in their list order, E1): a nugget needing an upgrade runs where it is, its DelayTimeSeconds kept; ours: its effects in a weapon
-# of their own run after all the others, at once. GGC_RA3_UPGNUG_ORDER_OLD. Rules 4.
+# of their own run after all the others, at once. CSE_RA3_UPGNUG_ORDER_OLD. Rules 4.
 #  a1: an Apocalypse (at 1200 / 3000) with Crush Puppies fires its harpoon crush (SovietHarpoonCrushWeapon: the damage forbidden, the
 #      leech nugget needing the protocol, both 1 s later) at the Peacekeeper c1 touching it at 20: the leech nugget's weapon
 #      (_UpgO1) run 15 frames later (new) / the merged _Upg1 at once (old), the [nugget] lines (e204ca2); fired, not crushing, it
 #      neither kills nor heals (RA3LeechCrush: a crush's), so the values are the same either way (c1 150, a1 1200 / 1204 mending).
-# The process: GGC_RA3_NUGGET_LOG=1 [nugget] "its Upgraded effect (RA3Switch...)" and "delayed ..._UpgO1_Delay1000F15" (new).
+# The process: CSE_RA3_NUGGET_LOG=1 [nugget] "its Upgraded effect (RA3Switch...)" and "delayed ..._UpgO1_Delay1000F15" (new).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 faction: Soviet Allies

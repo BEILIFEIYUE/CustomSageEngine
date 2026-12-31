@@ -151,7 +151,7 @@ public:
 
 	ArchivedDirectoryInfo* friend_getArchivedDirectoryInfo(const Char* directory);
 
-	/// OpenCNC: path of the archive a file would be read from (empty when no archive has it)
+	/// CustomSageEngine: path of the archive a file would be read from (empty when no archive has it)
 	AsciiString getArchivePathForFile(const AsciiString& filename) const;
 
 protected:

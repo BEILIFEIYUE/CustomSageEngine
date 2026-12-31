@@ -1,5 +1,5 @@
 /*
-**	Command & Conquer Generals Zero Hour(tm) / OpenCNC
+**	Command & Conquer Generals Zero Hour(tm) / CustomSageEngine
 **	Navigation redesign, Phase 1 baseline instrumentation (P1-S1).
 **	See SteeringBaseline.h.
 */

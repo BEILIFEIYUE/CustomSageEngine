@@ -183,7 +183,7 @@ protected:
 	built, units trained, money, etc). (For clarity of nomenclature, we'll refer to all "persistent"
 	vs "non-persistent" attributes, since "transient" has an unclear duration.)
 
-	(OpenCNC) This class is what the players of every game share: who he is, his money and power, his teams and relations, his squads and
+	(CustomSageEngine) This class is what the players of every game share: who he is, his money and power, his teams and relations, his squads and
 	his computer's AI. Generals' own is ZHPlayer (ZHPlayer.h), Red Alert 3's and the later games' is RA3Player (RA3Player.h).
 
 	A "Player" consists of an entity controlling a single set of units in a mission.
@@ -462,7 +462,7 @@ public:
 	/// Is this player a skirmish ai player?
 	Bool isSkirmishAIPlayer();
 
-	/// OpenCNC: the game's own skirmish AI, beside the engine's (GameLogic/SkirmishAI.h); nullptr: none
+	/// CustomSageEngine: the game's own skirmish AI, beside the engine's (GameLogic/SkirmishAI.h); nullptr: none
 	SkirmishAI *getSkirmishAI() const { return m_skirmishAI; }
 
 	/// Have the ai check for bridges.
@@ -778,7 +778,7 @@ protected:
 	Color												m_color;											///< color for our units
 	Color												m_nightColor;	///<tweaked version of regular color to make it easier to see on night maps.
 	AIPlayer*										m_ai;													///< if PLAYER_COMPUTER, the entity that does the thinking
-	SkirmishAI*									m_skirmishAI;									///< OpenCNC: the game's own skirmish AI, beside m_ai (SkirmishAI.h)
+	SkirmishAI*									m_skirmishAI;									///< CustomSageEngine: the game's own skirmish AI, beside m_ai (SkirmishAI.h)
 	Int													m_mpStartIndex;								///< The player's starting index for multiplayer.
 	ResourceGatheringManager*		m_resourceGatheringManager;		///< Keeps track of all Supply Centers and Warehouses
 	TunnelTracker*							m_tunnelSystem;								///< All TunnelContain buildings use this part of me for actual containment

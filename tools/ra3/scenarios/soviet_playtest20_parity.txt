@@ -1,5 +1,5 @@
 # soviet_playtest20_parity: Automated RA3 1.12 parity verification for Soviet Playtest-2 items S1-S20 (rules 4, map_mp_2_feasel1).
-# Verifies binary (bin) and INI (ini, GGC_RA3_BIN_BIND=0) dual-channel parity across:
+# Verifies binary (bin) and INI (ini, CSE_RA3_BIN_BIND=0) dual-channel parity across:
 # - S1: Twinblade smooth landing (0x006FAF10) + SlingUnderBone vehicle loading (max 1 vehicle, drawn externally) + takeoff
 # - S2: Bullfrog Man Cannon EjectionFX from FX_Weapon_Eject bone matrix & StartSizeRate Low>=High clamp (0x00600B10)
 # - S3: Apocalypse Magnetic Harpoon rewrite: hooks structures (pulls Apocalypse toward structure + 25 dmg/0.25s grind),

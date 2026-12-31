@@ -237,9 +237,9 @@ struct ModelState
 	// data writes with no bone is "" (kept)
 	std::map<Int, std::vector<std::string>> launchTable, fireFXTable, recoilTable, muzzleFlashTable;
 	// (rules 4, E148 12-04, DRW-2) its Turret entries: TurretID (-1 when not written, the XSD's), TurretNameKey; the default's when
-	// it has none: GGC_RA3_TURRET_MERGE_OLD=1's (else turretsMerged)
+	// it has none: CSE_RA3_TURRET_MERGE_OLD=1's (else turretsMerged)
 	std::vector<std::pair<Int, std::string>> turrets;
-	// OpenCNC (rules 4, E243 12-13, V1 TURRET_MERGE: R47-11 (a), 9099C0 / 9082F0, E1 + E2) the original's table: the default's m entries,
+	// CustomSageEngine (rules 4, E243 12-13, V1 TURRET_MERGE: R47-11 (a), 9099C0 / 9082F0, E1 + E2) the original's table: the default's m entries,
 	// the first min(n, m) written over by this state's own n (the ones past m unseen: the original's oddity B-D1); hasMerged: a state
 	// after the default (else its own, as turrets). getLaunchTurretPivot takes it under rules 4 (ra3TurretMergeOn)
 	std::vector<std::pair<Int, std::string>> turretsMerged;
@@ -251,12 +251,12 @@ struct ModelState
 		float artYaw = 0.0f, artPitch = 0.0f;
 	};
 	std::vector<TurretVisual> turretVisuals;
-	// OpenCNC (rules 4, E154 12-05, the package 10 A3: DRW-4; 9003F0 / 9000E0 / 90C0A0, E1) the bones the logic may find in this state
+	// CustomSageEngine (rules 4, E154 12-05, the package 10 A3: DRW-4; 9003F0 / 9000E0 / 90C0A0, E1) the bones the logic may find in this state
 	// (lower case): its weapon bones (launch, fire FX, and under ra3DrawXsdBonesOn recoil / muzzle flash), its Turret / TurretPitch names,
 	// the module's ExtraPublicBone; each also as <name>01..99 (isPublicBone); StandardPublicBone is empty in Red Alert 3's data
 	std::set<std::string> publicNames;
 	const RA3Render::Material *material = nullptr;  ///< (2026-10-30) its Material / FXShader (null: the parts' own)
-	/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 39) its ShadowInfo when an ADDITIVE_DECAL / ALPHA_DECAL (Type 3 / 2; 0:
+	/// CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 39) its ShadowInfo when an ADDITIVE_DECAL / ALPHA_DECAL (Type 3 / 2; 0:
 	/// none): a texture laid on the ground under the object (the repair drones' ring of a selected war factory, naval yard,
 	/// airfield, crane; the Allied engineer's tent's healing range; the commandos' mark). Not taken from the default state
 	/// (no data tells: its decals are each in a module of their own, whose default state has none. 9099C0, which makes a state from the default's,
@@ -338,18 +338,18 @@ struct AnimState
 	bool isDefault = false;
 };
 
-/// (2026-10-29) the draw modules' scripts run as Lua (RA3DrawScripts); GGC_RA3_DRAW_LUA_OLD=1: the patterns picked out
+/// (2026-10-29) the draw modules' scripts run as Lua (RA3DrawScripts); CSE_RA3_DRAW_LUA_OLD=1: the patterns picked out
 /// of their text, as before (readScript, readTransitions)
 bool luaDrawScripts()
 {
-	static const bool old = getenv("GGC_RA3_DRAW_LUA_OLD") && getenv("GGC_RA3_DRAW_LUA_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_DRAW_LUA_OLD") && getenv("CSE_RA3_DRAW_LUA_OLD")[0] == '1';
 	return !old;
 }
 
-/// GGC_RA3_DRAW_XSD_OLD=1, or not rules 4: tableBarrels and fillPublicNames keep launch+fireFX only, as before
+/// CSE_RA3_DRAW_XSD_OLD=1, or not rules 4: tableBarrels and fillPublicNames keep launch+fireFX only, as before
 bool ra3DrawXsdBonesOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_DRAW_XSD_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_DRAW_XSD_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -932,7 +932,7 @@ bool drawStatusAllows(const DrawStatusRule &rule, const Object *obj)
 
 void readFXEvents(const Sage::TokenObject &st, std::vector<FXEventEntry> &out)
 {
-	static const bool fxEventOld = getenv("GGC_RA3_FXEVENT_OLD") && getenv("GGC_RA3_FXEVENT_OLD")[0] == '1';
+	static const bool fxEventOld = getenv("CSE_RA3_FXEVENT_OLD") && getenv("CSE_RA3_FXEVENT_OLD")[0] == '1';
 	if (fxEventOld)
 		return;
 	for (const Sage::TokenObject &ev : st.list("FXEvent"))
@@ -1008,7 +1008,7 @@ bool isPublicBone(const ModelState &m, const char *name)
 
 static bool cc3TiberiumRenderOn()
 {
-	const char *v = getenv("GGC_CC3_TIBERIUM_RENDER_OLD");
+	const char *v = getenv("CSE_CC3_TIBERIUM_RENDER_OLD");
 	return Sage::tiberiumGame() && !(v != nullptr && v[0] == '1');
 }
 
@@ -1098,7 +1098,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 		ds->affectedByStealth = d.getBool("AffectedByStealth", true);
 		ds->invertStealthOpacity = d.getBool("InvertStealthOpacity", false);
 		ds->okToChangeModelColor = d.getBool("OkToChangeModelColor", false);
-		// OpenCNC (rules 4, E260 12-14: R51-78 / R51-89, 493A50, E2) read for ANIM_PAUSE and DRAW_PICKABLE (used only under rules 4)
+		// CustomSageEngine (rules 4, E260 12-14: R51-78 / R51-89, 493A50, E2) read for ANIM_PAUSE and DRAW_PICKABLE (used only under rules 4)
 		ds->animRequiresPower = d.getBool("AnimationsRequirePower", true);
 		ds->useYAxisForTurretRotation = d.getBool("UseYAxisForTurretRotation", false);
 		ds->trackMarksOnlyWhenCorneringQuickly = d.getBool("TrackMarksOnlyWhenCorneringQuickly", false);
@@ -1480,8 +1480,8 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				}
 			}
 			const Sage::TokenObject model = single(st, "Model");
-			// (2026-10-28) GGC_RA3_PARTICLEBONES=2: a model named that is not loaded, and what the name is
-			static const bool psbLog = getenv("GGC_RA3_PARTICLEBONES") && getenv("GGC_RA3_PARTICLEBONES")[0] == '2';
+			// (2026-10-28) CSE_RA3_PARTICLEBONES=2: a model named that is not loaded, and what the name is
+			static const bool psbLog = getenv("CSE_RA3_PARTICLEBONES") && getenv("CSE_RA3_PARTICLEBONES")[0] == '2';
 			if (psbLog && model.valid() && !m.model)
 			{
 				const Sage::Asset *c = model.getRef("Name");
@@ -1537,8 +1537,8 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 					m.textures.push_back({originalId, replacement});
 			}
 			// (2026-10-30, test5) its own material (the Japanese buildings: the green hologram, BasicW3DHolographic, and the
-			// build-up, BuildingsJapanBuildup, while they unpack). GGC_RA3_STATE_MATERIAL_OLD=1: the parts' own, as before
-			static const bool materialOld = getenv("GGC_RA3_STATE_MATERIAL_OLD") && getenv("GGC_RA3_STATE_MATERIAL_OLD")[0] == '1';
+			// build-up, BuildingsJapanBuildup, while they unpack). CSE_RA3_STATE_MATERIAL_OLD=1: the parts' own, as before
+			static const bool materialOld = getenv("CSE_RA3_STATE_MATERIAL_OLD") && getenv("CSE_RA3_STATE_MATERIAL_OLD")[0] == '1';
 			if (!materialOld)
 			{
 				const Sage::TokenObject mat = single(st, "Material");
@@ -1579,7 +1579,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 				m.fireFXTable = def.fireFXTable;
 				m.recoilTable = def.recoilTable;
 				m.muzzleFlashTable = def.muzzleFlashTable;
-				// OpenCNC (rules 4, E243 12-13, V1 TURRET_MERGE: 9099C0) the default's entries, its own written over the first of them
+				// CustomSageEngine (rules 4, E243 12-13, V1 TURRET_MERGE: 9099C0) the default's entries, its own written over the first of them
 				m.turretsMerged = def.turrets;
 				for (size_t k = 0; k < m.turrets.size() && k < m.turretsMerged.size(); ++k)
 					m.turretsMerged[k] = m.turrets[k];
@@ -1590,7 +1590,7 @@ const DrawStates *drawStates(uint32_t gameObjectId, Int index)
 					m.turretVisuals = def.turretVisuals;
 				// (R10.16, the user's issue 20: the Guardian tank's painter states, USER_1, name no turret: the default's
 				// turned with the logic's turret)
-				const bool before = GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD")[0] == '1';
+				const bool before = CSE_LOGIC_ENV("CSE_RA3_WEAPONBONES_OLD") && CSE_LOGIC_ENV("CSE_RA3_WEAPONBONES_OLD")[0] == '1';
 				if (!before && (!tu.valid() || m.turret.empty()))
 				{
 					m.turret = def.turret;
@@ -1868,50 +1868,50 @@ const RestPose *restPose(uint32_t containerId)
 	return r;
 }
 
-/// (rules 4, E148 12-04, DRW-1: 8EDC30 / 9A4310) GGC_RA3_PRISTINEFRAME_OLD=1, or not rules 4: the launch bones in the rest pose
+/// (rules 4, E148 12-04, DRW-1: 8EDC30 / 9A4310) CSE_RA3_PRISTINEFRAME_OLD=1, or not rules 4: the launch bones in the rest pose
 bool ra3PristineFrameOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_PRISTINEFRAME_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_PRISTINEFRAME_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
-/// (rules 4, E148 12-04, DRW-3: 8F40F0 / 90A790) GGC_RA3_LAUNCHBONE_SLOT_OLD=1, or not rules 4: the bone lists as before
+/// (rules 4, E148 12-04, DRW-3: 8F40F0 / 90A790) CSE_RA3_LAUNCHBONE_SLOT_OLD=1, or not rules 4: the bone lists as before
 bool ra3LaunchSlotOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_LAUNCHBONE_SLOT_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_LAUNCHBONE_SLOT_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
-/// (rules 4, E154 12-05, the package 10 A1: DRWD-2 / DRWP2; 8EDC30 / 9A4310, E1; R46T-9 / -10, E3) GGC_RA3_RESTBONE_FRAME_OLD=1, or not
+/// (rules 4, E154 12-05, the package 10 A1: DRWD-2 / DRWP2; 8EDC30 / 9A4310, E1; R46T-9 / -10, E3) CSE_RA3_RESTBONE_FRAME_OLD=1, or not
 /// rules 4: the other logic bones (garrison / transport fire and exit points, docks, pads, debris...) in the rest pose, as before
 bool ra3RestBoneFrameOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_RESTBONE_FRAME_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_RESTBONE_FRAME_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
-/// (rules 4, E154 12-05, the package 10 A3: DRW-4; 9003F0 / 9000E0, E1) GGC_RA3_PUBLIC_BONES_OLD=1, or not rules 4: any bone of the
+/// (rules 4, E154 12-05, the package 10 A3: DRW-4; 9003F0 / 9000E0, E1) CSE_RA3_PUBLIC_BONES_OLD=1, or not rules 4: any bone of the
 /// skeleton, the first module with them, as before
 bool ra3PublicBonesOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_PUBLIC_BONES_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_PUBLIC_BONES_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
-/// OpenCNC (rules 4, E243 12-13, the third cycle's group 2 no. 16 V1 TURRET_MERGE: R47-11 (a), 9099C0, E1 + E2) GGC_RA3_TURRET_MERGE_OLD=1,
+/// CustomSageEngine (rules 4, E243 12-13, the third cycle's group 2 no. 16 V1 TURRET_MERGE: R47-11 (a), 9099C0, E1 + E2) CSE_RA3_TURRET_MERGE_OLD=1,
 /// or not rules 4: a state's Turret table its own, else the default's, as before. The Red Alert 3 data has no
 /// state where the two differ (diag/e243/tools/turretcount.py: 44 states with Turret entries, each as many as its default's)
 bool ra3TurretMergeOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_TURRET_MERGE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_TURRET_MERGE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
-/// (A3) GGC_RA3_PUBLIC_LOG=1: each bone a logic query finds in the skeleton that is not public (once per module, state and bone; any
+/// (A3) CSE_RA3_PUBLIC_LOG=1: each bone a logic query finds in the skeleton that is not public (once per module, state and bone; any
 /// switch: what A3 hides), a log only
 void logHidden(const DrawStates &ds, int state, const char *bone, bool hidden)
 {
-	static const bool log = getenv("GGC_RA3_PUBLIC_LOG") && getenv("GGC_RA3_PUBLIC_LOG")[0] == '1';
+	static const bool log = getenv("CSE_RA3_PUBLIC_LOG") && getenv("CSE_RA3_PUBLIC_LOG")[0] == '1';
 	if (!log)
 		return;
 	static std::set<std::string> logged;
@@ -1919,7 +1919,7 @@ void logHidden(const DrawStates &ds, int state, const char *bone, bool hidden)
 	snprintf(key, sizeof(key), "%s state %d %s", ds.name.c_str(), state, bone ? bone : "");
 	if (!logged.insert(key).second)
 		return;
-	fprintf(stderr, "[ra3public] %s: not public (%s)\n", key, hidden ? "hidden" : "found: GGC_RA3_PUBLIC_BONES_OLD=1 or not rules 4");
+	fprintf(stderr, "[ra3public] %s: not public (%s)\n", key, hidden ? "hidden" : "found: CSE_RA3_PUBLIC_BONES_OLD=1 or not rules 4");
 	fflush(stderr);
 }
 
@@ -2032,14 +2032,14 @@ ModelConditionFlags stateConditions(const ModelConditionFlags &flags)
 	return now;
 }
 
-/// OpenCNC (rules 4, E161 12-06, the playtest's issue 3: PT6-4) a building unpacking as the data's STRUCTURE_UNPACKING: since S-A3c
+/// CustomSageEngine (rules 4, E161 12-06, the playtest's issue 3: PT6-4) a building unpacking as the data's STRUCTURE_UNPACKING: since S-A3c
 /// (758F70 / 775270, E1) the unpack sets MODELCONDITION_STRUCTURE_UNPACKING alone, and the data's name is read as PARTIALLY_CONSTRUCTED
 /// (engineCondition), so the 342 building states on it (the BLD model, its build-up animation, the construction particles) never
 /// matched. For the drawing only (poseNow's states, the animation sounds): the logic's bone readers keep stateConditions (DRW-1, the
-/// CRC). GGC_RA3_UNPACK_DRAW_OLD=1 (a client switch), or not rules 4: as before
+/// CRC). CSE_RA3_UNPACK_DRAW_OLD=1 (a client switch), or not rules 4: as before
 bool ra3UnpackDrawOn()
 {
-	static const bool old = getenv("GGC_RA3_UNPACK_DRAW_OLD") && getenv("GGC_RA3_UNPACK_DRAW_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_UNPACK_DRAW_OLD") && getenv("CSE_RA3_UNPACK_DRAW_OLD")[0] == '1';
 	return !old && RA3Pathfinder::ra3Rules4Game();
 }
 
@@ -2059,7 +2059,7 @@ ModelConditionFlags drawStateConditions(const ModelConditionFlags &flags)
 
 /// (rules 4, E148 12-04, DRW-1) the pose the logic reads a model state's launch bones (and its turret's bone) in, for conditions
 /// `now` (stateConditions'): the first matching animation state's (DRW-5) first animation at its FrameForPristineBonePositions;
-/// the rest pose when that state has none, or GGC_RA3_PRISTINEFRAME_OLD=1 / not rules 4
+/// the rest pose when that state has none, or CSE_RA3_PRISTINEFRAME_OLD=1 / not rules 4
 const RestPose *logicPose(const DrawStates &ds, const ModelState &ms, const ModelConditionFlags &now)
 {
 	const RestPose *rp = restPose(ms.container);
@@ -2074,17 +2074,17 @@ const RestPose *logicPose(const DrawStates &ds, const ModelState &ms, const Mode
 /// (rules 4, E201 12-07, 8b-2) the switches of the logic's own model conditions (logicAnimConditions): rules 4, the switch not 1
 static bool ra3OwnWeaponStateOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_WEAPON_STATE_MC_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_WEAPON_STATE_MC_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 static bool ra3OwnEngagedOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_ENGAGED_MC_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_ENGAGED_MC_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 static bool ra3OwnAimOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AIM_WEAPON_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AIM_WEAPON_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -2099,9 +2099,9 @@ ModelConditionFlags logicAnimConditions(const Drawable *draw, const ModelConditi
 	ModelConditionFlags now = RA3DrawableExtension::getDrawConditions(draw);
 	if (!condition.test(MODELCONDITION_SELECTED))
 		now.set(MODELCONDITION_SELECTED, 0);
-	// OpenCNC (rules 4, E201 12-07, 8b-2: R47A-20..22 M-c, MCB1-1) those the original's logic sets itself, the object's own, not the
-	// drawing's: FIRING_OR_PREATTACK_x / FIRING_OR_RELOADING_x as 713310 sets them (GGC_RA3_WEAPON_STATE_MC_OLD), ENGAGED as 7215B0
-	// (GGC_RA3_ENGAGED_MC_OLD), AIM_HIGH as AimWeaponBehavior 7020E0 (GGC_RA3_AIM_WEAPON_OLD: only the Javelin's and the Flak trooper's);
+	// CustomSageEngine (rules 4, E201 12-07, 8b-2: R47A-20..22 M-c, MCB1-1) those the original's logic sets itself, the object's own, not the
+	// drawing's: FIRING_OR_PREATTACK_x / FIRING_OR_RELOADING_x as 713310 sets them (CSE_RA3_WEAPON_STATE_MC_OLD), ENGAGED as 7215B0
+	// (CSE_RA3_ENGAGED_MC_OLD), AIM_HIGH as AimWeaponBehavior 7020E0 (CSE_RA3_AIM_WEAPON_OLD: only the Javelin's and the Flak trooper's);
 	// each =1: the drawing's, as before
 	// (E228 12-11, the third cycle's L3: R49-25 (2) / (3), r49_result_C 2, E2) AIM_HIGH: AimWeaponBehavior 7020E0 its only writer (push 116h,
 	// its 4 places all in 7020E0), the client none: ours the original's. The others: the original's
@@ -2125,11 +2125,11 @@ ModelConditionFlags logicAnimConditions(const Drawable *draw, const ModelConditi
 	return stateConditions(now);
 }
 
-/// (rules 4, E148 12-04, DRW-1) GGC_RA3_PRISTINE_LOG=1: each bone the logic reads, once per (draw module, state, bone): where it is
+/// (rules 4, E148 12-04, DRW-1) CSE_RA3_PRISTINE_LOG=1: each bone the logic reads, once per (draw module, state, bone): where it is
 /// in the rest pose and in the logic's pose (a log only)
 void logPristine(const DrawStates &ds, int state, const ModelState &ms, const ModelConditionFlags &now, const std::string &bone)
 {
-	static const bool log = getenv("GGC_RA3_PRISTINE_LOG") && getenv("GGC_RA3_PRISTINE_LOG")[0] == '1';
+	static const bool log = getenv("CSE_RA3_PRISTINE_LOG") && getenv("CSE_RA3_PRISTINE_LOG")[0] == '1';
 	if (!log)
 		return;
 	static std::set<std::string> logged;
@@ -2184,11 +2184,11 @@ int tableBone(const std::map<Int, std::vector<std::string>> &table, Int slotId, 
 	return 1;
 }
 
-/// (8F7C50, 90B7C0) GGC_RA3_WEAPON_FIRE_DRAW_OLD=1: a shot's effects at its launch bone when it has no WeaponFireFXBone, its recoil begun
+/// (8F7C50, 90B7C0) CSE_RA3_WEAPON_FIRE_DRAW_OLD=1: a shot's effects at its launch bone when it has no WeaponFireFXBone, its recoil begun
 /// anew while it goes on, as before
 bool weaponFireDrawOn()
 {
-	static const bool old = getenv("GGC_RA3_WEAPON_FIRE_DRAW_OLD") && getenv("GGC_RA3_WEAPON_FIRE_DRAW_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_WEAPON_FIRE_DRAW_OLD") && getenv("CSE_RA3_WEAPON_FIRE_DRAW_OLD")[0] == '1';
 	return !old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 
@@ -2352,7 +2352,7 @@ struct Runtime
 	bool particlesDirty = true;
 	uint32_t random = 1;
 	UnsignedInt lastRenderTime = 0;
-	UnsignedInt lastAnimFrame = 0;  // (GGC_RA3_LOGIC_CLOCK=1) the logic frame the animation was last advanced at
+	UnsignedInt lastAnimFrame = 0;  // (CSE_RA3_LOGIC_CLOCK=1) the logic frame the animation was last advanced at
 	bool animPaused = false;        // (E273 12-18, ANIM_POWER_FLAG: 8EED80's paused state)
 	// the pose of the frame being drawn, from its opaque pass, reused by its blended pass
 	UnsignedInt poseFrame = 0;
@@ -2454,10 +2454,10 @@ struct Runtime
 /// vectors, z in 0..1). Red Alert 3's view draws the drawables of a wider region than Zero Hour's (W3DView::
 /// getAxisAlignedViewRegion: the cliffs' rock faces at the screen's edge); what of it is off the screen is posed as
 /// before and not drawn. The shadows' view (the sun's) by its sides only: what casts a shadow may stand nearer to the
-/// sun than its near plane. GGC_RA3_MODELCULL=0: every one drawn.
+/// sun than its near plane. CSE_RA3_MODELCULL=0: every one drawn.
 bool modelInView(const RA3Render::View &view, const RA3Render::Model &model, const Matrix3D &m, bool sidesOnly)
 {
-	static const bool cull = !getenv("GGC_RA3_MODELCULL") || getenv("GGC_RA3_MODELCULL")[0] != '0';
+	static const bool cull = !getenv("CSE_RA3_MODELCULL") || getenv("CSE_RA3_MODELCULL")[0] != '0';
 	if (!cull)
 		return true;
 	Vector3 c;
@@ -2484,10 +2484,10 @@ bool modelInView(const RA3Render::View &view, const RA3Render::Model &model, con
 
 /// (R10.18, the user's issue 22) the size an object is drawn at: its attribute modifiers' COLLISION_GEOMETRY_SIZE_MULT
 /// (the Shrink ray: 50%; Red Alert 3 draws a shrunk unit that much smaller, its data has nothing else for it).
-/// GGC_RA3_SHRINK=0: drawn at its size (to compare)
+/// CSE_RA3_SHRINK=0: drawn at its size (to compare)
 static float drawnScaleOf(const Object *obj)
 {
-	static const bool off = getenv("GGC_RA3_SHRINK") && getenv("GGC_RA3_SHRINK")[0] == '0';
+	static const bool off = getenv("CSE_RA3_SHRINK") && getenv("CSE_RA3_SHRINK")[0] == '0';
 	const SageAttributeModifierPool *pool = off ? nullptr : SageAttributeModifierPool::of(obj);
 	const Real s = pool ? pool->multiplier(SageAttributeModifierPool::COLLISION_GEOMETRY_SIZE_MULT) : 1.0f;
 	return s > 0.05f && s < 20.0f ? (float)s : 1.0f;
@@ -2517,7 +2517,7 @@ void lookOf(const Drawable *draw, const DrawStates *ds, RA3Render::DrawOptions &
 	// (R10.15, the user's issue 18) frozen, the Iron Curtain, the Chronal Rift: its attribute modifiers' Shader
 	if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(draw->getObject()))
 		options.shaderOverride = RA3Render::shaderOverride(pool->shaderOverride());
-	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER: R51-87, 539060 / R52-33 520460, E2) out of time in the Chronal Rift
+	// CustomSageEngine (rules 4, E260 12-14, the fourth cycle's no. 10 RIFT_SHADER: R51-87, 539060 / R52-33 520460, E2) out of time in the Chronal Rift
 	// (or a placement ghost's BuildPlacementShader): against an attribute modifier's by Priority, the higher (of equal ones the later-pushed)
 	if (const Sage::Asset *rift = RA3DrawableExtension::riftShader(draw))
 	{
@@ -2540,8 +2540,8 @@ void lookOf(const Drawable *draw, const DrawStates *ds, RA3Render::DrawOptions &
 		return;
 	// (2026-10-29, the user's issue) an object's too: Red Alert 3's tints multiply (its envelope rests at 1 1 1; Drawable's
 	// Red Alert 3 colours are its less one, so one is added back): an EMP or no power a quarter as bright, a sniped pilot's
-	// vehicle 0.8. GGC_RA3_TINT_OLD=1: none on objects, as before
-	static const bool tintOld = getenv("GGC_RA3_TINT_OLD") && getenv("GGC_RA3_TINT_OLD")[0] == '1';
+	// vehicle 0.8. CSE_RA3_TINT_OLD=1: none on objects, as before
+	static const bool tintOld = getenv("CSE_RA3_TINT_OLD") && getenv("CSE_RA3_TINT_OLD")[0] == '1';
 	const Vector3 *objectTint = draw->getObject() && !tintOld && TheGlobalData->m_ra3Only ? draw->getTintColor() : nullptr;
 	if (objectTint)
 		for (int k = 0; k < 3; ++k)
@@ -2632,8 +2632,8 @@ void startAnimation(Runtime &r, bool keepTime)
 	const uint32_t effFlags = as->flags | e.flags;
 	// (V4, step 2) blended in from the pose it had (AnimationBlendTime, in frames of 30 a second; Red Alert 3's default 5),
 	// unless the animation goes on where it was (MAINTAIN_FRAME_ACROSS_STATES) or the model changed (another skeleton);
-	// GGC_RA3_ANIM_BLEND=0: switched at once, as before
-	static const bool blending = !getenv("GGC_RA3_ANIM_BLEND") || getenv("GGC_RA3_ANIM_BLEND")[0] != '0';
+	// CSE_RA3_ANIM_BLEND=0: switched at once, as before
+	static const bool blending = !getenv("CSE_RA3_ANIM_BLEND") || getenv("CSE_RA3_ANIM_BLEND")[0] != '0';
 	if (!(e.mustCompleteBlend && r.blendLeft > 0.0f))
 		r.blendLeft = 0;
 	// (IDA round 8, 8.9.3) the blend's length is kept within 1 .. the new animation's frames - 1 (none for one shorter)
@@ -2684,18 +2684,18 @@ void startAnimation(Runtime &r, bool keepTime)
 }
 
 /// Retail RA3 1.12 client sub-frame interpolation (0x008F3850 *(float *)(TheGameClient + 96) & 0x006F6CB0 a3=0 render clock):
-/// smooths 15 Hz GameLogic construction/unpack state across 60-144+ Hz render frames unless GGC_RA3_UNPACK_SMOOTH_ANIM_OLD=1
-/// or GGC_RA3_LOGIC_CLOCK=1.
+/// smooths 15 Hz GameLogic construction/unpack state across 60-144+ Hz render frames unless CSE_RA3_UNPACK_SMOOTH_ANIM_OLD=1
+/// or CSE_RA3_LOGIC_CLOCK=1.
 static bool unpackSmoothAnimOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_SMOOTH_ANIM_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UNPACK_SMOOTH_ANIM_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(old != nullptr && old[0] == '1');
 }
 
 static float clientSubFrameAlphaNow()
 {
-	static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
+	static const bool logicClock = getenv("CSE_RA3_LOGIC_CLOCK") && getenv("CSE_RA3_LOGIC_CLOCK")[0] == '1';
 	if (logicClock || !TheGameLogic || !TheGameLogic->isInGame() || TheGameLogic->isGamePaused())
 		return 0.0f;
 	static UnsignedInt s_trackedFrame = ~0u;
@@ -2840,18 +2840,18 @@ bool terrainLikeObject(uint32_t gameObjectId)
 	return (size_t)(bit / 32) < kinds.size() && ((kinds[bit / 32] >> (bit % 32)) & 1) != 0;
 }
 
-/// The original's way (1.12; Uprising's the same). GGC_RA3_DYNAMICS_OLD=1, Command & Conquer 3's and 4's: gravity -600, a step up to
+/// The original's way (1.12; Uprising's the same). CSE_RA3_DYNAMICS_OLD=1, Command & Conquer 3's and 4's: gravity -600, a step up to
 /// 60 a second, every wreck thrown apart by itself, its drag 30 times a second
 bool dynamicsAsOriginal()
 {
-	static const bool old = getenv("GGC_RA3_DYNAMICS_OLD") && getenv("GGC_RA3_DYNAMICS_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_DYNAMICS_OLD") && getenv("CSE_RA3_DYNAMICS_OLD")[0] == '1';
 	return !old && Sage::isRedAlert3Family();
 }
 
-/// GGC_RA3_DYNAMICS_LOG=1: the throws and each step of the pieces in the log
+/// CSE_RA3_DYNAMICS_LOG=1: the throws and each step of the pieces in the log
 bool dynamicsLogged()
 {
-	static const bool on = getenv("GGC_RA3_DYNAMICS_LOG") && getenv("GGC_RA3_DYNAMICS_LOG")[0] == '1';
+	static const bool on = getenv("CSE_RA3_DYNAMICS_LOG") && getenv("CSE_RA3_DYNAMICS_LOG")[0] == '1';
 	return on;
 }
 
@@ -3317,7 +3317,7 @@ void stepOriginal(Runtime &r, std::vector<GroundHit> &hits)
 ///   (iterative positional ball-and-socket + swing-twist cone projection and velocity coupling) -> 0x008A0C30 bone writeback.
 void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, const RA3Render::Xform &world)
 {
-	static const bool off = getenv("GGC_RA3_DYNAMICS") && getenv("GGC_RA3_DYNAMICS")[0] == '0';
+	static const bool off = getenv("CSE_RA3_DYNAMICS") && getenv("CSE_RA3_DYNAMICS")[0] == '0';
 	if (off || !ds.dynamics || !r.model || r.pivots.empty())
 		return;
 	if (RA3VisualSettings6::drawParityOn())
@@ -3575,7 +3575,7 @@ void runDynamics(Runtime &r, const DrawStates &ds, const Coord3D &objectPos, con
 			flingDynamics(r, ds, objectPos, given);
 	r.dynamicsFlings.clear();
 	// the time since the last frame
-	static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
+	static const bool logicClock = getenv("CSE_RA3_LOGIC_CLOCK") && getenv("CSE_RA3_LOGIC_CLOCK")[0] == '1';
 	float dt;
 	float between = 1.0f;		// how far the picture is from the last step but one to the last (0x008E8230 -> 0x0099AF30)
 	int wholeSteps = 0;
@@ -4172,7 +4172,7 @@ void buildStateRecoils(Runtime &r, const ModelState *m)
 /// the model and animation states for the drawable's conditions now
 void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData *d, const ModelConditionFlags &now)
 {
-	const char *mirageFadeOld = GGC_LOGIC_ENV("GGC_RA3_MIRAGE_FIELD_FADE_OLD");
+	const char *mirageFadeOld = CSE_LOGIC_ENV("CSE_RA3_MIRAGE_FIELD_FADE_OLD");
 	const bool mirageFadeOn = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(mirageFadeOld != nullptr && mirageFadeOld[0] == '1');
 	const RA3Render::Model *prevModel = r.model;
@@ -4230,7 +4230,7 @@ void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData
 			}
 		}
 	}
-	const char *animFirstOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
+	const char *animFirstOld = CSE_LOGIC_ENV("CSE_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
 	const bool animFirstOn = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(animFirstOld != nullptr && animFirstOld[0] == '1');
 	const int as = animFirstOn
@@ -4260,8 +4260,8 @@ void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData
 		bool keep = old && st && (old->flags & st->flags & maintain) != 0;
 		// (V4, step 3) the transition its script asks for after the state before (the refinery's ore pile draining
 		// after the miner unloads: TRANS_Unload; a Guardian turning to look: TRANS_toLookLeft); not for the first
-		// state. GGC_RA3_TRANSITIONS=0: none, as before
-		static const bool transitions = !getenv("GGC_RA3_TRANSITIONS") || getenv("GGC_RA3_TRANSITIONS")[0] != '0';
+		// state. CSE_RA3_TRANSITIONS=0: none, as before
+		static const bool transitions = !getenv("CSE_RA3_TRANSITIONS") || getenv("CSE_RA3_TRANSITIONS")[0] != '0';
 		// (2026-10-29) the state's script (Lua): what it shows and hides, its sounds, the transition it asks for
 		std::vector<SubObjectCommand> scriptTemporary;
 		const bool lua = luaDrawScripts();
@@ -4300,8 +4300,8 @@ void updateStates(Runtime &r, const Drawable *draw, const RA3ModelDrawModuleData
 			}
 		}
 		r.particlesDirty = true;
-		// GGC_RA3_STATES=1: every state change in the log
-		static const bool logStates = getenv("GGC_RA3_STATES") && getenv("GGC_RA3_STATES")[0] == '1';
+		// CSE_RA3_STATES=1: every state change in the log
+		static const bool logStates = getenv("CSE_RA3_STATES") && getenv("CSE_RA3_STATES")[0] == '1';
 		if (logStates)
 		{
 			const AnimState *played = currentAnimState(r);
@@ -4390,10 +4390,10 @@ const bool s_terrainClass = (RA3SpecialDisguiseUpdate::setTerrainClassQuery(&RA3
 /// what it is disguised as (the tree's model), with the object's other draws; else its states' model (none).
 /// (2026-10-28) In that view the tree blinks: shown 14 logic frames, gone 16, every 2 seconds, the tank drawn as it is
 /// (the original, test2 f7185-7260: on at f7185.5, 7215.8, 7245.5, off at 7199, 7229.3; measured on the green of the
-/// palm). The enemies' view (the tree's own drawable) does not. GGC_RA3_DISGUISE_BLINK=0: always shown
+/// palm). The enemies' view (the tree's own drawable) does not. CSE_RA3_DISGUISE_BLINK=0: always shown
 void showDisguise(Runtime &r, const Drawable *draw, const Object *obj)
 {
-	static const bool blink = !(getenv("GGC_RA3_DISGUISE_BLINK") && getenv("GGC_RA3_DISGUISE_BLINK")[0] == '0');
+	static const bool blink = !(getenv("CSE_RA3_DISGUISE_BLINK") && getenv("CSE_RA3_DISGUISE_BLINK")[0] == '0');
 	const ModelState *m = currentModelState(r);
 	const RA3Render::Model *want = m ? m->model : nullptr;
 	if (obj && draw && draw->getTemplate() == obj->getTemplate() && obj->testStatus(OBJECT_STATUS_DISGUISED))
@@ -4644,7 +4644,7 @@ static bool wrongGround(const ParticleBone *b, const RA3Render::Xform &w)
 {
 	if (!b || (!b->onlyOnWater && !b->onlyOnLand) || !TheTerrainLogic)
 		return false;
-	static const bool once = getenv("GGC_RA3_PSB_WATER_ONCE") && getenv("GGC_RA3_PSB_WATER_ONCE")[0] == '1';
+	static const bool once = getenv("CSE_RA3_PSB_WATER_ONCE") && getenv("CSE_RA3_PSB_WATER_ONCE")[0] == '1';
 	if (once)
 		return false;	// (decided once when made, as before)
 	Real waterZ = 0;
@@ -4680,11 +4680,11 @@ void moveParticles(Runtime &r, const RA3Render::Xform &world, bool hidden)
 /// a system goes with the object, at its bone's place when it was made; FollowBone: at its bone as that moves too (the
 /// animations, the turret). (2026-10-28) OnlyIfOnWater / OnlyIfOnLand: made only where the object is over water / land
 /// then; PersistID: one of the same id and system in the states before goes on; none for a drawable of
-/// DRAWABLE_STATUS_NO_STATE_PARTICLES. world: the object's place at this pose. GGC_RA3_PARTICLEBONES=1: the bones a model
+/// DRAWABLE_STATUS_NO_STATE_PARTICLES. world: the object's place at this pose. CSE_RA3_PARTICLEBONES=1: the bones a model
 /// has not (the system at the object's origin) and the systems left out for water or land, each once
 void updateParticles(Runtime &r, const Drawable *draw, const RA3Render::Xform &world, bool hidden)
 {
-	static const bool log = getenv("GGC_RA3_PARTICLEBONES") && getenv("GGC_RA3_PARTICLEBONES")[0] == '1';
+	static const bool log = getenv("CSE_RA3_PARTICLEBONES") && getenv("CSE_RA3_PARTICLEBONES")[0] == '1';
 	const RA3Render::Xform toObject = inverseOf(world);
 	uint8_t wantAutoMask = 0;
 	if (draw && RA3VisualSettings6::drawParityOn() && RA3VisualSettings6::visualSettingsOn())
@@ -4717,8 +4717,8 @@ void updateParticles(Runtime &r, const Drawable *draw, const RA3Render::Xform &w
 			for (const ParticleBone &b : *list)
 			{
 				// (IDA round 8, 8.10.2: made all the same, emitting only over the right ground, looked at each frame:
-				// moveParticles; GGC_RA3_PSB_WATER_ONCE=1: decided here once, as before)
-				static const bool once = getenv("GGC_RA3_PSB_WATER_ONCE") && getenv("GGC_RA3_PSB_WATER_ONCE")[0] == '1';
+				// moveParticles; CSE_RA3_PSB_WATER_ONCE=1: decided here once, as before)
+				static const bool once = getenv("CSE_RA3_PSB_WATER_ONCE") && getenv("CSE_RA3_PSB_WATER_ONCE")[0] == '1';
 				if (once && (b.onlyOnWater || b.onlyOnLand))
 				{
 					if (overWater < 0)
@@ -4840,7 +4840,7 @@ void updateParticles(Runtime &r, const Drawable *draw, const RA3Render::Xform &w
 	moveParticles(r, world, hidden);
 }
 
-/// (2026-10-28) GGC_RA3_PARTICLEBONES=2: once, the states of every template's draw modules: each particle bone (a model
+/// (2026-10-28) CSE_RA3_PARTICLEBONES=2: once, the states of every template's draw modules: each particle bone (a model
 /// state's in its model, an animation state's in the draw's default model) its model has not -- its system is made at the
 /// object's origin -- and the totals
 void auditParticleBones()
@@ -5074,8 +5074,8 @@ void RA3ModelDraw::render(const void *viewPtr, RenderPass pass)
 			}
 		}
 	}
-	// OpenCNC (E231 12-12, UI-4: the playtest 12-09 issue 4, Q4.mp4 E3) the selection flash: the drawn colour times one plus it (not the
-	// shadow's or the outline's marks; RA3UIData::selectionFlash; GGC_RA3_SELECT_FLASH_OLD=1: none)
+	// CustomSageEngine (E231 12-12, UI-4: the playtest 12-09 issue 4, Q4.mp4 E3) the selection flash: the drawn colour times one plus it (not the
+	// shadow's or the outline's marks; RA3UIData::selectionFlash; CSE_RA3_SELECT_FLASH_OLD=1: none)
 	float selectFlash[3];
 	if (pass != RENDER_SHADOW && pass != RENDER_OUTLINE && RA3UIData::selectionFlash(draw, selectFlash))
 		for (int k = 0; k < 3; ++k)
@@ -5151,10 +5151,10 @@ Bool RA3ModelDraw::leavesCorneringTrackMarks(const Drawable *draw, const Object 
 /** (909770, 8F3160, 8F2FD0, E1) The dust its tracks raise: for each entry of its TerrainParticleMapping one system at TrackMarksLeftBone and one at
 	TrackMarksRightBone (without the bone, where the object is), which go while it moves on the entry's kind of ground with all of the entry's
 	RequiredModelConditions and none of its ForbiddenModelConditions. The slower it goes the weaker they are; while it gathers speed they are
-	AccelerationMultiplier as strong. GGC_RA3_TREAD_DUST_OLD=1: none, as before */
+	AccelerationMultiplier as strong. CSE_RA3_TREAD_DUST_OLD=1: none, as before */
 static void raiseTrackDust(Runtime &r, const Drawable *draw, const Object *obj, const RA3Render::Xform &world, bool hidden)
 {
-	static const bool s_old = getenv("GGC_RA3_TREAD_DUST_OLD") && getenv("GGC_RA3_TREAD_DUST_OLD")[0] == '1';
+	static const bool s_old = getenv("CSE_RA3_TREAD_DUST_OLD") && getenv("CSE_RA3_TREAD_DUST_OLD")[0] == '1';
 	if (s_old || Sage::tiberiumGame() || draw == nullptr || r.model == nullptr)
 		return;
 	const std::vector<DrawStates::TerrainParticleEntry> &entries = r.states->terrainParticles;
@@ -5197,7 +5197,7 @@ static void raiseTrackDust(Runtime &r, const Drawable *draw, const Object *obj, 
 			RA3Particles::scale(id, velocity, up);
 		}
 	}
-	static const bool s_log = getenv("GGC_RA3_TREAD_DUST_LOG") != nullptr;
+	static const bool s_log = getenv("CSE_RA3_TREAD_DUST_LOG") != nullptr;
 	if (s_log && goes)
 		fprintf(stderr, "[dust] f%u %s %u ground %d speed %.2f velocity %.2f %.2f count %.2f\n", TheGameLogic->getFrame(), obj->getTemplate()->getName().str(),
 			(unsigned)obj->getID(), ground, speed, along, up, up);
@@ -5329,7 +5329,7 @@ void RA3ModelDraw::poseNow()
 	if (!audited)
 	{
 		audited = true;
-		if (getenv("GGC_RA3_PARTICLEBONES") && getenv("GGC_RA3_PARTICLEBONES")[0] == '2')
+		if (getenv("CSE_RA3_PARTICLEBONES") && getenv("CSE_RA3_PARTICLEBONES")[0] == '2')
 			auditParticleBones();
 	}
 
@@ -5382,10 +5382,10 @@ void RA3ModelDraw::poseNow()
 		showDisguise(r, draw, obj);
 	else if (draw && RA3DrawableExtension::storeReplacementTemplate(draw).isNotEmpty())
 	{
-		// OpenCNC (Soviet Playtest-20 S17: 0x0077C770 ReplaceDrawModuleBehavior / ModuleTag_RandomDraw):
+		// CustomSageEngine (Soviet Playtest-20 S17: 0x0077C770 ReplaceDrawModuleBehavior / ModuleTag_RandomDraw):
 		// when Orbital Refuse consumes a stored victim template from StoreTemplateIDBehavior, swap the empty
 		// ModuleTag_RandomDraw model to the popped unit's default model!
-		const char *orbOld = GGC_LOGIC_ENV("GGC_RA3_ORBITAL_STORE_MODEL_OLD");
+		const char *orbOld = CSE_LOGIC_ENV("CSE_RA3_ORBITAL_STORE_MODEL_OLD");
 		if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(orbOld != nullptr && orbOld[0] == '1'))
 		{
 			const ModelState *ms = currentModelState(r);
@@ -5406,9 +5406,9 @@ void RA3ModelDraw::poseNow()
 			}
 		}
 	}
-	// (1.1) GGC_RA3_DRAWREPORT=1: the first time each kind of object's draw module is drawn, what it draws (every unit
+	// (1.1) CSE_RA3_DRAWREPORT=1: the first time each kind of object's draw module is drawn, what it draws (every unit
 	// and building has its model: tools/ra3/scenarios/cc3_all_*.txt)
-	static const bool drawReport = getenv("GGC_RA3_DRAWREPORT") && getenv("GGC_RA3_DRAWREPORT")[0] == '1';
+	static const bool drawReport = getenv("CSE_RA3_DRAWREPORT") && getenv("CSE_RA3_DRAWREPORT")[0] == '1';
 	if (drawReport && draw->getTemplate())
 	{
 		static std::set<std::string> reported;
@@ -5422,8 +5422,8 @@ void RA3ModelDraw::poseNow()
 		}
 	}
 
-	// (1.3.15) GGC_RA3_STATEREPORT=1: each kind of object's draw module, every model state it comes to the first time
-	static const bool stateReport = getenv("GGC_RA3_STATEREPORT") && getenv("GGC_RA3_STATEREPORT")[0] == '1';
+	// (1.3.15) CSE_RA3_STATEREPORT=1: each kind of object's draw module, every model state it comes to the first time
+	static const bool stateReport = getenv("CSE_RA3_STATEREPORT") && getenv("CSE_RA3_STATEREPORT")[0] == '1';
 	if (stateReport && draw->getTemplate())
 	{
 		static std::set<std::string> reported;
@@ -5436,10 +5436,10 @@ void RA3ModelDraw::poseNow()
 		}
 	}
 
-	// animation clock. (V3 of the comparison with the original) GGC_RA3_LOGIC_CLOCK=1: the logic's frames, as the
+	// animation clock. (V3 of the comparison with the original) CSE_RA3_LOGIC_CLOCK=1: the logic's frames, as the
 	// particles' and the wrecks' -- pictures taken a logic frame apart (V2), however long each takes: with the real
 	// time a building's unpacking ran up to 1.8 times as fast as the replay's frames when the pictures took 0.12 s each
-	static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
+	static const bool logicClock = getenv("CSE_RA3_LOGIC_CLOCK") && getenv("CSE_RA3_LOGIC_CLOCK")[0] == '1';
 	Real dt;
 	if (logicClock && TheGameLogic)
 	{
@@ -5454,16 +5454,16 @@ void RA3ModelDraw::poseNow()
 		r.lastRenderTime = nowMs;
 		dt = dt < 0.25f ? dt : 0.25f;
 	}
-	// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 ANIM_PAUSE: R51-78, 90EDAE -> 51E010 -> 8EED80, E2) stopped at its frame while
+	// CustomSageEngine (rules 4, E260 12-14, the fourth cycle's no. 10 ANIM_PAUSE: R51-78, 90EDAE -> 51E010 -> 8EED80, E2) stopped at its frame while
 	// its drawable may not animate (RA3DrawableExtension::mayAnimate with this draw's AnimationsRequirePower), on from there after; the clock's own
-	// time kept as it is. GGC_RA3_ANIM_PAUSE_OLD=1 (and rules 2 / 3): it goes on, as before
+	// time kept as it is. CSE_RA3_ANIM_PAUSE_OLD=1 (and rules 2 / 3): it goes on, as before
 	const Real rawDt = dt;
 	const AnimState *asPre = currentAnimState(r);
 	const AnimEntry *aePre = (asPre && r.anim >= 0 && r.anim < (int)asPre->anims.size()) ? &asPre->anims[r.anim] : nullptr;
 	const uint32_t preFlags = (asPre ? asPre->flags : 0u) | (aePre ? aePre->flags : 0u);
-	// OpenCNC (rules 4, E273 12-18, ANIM_POWER_FLAG: R52-32 = R52C-7, 51E010 -> 8EED80, E2) 8EED80 skips toggling pause when the current
-	// AnimationState lacks bit 9 DO_NOT_PLAY_WHEN_UNPOWERED and the object has EMP (2) or UNDERPOWERED (6); GGC_RA3_ANIM_POWER_FLAG_OLD=1: HEAD
-	static const bool animPowerFlagOld = getenv("GGC_RA3_ANIM_POWER_FLAG_OLD") && getenv("GGC_RA3_ANIM_POWER_FLAG_OLD")[0] == '1';
+	// CustomSageEngine (rules 4, E273 12-18, ANIM_POWER_FLAG: R52-32 = R52C-7, 51E010 -> 8EED80, E2) 8EED80 skips toggling pause when the current
+	// AnimationState lacks bit 9 DO_NOT_PLAY_WHEN_UNPOWERED and the object has EMP (2) or UNDERPOWERED (6); CSE_RA3_ANIM_POWER_FLAG_OLD=1: HEAD
+	static const bool animPowerFlagOld = getenv("CSE_RA3_ANIM_POWER_FLAG_OLD") && getenv("CSE_RA3_ANIM_POWER_FLAG_OLD")[0] == '1';
 	if (!animPowerFlagOld && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game())
 	{
 		const bool mayAnim = !draw || !r.states || RA3DrawableExtension::mayAnimate(draw, r.states->animRequiresPower) != FALSE;
@@ -5581,7 +5581,7 @@ void RA3ModelDraw::poseNow()
 	}
 	// Check weapon shots for per-barrel recoil & WeaponMuzzleFlash (0x0090B7C0)
 	const bool modelRecoilFix = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-		!(getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1');
+		!(getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1');
 	if (obj && !r.recoils.empty() && TheGameLogic)
 	{
 		const UnsignedInt nowF = TheGameLogic->getFrame();
@@ -5735,10 +5735,10 @@ void RA3ModelDraw::poseNow()
 			break;
 		}
 	// (R10.10) the street segments lie on the ground: their meshes are a little below their place (0.3), the ground
-	// over them where it is not quite flat; lifted (GGC_RA3_GROUND_LIFT, default 1)
+	// over them where it is not quite flat; lifted (CSE_RA3_GROUND_LIFT, default 1)
 	if (r.terrainLike)
 	{
-		static const float lift = getenv("GGC_RA3_GROUND_LIFT") ? (float)atof(getenv("GGC_RA3_GROUND_LIFT")) : 1.0f;
+		static const float lift = getenv("CSE_RA3_GROUND_LIFT") ? (float)atof(getenv("CSE_RA3_GROUND_LIFT")) : 1.0f;
 		world.t[2] += lift;
 	}
 
@@ -6208,8 +6208,8 @@ void RA3ModelDraw::poseNow()
 		const float blendRate = anim && anim->frameRate ? (float)anim->frameRate : 30.0f;
 		r.blendLeft -= dt * blendRate * (r.speed > 0 ? r.speed : 1.0f);
 		const float w = r.blendLeft > 0 ? 1.0f - r.blendLeft / r.blendTotal : 1.0f;
-		// (IDA round 8, 8.9.2) from the animation before, going on (GGC_RA3_BLEND_FROZEN=1: from its pose when it changed)
-		static const bool frozen = getenv("GGC_RA3_BLEND_FROZEN") && getenv("GGC_RA3_BLEND_FROZEN")[0] == '1';
+		// (IDA round 8, 8.9.2) from the animation before, going on (CSE_RA3_BLEND_FROZEN=1: from its pose when it changed)
+		static const bool frozen = getenv("CSE_RA3_BLEND_FROZEN") && getenv("CSE_RA3_BLEND_FROZEN")[0] == '1';
 		bool goingOn = false;
 		if (!frozen && w < 1.0f && r.blendAnim && r.blendAnim->frameCount && RA3Render::canPlay(*r.model, r.blendAnim))
 		{
@@ -6242,14 +6242,14 @@ void RA3ModelDraw::poseNow()
 					to.q[k] *= len;
 				for (int k = 0; k < 3; ++k)
 					to.t[k] = from.t[k] * (1 - w) + to.t[k] * w;
-				static const bool skin2Old = getenv("GGC_RA3_SKIN2_PARITY_OLD") && getenv("GGC_RA3_SKIN2_PARITY_OLD")[0] == '1';
+				static const bool skin2Old = getenv("CSE_RA3_SKIN2_PARITY_OLD") && getenv("CSE_RA3_SKIN2_PARITY_OLD")[0] == '1';
 				if (!skin2Old)
 					to.visibility = from.visibility * (1 - w) + to.visibility * w;
 			}
 	}
 	r.poseModel = r.model;
 	r.poseWorld = world;
-	// (Phase 6, GGC_RA3_DRAW_PARITY_P6_OLD: 703200 / 71BFD0 / 7A0810 / 6E1E80, E1) hide broken BuildingDestructionBehavior piece bones
+	// (Phase 6, CSE_RA3_DRAW_PARITY_P6_OLD: 703200 / 71BFD0 / 7A0810 / 6E1E80, E1) hide broken BuildingDestructionBehavior piece bones
 	if (RA3VisualSettings6::drawParityOn() && !r.destructionBones.empty())
 	{
 		for (const auto &kv : r.destructionBones)
@@ -6293,14 +6293,14 @@ void RA3ModelDraw::poseNow()
 	r.rgb = obj ? ((unsigned)obj->getIndicatorColor() & 0xFFFFFF)
 	            : local ? ((unsigned)local->getPlayerColor() & 0xFFFFFF) : 0x2060FF;
 	// (+196, 493A50, E2; the schema's default: false) a draw without OkToChangeModelColor keeps its texture's own colours: the wrecks and what is
-	// left of them. GGC_RA3_MODEL_COLOR_OLD=1: in its owner's colour, as before
-	static const bool s_colorsAll = getenv("GGC_RA3_MODEL_COLOR_OLD") && getenv("GGC_RA3_MODEL_COLOR_OLD")[0] == '1';
+	// left of them. CSE_RA3_MODEL_COLOR_OLD=1: in its owner's colour, as before
+	static const bool s_colorsAll = getenv("CSE_RA3_MODEL_COLOR_OLD") && getenv("CSE_RA3_MODEL_COLOR_OLD")[0] == '1';
 	if ((obj && !RA3Scripts::showsHouseColor(obj)) || (!s_colorsAll && !Sage::tiberiumGame() && r.states && !r.states->okToChangeModelColor))
 		r.rgb |= RA3Render::NO_TEAM_COLOR;
 	const Bool firing = cond.test(MODELCONDITION_FIRING_A) || cond.test(MODELCONDITION_FIRING_B) ||
 	                    cond.test(MODELCONDITION_FIRING_C);
-	// GGC_RA3_FLASHES=0 hides the muzzle flash meshes (to check what is drawn while firing)
-	static const bool flashes = !getenv("GGC_RA3_FLASHES") || getenv("GGC_RA3_FLASHES")[0] != '0';
+	// CSE_RA3_FLASHES=0 hides the muzzle flash meshes (to check what is drawn while firing)
+	static const bool flashes = !getenv("CSE_RA3_FLASHES") || getenv("CSE_RA3_FLASHES")[0] != '0';
 	r.flashes = flashes && firing != FALSE;
 	// (R10.18) shrunk: drawn smaller about where it stands, a fifth of the way there a frame (it shrinks and grows back)
 	{
@@ -6340,9 +6340,9 @@ void RA3ModelDraw::poseNow()
 				}
 				break;
 			}
-		// OpenCNC (rules 4, E273 12-18 + Allied Playtest-17 #15, BLACKHOLE_SCALE: 798CE0 / 757010 -> 527650, E1 + E2)
+		// CustomSageEngine (rules 4, E273 12-18 + Allied Playtest-17 #15, BLACKHOLE_SCALE: 798CE0 / 757010 -> 527650, E1 + E2)
 		// scale ScaledBoneName (TORUS01) on ScalableDrawModuleId (ModuleTag_ShieldDraw) by (active ? Radius : 0) / max(1, model->sphereRadius)
-		static const bool bhScaleOld = getenv("GGC_RA3_BLACKHOLE_SCALE_OLD") && getenv("GGC_RA3_BLACKHOLE_SCALE_OLD")[0] == '1';
+		static const bool bhScaleOld = getenv("CSE_RA3_BLACKHOLE_SCALE_OLD") && getenv("CSE_RA3_BLACKHOLE_SCALE_OLD")[0] == '1';
 		if (!bhScaleOld && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && r.states && !r.states->moduleTag.empty())
 		{
 			for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
@@ -6548,8 +6548,8 @@ void RA3ModelDraw::forEachVisibleDrawable(void (*fn)(const Drawable *draw, void 
 //-------------------------------------------------------------------------------------------------
 void RA3ModelDraw::applyPostEffects()
 {
-	// GGC_RA3_GRADE=0: none (the scene's own gamma curve, to compare)
-	static const bool grade = !getenv("GGC_RA3_GRADE") || getenv("GGC_RA3_GRADE")[0] != '0';
+	// CSE_RA3_GRADE=0: none (the scene's own gamma curve, to compare)
+	static const bool grade = !getenv("CSE_RA3_GRADE") || getenv("CSE_RA3_GRADE")[0] != '0';
 	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Render::ready())
 		return;
 	// (R11) the scene in linear colours (beginScene) always has a grade: without the post effects the plain gamma curve
@@ -6577,13 +6577,13 @@ void RA3ModelDraw::applyPostEffects()
 		        s_lookup ? "found" : "-", fx.lookupBlend, fx.bloom ? fx.bloomIntensity : 0.0f);
 		fflush(stderr);
 	}
-	// GGC_RA3_CURVE=resolve / linear / gamma: from linear colours to the screen's (to compare)
-	static const unsigned curve = !getenv("GGC_RA3_CURVE") ? RA3Render::CURVE_RESOLVE
-	                            : strcmp(getenv("GGC_RA3_CURVE"), "linear") == 0 ? RA3Render::CURVE_LINEAR
-	                            : strcmp(getenv("GGC_RA3_CURVE"), "gamma") == 0 ? RA3Render::CURVE_GAMMA
+	// CSE_RA3_CURVE=resolve / linear / gamma: from linear colours to the screen's (to compare)
+	static const unsigned curve = !getenv("CSE_RA3_CURVE") ? RA3Render::CURVE_RESOLVE
+	                            : strcmp(getenv("CSE_RA3_CURVE"), "linear") == 0 ? RA3Render::CURVE_LINEAR
+	                            : strcmp(getenv("CSE_RA3_CURVE"), "gamma") == 0 ? RA3Render::CURVE_GAMMA
 	                            : RA3Render::CURVE_RESOLVE;
-	// GGC_RA3_EXPOSURE=<f>: the linear colours times it first (to compare)
-	static const float exposure = getenv("GGC_RA3_EXPOSURE") ? (float)atof(getenv("GGC_RA3_EXPOSURE")) : 1.0f;
+	// CSE_RA3_EXPOSURE=<f>: the linear colours times it first (to compare)
+	static const float exposure = getenv("CSE_RA3_EXPOSURE") ? (float)atof(getenv("CSE_RA3_EXPOSURE")) : 1.0f;
 	W3DWorldExtension::get().applyPostEffectsGrade(s_lookup, &fx, curve, exposure);
 }
 
@@ -6596,9 +6596,9 @@ void RA3ModelDraw::renderPass(CameraClass *camera, RenderPass pass)
 	updateEnvironment();
 	RA3Render::View view;
 	viewOf(camera, view);
-	// (R10.11) GGC_RA3_VIEWREGION_LOG=1: a model in the view (its bounds at its last place) that the view's region of
+	// (R10.11) CSE_RA3_VIEWREGION_LOG=1: a model in the view (its bounds at its last place) that the view's region of
 	// drawables left out this frame (W3DView::getAxisAlignedViewRegion); each template once, and how many there were
-	static const bool logMissed = getenv("GGC_RA3_VIEWREGION_LOG") != nullptr;
+	static const bool logMissed = getenv("CSE_RA3_VIEWREGION_LOG") != nullptr;
 	if (logMissed && pass == RENDER_OPAQUE)
 	{
 		static std::set<std::string> missed;
@@ -6677,7 +6677,7 @@ static unsigned outlineOf(const Drawable *draw)
 			if (const unsigned scripted = RA3Scripts::scriptOutlineOf(obj))
 				return scripted;
 		}
-		// (E231 12-12, UI-4: the playtest 12-09 issue 3, Q3 E3) one's own and, unless GGC_RA3_OUTLINE_NEUTRAL_OLD=1, a neutral one
+		// (E231 12-12, UI-4: the playtest 12-09 issue 3, Q3 E3) one's own and, unless CSE_RA3_OUTLINE_NEUTRAL_OLD=1, a neutral one
 		// (civilian and tech buildings, ore nodes) to select: white (RA3UIData::hoverOutlined)
 		if (obj && RA3UIData::hoverOutlined(obj))
 			return RA3Render::OUTLINE_HOVER;
@@ -6702,8 +6702,8 @@ static unsigned outlineOf(const Drawable *draw)
 void RA3ModelDraw::renderOutlines(CameraClass *camera)
 {
 	const UnsignedInt frame = s_frame;
-	// GGC_RA3_OUTLINES=0: none (to compare)
-	static const bool outlines = !getenv("GGC_RA3_OUTLINES") || getenv("GGC_RA3_OUTLINES")[0] != '0';
+	// CSE_RA3_OUTLINES=0: none (to compare)
+	static const bool outlines = !getenv("CSE_RA3_OUTLINES") || getenv("CSE_RA3_OUTLINES")[0] != '0';
 	if (!outlines || !camera || (!s_first && !RA3GhostSnapshot::anyShown()) || !TheGlobalData || !TheGlobalData->m_ra3Only ||
 	    !RA3Render::ready())
 		return;
@@ -6752,8 +6752,8 @@ static const float GRID_OPACITY = 0.5f;
 
 void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 {
-	// GGC_RA3_GRID=0: none (to compare)
-	static const bool wanted = !getenv("GGC_RA3_GRID") || getenv("GGC_RA3_GRID")[0] != '0';
+	// CSE_RA3_GRID=0: none (to compare)
+	static const bool wanted = !getenv("CSE_RA3_GRID") || getenv("CSE_RA3_GRID")[0] != '0';
 	const std::vector<RA3PlacementGrid::Cell> &cells = RA3PlacementGrid::cells();
 	if (!wanted || cells.empty() || !camera || !TheGlobalData || !TheGlobalData->m_ra3Only || !TheTerrainLogic ||
 	    !RA3Render::ready())
@@ -6813,14 +6813,14 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 					color[k] = powf(GRID_COLORS[c.kind & 3][k] / 255.0f, 2.2f);
 				color[3] = GRID_OPACITY;
 			}
-			// OpenCNC (rules 4, Allies Playtest #2, GGC_RA3_BUILD_CLOUD_BOX_ADD_OLD: 0xA89DD0 ShadowType = 3 SHADOW_ADDITIVE_DECAL, E2)
+			// CustomSageEngine (rules 4, Allies Playtest #2, CSE_RA3_BUILD_CLOUD_BOX_ADD_OLD: 0xA89DD0 ShadowType = 3 SHADOW_ADDITIVE_DECAL, E2)
 			// pre-multiply RGB by opacity for additive decal blending so grid lines never darken terrain with black fringes
 			if (RA3PlacementGrid::buildCloudBoxAddOn())
 			{
 				for (int k = 0; k < 3; ++k)
 					color[k] *= color[3];
 			}
-			const char *uiInputCamOld = GGC_LOGIC_ENV("GGC_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
+			const char *uiInputCamOld = CSE_LOGIC_ENV("CSE_RA3_UI_INPUT_CAM_LETTERBOX_OLD");
 			const bool fullCellUv = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!(uiInputCamOld != nullptr && uiInputCamOld[0] == '1');
 			const bool halfTileUv = RA3PlacementGrid::footprintExitGridOn() && !fullCellUv;
@@ -6899,35 +6899,35 @@ void RA3ModelDraw::renderPlacementGrid(CameraClass *camera)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 39) GGC_RA3_STATE_DECAL_OLD=1: the states' decals not drawn, as before
+/// CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 39) CSE_RA3_STATE_DECAL_OLD=1: the states' decals not drawn, as before
 static bool stateDecalOn()
 {
-	static const bool old = getenv("GGC_RA3_STATE_DECAL_OLD") && getenv("GGC_RA3_STATE_DECAL_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_STATE_DECAL_OLD") && getenv("CSE_RA3_STATE_DECAL_OLD")[0] == '1';
 	return !old;
 }
 
 static bool drawSmoothDecalR3On()
 {
-	const char *v = getenv("GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD");
+	const char *v = getenv("CSE_RA3_DRAW_SMOOTH_DECAL_R3_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v && v[0] == '1');
 }
-/// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35) GGC_RA3_AIM_CURSOR_WATER_OLD=1: the radius cursor on the ground under
+/// CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 35) CSE_RA3_AIM_CURSOR_WATER_OLD=1: the radius cursor on the ground under
 /// the sea, as before
 static bool aimCursorWaterOn()
 {
-	static const bool old = getenv("GGC_RA3_AIM_CURSOR_WATER_OLD") && getenv("GGC_RA3_AIM_CURSOR_WATER_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_AIM_CURSOR_WATER_OLD") && getenv("CSE_RA3_AIM_CURSOR_WATER_OLD")[0] == '1';
 	return !old;
 }
 
 void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 {
-	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 39; the user's Q39 screenshot, E3: a selected Allied war factory shows a
+	// CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 39; the user's Q39 screenshot, E3: a selected Allied war factory shows a
 	// big ring with spanners round it in its player's colour; the data, E2: its ModuleTag_RepairDecal's SELECTED state has a
 	// ShadowInfo ADDITIVE_DECAL, Decal_Rig_CO, SizeX / SizeY $REPAIR_DRONE_HOME_DECAL_SIZE, UseHouseColor, LocalPlayerOnly) the
 	// decals of the models' states now (ModelState::decalType), each a square of SizeX x SizeY at the object (Offset), turned with
 	// it, laid on the ground and the sea as the radius cursor is; drawn first in this pass (W3DScene draws it after the grid), for
 	// the models posed this frame. Not here: MaxHeight (how high over the object the original's projector starts: ours lies on the
-	// ground), OverrideLODVisibility (nothing is left out here), SunAngle and AdditionalTexture (no data has them). GGC_RA3_STATE_DECAL_OLD=1: none, as before
+	// ground), OverrideLODVisibility (nothing is left out here), SunAngle and AdditionalTexture (no data has them). CSE_RA3_STATE_DECAL_OLD=1: none, as before
 	if (stateDecalOn() && camera && s_first && TheTerrainLogic && RA3Render::ready())
 	{
 		const Player *local = ThePlayerList ? ThePlayerList->getLocalPlayer() : nullptr;
@@ -6986,12 +6986,12 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 					continue;
 			}
 			// Play ShadowInfo OpacityStart -> OpacityPeak -> OpacityEnd envelope on decalType 1..5 whenever FadeIn/FadeOut is configured
-			// under GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD (unset); =1: decalType 4/5 only, as before (0 CRC).
+			// under CSE_RA3_DRAW_SMOOTH_DECAL_R3_OLD (unset); =1: decalType 4/5 only, as before (0 CRC).
 			const bool playFadeEnvelope = !isTiberiumRoot && ((ms->decalType == 4 || ms->decalType == 5)
 				|| (drawSmoothDecalR3On() && (ms->decalFadeIn > 0.0f || ms->decalFadeOut > 0.0f)));
 			if (playFadeEnvelope)
 			{
-				static const bool logicClock = getenv("GGC_RA3_LOGIC_CLOCK") && getenv("GGC_RA3_LOGIC_CLOCK")[0] == '1';
+				static const bool logicClock = getenv("CSE_RA3_LOGIC_CLOCK") && getenv("CSE_RA3_LOGIC_CLOCK")[0] == '1';
 				float ageSec = 0.0f;
 				if (logicClock && TheGameLogic)
 				{
@@ -7113,7 +7113,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 						  decalIndices.data(), (unsigned)decalIndices.size(), 2);
 		}
 	}
-	// OpenCNC (rules 4, E273 12-18, BUILD_RANGE_FRAME: R52-30 + R51-36, ACDC70 / B109E0 / AA2FC0 + AAF820 / AAF710 / AAAF20, E1 + E2)
+	// CustomSageEngine (rules 4, E273 12-18, BUILD_RANGE_FRAME: R52-30 + R51-36, ACDC70 / B109E0 / AA2FC0 + AAF820 / AAF710 / AAAF20, E1 + E2)
 	// union outer contour of ProjectedBuildabilityInfo circles (mode 0: BuildTexture) and defense / invisibility circles (mode 1: DefenseTexture)
 	if (camera && TheTerrainLogic && RA3Render::ready())
 	{
@@ -7187,7 +7187,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 			const bool defenseRingFix = RA3UIData::overlayPipsTypeIconOn();
 			for (int mode = 0; mode < 2; ++mode)
 			{
-				// OpenCNC (Allied Playtest-17 #6, GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x00AAAF20 line 1828 & 1873, E1 + E2)
+				// CustomSageEngine (Allied Playtest-17 #6, CSE_RA3_OVERLAY_PIPS_TYPEICON_OLD: 0x00AAAF20 line 1828 & 1873, E1 + E2)
 				// mode 1 DefenseTexture skips houseColor tint (`if (this[5] != 1) setColor(houseColor)`) so defense rings stay bright white.
 				float modeCol[4] = {col[0], col[1], col[2], col[3]};
 				if (defenseRingFix && mode == 1)
@@ -7199,7 +7199,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 				cIdx.clear();
 				if (boxAddOn && mode == 0)
 				{
-					// OpenCNC (rules 4, Allies Playtest #2, GGC_RA3_BUILD_CLOUD_BOX_ADD_OLD: 0xB109E0 -> 0xAB4070 [vt 0xC7E88C] ->
+					// CustomSageEngine (rules 4, Allies Playtest #2, CSE_RA3_BUILD_CLOUD_BOX_ADD_OLD: 0xB109E0 -> 0xAB4070 [vt 0xC7E88C] ->
 					// 0xAAF820 -> 0xAAB2E0, E2): mode 0 BuildTexture is the outer union contour of ProjectedBuildabilityInfo 30-unit
 					// 45-degree placement-grid rectangles, rendered as 30x30 inward-fading additive DecalCloudSegment quads.
 					auto gridToWorld = [boxGridTx](float qx, float qy, float &wx, float &wy)
@@ -7459,10 +7459,10 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 			}
 		}
 	}
-	// OpenCNC (rules 4, Allied Playtest-17 #14: ConnectionLineManager 0x5F7260 -> 0x5F3D40 + FX_TechStream, E1 + E2)
+	// CustomSageEngine (rules 4, Allied Playtest-17 #14: ConnectionLineManager 0x5F7260 -> 0x5F3D40 + FX_TechStream, E1 + E2)
 	// Draw TechUpgrade -> TechUpgradeReceiver connection stream between FXLineBoneName (fx_bone_upgrade_dish) bones.
 	if (camera && TheGameLogic && ThePlayerList && RA3Render::ready() && TheGlobalData && TheGlobalData->m_ra3Only &&
-	    RA3Pathfinder::ra3Rules4Game() && !(getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1'))
+	    RA3Pathfinder::ra3Rules4Game() && !(getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1'))
 	{
 		std::vector<RA3TechUpgradeReceiver::TechConnectionLine> techLines;
 		RA3TechUpgradeReceiver::collectActiveConnectionLines(techLines);
@@ -7480,7 +7480,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 						const RA3ModelDraw *md = dynamic_cast<const RA3ModelDraw *>(*dm);
 						if (!md)
 							continue;
-						const char *techLineOld = GGC_LOGIC_ENV("GGC_RA3_TECH_ROTATED_RANGE_LINES_OLD");
+						const char *techLineOld = CSE_LOGIC_ENV("CSE_RA3_TECH_ROTATED_RANGE_LINES_OLD");
 						const bool fixTechBoneSpace = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 							!(techLineOld != nullptr && techLineOld[0] == '1');
 						if (fixTechBoneSpace)
@@ -7531,8 +7531,8 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 			RA3Render::View lineView;
 			viewOf(camera, lineView);
 			SageAssetManager *mgr = SageAssetManager::active();
-			// (5D8DE0: the ConnectionLineManager asset's shader) its LineTexture; GGC_RA3_CONNLINE_TEXTURE_OLD=1: FX_TechStream
-			const char *lineTexOld = getenv("GGC_RA3_CONNLINE_TEXTURE_OLD");
+			// (5D8DE0: the ConnectionLineManager asset's shader) its LineTexture; CSE_RA3_CONNLINE_TEXTURE_OLD=1: FX_TechStream
+			const char *lineTexOld = getenv("CSE_RA3_CONNLINE_TEXTURE_OLD");
 			const std::string &lineTexture = RA3TacticalUIData::connectionLineManager().lineTexture;
 			const Sage::Asset *streamAsset = mgr && !lineTexture.empty() && !(lineTexOld && lineTexOld[0] == '1') ?
 				mgr->find("Texture", lineTexture.c_str()) : nullptr;
@@ -7566,7 +7566,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 				resolveTechBone(dst, tl.receiverBone, p2);
 				const float dx = p2.x - p0.x, dy = p2.y - p0.y, dz = p2.z - p0.z;
 				const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
-				const char *techShaderOldEnv = GGC_LOGIC_ENV("GGC_RA3_TECH_LINE_SHADER_OLD");
+				const char *techShaderOldEnv = CSE_LOGIC_ENV("CSE_RA3_TECH_LINE_SHADER_OLD");
 				const bool techShaderNew = !(techShaderOldEnv && techShaderOldEnv[0] == '1');
 				const size_t vertsNeeded = techShaderNew ? 100u : 50u;
 				if (dist < 1.0f || lVerts.size() + vertsNeeded > 65535)
@@ -7705,7 +7705,7 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 					{"TEXCOORD0", VK8_ATTR_FLOAT2, offsetof(GridVertex, uv)},
 					{"COLOR0", VK8_ATTR_FLOAT4, offsetof(GridVertex, color)},
 				};
-				const char *techShaderOldEnv = GGC_LOGIC_ENV("GGC_RA3_TECH_LINE_SHADER_OLD");
+				const char *techShaderOldEnv = CSE_LOGIC_ENV("CSE_RA3_TECH_LINE_SHADER_OLD");
 				const bool techShaderNew = !(techShaderOldEnv && techShaderOldEnv[0] == '1');
 				RA3Render::EffectDraw fx;
 				if (techShaderNew && fx.begin("LineRenderers", "Additive", lineView))
@@ -7733,9 +7733,9 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 	Coord3D at;
 	if (!io || !TheTacticalView->screenToTerrain(&io->pos, &at))
 		return;
-	// OpenCNC (E229 12-11, UI-3: the playtest 12-09 issue 35; the user's report of the original, E3: on the sea the circle follows
+	// CustomSageEngine (E229 12-11, UI-3: the playtest 12-09 issue 35; the user's report of the original, E3: on the sea the circle follows
 	// the mouse) where the sea is over the ground the point is on the sea, where the view's ray crosses it (as game.pick's, R7.8 (2),
-	// where the power is aimed); before, the sea bed under the mouse, the circle away from it. GGC_RA3_AIM_CURSOR_WATER_OLD=1: the bed
+	// where the power is aimed); before, the sea bed under the mouse, the circle away from it. CSE_RA3_AIM_CURSOR_WATER_OLD=1: the bed
 	if (aimCursorWaterOn())
 	{
 		Real seaZ = 0, there = 0;
@@ -7815,8 +7815,8 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 void RA3ModelDraw::renderReflection(const void *view)
 {
 	const UnsignedInt frame = s_frame;
-	// GGC_RA3_REFLECT_OBJECTS=0: the terrain only (as before)
-	static const bool on = !getenv("GGC_RA3_REFLECT_OBJECTS") || getenv("GGC_RA3_REFLECT_OBJECTS")[0] != '0';
+	// CSE_RA3_REFLECT_OBJECTS=0: the terrain only (as before)
+	static const bool on = !getenv("CSE_RA3_REFLECT_OBJECTS") || getenv("CSE_RA3_REFLECT_OBJECTS")[0] != '0';
 	if (!on || !view || (!s_first && !RA3GhostSnapshot::anyShown()) || !RA3Render::ready())
 		return;
 	for (const RenderPass pass : {RENDER_OPAQUE, RENDER_BLENDED})
@@ -7849,10 +7849,10 @@ void RA3ModelDraw::renderShadowCasters(const void *view)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC (rules 4, E260 12-14, DRAW_PICKABLE) a game of rules 4 with GGC_RA3_DRAW_PICKABLE_OLD unset (the client's)
+/// CustomSageEngine (rules 4, E260 12-14, DRAW_PICKABLE) a game of rules 4 with CSE_RA3_DRAW_PICKABLE_OLD unset (the client's)
 static Bool ra3DrawPickableOn()
 {
-	static const char *v = getenv("GGC_RA3_DRAW_PICKABLE_OLD");
+	static const char *v = getenv("CSE_RA3_DRAW_PICKABLE_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -7861,7 +7861,7 @@ static Bool ra3DrawPickableOn()
 /// order; selectable as it is now, setSelectable; nothing for the dead and rubble, but bridges)
 static UnsignedInt pickTypes(const Drawable *draw, const Object *obj)
 {
-	const char *riftColOld = GGC_LOGIC_ENV("GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
+	const char *riftColOld = CSE_LOGIC_ENV("CSE_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD");
 	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	    !(riftColOld != nullptr && riftColOld[0] == '1') &&
 	    obj->getStatusBits().test(OBJECT_STATUS_NO_COLLISIONS) && obj->getStatusBits().test(OBJECT_STATUS_MASKED))
@@ -7887,11 +7887,11 @@ static UnsignedInt pickTypes(const Drawable *draw, const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
-// What is picked by 1.12's bits (8EF5B0, 5E5E60, E1). GGC_RA3_PICK_BITS_OLD=1: by the engine's pick types and Zero Hour's KindOfs
+// What is picked by 1.12's bits (8EF5B0, 5E5E60, E1). CSE_RA3_PICK_BITS_OLD=1: by the engine's pick types and Zero Hour's KindOfs
 //-------------------------------------------------------------------------------------------------
 static Bool ra3PickBitsOn()
 {
-	static const char *v = getenv("GGC_RA3_PICK_BITS_OLD");
+	static const char *v = getenv("CSE_RA3_PICK_BITS_OLD");
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(v != nullptr && v[0] == '1');
 }
 
@@ -7919,7 +7919,7 @@ static Int ra3KindBit(const char *name)
 
 static Bool ra3PickTypesOn()
 {
-	static const char *v = getenv("GGC_RA3_PICK_TYPES_OLD");
+	static const char *v = getenv("CSE_RA3_PICK_TYPES_OLD");
 	return Sage::isRedAlert3Family() && !(v != nullptr && v[0] == '1');
 }
 
@@ -7985,7 +7985,7 @@ static Int ra3PickOrder(UnsignedInt bits, UnsignedInt asked)
 static Drawable *ra3WholeBridge(Drawable *draw)
 {
 	static const Int s_segment = RA3GameObjectTemplate::kindOfBit("BRIDGE_SEGMENT"), s_endCap = RA3GameObjectTemplate::kindOfBit("BRIDGE_ENDCAP");
-	static const char *old = getenv("GGC_RA3_PICK_BRIDGE_OLD");
+	static const char *old = getenv("CSE_RA3_PICK_BRIDGE_OLD");
 	const Object *obj = draw ? draw->getObject() : nullptr;
 	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1') || !obj || !(ra3KindIs(obj->getTemplate(), s_segment) || ra3KindIs(obj->getTemplate(), s_endCap)))
 		return draw;
@@ -8084,12 +8084,12 @@ static Bool ghostPickable(Drawable *draw, UnsignedInt pickType)
 	return obj && (pickTypes(draw, obj) & pickType) != 0;
 }
 
-/// OpenCNC (rules 4, E272 12-18, PICK_COLBOX: R52-34 = R52C-10 / -12, pkt52 9AE2C0 -> 9A3190 -> 9A2270 & 5E5E60 / 8EF5B0, E2)
+/// CustomSageEngine (rules 4, E272 12-18, PICK_COLBOX: R52-34 = R52C-10 / -12, pkt52 9AE2C0 -> 9A3190 -> 9A2270 & 5E5E60 / 8EF5B0, E2)
 static Bool ra3PickColBoxOn()
 {
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *v = getenv("GGC_RA3_PICK_COLBOX_OLD");
+	const char *v = getenv("CSE_RA3_PICK_COLBOX_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 
@@ -8146,10 +8146,10 @@ Drawable *RA3ModelDraw::pick(const Vector3 &start, const Vector3 &end, Real *fra
 		if (!draw || !obj || draw->isDrawableEffectivelyHidden() || !ghostPickable(draw, pickType))
 			continue;
 		const Runtime *rt = static_cast<const Runtime *>(d->m_runtime);
-		// OpenCNC (rules 4, E260 12-14, the fourth cycle's no. 10 DRAW_PICKABLE: R51-89, 8EF5B0 ends with "UseFiringArcRotation or not
+		// CustomSageEngine (rules 4, E260 12-14, the fourth cycle's no. 10 DRAW_PICKABLE: R51-89, 8EF5B0 ends with "UseFiringArcRotation or not
 		// Selectable -> 0" and 8E9980 (setSelectable) the same, E2: the airfields' parking draws, Selectable false) such a draw module is
 		// not picked (the object's other draws still are). The Mirage tank's field draw is pickable in the original too (E2): as it is.
-		// GGC_RA3_DRAW_PICKABLE_OLD=1 (and rules 2 / 3): every draw, as before
+		// CSE_RA3_DRAW_PICKABLE_OLD=1 (and rules 2 / 3): every draw, as before
 		if (rt && rt->states && rt->states->unpickable && ra3DrawPickableOn())
 			continue;
 		const RA3Render::Model *model = rt ? rt->model : nullptr;
@@ -8344,12 +8344,12 @@ Int RA3ModelDraw::engineSlotNow(const RA3ModelDrawModuleData *d, const Object *o
 	if (!d || !obj || d->m_gameObject.isEmpty())
 		return -1;
 	Sage::ScopedGame sg(gameForDrawTag(d->m_gameObject));
-	const char *sickleOld = GGC_LOGIC_ENV("GGC_RA3_SICKLE_MULTITURRET_OLD");
+	const char *sickleOld = CSE_LOGIC_ENV("CSE_RA3_SICKLE_MULTITURRET_OLD");
 	const bool exactSlotId = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(sickleOld != nullptr && sickleOld[0] == '1');
 	if (exactSlotId && slotId > 0)
 	{
-		// OpenCNC (Soviet Playtest-20 S4): when multiple slots share the same WeaponTemplate (e.g. Sickle slots 1, 2, 3 all use
+		// CustomSageEngine (Soviet Playtest-20 S4): when multiple slots share the same WeaponTemplate (e.g. Sickle slots 1, 2, 3 all use
 		// SovietAntiInfantryVehicleChaingun), ra3SlotOfWeapon collapsed all 3 onto slotId=1 so turrets 2 and 3 never fired FX/tracers!
 		for (Int s = 0; s < RA3_WEAPONSLOT_COUNT; ++s)
 		{
@@ -8423,9 +8423,9 @@ void RA3ModelDraw::ra3Weapon(WeaponSlotType wslot, Int &slotId, Int &ordering) c
 	// (R10.16, the user's issue 20) the weapon in that engine slot now, where the game's weapon set has it: a weapon set
 	// of another status puts another weapon in an engine slot (the Guardian tank's painter, the game's SECONDARY_WEAPON,
 	// is the engine's PRIMARY while it paints: from its FX_Laser bone, not the cannon's muzzle)
-	// GGC_RA3_WEAPONBONES_OLD=1: the bones as before R10.16 (the engine slot's weapon of the default set; a state with
+	// CSE_RA3_WEAPONBONES_OLD=1: the bones as before R10.16 (the engine slot's weapon of the default set; a state with
 	// no turret of its own has none), to compare
-	const bool before = GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD") && GGC_LOGIC_ENV("GGC_RA3_WEAPONBONES_OLD")[0] == '1';
+	const bool before = CSE_LOGIC_ENV("CSE_RA3_WEAPONBONES_OLD") && CSE_LOGIC_ENV("CSE_RA3_WEAPONBONES_OLD")[0] == '1';
 	const Object *obj = getDrawable() && !before ? getDrawable()->getObject() : nullptr;
 	// (2026-10-29, the user's issue) a special ability's weapon this object is firing now: from the game's slot the ability
 	// names (RA3DrawableExtension::firingSlot: the carrier's EMP missile from slot 2, RunwayTakeOff)
@@ -8482,7 +8482,7 @@ Bool RA3ModelDraw::getProjectileLaunchOffset(const ModelConditionFlags& conditio
 	if (st < 0)
 		return FALSE;
 	const ModelState &ms = ds->models[st];
-	// (rules 4, E148 12-04, DRW-1) the launch bones in the logic's pose (the rest pose: GGC_RA3_PRISTINEFRAME_OLD=1)
+	// (rules 4, E148 12-04, DRW-1) the launch bones in the logic's pose (the rest pose: CSE_RA3_PRISTINEFRAME_OLD=1)
 	const RestPose *rp = logicPose(*ds, ms, logicAnimConditions(getDrawable(), condition));
 	if (!rp)
 		return FALSE;
@@ -8504,7 +8504,7 @@ Bool RA3ModelDraw::getProjectileLaunchOffset(const ModelConditionFlags& conditio
 	}
 	Int slotId = 1, ordering = 0;
 	ra3Weapon(wslot, slotId, ordering);
-	// (rules 4, E148 12-04, DRW-3: 8F40F0) the original's table, cell by cell (GGC_RA3_LAUNCHBONE_SLOT_OLD=1: the lists as before)
+	// (rules 4, E148 12-04, DRW-3: 8F40F0) the original's table, cell by cell (CSE_RA3_LAUNCHBONE_SLOT_OLD=1: the lists as before)
 	if (ra3LaunchSlotOn())
 	{
 		Matrix3D m(true);
@@ -8526,13 +8526,13 @@ Bool RA3ModelDraw::getProjectileLaunchOffset(const ModelConditionFlags& conditio
 		specificBarrelToUse = 0;
 	const RA3Render::Xform &bone = rp->pivots[pivots[specificBarrelToUse]];
 	{
-		// (rules 4, E148 12-04, DRW-1) GGC_RA3_PRISTINE_LOG=1
+		// (rules 4, E148 12-04, DRW-1) CSE_RA3_PRISTINE_LOG=1
 		logPristine(*ds, st, ms, logicAnimConditions(getDrawable(), condition), Sage::hashName(rp->names[pivots[specificBarrelToUse]]).c_str());
 	}
 	if (launchPos)
 		*launchPos = toMatrix3D(bone);
-	// GGC_RA3_BONES=1: each weapon's launch bone in the log (once per state, slot and barrel)
-	static const bool logBones = getenv("GGC_RA3_BONES") && getenv("GGC_RA3_BONES")[0] == '1';
+	// CSE_RA3_BONES=1: each weapon's launch bone in the log (once per state, slot and barrel)
+	static const bool logBones = getenv("CSE_RA3_BONES") && getenv("CSE_RA3_BONES")[0] == '1';
 	if (logBones)
 	{
 		static std::set<std::string> s_logged;
@@ -8564,9 +8564,9 @@ Int RA3ModelDraw::getRestBonePositions(const ModelConditionFlags& condition, con
 	if (!ds || ds->isProp)
 		return 0;
 	const int st = bestState(ds->models, stateConditions(condition));
-	// OpenCNC (rules 4, E154 12-05, the package 10 A1: DRWD-2 / DRWP2; 8EDC30 / 9A4310, E1; R46T-9 / -10, E3) in the logic's pose, as
+	// CustomSageEngine (rules 4, E154 12-05, the package 10 A1: DRWD-2 / DRWP2; 8EDC30 / 9A4310, E1; R46T-9 / -10, E3) in the logic's pose, as
 	// the launch bones since 4A (logicPose: the first matching animation state's first animation at its FrameForPristineBonePositions;
-	// a building just put down: its rising animation's frame 0, under the ground, as the original's B-3). GGC_RA3_RESTBONE_FRAME_OLD=1:
+	// a building just put down: its rising animation's frame 0, under the ground, as the original's B-3). CSE_RA3_RESTBONE_FRAME_OLD=1:
 	// the rest pose, as before
 	const ModelConditionFlags animNow = logicAnimConditions(getDrawable(), condition);
 	const RestPose *rp = st >= 0 ? (ra3RestBoneFrameOn() ? logicPose(*ds, ds->models[st], animNow) : restPose(ds->models[st].container))
@@ -8584,13 +8584,13 @@ Int RA3ModelDraw::getRestBonePositions(const ModelConditionFlags& condition, con
 		else
 			snprintf(name, sizeof(name), "%s%02d", boneNamePrefix, i);
 		const int pivot = rp->find(name);
-		// (rules 4, E154 12-05, the package 10 A3: DRW-4; 9003F0, E1) a bone that is not public is not found (GGC_RA3_PUBLIC_LOG=1)
+		// (rules 4, E154 12-05, the package 10 A3: DRW-4; 9003F0, E1) a bone that is not public is not found (CSE_RA3_PUBLIC_LOG=1)
 		const bool hidden = pivot >= 0 && !isPublicBone(ds->models[st], name);
 		if (hidden)
 			logHidden(*ds, st, name, publicOnly);
 		if (pivot < 0 || (hidden && publicOnly))
 			break;
-		logPristine(*ds, st, ds->models[st], animNow, name);	// (rules 4, E154 12-05, A1) GGC_RA3_PRISTINE_LOG=1
+		logPristine(*ds, st, ds->models[st], animNow, name);	// (rules 4, E154 12-05, A1) CSE_RA3_PRISTINE_LOG=1
 		const Matrix3D m = toMatrix3D(rp->pivots[pivot]);
 		if (transforms)
 			transforms[count] = m;
@@ -8601,8 +8601,8 @@ Int RA3ModelDraw::getRestBonePositions(const ModelConditionFlags& condition, con
 		}
 		++count;
 	}
-	// GGC_RA3_BONES=1: the fire points found (once per state and prefix)
-	static const bool logBones = getenv("GGC_RA3_BONES") && getenv("GGC_RA3_BONES")[0] == '1';
+	// CSE_RA3_BONES=1: the fire points found (once per state and prefix)
+	static const bool logBones = getenv("CSE_RA3_BONES") && getenv("CSE_RA3_BONES")[0] == '1';
 	if (logBones)
 	{
 		static std::set<std::string> s_logged;
@@ -8618,7 +8618,7 @@ Int RA3ModelDraw::getRestBonePositions(const ModelConditionFlags& condition, con
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9) see WeaponBoneDrawInterface */
+/** CustomSageEngine (rules 4, E154 12-05, the package 10 A2: DRW-9) see WeaponBoneDrawInterface */
 //-------------------------------------------------------------------------------------------------
 Int RA3ModelDraw::getDrawIndex() const
 {
@@ -8627,9 +8627,9 @@ Int RA3ModelDraw::getDrawIndex() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200, E1) as getRestBonePositions, the state and the animation state
+/** CustomSageEngine (rules 4, E154 12-05, the package 10 A2: DRW-9; 703200, E1) as getRestBonePositions, the state and the animation state
 	* picked by the conditions as given (all-zero: the defaults), in the logic's pose (DRW-1; the rest pose with
-	* GGC_RA3_PRISTINEFRAME_OLD=1); the public names as A3 */
+	* CSE_RA3_PRISTINEFRAME_OLD=1); the public names as A3 */
 //-------------------------------------------------------------------------------------------------
 Int RA3ModelDraw::getRestBonePositionsFor(const ModelConditionFlags& condition, const char* boneNamePrefix, Int startIndex,
 	Coord3D* positions, Matrix3D* transforms, Int maxBones) const
@@ -8677,7 +8677,7 @@ Int RA3ModelDraw::getRestBonePositionsFor(const ModelConditionFlags& condition, 
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E154 12-05, the package 10 A3: DRW-4) see WeaponBoneDrawInterface */
+/** CustomSageEngine (rules 4, E154 12-05, the package 10 A3: DRW-4) see WeaponBoneDrawInterface */
 //-------------------------------------------------------------------------------------------------
 Bool RA3ModelDraw::chainsModules() const
 {
@@ -8703,7 +8703,7 @@ Int RA3ModelDraw::getBarrelCount(WeaponSlotType wslot) const
 		return 0;
 	Int slotId = 1, ordering = 0;
 	ra3Weapon(wslot, slotId, ordering);
-	// (rules 4, E148 12-04, DRW-3 / DRW-6: 90A790 / 8F7A40) GGC_RA3_LAUNCHBONE_SLOT_OLD=1: the launch bones' count as before
+	// (rules 4, E148 12-04, DRW-3 / DRW-6: 90A790 / 8F7A40) CSE_RA3_LAUNCHBONE_SLOT_OLD=1: the launch bones' count as before
 	if (ra3LaunchSlotOn())
 		return tableBarrels(ds->models[st], slotId, ordering, *rp);
 	std::vector<int> pivots;
@@ -8712,8 +8712,8 @@ Int RA3ModelDraw::getBarrelCount(WeaponSlotType wslot) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, E148 12-04, DRW-2: 8F40F0 8F425C, 6F7CE0 / 723E10; r45_result_B 2-(a), t24 E3): whether this module gives
-	* the weapon's launch bone (its state's table, or its list: GGC_RA3_LAUNCHBONE_SLOT_OLD=1) and turns it: its state has a Turret
+/** CustomSageEngine (rules 4, E148 12-04, DRW-2: 8F40F0 8F425C, 6F7CE0 / 723E10; r45_result_B 2-(a), t24 E3): whether this module gives
+	* the weapon's launch bone (its state's table, or its list: CSE_RA3_LAUNCHBONE_SLOT_OLD=1) and turns it: its state has a Turret
 	* entry whose TurretID is the weapon's slot ID, and that slot of the WeaponSetUpdate is a turret's (WeaponSlotTurret,
 	* WeaponSlotHierarchicalTurret: a TurretAI; a hardpoint has none). The turret bone in the logic's pose (DRW-1). */
 //-------------------------------------------------------------------------------------------------
@@ -8751,7 +8751,7 @@ Int RA3ModelDraw::getLaunchTurretPivot(const ModelConditionFlags& condition, Wea
 		if (pivots.empty())
 			return -1;
 	}
-	// OpenCNC (rules 4, E243 12-13, V1 TURRET_MERGE) the original's merged table (GGC_RA3_TURRET_MERGE_OLD=1: the state's own, as before)
+	// CustomSageEngine (rules 4, E243 12-13, V1 TURRET_MERGE) the original's merged table (CSE_RA3_TURRET_MERGE_OLD=1: the state's own, as before)
 	for (const std::pair<Int, std::string> &t : (ms.hasMerged && ra3TurretMergeOn() ? ms.turretsMerged : ms.turrets))
 		if (t.first == slotId)
 		{
@@ -9111,8 +9111,8 @@ void RA3ModelDraw::showPart(const char *name, Bool show)
 	// (2026-10-29) by the name in upper case, as the scripts' (the parts' names are compared without case: one entry a part)
 	r.permanent[Sage::upperCase(name)] = show != FALSE;
 	r.hiddenDirty = true;
-	// GGC_RA3_SUBOBJECTS=1: every part shown or hidden so in the log
-	static const bool log = getenv("GGC_RA3_SUBOBJECTS") && getenv("GGC_RA3_SUBOBJECTS")[0] == '1';
+	// CSE_RA3_SUBOBJECTS=1: every part shown or hidden so in the log
+	static const bool log = getenv("CSE_RA3_SUBOBJECTS") && getenv("CSE_RA3_SUBOBJECTS")[0] == '1';
 	if (log)
 		fprintf(stderr, "[ra3draw] %s: %s %s\n", r.states ? r.states->name.c_str() : "?", show ? "show" : "hide", name);
 }

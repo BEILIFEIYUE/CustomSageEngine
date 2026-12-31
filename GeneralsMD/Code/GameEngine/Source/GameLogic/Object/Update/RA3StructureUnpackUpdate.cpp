@@ -67,91 +67,91 @@
 #include <vector>
 #include <cstdio>
 #include <cstdlib>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
 // --- RA3StructureUnpackUpdate --------------------------------------------------------------------
 
 /// (S-A3b; Red Alert 3, rules 4; DEFERRED 238) the unpack counts frames from its begin, as the original's 758F70 (E2: N
-/// truncated at +0x38, the begin's frame at +0x3C, woken at the begin + N), unless GGC_RA3_UNPACK_FRAMES_OLD=1: the float
+/// truncated at +0x38, the begin's frame at +0x3C, woken at the begin + N), unless CSE_RA3_UNPACK_FRAMES_OLD=1: the float
 /// sum of 100 / N a frame, as before (a frame more where it falls short of 100: 23, 38, 45, 60, 150, 450)
 static Bool ra3UnpackFramesOn()
 {
 	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_FRAMES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UNPACK_FRAMES_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
 /// (S-A3; Red Alert 3, rules 4) a building's unpack and sale times as the original's frames, truncated (UnpackTimeR4 /
 /// SellTimeR4, the import's; IDA R34-06, E2: 1.5 s 22 frames, before 23; G, GameLogic +0x1BC, is 1: see 6D9C10 in RA3AttributeModifierAuraUpdate.cpp), unless
-/// GGC_RA3_TIME_TRUNC_OLD=1; not given (~0u): as before
+/// CSE_RA3_TIME_TRUNC_OLD=1; not given (~0u): as before
 static UnsignedInt ra3TruncTime(UnsignedInt before, UnsignedInt r4)
 {
 	if (r4 == ~0u || !RA3Pathfinder::ra3Rules4Game())
 		return before;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIME_TRUNC_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TIME_TRUNC_OLD");
 	return (old != nullptr && old[0] == '1') ? before : r4;
 }
 
 /// (rules 4, S-A3c; r35 B R35-07, E1 + E2: 705F00, 741020 / 7410F0, 6F70A0 / 6F7160, 758F70 / 775270) the unpack's pause,
-/// its types and its model conditions as the original's, unless GGC_RA3_UNPACK_PAUSE_OLD=1 (as S-A3b left it: every
+/// its types and its model conditions as the original's, unless CSE_RA3_UNPACK_PAUSE_OLD=1 (as S-A3b left it: every
 /// disabled type processed, no pause, the four construction model conditions)
 static Bool ra3UnpackPauseOn()
 {
 	if (!TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_PAUSE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UNPACK_PAUSE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
-/// OpenCNC (rules 4, E147 12-04, the RP11 package 12: claude_docs/rp11pkg_1204.md; DEFERRED YD12 / update YD12) a Soviet building
+/// CustomSageEngine (rules 4, E147 12-04, the RP11 package 12: claude_docs/rp11pkg_1204.md; DEFERRED YD12 / update YD12) a Soviet building
 /// put down unpacks at its full health: the user's test in the original (12-04 13:43, E3: full health while it unpacks); the
-/// original's unpack (758F70 / 775270) does not touch the health (r35 B R35-07, E1). GGC_RA3_UNPACK_FULLHP_OLD=1: from 1 up by its
+/// original's unpack (758F70 / 775270) does not touch the health (r35 B R35-07, E1). CSE_RA3_UNPACK_FULLHP_OLD=1: from 1 up by its
 /// full health / its frames, as before (Generals' dozer construction)
 static Bool ra3UnpackFullHpOn()
 {
 	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_FULLHP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UNPACK_FULLHP_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
-/// OpenCNC (rules 4, E147 12-04, RP11 12; the coordinator 12-04) the others likewise: a BuildTime > 0 building put down (the
+/// CustomSageEngine (rules 4, E147 12-04, RP11 12; the coordinator 12-04) the others likewise: a BuildTime > 0 building put down (the
 /// Allies': their placement is the Soviets' 7CE3C0), what a ReplaceSelf becomes (7D8FA0 writes no health of the new object, E1);
-/// no InitialHealth in the data (E2). The bunker and the wall pieces: the next two. GGC_RA3_UNPACK_FULLHP_ALL_OLD=1: as before
+/// no InitialHealth in the data (E2). The bunker and the wall pieces: the next two. CSE_RA3_UNPACK_FULLHP_ALL_OLD=1: as before
 static Bool ra3UnpackFullHpAllOn()
 {
 	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_FULLHP_ALL_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UNPACK_FULLHP_ALL_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
-/// OpenCNC (rules 4, E218 12-08, the 10' leftovers package 10'-c; R47B-8, E1: 7C6690 -> 7694F0 makes the bunker by Object_create, no
+/// CustomSageEngine (rules 4, E218 12-08, the 10' leftovers package 10'-c; R47B-8, E1: 7C6690 -> 7694F0 makes the bunker by Object_create, no
 /// health written, not UNDER_CONSTRUCTION) the bunker an AssembleStructure ability puts up unpacks at its full health (RA3_FULLHP_ASSEMBLE).
-/// GGC_RA3_ASSEMBLE_FULLHP_OLD=1: from 1 up, as before
+/// CSE_RA3_ASSEMBLE_FULLHP_OLD=1: from 1 up, as before
 /// (E249 12-13, the third cycle's group 2 no. 20 L9: t50e W-b = r50_trace_result-cont R50T-13, the user's screen recording, E3: the
 /// bunker full as it comes up, no one let in while it is built) E1 -> E3 (the comment only)
 static Bool ra3AssembleFullHpOn()
 {
 	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_FULLHP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ASSEMBLE_FULLHP_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
-/// OpenCNC (rules 4, E218 12-08, 10'-c; R47B-8 / R48C-27, E1: the pieces go by the yard's placement 7CE3C0 -> 7AB840, whose 15 callees
+/// CustomSageEngine (rules 4, E218 12-08, 10'-c; R47B-8 / R48C-27, E1: the pieces go by the yard's placement 7CE3C0 -> 7AB840, whose 15 callees
 /// write no health; the coordinator 12-08: in, not waiting for E3) the wall pieces a yard puts down along a line unpack at their full
-/// health (RA3_FULLHP_WALL). GGC_RA3_WALL_FULLHP_OLD=1: from 1 up, as before
+/// health (RA3_FULLHP_WALL). CSE_RA3_WALL_FULLHP_OLD=1: from 1 up, as before
 /// (E249 12-13, the third cycle's group 2 no. 20 L9: the user 12-11, test28-1-wa.mp4, R50T-14's question, E3: the wall pieces full as
 /// they are put down) E1 -> E3 (the comment only)
 static Bool ra3WallFullHpOn()
 {
 	if (!RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_WALL_FULLHP_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_WALL_FULLHP_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
@@ -164,34 +164,34 @@ static Bool ra3UnpackHeld(const Object *obj)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// The unpacking in the original's own steps (758F70, 7411C0, 775270 with 6F71C0, 741020, 6F70D0). GGC_RA3_UNPACK_STEPS_OLD=1, one of the older
+/// The unpacking in the original's own steps (758F70, 7411C0, 775270 with 6F71C0, 741020, 6F70D0). CSE_RA3_UNPACK_STEPS_OLD=1, one of the older
 /// switches, Command & Conquer 3 and Kane's Wrath: as before
 Bool RA3StructureUnpackUpdate::ownStepsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_STEPS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UNPACK_STEPS_OLD");
 	return Sage::isRedAlert3Family() && ra3UnpackPauseOn() && !(old != nullptr && old[0] == '1');
 }
 
 /// (6F7160, E2: 6F718A..6F71AE) resumed after a pause, it is finished when it would have been by the frames it had: they are reckoned anew by his
-/// power (6F6F20), but the wake up is set last, from the old ones. GGC_RA3_UNPACK_RESUME_OLD=1: when the new ones are over
+/// power (6F6F20), but the wake up is set last, from the old ones. CSE_RA3_UNPACK_RESUME_OLD=1: when the new ones are over
 static Bool ra3ResumeDueOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_RESUME_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UNPACK_RESUME_OLD");
 	return RA3StructureUnpackUpdate::ownStepsOn() && !(old != nullptr && old[0] == '1');
 }
 
 /// (6F6F20, E2: 6F6FE8..6F705A; 985060, E1: controlfp( _PC_24 )) each step of it rounded to a float: 10 s at 0.3 of the power's speed are 255
-/// frames. GGC_RA3_UNPACK_X87_OLD=1: worked out in doubles (254)
+/// frames. CSE_RA3_UNPACK_X87_OLD=1: worked out in doubles (254)
 static Bool ra3UnpackFloatsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_X87_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UNPACK_X87_OLD");
 	return RA3StructureUnpackUpdate::ownStepsOn() && !(old != nullptr && old[0] == '1');
 }
 
 static Bool rauUnitUnpackOn()
 {
-	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-	const char *unpackOld = GGC_LOGIC_ENV("GGC_RAU_UNIT_UNPACK_OLD");
+	const char *compatOld = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
+	const char *unpackOld = CSE_LOGIC_ENV("CSE_RAU_UNIT_UNPACK_OLD");
 	return !(compatOld && compatOld[0] == '1') && !(unpackOld && unpackOld[0] == '1');
 }
 
@@ -222,12 +222,12 @@ RA3StructureUnpackUpdate::RA3StructureUnpackUpdate( Thing *thing, const ModuleDa
 }
 
 /// (rules 4, S-A3c; 705F00 -> 4DABC0(6, 8, 1, 2), E2) the types it is updated under: UNDERPOWERED, TEMPORARILY_BUSY (no
-/// bit of ours: a deadline on the AI), USER_PARALYZED (ours PARALYZED), EMP; GGC_RA3_UNPACK_PAUSE_OLD=1: all, as before
+/// bit of ours: a deadline on the AI), USER_PARALYZED (ours PARALYZED), EMP; CSE_RA3_UNPACK_PAUSE_OLD=1: all, as before
 DisabledMaskType RA3StructureUnpackUpdate::getDisabledTypesToProcess() const
 {
 	if (!ra3UnpackPauseOn())
 		return DISABLEDMASK_ALL;
-	// OpenCNC (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) type 1 is the freeze too
+	// CustomSageEngine (rules 4, E205 12-08, the damage leftovers 8f-2: FREEZE_TYPE; DMG-8) type 1 is the freeze too
 	if (RA3ObjectExtension::userParalyzed() == DISABLED_SUBDUED)
 		return MAKE_DISABLED_MASK3(DISABLED_SUBDUED, DISABLED_EMP, DISABLED_UNDERPOWERED);
 	if (RA3ObjectExtension::freezeTypeOn())
@@ -264,16 +264,16 @@ void RA3StructureUnpackUpdate::ra3NoteDisabled( Object *obj, DisabledType type, 
 	u->goOn();
 }
 
-/// GGC_RA3_UNPACK_RESUME_OLD=1: one that goes on does so at the pace his power gives him now, and 6F6F20's sums are in double precision
+/// CSE_RA3_UNPACK_RESUME_OLD=1: one that goes on does so at the pace his power gives him now, and 6F6F20's sums are in double precision
 static Bool resumeAsOriginal()
 {
-	return Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_UNPACK_RESUME_OLD"));
+	return Sage::isRedAlert3Family() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_UNPACK_RESUME_OLD"));
 }
 
-/// Uprising's own way with one that is held (703AB0, 708CA0, 708D40, E2). GGC_RAU_UNPACK_HOLD_OLD=1: as Red Alert 3's
+/// Uprising's own way with one that is held (703AB0, 708CA0, 708D40, E2). CSE_RAU_UNPACK_HOLD_OLD=1: as Red Alert 3's
 static Bool holdsAsUprising()
 {
-	return Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_UNPACK_HOLD_OLD"));
+	return Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RAU_UNPACK_HOLD_OLD"));
 }
 
 /// 6F70A0 (E2): the frame of the last hold alone counts, what it stood before that is as if built. Uprising's 703AB0 (E2) leaves that out as well
@@ -358,9 +358,9 @@ void RA3StructureUnpackUpdate::begin(Object *builder, UnsignedInt frames, Int ra
 	m_ra3DueFrame = 0;
 	Object *obj = getObject();
 	obj->setConstructionPercent(0.0f);
-	// OpenCNC (rules 4, E147 RP11 12; ra3UnpackFullHpOn / ra3UnpackFullHpAllOn) its health as it was made (full), not 1
+	// CustomSageEngine (rules 4, E147 RP11 12; ra3UnpackFullHpOn / ra3UnpackFullHpAllOn) its health as it was made (full), not 1
 	m_ra3FullHealth = (ra3FullHealth == RA3_FULLHP_SOVIET && ra3UnpackFullHpOn()) || (ra3FullHealth == RA3_FULLHP_OTHER && ra3UnpackFullHpAllOn());
-	// OpenCNC (rules 4, E218 12-08, 10'-c) the bunker (ra3AssembleFullHpOn) and the wall pieces (ra3WallFullHpOn) likewise
+	// CustomSageEngine (rules 4, E218 12-08, 10'-c) the bunker (ra3AssembleFullHpOn) and the wall pieces (ra3WallFullHpOn) likewise
 	if ((ra3FullHealth == RA3_FULLHP_ASSEMBLE && ra3AssembleFullHpOn()) || (ra3FullHealth == RA3_FULLHP_WALL && ra3WallFullHpOn()))
 		m_ra3FullHealth = TRUE;
 	if (BodyModuleInterface *body = m_ra3FullHealth ? nullptr : obj->getBodyModule())
@@ -467,7 +467,7 @@ UpdateSleepTime RA3StructureUnpackUpdate::update()
 		}
 		return UPDATE_SLEEP_FOREVER;
 	}
-	// (rules 4, E134) the yard's pause (ra3YardPause) under GGC_RA3_UNPACK_PAUSE_OLD=1 too
+	// (rules 4, E134) the yard's pause (ra3YardPause) under CSE_RA3_UNPACK_PAUSE_OLD=1 too
 	if (m_paused && RA3ConstructionQueue::ra3YardUnpackOn())
 		return UPDATE_SLEEP_FOREVER;
 	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
@@ -482,7 +482,7 @@ UpdateSleepTime RA3StructureUnpackUpdate::update()
 		obj->setConstructionPercent(elapsed >= (UnsignedInt)frames ? 100.0f : (Real)elapsed * 100.0f / frames);
 	else
 		obj->setConstructionPercent(obj->getConstructionPercent() + 100.0f / frames);
-	// OpenCNC (rules 4, E147 RP11 12) at its full health: no ramp (hurt meanwhile it keeps its loss, finished it keeps what it has)
+	// CustomSageEngine (rules 4, E147 RP11 12) at its full health: no ramp (hurt meanwhile it keeps its loss, finished it keeps what it has)
 	if (BodyModuleInterface *body = m_ra3FullHealth ? nullptr : obj->getBodyModule())
 		body->internalChangeHealth(body->getMaxHealth() / frames);
 	if (BodyModuleInterface *body = obj->getBodyModule())
@@ -591,7 +591,7 @@ void RA3StructureUnpackUpdate::ra3Resumed()
 /// 6F6F20 (E2): his power's rate makes the whole longer; what it has done of it stays the same part; single precision, whole frames cut
 void RA3StructureUnpackUpdate::ra3RecomputeForPower()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UNPACK_LOWPOWER_OLD");
 	if (!m_active || m_paused || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game() || (old != nullptr && old[0] == '1'))
 		return;
 	const RA3StructureUnpackUpdateModuleData *ud = getRA3StructureUnpackUpdateModuleData();
@@ -666,13 +666,13 @@ void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 		for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 			if (CreateModuleInterface *create = (*m)->getCreate())
 				create->onBuildComplete();
-		// OpenCNC (rules 4, E248 12-13, the third cycle's group 2 no. 18: BUILT_POWER_CHARGE; R50-12: 775270 -> 6FB280 -> 737EE0 -> 720300, E2 +
+		// CustomSageEngine (rules 4, E248 12-13, the third cycle's group 2 no. 18: BUILT_POWER_CHARGE; R50-12: 775270 -> 6FB280 -> 737EE0 -> 720300, E2 +
 		// E1) its powers' charge from its finish (its constructor skipped them: under construction; Red Alert 3's data has no
-		// SpecialPowerCreate). GGC_RA3_BUILT_POWER_CHARGE_OLD=1: not (ready at once, as before)
+		// SpecialPowerCreate). CSE_RA3_BUILT_POWER_CHARGE_OLD=1: not (ready at once, as before)
 		if (ra3WasBuilding)
 		{
 			RA3SpecialPowerModule::ra3ChargeOnBuilt(obj);
-			const char *evaOld = GGC_LOGIC_ENV("GGC_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
+			const char *evaOld = CSE_LOGIC_ENV("CSE_RA3_EVA_BUILD_COMPLETE_OPTIONS_OLD");
 			const char *tname = obj->getTemplate() ? obj->getTemplate()->getName().str() : "";
 			const Bool isEmpireEggStructure = !ownStepsOn() && (builder == nullptr && RA3ConstructionQueue::of(obj) == nullptr &&
 			                                   (_strnicmp(tname, "Japan", 5) == 0 || _strnicmp(tname, "RAU_Japan", 9) == 0));
@@ -695,12 +695,12 @@ void RA3StructureUnpackUpdate::complete(Object *obj, Object *builder)
 		}
 	obj->handlePartitionCellMaintenance();
 	obj->updateUpgradeModules();
-	// OpenCNC (rules 4, MR-12; IDA round 38 R38-03 (b): 775270 -> 6FB280 -> each module's build interface vt+12, 6E5470:
+	// CustomSageEngine (rules 4, MR-12; IDA round 38 R38-03 (b): 775270 -> 6FB280 -> each module's build interface vt+12, 6E5470:
 	// a SpawnOnUnpack spawner wakes at now + InitialDelay (0 for the refineries), its first run checks at once, E1; the
 	// free miners 3/3 at the placing + 300, E3) the spawners woken here, not at their next 7-frame poll (ours 3/3 at +304);
 	// MR-12b: their check run here at once (7B1AC0 in the same frame), not left to the modules' order in the frame.
-	// GGC_RA3_SPAWN_UNPACK_WAKE_OLD=1 (and rules 2 / 3): as before
-	if (RA3Pathfinder::ra3Rules4Game() && !(GGC_LOGIC_ENV("GGC_RA3_SPAWN_UNPACK_WAKE_OLD") && GGC_LOGIC_ENV("GGC_RA3_SPAWN_UNPACK_WAKE_OLD")[0] == '1'))
+	// CSE_RA3_SPAWN_UNPACK_WAKE_OLD=1 (and rules 2 / 3): as before
+	if (RA3Pathfinder::ra3Rules4Game() && !(CSE_LOGIC_ENV("CSE_RA3_SPAWN_UNPACK_WAKE_OLD") && CSE_LOGIC_ENV("CSE_RA3_SPAWN_UNPACK_WAKE_OLD")[0] == '1'))
 		for (BehaviorModule **m = obj->getBehaviorModules(); *m; ++m)
 			if (RA3SpawnBehavior *spawn = dynamic_cast<RA3SpawnBehavior *>(*m))
 				spawn->wakeOnUnpack(TheGameLogic->getFrame());
@@ -725,7 +725,7 @@ void RA3StructureUnpackUpdate::crc( Xfer *xfer )
 	* 8: resumed: the frame it is finished in */
 void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 {
-	const char *lowPowOld = GGC_LOGIC_ENV("GGC_RA3_UNPACK_LOWPOWER_OLD");
+	const char *lowPowOld = CSE_LOGIC_ENV("CSE_RA3_UNPACK_LOWPOWER_OLD");
 	const Bool lowPowOn = TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(lowPowOld != nullptr && lowPowOld[0] == '1');
 	XferVersion currentVersion = (xfer->getXferMode() == XFER_LOAD || m_ra3DueFrame != 0) ? 8 : m_ra3StatusCleared ? 7 : (lowPowOn && m_ra3BaseFrames > 0) ? 6 : 5;
 	XferVersion version = currentVersion;
@@ -776,7 +776,7 @@ void RA3StructureUnpackUpdate::xfer( Xfer *xfer )
 
 Bool RA3StructureUnpackUpdate::assembledUntold()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ASSEMBLE_TOLD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ASSEMBLE_TOLD_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 

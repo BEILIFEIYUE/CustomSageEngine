@@ -84,7 +84,7 @@ typedef struct VK8_DisplayInfo {
     unsigned swapchainImageCount;
     unsigned presentMode;           // VkPresentModeKHR
     unsigned surfaceFormat;         // VkFormat
-    unsigned sceneFormat;           // VkFormat of the 3D scene's image (OpenCNC, R11: VK8_SetHdrScene)
+    unsigned sceneFormat;           // VkFormat of the 3D scene's image (CustomSageEngine, R11: VK8_SetHdrScene)
 } VK8_DisplayInfo;
 
 // --- availability / lifecycle ---------------------------------------------
@@ -104,7 +104,7 @@ int  VK8_Present(void);                                     // 1 on success
 // Without a call the switch happens at VK8_Present.
 void VK8_EndScene(void);
 
-// (OpenCNC, R11) The 3D scene drawn into an image of 16-bit floats instead of the
+// (CustomSageEngine, R11) The 3D scene drawn into an image of 16-bit floats instead of the
 // window's format: linear colours, blended in linear space, kept above 1 (Red Alert 3's
 // HDR frame target). A frame whose program draws give linear colours says so with
 // VK8_SceneGrade.sceneLinear; its grade turns them into the screen's. Other frames keep
@@ -126,7 +126,7 @@ void VK8_SetAntiAliasing(int mode);     // VK8_AntiAliasing; unsupported values 
 int  VK8_GetAntiAliasing(void);
 int  VK8_AntiAliasingAvailable(int mode);   // 1 when the mode works on this device (after VK8_Init)
 
-// Render scale (OpenCNC): the 3D scene is drawn at this fraction of the window's
+// Render scale (CustomSageEngine): the 3D scene is drawn at this fraction of the window's
 // size and the upscaler brings it up to the window's size.  0.33 .. 1 (1 = the
 // window's size).  Only with VK8_AA_TAA (the upscalers replace TAA); the other
 // modes draw the scene at the window's size.  Can change between frames.  The
@@ -145,7 +145,7 @@ void VK8_SetUpscaler(int upscaler);
 int  VK8_GetUpscaler(void);              // the one in use
 int  VK8_UpscalerAvailable(int upscaler);
 
-// Frame generation (OpenCNC): a frame made up between every two the game draws,
+// Frame generation (CustomSageEngine): a frame made up between every two the game draws,
 // with VK8_AA_TAA.  FSR 3 replaces the swapchain with its own (it paces the
 // presents); asked for before VK8_Init it is ready from the start, later it
 // takes effect with the next swapchain.  Can be switched off and on between
@@ -160,7 +160,7 @@ int      VK8_GetFrameGeneration(void);              // the one in use
 int      VK8_FrameGenerationAvailable(int mode);
 unsigned VK8_DisplayedFrameCount(void);             // frames shown, made up ones included
 
-// Where the game is in its frame (OpenCNC), for low latency and DLSS frame
+// Where the game is in its frame (CustomSageEngine), for low latency and DLSS frame
 // generation (they need to know when the simulation and the drawing happen):
 // SIMULATION_START before the input is read for the next frame, RENDER_START
 // when its drawing begins.  The present marks the rest itself.  With low
@@ -171,7 +171,7 @@ typedef enum VK8_FrameMarker {
 } VK8_FrameMarker;
 void VK8_SetFrameMarker(int marker);
 
-// Low latency (OpenCNC): the driver delays the start of each frame
+// Low latency (CustomSageEngine): the driver delays the start of each frame
 // (VK8_MARKER_SIMULATION_START) so it begins as late as the GPU allows -- the
 // input is fresher when drawn and less work waits for the GPU.  NVIDIA Reflex
 // (through Streamline when it runs, else VK_NV_low_latency2) or AMD Anti-Lag 2
@@ -274,7 +274,7 @@ void        VK8_SetRenderTargetScale(float scale);
 // on afterwards.  Only between scene draws (not while drawing into a render target).
 // 1 on success.
 int         VK8_CopySceneColor(VK8_Texture dst, const VK8_Rect* windowRect);
-// (OpenCNC) The same rectangle of the scene's depth buffer (z / w as it holds it: 0 near .. 1 far) into the top
+// (CustomSageEngine) The same rectangle of the scene's depth buffer (z / w as it holds it: 0 near .. 1 far) into the top
 // left of a VK8_RTFMT_R32F target: for passes that rebuild the world position of each pixel (Red Alert 3's depth
 // tint and caustics below the water).  0 when the device cannot sample its depth buffer.
 int         VK8_CopySceneDepth(VK8_Texture dst, const VK8_Rect* windowRect);
@@ -282,7 +282,7 @@ int         VK8_CopySceneDepth(VK8_Texture dst, const VK8_Rect* windowRect);
 // a render scale is set), for a target that VK8_CopySceneColor fills.  1 on success.
 int         VK8_GetSceneSize(unsigned windowWidth, unsigned windowHeight, unsigned* width, unsigned* height);
 
-// --- selection outlines (OpenCNC, R10.4) -----------------------------------------
+// --- selection outlines (CustomSageEngine, R10.4) -----------------------------------------
 // Red Alert 3 outlines what is selected and what the mouse is over with a glow around
 // it (not over it).  The scene's draws mark those pixels in the stencil buffer, in the
 // bits of VK8_OUTLINE_MASK (a shader program draw with stencilRef one of the values
@@ -298,7 +298,7 @@ int         VK8_GetSceneSize(unsigned windowWidth, unsigned windowHeight, unsign
 #define VK8_OUTLINE_MASK     0xC0u
 void        VK8_SetOutlines(unsigned marked);
 
-// --- the scene's grade (OpenCNC, R10.5) --------------------------------------------
+// --- the scene's grade (CustomSageEngine, R10.5) --------------------------------------------
 // Red Alert 3's picture goes through its post effects before it reaches the screen
 // (its PostFX_Bloom and PostFX_LookupTable, as its maps set them): a glow of the bright
 // parts added (bloom), its resolve curve from linear colours to the screen's in place
@@ -414,7 +414,7 @@ typedef struct VK8_RenderState {
     unsigned stencilFail, stencilZFail, stencilPass;   // GFXSTENCILOP_*
     unsigned textureFactor;         // GFXCOLOR
     unsigned specularEnable;
-    // (OpenCNC, R7.7) the alpha channel's own blend factors (GFXBLEND_*; 0: the colour's, as D3D8):
+    // (CustomSageEngine, R7.7) the alpha channel's own blend factors (GFXBLEND_*; 0: the colour's, as D3D8):
     // drawing into a texture that is drawn again later (premultiplied alpha: ONE, INVSRCALPHA)
     unsigned srcBlendAlpha, destBlendAlpha;
 } VK8_RenderState;
@@ -619,7 +619,7 @@ typedef struct VK8_ProgramApi {
     VK8_Texture (*CreateRenderTargetFormat)(unsigned width, unsigned height, unsigned format);
     void        (*SetOutlines)(unsigned marked);    // (R10.4)
     void        (*SetSceneGrade)(const VK8_SceneGrade* grade);   // (R10.5)
-    int         (*CopySceneDepth)(VK8_Texture dst, const VK8_Rect* windowRect);   // (OpenCNC)
+    int         (*CopySceneDepth)(VK8_Texture dst, const VK8_Rect* windowRect);   // (CustomSageEngine)
 } VK8_ProgramApi;
 
 const VK8_ProgramApi* VK8_GetProgramApi(void);

@@ -55,7 +55,7 @@
 
 //-------------------------------------------------------------------------------------------------
 /**
-* OpenCNC: Red Alert 3's EnvironmentData chunk (version 5 in the original maps): water max alpha depth
+* CustomSageEngine: Red Alert 3's EnvironmentData chunk (version 5 in the original maps): water max alpha depth
 * and deep water alpha (version 3 on), a "macro texture stretched" flag (before version 5), the macro
 * and cloud texture names, then the environment cube map's name (version 4 on).
 */
@@ -132,13 +132,13 @@ static Bool ParseRA3EnvironmentDataChunk(DataChunkInput &file, DataChunkInfo *in
 	return true;
 }
 
-// OpenCNC: the terrain's height for RA3Shadows (where the view meets the ground)
+// CustomSageEngine: the terrain's height for RA3Shadows (where the view meets the ground)
 static float groundHeight(float x, float y)
 {
 	return TheTerrainRenderObject ? TheTerrainRenderObject->getHeightMapHeight(x, y, nullptr) : 0.0f;
 }
 
-// OpenCNC (rules 4, P-E PF-11; IDA round 33 R33-10 (4), r33_results_C.md 1-4 / 6, E2 8ED070 8ED111-8ED199 + E3): the original's
+// CustomSageEngine (rules 4, P-E PF-11; IDA round 33 R33-10 (4), r33_results_C.md 1-4 / 6, E2 8ED070 8ED111-8ED199 + E3): the original's
 // logic heights are the map's 16-bit samples x 0.0390625 (= MAP_HEIGHT_SCALE / 16) on the cell's triangle; ours were rounded
 // to MAP_HEIGHT_SCALE (0.625) when the map was read (WorldHeightMap readHeightSamples): a vertex at 199.73-199.88 was 200.0,
 // and three shore cells of powers4's map dry (R33-10 (4)). Rules 4 (RA3Pathfinder::ra3Rules4Game), a map with 16-bit samples:
@@ -148,7 +148,7 @@ static float groundHeight(float x, float y)
 // t20_f2's extends off the original's at the 8th; which of the route step's readers the original reads otherwise --
 // 6A5550, 68D0F0 -- is round 35's question); the samples as read: WorldHeightMap::getFineDataPtr. The normal and the
 // drawing as before. STAND-IN: the interpolation's order of operations is Generals' (8ED111-8ED199 not compared term
-// by term). GGC_RA3_HEIGHT_FINE_OLD=1: as before
+// by term). CSE_RA3_HEIGHT_FINE_OLD=1: as before
 extern Int g_fineHeightScope;	// (TerrainLogic.cpp: > 0 while isUnderwater reads the ground)
 
 //-------------------------------------------------------------------------------------------------
@@ -169,7 +169,7 @@ void RA3World::finishLogicalLoad() const
 
 void RA3World::beginLoad(DataChunkInput &file) const
 {
-	// OpenCNC: a Red Alert 3 map's environment textures (RA3/RA3Terrain.h)
+	// CustomSageEngine: a Red Alert 3 map's environment textures (RA3/RA3Terrain.h)
 	RA3Terrain::reset();
 	RA3TerrainRender::reset();
 	RA3Particles::reset();
@@ -199,13 +199,13 @@ Bool RA3World::readsFineHeights() const
 {
 	if (!RA3Pathfinder::ra3Rules4Game() || g_fineHeightScope <= 0)
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_HEIGHT_FINE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_HEIGHT_FINE_OLD");
 	return !(old != nullptr && old[0] == '1');
 }
 
 Bool RA3World::usesFloatScene() const
 {
-	return !(getenv("GGC_RA3_HDR_OLD") && getenv("GGC_RA3_HDR_OLD")[0] == '1');
+	return !(getenv("CSE_RA3_HDR_OLD") && getenv("CSE_RA3_HDR_OLD")[0] == '1');
 }
 
 void RA3World::beforeTerrain(RenderInfoClass &rinfo, W3DShroud *shroud, Bool textured) const
@@ -296,7 +296,7 @@ void RA3World::drawInterface(Int width, Int height) const
 
 ClientGhostSnapshot *RA3World::captureGhost(Drawable *draw, Int playerIndex) const
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_GHOSTS_OLD") && GGC_LOGIC_ENV("GGC_RA3_GHOSTS_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_GHOSTS_OLD") && CSE_LOGIC_ENV("CSE_RA3_GHOSTS_OLD")[0] == '1';
 	return old ? nullptr : RA3GhostSnapshot::capture(draw, playerIndex);
 }
 
@@ -355,7 +355,7 @@ Bool RA3World::createsDrawablesForNonW3DProps() const
 
 Int RA3World::getShroudTexelsPerCell(Int smoothDefault) const
 {
-	const char *t = getenv("GGC_RA3_SHROUD_TEXELS");
+	const char *t = getenv("CSE_RA3_SHROUD_TEXELS");
 	Int texels = t ? atoi(t) : smoothDefault;
 	if (texels < 1)
 		texels = 1;
@@ -366,7 +366,7 @@ Int RA3World::getShroudTexelsPerCell(Int smoothDefault) const
 
 Int RA3World::getShroudDumpFrame() const
 {
-	static const char *at = getenv("GGC_RA3_SHROUD_DUMP");
+	static const char *at = getenv("CSE_RA3_SHROUD_DUMP");
 	return at ? atoi(at) : -1;
 }
 
@@ -473,7 +473,7 @@ Real RA3World::decalChannelToScene(Real srgb01) const
 
 Bool RA3World::drawsOrderFeedback() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ORDER_LINE_DASH_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ORDER_LINE_DASH_OLD");
 	return RA3OrderFeedback::orderFeedbackOn() && !(old != nullptr && old[0] == '1');
 }
 
@@ -484,7 +484,7 @@ Bool RA3World::drawsPlacementGrid() const
 
 Bool RA3World::picksWaterSurface() const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SCREEN_TO_TERRAIN_WATER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SCREEN_TO_TERRAIN_WATER_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -496,7 +496,7 @@ public:
 	virtual void drawOverAll(Int width, Int height) const override { RA3ModelPreview::render(width, height); }
 	virtual Int getShroudDumpFrame() const override
 	{
-		static const char *at = getenv("GGC_RA3_SHROUD_DUMP");
+		static const char *at = getenv("CSE_RA3_SHROUD_DUMP");
 		return at ? atoi(at) : -1;
 	}
 };

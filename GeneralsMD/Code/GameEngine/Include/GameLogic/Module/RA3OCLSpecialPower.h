@@ -85,7 +85,7 @@ public:
 	virtual void doSpecialPowerAtPoints( const Coord3D *points, Int count, UnsignedInt commandOptions ) override;
 	virtual const ThingTemplate *getReferenceThingTemplate() const override;
 
-	/// 1.12's steps (7C8BB0). GGC_RA3_OCL_POWER_OLD=1, and Command & Conquer 3's games: RA3OCLSpecialPowerOld.inl
+	/// 1.12's steps (7C8BB0). CSE_RA3_OCL_POWER_OLD=1, and Command & Conquer 3's games: RA3OCLSpecialPowerOld.inl
 	static Bool ownSteps();
 
 protected:

@@ -85,7 +85,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 #include "GameLogic/RA3Weapon/RA3WeaponSlots.h"
 #include "GameLogic/RA3Object/RA3ObjectExtension.h"
 
@@ -96,8 +96,8 @@ const Int MAX_WARHEAD_DEPTH = 8;
 
 bool logDamage()
 {
-	// GGC_RA3_DAMAGE=1: every hit of the Damage effect in the log
-	static const bool on = getenv("GGC_RA3_DAMAGE") && getenv("GGC_RA3_DAMAGE")[0] == '1';
+	// CSE_RA3_DAMAGE=1: every hit of the Damage effect in the log
+	static const bool on = getenv("CSE_RA3_DAMAGE") && getenv("CSE_RA3_DAMAGE")[0] == '1';
 	return on;
 }
 
@@ -567,7 +567,7 @@ public:
 	Int m_remove = -1;             ///< the DisabledType (or kTypeTemporarilyBusy) it ends instead
 	const SageFXList *m_fx = nullptr;  ///< on each one it paralyses
 	WeaponObjectFilter m_filter;
-	Bool m_onlyAffectOwner = FALSE;	///< OpenCNC (Uprising RU1-12, Grinder): ParalyzeNugget OnlyAffectOwnerWhenTriggered="true"
+	Bool m_onlyAffectOwner = FALSE;	///< CustomSageEngine (Uprising RU1-12, Grinder): ParalyzeNugget OnlyAffectOwnerWhenTriggered="true"
 
 	static void parseFilter(INI *ini, void *instance, void *store, const void *)
 	{

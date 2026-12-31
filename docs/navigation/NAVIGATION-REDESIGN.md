@@ -1,4 +1,4 @@
-# OpenCNC 寻路系统现代化重设计企划
+# CustomSageEngine 寻路系统现代化重设计企划
 
 > 状态：已批准实施（决策：ORCA 用 RVO2、navmesh 用 Recast/Detour，**全部直接使用开源依赖，禁止自实现**）
 > 实施进度追踪见文末 §9「实施进度与交接记录」，每完成一个小阶段更新。
@@ -231,7 +231,7 @@
 - **场**：按目标格反向 Dijkstra（二叉堆，8 邻 10/14 代价，斜向需正交侧可通，仅 CLEAR 格）；LRU 16 个场（used 戳淘汰）。
 - **触发**（SteeringSystem::update 前置计数）：同目标格注册 agent ≥ MIN_AGENTS(8) 才建场；成员期望速度方向改取**场最陡下降方向**（O(1)），路径保留为回退——群体收敛替代逐个绕行排队。
 - flag `-ra3flowfield`（需 `-ra3steering`；默认关）。
-- **编译**：`xmake b z_generals` 通过。运行效果验证归入联调（P1-S5/P2-5 同机，steer_column 场景即为此设计）。
+- **编译**：`xmake b z_customsageengine` 通过。运行效果验证归入联调（P1-S5/P2-5 同机，steer_column 场景即为此设计）。
 
 ### 联调开始（2026-10-30，RA3 Steam 数据可用）
 - **环境**：`D:\Steam\steamapps\common\Command and Conquer Red Alert 3`；headless 命令见 tools/ra3/steerbench.sh 或 HANDOFF。
@@ -272,7 +272,7 @@
 - 代码现状：两处 guard 已替换为 `DISABLED (2026-10-30)` 注释（AIPathfind.cpp，见 grep `P3-3: DISABLED`），占位逻辑照常运行。**结论：格子占位（A* 盟友罚分）在密集场景不可替代，ORCA 只负责微观执行层，不能接管全局搜索的拥挤代价。**
 
 ### 代码侧全部完成（2026-10-24）
-P1-S0~S4、P2-1~S4、P3-1~S3 共 12 个小阶段的代码实现完毕，全部 flag 门控（默认关闭=行为与原版逐帧一致），`xmake b z_generals` 全量通过。**剩余为联调验收**（需 RA3 游戏数据机器）：P1-S5 基准 A/B 与调参、P2-5 桥层 link/入口分流/可视化/回归——操作步骤见 NAVIGATION-HANDOFF.md §四。
+P1-S0~S4、P2-1~S4、P3-1~S3 共 12 个小阶段的代码实现完毕，全部 flag 门控（默认关闭=行为与原版逐帧一致），`xmake b z_customsageengine` 全量通过。**剩余为联调验收**（需 RA3 游戏数据机器）：P1-S5 基准 A/B 与调参、P2-5 桥层 link/入口分流/可视化/回归——操作步骤见 NAVIGATION-HANDOFF.md §四。
 
 > 交接文档：[NAVIGATION-HANDOFF.md](NAVIGATION-HANDOFF.md)（每小阶段更新）。设计决策：ORCA 用 RVO2、navmesh 用 Recast/Detour，直接使用开源依赖，不自研。
 
@@ -286,7 +286,7 @@ P1-S0~S4、P2-1~S4、P3-1~S3 共 12 个小阶段的代码实现完毕，全部 f
 - **开关**：`GlobalData::m_ra3Steering`（默认 FALSE）+ 命令行 `-ra3steering`（CommandLine.cpp parseRA3Steering）。关闭=逐帧零成本、行为与现状完全一致。
 - **模块**：`Core\GameEngine\{Include,Source}\GameLogic\AI\Steering\SteeringSystem.{h,cpp}`，单例 `TheSteering`（GameLogic::init 创建、析构删除、newMap reset、GameLogic::update 每帧调用）。移动地面单位从 `AIUpdateInterface::doLocomotor` 注册（有路径且 LAYER_GROUND）；update() 同步位置/半径/期望速度（方向取 `PathNode::getNextOptimized` 预计算）→ `sim.doStep()`。
 - **当前边界（S4 的活）**：解出的速度**尚未施加**回单位（施加需 validMovementPosition 校验 + crush/ignoreObstacle 仲裁 + allowCollideForce 关闭）；RVO2 参数为占位值（S5 调参）。`-ra3steering` 现在打开也无行为变化。
-- **编译**：`xmake b z_generals` 通过（generalszh.exe 链接成功）。
+- **编译**：`xmake b z_customsageengine` 通过（customsageengine.exe 链接成功）。
 
 ### P1-S3 障碍多边形注册（2026-10-24 完成）
 - **建筑**：`Pathfinder::classifyObjectFootprint` 入口挂钩（insert=true/false → `TheSteering->registerObstacle/unregisterObstacle`）。BOX 用旋转后**真实四角**（forward= majorRadius、side=minorRadius、方向 `getUnitDirectionVector2D`，逆时针）；SPHERE/CYLINDER 用 12 边形；过小（<5）跳过；仅 isStructure。比格子光栅化更精确——即设计的精度提升点。
@@ -304,7 +304,7 @@ P1-S0~S4、P2-1~S4、P3-1~S3 共 12 个小阶段的代码实现完毕，全部 f
 
 ### P2-1 Recast/Detour 依赖接入（2026-10-24 完成）
 - `Dependencies/x64-deps/recast`（github.com/recastnavigation/recastnavigation，zlib 许可，depth-1 克隆）。Recast（构建）11 个 .cpp + Detour（运行时）7 个 .cpp 编入 `z_gameengine`（targets.lua rvo2 之后），include 两目录，`DT_POLYREF64=0`。
-- `xmake b z_generals` 编译链接通过，引擎代码零改动（纯库接入）。
+- `xmake b z_customsageengine` 编译链接通过，引擎代码零改动（纯库接入）。
 - **下步（P2-2 NavMeshBuilder）**：数据源是格子（非任意几何），**直接用 Detour 手工构建**（walkable 格贪心合并成矩形→每 tile dtCreateNavMeshData→dtNavMesh），Recast 保留给后续任意几何源（斜面/悬崖精确化）备用。flag：`-ra3navmesh`（默认关）。
 
 ### P2-2 NavMeshSystem 骨架 + 网格→Detour 构建（2026-10-24 完成）
@@ -312,7 +312,7 @@ P1-S0~S4、P2-1~S4、P3-1~S3 共 12 个小阶段的代码实现完毕，全部 f
 - flag `-ra3navmesh`（默认关，寻路查询仍走旧格子——P2-3 才切接口）。
 - 构建：LAYER_GROUND 的 CELL_CLEAR 格 → 每 40×40 格 tile 贪心最大矩形合并 → 顶点量化 ushort 体素（该版 Detour 的输入格式，cs=1）→ `dtCreateNavMeshData` + `addTile`（边全标 border，Detour 运行时自动连 tile）；统计 tile/poly 数 DEBUG_LOG。
 - **当前边界（P2-3 的活）**：无查询路径（dtNavMeshQuery + findStraightPath）、水/废墟格未进 mesh（只 CLEAR）、桥层未建、动态重建未做。
-- **编译**：`xmake b z_generals` 通过。
+- **编译**：`xmake b z_customsageengine` 通过。
 
 ### P2-3 Detour 查询路径 + 接口分流（2026-10-24 完成）
 - NavMeshSystem 增 `findPath(from,to) → Path*`：`dtNavMeshQuery`（2048 node pool，构建成功后创建）→ findNearestPoly（extents 50；同 poly 视为平凡情况返回 null 交回旧路径）→ findPath（128 poly 上限）→ findStraightPath → `Path::appendNode`（z 取 `getGroundHeight`，LAYER_GROUND）→ markOptimized。
@@ -383,7 +383,7 @@ P1-S0~S4、P2-1~S4、P3-1~S3 共 12 个小阶段的代码实现完毕，全部 f
 
 ### 10.1 修复记录（严格按审计优先级执行，方法与实测）
 
-> 验证方式：`xmake b z_generals` 编译通过；三基准场景基线/steer 各跑 2702 帧（`build/steerbench/*_v6.txt`）；navmesh AI 全场回归（`regress_nav_v6.txt`）。
+> 验证方式：`xmake b z_customsageengine` 编译通过；三基准场景基线/steer 各跑 2702 帧（`build/steerbench/*_v6.txt`）；navmesh AI 全场回归（`regress_nav_v6.txt`）。
 
 | 项 | 修复方法（代码事实） | 状态 |
 |---|---|---|

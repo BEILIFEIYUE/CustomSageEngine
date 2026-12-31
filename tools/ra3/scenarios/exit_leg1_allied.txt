@@ -1,4 +1,4 @@
-# exit_leg1_allied (E265 12-16, the fifth cycle's no. 1 "the exit path", GGC_RA3_EXIT_LEG1_OLD; rules 4; r52_result_TA 2: R52TA-1 / -2):
+# exit_leg1_allied (E265 12-16, the fifth cycle's no. 1 "the exit path", CSE_RA3_EXIT_LEG1_OLD; rules 4; r52_result_TA 2: R52TA-1 / -2):
 # exit_leg1's check at the original's own places (t52a = test29-1, E3): the Allied war factory 986 at (5470.1, 1572.69) facing 135,
 # its rally point (5123.29, 1990.44), the Riptide 1172 (AlliedAntiInfantryVehicle_Ground) born 16213, status 93 off 16235 (+22); the
 # player's moves at +13 (5367.33, 1682.06), +15 (5357.96, 1605.32), +17 (5340.74, 1581.38), +21 (5368.57, 1679.77): the last one
@@ -20,21 +20,21 @@ messages: on
 163: find rt AlliedAntiInfantryVehicle_Ground near aw 0 0
 every 1: within 163 260 report rt
 every 10: within 261 520 report rt
-164: ifr4new GGC_RA3_LEAVING93_OLD expect rt status IS_LEAVING_FACTORY
+164: ifr4new CSE_RA3_LEAVING93_OLD expect rt status IS_LEAVING_FACTORY
 176: rt move at 5367.33 1682.06
 178: rt move at 5357.96 1605.32
 180: rt move at 5340.74 1581.38
 184: rt move at 5368.57 1679.77
 # (12-27: off at 185 = +22, matching the original's 16235 - 16213 = +22)
-184: ifr4new GGC_RA3_LEAVING93_OLD expect rt status IS_LEAVING_FACTORY
-185: ifr4new GGC_RA3_EXIT_LEG1_OLD expect rt nostatus IS_LEAVING_FACTORY
-188: ifr4new GGC_RA3_EXIT_LEG1_OLD expect rt nostatus IS_LEAVING_FACTORY
-188: ifr4new GGC_RA3_LEAVING93_OLD ifr4old GGC_RA3_EXIT_LEG1_OLD expect rt status IS_LEAVING_FACTORY
-every 1: within 163 520 ifr4new GGC_RA3_EXIT_LEG1_OLD expect rt distance at 5123.29 1990.44 > 150
-270: ifr4new GGC_RA3_LEAVING93_OLD ifr4old GGC_RA3_EXIT_LEG1_OLD expect rt distance at 5123.29 1990.44 < 40
-300: ifr4new GGC_RA3_EXIT_LEG1_OLD expect rt distance at 5368.57 1679.77 < 40
-300: ifr4new GGC_RA3_EXIT_LEG1_OLD expect rt still
-300: ifr4new GGC_RA3_EXIT_LEG1_OLD expect rt distance at 5357.96 1605.32 > 40
-300: ifr4new GGC_RA3_EXIT_LEG1_OLD expect rt distance at 5340.74 1581.38 > 40
+184: ifr4new CSE_RA3_LEAVING93_OLD expect rt status IS_LEAVING_FACTORY
+185: ifr4new CSE_RA3_EXIT_LEG1_OLD expect rt nostatus IS_LEAVING_FACTORY
+188: ifr4new CSE_RA3_EXIT_LEG1_OLD expect rt nostatus IS_LEAVING_FACTORY
+188: ifr4new CSE_RA3_LEAVING93_OLD ifr4old CSE_RA3_EXIT_LEG1_OLD expect rt status IS_LEAVING_FACTORY
+every 1: within 163 520 ifr4new CSE_RA3_EXIT_LEG1_OLD expect rt distance at 5123.29 1990.44 > 150
+270: ifr4new CSE_RA3_LEAVING93_OLD ifr4old CSE_RA3_EXIT_LEG1_OLD expect rt distance at 5123.29 1990.44 < 40
+300: ifr4new CSE_RA3_EXIT_LEG1_OLD expect rt distance at 5368.57 1679.77 < 40
+300: ifr4new CSE_RA3_EXIT_LEG1_OLD expect rt still
+300: ifr4new CSE_RA3_EXIT_LEG1_OLD expect rt distance at 5357.96 1605.32 > 40
+300: ifr4new CSE_RA3_EXIT_LEG1_OLD expect rt distance at 5340.74 1581.38 > 40
 520: expect rt distance at 5368.57 1679.77 < 40
 530: quit

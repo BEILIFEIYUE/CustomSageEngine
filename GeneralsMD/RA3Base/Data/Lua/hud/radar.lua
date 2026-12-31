@@ -1,4 +1,4 @@
--- hud/radar.lua -- OpenCNC (R7.6): the radar of the in-game interface, TacticalHUDRadar, which hud/tactical.lua loads
+-- hud/radar.lua -- CustomSageEngine (R7.6): the radar of the in-game interface, TacticalHUDRadar, which hud/tactical.lua loads
 -- into upperSidebarLayer.upperSidebar.radar.
 --
 -- The movie, and what its scripts did (done here):
@@ -37,10 +37,10 @@ local PINGS = {	-- the frame its loop ends at (its script goes back to "_loop")
   Generic = 69, Attack = 21, Information = 21, Upgrade = 21, Player = 21, Beacon = 45,
 }
 
--- OpenCNC (E262 12-14: the tester's report 4; the movie's data, E2: the cover's picture is the radar's one clip with the factions'
+-- CustomSageEngine (E262 12-14: the tester's report 4; the movie's data, E2: the cover's picture is the radar's one clip with the factions'
 -- frames, "imageMC" while it is shut, new instances "bottomImageMC" / "topImageMC" while it opens or shuts, each new one at its
 -- first frame, the Allies'; its own script goes to the faction's, E1) the cover's pictures there now: to the faction's frame
--- (s.skin: hud/tactical.lua's; nil under GGC_RA3_HUD_FRAME_SKIN_OLD=1: left as they are, as before)
+-- (s.skin: hud/tactical.lua's; nil under CSE_RA3_HUD_FRAME_SKIN_OLD=1: left as they are, as before)
 local COVER_PICTURES = { "imageMC", "bottomImageMC", "topImageMC" }
 local s = nil
 
@@ -115,7 +115,7 @@ local function setUp()
         aim.at(x, y)
         return
       end
-    elseif aim.what() and game.ruleSwitch and not game.ruleSwitch("GGC_RA3_RADAR_AIM_PAN_OLD") then
+    elseif aim.what() and game.ruleSwitch and not game.ruleSwitch("CSE_RA3_RADAR_AIM_PAN_OLD") then
       aim.at(x, y)
       return
     end
@@ -238,7 +238,7 @@ function radar.detach()
 end
 
 local function ownPings()
-  return game.radarEvents ~= nil and game.ownSwitch("GGC_RA3_RADAR_PINGS_OLD")
+  return game.radarEvents ~= nil and game.ownSwitch("CSE_RA3_RADAR_PINGS_OLD")
 end
 
 -- a point of the window in a stage's own units

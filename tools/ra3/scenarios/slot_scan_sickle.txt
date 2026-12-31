@@ -1,5 +1,5 @@
-# slot_scan_sickle (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; GGC_RA3_SLOT_TURRET_SCAN_OLD,
-# GGC_RA3_SLOT_TURRET_FIREPOINT_OLD; R52A-22 / -25, R52TB-4: each slot turret looks on its own timer and its slot fires at what it
+# slot_scan_sickle (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; CSE_RA3_SLOT_TURRET_SCAN_OLD,
+# CSE_RA3_SLOT_TURRET_FIREPOINT_OLD; R52A-22 / -25, R52TB-4: each slot turret looks on its own timer and its slot fires at what it
 # found, the unit attacking or not; the launch bone turns with the slot's turret (the Sickle's Turret entries 1 / 2 / 3)).
 # The Sickle (SovietAntiInfantryVehicle: three turret slots about 0, 240, 120 degrees, 120 / 120 each; chaingun 150) "sk" facing 90,
 # on HOLD_FIRE-free stance, attacking a power plant 45 degrees left of its nose ("p1": its first and third turrets, as
@@ -25,10 +25,10 @@ every 3: report sk p1 p2
 # (172, 12-26: 7F4650 -> 80E2B0 -> 7F2940, E1) the plant is in the first turret's arc: the hull does not turn. (Before: at 45, the turret at 90)
 80: expect sk facing = 90
 80: expect sk turret = 45
-80: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_SLOT_TURRET_SCAN_OLD expect sk turret2target = 1
+80: ifr4new CSE_RA3_SLOT_TURRET_DROP_OLD ifr4new CSE_RA3_SLOT_TURRET_SCAN_OLD expect sk turret2target = 1
 # (the calibration: with DROP =1 the second turret keeps the assigned p1 out of its arc and does not look)
-200: ifr4new GGC_RA3_SLOT_TURRET_DROP_OLD ifr4new GGC_RA3_SLOT_TURRET_SCAN_OLD expect p2 healthpct < 100
-200: ifr4old GGC_RA3_SLOT_TURRET_SCAN_OLD expect p2 healthpct = 100
+200: ifr4new CSE_RA3_SLOT_TURRET_DROP_OLD ifr4new CSE_RA3_SLOT_TURRET_SCAN_OLD expect p2 healthpct < 100
+200: ifr4old CSE_RA3_SLOT_TURRET_SCAN_OLD expect p2 healthpct = 100
 200: expect p1 healthpct < 100
 200: measure sk report
 201: quit

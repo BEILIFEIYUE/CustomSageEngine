@@ -1,4 +1,4 @@
-# Rules 4, terrain package R40C-17 + R40C-5 (GGC_RA3_FOOTPRINT_BLOCK_OLD, GGC_RA3_PLACESHAPE_OLD; claude_docs/terrain_1128.md; IDA round 40 4F6490 / 4F6880 /
+# Rules 4, terrain package R40C-17 + R40C-5 (CSE_RA3_FOOTPRINT_BLOCK_OLD, CSE_RA3_PLACESHAPE_OLD; claude_docs/terrain_1128.md; IDA round 40 4F6490 / 4F6880 /
 # 4E7480, E1): a structure keeps its footprint's cells on the placement grid (its PlacementShape if any, else its Shapes; ours:
 # a footprint of no cell takes its centre's cell) from the next building, on top of the object overlap test. A Soviet wall
 # piece (a cylinder of 15, no cell's centre in it: its centre's cell (114, 69)) at (1483.43, 1445.41); a power plant facing 315
@@ -13,14 +13,14 @@ faction: Soviet Allies
 3: report w1
 4: placegrid cy SovietPowerPlant 1542.83 1445.41 315
 # (4EB070, 4EFEC0, E1) a footprint with no cell's middle in it takes none, and nothing refuses that: this wall piece keeps nothing out
-4: ifr4new GGC_RA3_NOCELL_FREE_OLD ifr4new GGC_RA3_FOOTPRINT_BLOCK_OLD placegrid cy SovietPowerPlant 1542.83 1445.41 315 place yes
-4: ifr4old GGC_RA3_FOOTPRINT_BLOCK_OLD placegrid cy SovietPowerPlant 1542.83 1445.41 315 place yes
-5: ifr4new GGC_RA3_NOCELL_FREE_OLD ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4new GGC_RA3_FOOTPRINT_BLOCK_OLD placegrid cy SovietPowerPlant 1542.83 1445.41 315 cell 114 69 FF
-5: ifr4old GGC_RA3_NOCELL_FREE_OLD ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4new GGC_RA3_FOOTPRINT_BLOCK_OLD placegrid cy SovietPowerPlant 1542.83 1445.41 315 cell 114 69 FB
-# (R40C-5 / M-42, GGC_RA3_PLACESHAPE_OLD: the footprint is the PlacementShape when there is one, IDA round 40 4F6940 / 98C300,
+4: ifr4new CSE_RA3_NOCELL_FREE_OLD ifr4new CSE_RA3_FOOTPRINT_BLOCK_OLD placegrid cy SovietPowerPlant 1542.83 1445.41 315 place yes
+4: ifr4old CSE_RA3_FOOTPRINT_BLOCK_OLD placegrid cy SovietPowerPlant 1542.83 1445.41 315 place yes
+5: ifr4new CSE_RA3_NOCELL_FREE_OLD ifr4new CSE_RA3_GRID_CELLCHECK_OLD ifr4new CSE_RA3_FOOTPRINT_BLOCK_OLD placegrid cy SovietPowerPlant 1542.83 1445.41 315 cell 114 69 FF
+5: ifr4old CSE_RA3_NOCELL_FREE_OLD ifr4new CSE_RA3_GRID_CELLCHECK_OLD ifr4new CSE_RA3_FOOTPRINT_BLOCK_OLD placegrid cy SovietPowerPlant 1542.83 1445.41 315 cell 114 69 FB
+# (R40C-5 / M-42, CSE_RA3_PLACESHAPE_OLD: the footprint is the PlacementShape when there is one, IDA round 40 4F6940 / 98C300,
 # E1): AlliedBaseDefense on a lattice point, 4 cells (its Shapes 1: the centre's); SovietSuperWeapon 12 (its Shapes 8)
-7: ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4new GGC_RA3_PLACESHAPE_OLD placegrid cy AlliedBaseDefense 1524.44 1445.41 315 foot 4
-7: ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4old GGC_RA3_PLACESHAPE_OLD placegrid cy AlliedBaseDefense 1524.44 1445.41 315 foot 1
-7: ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4new GGC_RA3_PLACESHAPE_OLD placegrid cy SovietSuperWeapon 3000 2000 315 foot 12
-7: ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4old GGC_RA3_PLACESHAPE_OLD placegrid cy SovietSuperWeapon 3000 2000 315 foot 8
+7: ifr4new CSE_RA3_GRID_CELLCHECK_OLD ifr4new CSE_RA3_PLACESHAPE_OLD placegrid cy AlliedBaseDefense 1524.44 1445.41 315 foot 4
+7: ifr4new CSE_RA3_GRID_CELLCHECK_OLD ifr4old CSE_RA3_PLACESHAPE_OLD placegrid cy AlliedBaseDefense 1524.44 1445.41 315 foot 1
+7: ifr4new CSE_RA3_GRID_CELLCHECK_OLD ifr4new CSE_RA3_PLACESHAPE_OLD placegrid cy SovietSuperWeapon 3000 2000 315 foot 12
+7: ifr4new CSE_RA3_GRID_CELLCHECK_OLD ifr4old CSE_RA3_PLACESHAPE_OLD placegrid cy SovietSuperWeapon 3000 2000 315 foot 8
 10: quit

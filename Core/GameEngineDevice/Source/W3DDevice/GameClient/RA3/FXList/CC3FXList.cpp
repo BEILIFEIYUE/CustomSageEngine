@@ -223,7 +223,7 @@ public:
 
 	bool asksLandItself() const override
 	{
-		static const bool old = getenv("GGC_RA3_FX_LAND_BRIDGE_OLD") != nullptr && getenv("GGC_RA3_FX_LAND_BRIDGE_OLD")[0] == '1';
+		static const bool old = getenv("CSE_RA3_FX_LAND_BRIDGE_OLD") != nullptr && getenv("CSE_RA3_FX_LAND_BRIDGE_OLD")[0] == '1';
 		return !old;
 	}
 
@@ -692,7 +692,7 @@ std::unique_ptr<RA3FXNugget> createPolymorphicCC3FXNugget(const Sage::Asset &a, 
 
 bool CC3FXList::isCC3Asset(const Sage::Asset &a)
 {
-	static const bool old = getenv("GGC_CC3_FX_PARTICLES_OLD") && getenv("GGC_CC3_FX_PARTICLES_OLD")[0] == '1';
+	static const bool old = getenv("CSE_CC3_FX_PARTICLES_OLD") && getenv("CSE_CC3_FX_PARTICLES_OLD")[0] == '1';
 	if (old)
 		return false;
 	if (a.stream && a.stream->getVersion() == 5)

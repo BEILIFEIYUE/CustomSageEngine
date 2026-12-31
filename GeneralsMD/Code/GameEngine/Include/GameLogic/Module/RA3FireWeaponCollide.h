@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3FireWeaponCollide.h -- OpenCNC (Red Alert 3, R5.10): Red Alert 3's FireWeaponCollide (a torpedo of the Naginata's
+// RA3FireWeaponCollide.h -- CustomSageEngine (Red Alert 3, R5.10): Red Alert 3's FireWeaponCollide (a torpedo of the Naginata's
 // spread, the Akula's super torpedoes): when the object runs into another (not into the ground, nor into a projectile;
 // with NotProducer not into what launched it), Weapon goes off: at that object (Where = OBJECT), where it is (POSITION)
 // or where this one is (SELF); its source is what launched this one, if it is still there. FireOnce: only the first
@@ -32,8 +32,8 @@
 //     NotProducer = Yes
 //   End
 //
-// OpenCNC (rules 4, E213 12-08, the 12-07 order's 9-4: R48B-9 blb48; 7A3350, E1) RA3Own (the importer's object way, the balloon bomb's;
-// GGC_RA3_BALLOON_COLLIDE_OLD): an object's own, as the original's: only with an object, RA3MustBeMoving (TARGET_MUST_BE_MOVING: the
+// CustomSageEngine (rules 4, E213 12-08, the 12-07 order's 9-4: R48B-9 blb48; 7A3350, E1) RA3Own (the importer's object way, the balloon bomb's;
+// CSE_RA3_BALLOON_COLLIDE_OLD): an object's own, as the original's: only with an object, RA3MustBeMoving (TARGET_MUST_BE_MOVING: the
 // other faster than 0.1), NotProducer, RequiredStatus / ForbiddenStatus, FireOnce; then the weapon fired as this object (Where), at
 // once; DestroySelf: killed (NORMAL). Nothing under rules 3 or with the switch =1 at play.
 // ---------------------------------------------------------------------------
@@ -61,7 +61,7 @@ public:
 	Bool m_notProducer = FALSE;
 	std::vector<AsciiString> m_requiredStatus;
 	std::vector<AsciiString> m_forbiddenStatus;
-	Bool m_ra3Own = FALSE;           ///< OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) RA3Own: an object's own (7A3350's way)
+	Bool m_ra3Own = FALSE;           ///< CustomSageEngine (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) RA3Own: an object's own (7A3350's way)
 	Bool m_ra3MustBeMoving = FALSE;  ///< (E213) RA3MustBeMoving: TARGET_MUST_BE_MOVING
 	// Uprising FireWeaponCollide extensions (0x7E8F60)
 	Bool m_onlyWhileMoving = FALSE;  ///< ONLY_WHILE_MOVING (& 0x2): me must be moving
@@ -99,9 +99,9 @@ public:
 
 protected:
 	virtual void onCollide( Object *other, const Coord3D *loc, const Coord3D *normal ) override;
-	/// OpenCNC (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) a Red Alert 3 game of rules 4 with GGC_RA3_BALLOON_COLLIDE_OLD not 1
+	/// CustomSageEngine (rules 4, E213 12-08, 9-4 BALLOON_COLLIDE) a Red Alert 3 game of rules 4 with CSE_RA3_BALLOON_COLLIDE_OLD not 1
 	static Bool ra3OwnOn();
-	/// OpenCNC (Uprising RU1-12): GGC_RAU_COMPAT_OLD / GGC_RAU_GRINDER_COLLIDE_OLD gate
+	/// CustomSageEngine (Uprising RU1-12): CSE_RAU_COMPAT_OLD / CSE_RAU_GRINDER_COLLIDE_OLD gate
 	static Bool rauGrinderCollideOn();
 	/// (E213) RA3Own's way (7A3350 / Uprising 7E8F60)
 	void ra3OwnCollide( Object *other );

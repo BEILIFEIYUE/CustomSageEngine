@@ -1,4 +1,4 @@
--- tests/game/uiplace3.lua -- OpenCNC (E229 12-11, the third round's UI-3 "placing, ranges, walls drawn as a line": diag/e229; the
+-- tests/game/uiplace3.lua -- CustomSageEngine (E229 12-11, the third round's UI-3 "placing, ranges, walls drawn as a line": diag/e229; the
 -- playtest 12-09 issues 2, 21, 35, 49): as the scenario tools/ra3/scenarios/ui_place3.txt sets it up (without graphics; the window
 -- 1280 x 720; the mouse moved and pressed by ui.input as the player's would; the orders given here are the same in d and o):
 --   (2) a power plant's ghost (game.ghost) on the sea near the yard floats (its second answer: OVER_WATER, Q2 sea), on land not (Q2
@@ -219,7 +219,7 @@ local steps = {
       if not p or p.name ~= "AlliedWallPiece" then
         return false
       end
-      if OLD or (game.ruleSwitch and game.ruleSwitch("GGC_RA3_WALL_BUILDER_CONNECT_OLD")) then
+      if OLD or (game.ruleSwitch and game.ruleSwitch("CSE_RA3_WALL_BUILDER_CONNECT_OLD")) then
         return p.wall == nil
       end
       return p.wall == true
@@ -253,7 +253,7 @@ local steps = {
         local p = bar.placing()
         memo.log = string.format("game.wallGhost: %s pieces, %s would stand; placing wall %s", tostring(n), tostring(good), tostring(p and p.wall))
         scenario.log("ui_place3: " .. memo.log)
-        if OLD or (game.ruleSwitch and game.ruleSwitch("GGC_RA3_WALL_BUILDER_CONNECT_OLD")) then
+        if OLD or (game.ruleSwitch and game.ruleSwitch("CSE_RA3_WALL_BUILDER_CONNECT_OLD")) then
           return p ~= nil and p.wall == nil
         end
         return p ~= nil and p.wall == true and (n or 0) >= 3 and (good or 0) >= 2
@@ -272,7 +272,7 @@ local steps = {
       local line = p and p.line
       memo.log = line and string.format("a line of %s pieces, %s would stand", tostring(line.count), tostring(line.good)) or "no line"
       scenario.log("ui_place3: dragged: " .. memo.log)
-      if OLD or (game.ruleSwitch and game.ruleSwitch("GGC_RA3_WALL_BUILDER_CONNECT_OLD")) then
+      if OLD or (game.ruleSwitch and game.ruleSwitch("CSE_RA3_WALL_BUILDER_CONNECT_OLD")) then
         return p ~= nil and line == nil
       end
       return line ~= nil and (line.count or 0) >= 3 and (line.good or 0) >= 2
@@ -288,7 +288,7 @@ local steps = {
             local t = game.template("AlliedWallPiece")
             local gx, gy, ga = game.snap("AlliedWallPiece", l.ax, l.ay, t and t.placementAngle or 0)
             game.place(cy, "AlliedWallPiece", gx or l.ax, gy or l.ay, ga or (t and t.placementAngle) or 0)
-          elseif game.ruleSwitch and game.ruleSwitch("GGC_RA3_WALL_BUILDER_CONNECT_OLD") then
+          elseif game.ruleSwitch and game.ruleSwitch("CSE_RA3_WALL_BUILDER_CONNECT_OLD") then
             local t = game.template("AlliedWallPiece")
             local ang = t and t.placementAngle or 0
             local gx1, gy1, ga1 = game.snap("AlliedWallPiece", l.ax, l.ay, ang)

@@ -1,4 +1,4 @@
--- shell/wall.lua -- OpenCNC (R7.7): the main menu's wall (the scene of fe_shared_mainMenuLib, in the main menu's
+-- shell/wall.lua -- CustomSageEngine (R7.7): the main menu's wall (the scene of fe_shared_mainMenuLib, in the main menu's
 -- wallMC): its bombs and airships, what their factories' classes (bombAnimationFactory, blimpAnimationFactory, of
 -- main_mouse) did, done here. Each factory is a movie clip of the scene, its parameters those of its placement
 -- (m_maxBombs, m_scale, m_exploding, m_stepSize, m_contentMC; m_maxBlimps, m_type).

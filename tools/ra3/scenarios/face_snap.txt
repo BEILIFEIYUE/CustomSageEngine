@@ -1,4 +1,4 @@
-# face_snap (E47 11-24; the give-back / ability package, rules 4: T38G-13 = R38-17 F1, GGC_RA3_ABILITY_FACE_SNAP_OLD;
+# face_snap (E47 11-24; the give-back / ability package, rules 4: T38G-13 = R38-17 F1, CSE_RA3_ABILITY_FACE_SNAP_OLD;
 # claude_docs/gbab_1124.md). The original (IDA R38-17, E1: the ability machine 8107C0's 87 SA_AIFaceTargetState, enter
 # 8014D0 / update 7F4410 -> 7EF080 AI_rotateStep: within 0.15707964 (9 degrees) of the aim 7E3170 sets the facing to it and
 # succeeds; t38f, E3 indirect: 1021's facing 2.0752 -> 1.9435, 7.55 degrees, in its order's frame before its own AI update,
@@ -21,8 +21,8 @@ every 5: report n1 n2
 8: expect n2 facing = 0
 10: n1 ability RA3_SpecialPower_PilotSnipe t1
 10: n2 ability RA3_SpecialPower_PilotSnipe t2
-13: ifr4new GGC_RA3_ABILITY_FACE_SNAP_OLD expect n1 facing = 5.1
-13: ifr4old GGC_RA3_ABILITY_FACE_SNAP_OLD expect n1 facing = 0
+13: ifr4new CSE_RA3_ABILITY_FACE_SNAP_OLD expect n1 facing = 5.1
+13: ifr4old CSE_RA3_ABILITY_FACE_SNAP_OLD expect n1 facing = 0
 30: expect n2 facing = -26.6
 30: expect n1 still
 30: expect n2 still

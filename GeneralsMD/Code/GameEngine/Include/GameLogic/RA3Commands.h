@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3Commands.h -- OpenCNC (Red Alert 3, R7.5): a player's commands in Red Alert 3 mode, as GameMessages.
+// RA3Commands.h -- CustomSageEngine (Red Alert 3, R7.5): a player's commands in Red Alert 3 mode, as GameMessages.
 //
 // What a player does goes to the logic as a GameMessage (as Generals' control bar sends them): the interface posts it
 // on the message stream, the logic carries it out a frame later (in a network game when every player has it), and
@@ -82,7 +82,7 @@ void postStance(const std::vector<const Object *> &objects, Int stance);
 
 /// a power (a unit's ability, a building's, the spell book's) from that object: at a place, at an object, or neither;
 /// angle: the way it goes (INVALID_ANGLE: none)
-/// OpenCNC (E121 11-30, the interface package BTN-2; r43_result_A-cont 8-3, R43A-14 / T24-9: one 562 with every point, E1 + E3)
+/// CustomSageEngine (E121 11-30, the interface package BTN-2; r43_result_A-cont 8-3, R43A-14 / T24-9: one 562 with every point, E1 + E3)
 /// more: the places picked after the first (the Surveillance Sweep's second), appended after a 7th argument 0 as their count and
 /// themselves (extraPoints); none: the message as before
 void postPower(const Object *source, const RA3SpecialPowerTemplate *power, const Coord3D *at, const Object *target, Real angle,
@@ -94,7 +94,7 @@ void postCancelPower(const Object *source, const RA3SpecialPowerTemplate *power)
 /// (E133 12-01) more: the places after the first (the scenario tool's "then"), after the 7th argument as postPower's
 void postScenarioPower(const Object *source, const RA3SpecialPowerTemplate *power, const Coord3D *at, const Object *target, Real angle,
 					   const std::vector<Coord3D> *more = nullptr);
-/// OpenCNC (E121 11-30, BTN-2) a MSG_RA3_POWER's places after its first (postPower's `more`: after a 7th argument, their count, then
+/// CustomSageEngine (E121 11-30, BTN-2) a MSG_RA3_POWER's places after its first (postPower's `more`: after a 7th argument, their count, then
 /// the places); none for the messages before (6 or 7 arguments: the replays read as they were)
 void extraPoints(const GameMessage *msg, std::vector<Coord3D> &out);
 /// under: what is at the place, if anything (514's second argument): on the building itself it has no rally point any more

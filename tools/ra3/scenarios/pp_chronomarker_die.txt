@@ -10,7 +10,7 @@
 # (164, 12-26) The marker dies with its tank by its own AttachUpdate (73BC40 -> 79EA50(6, 1)); its PropBody takes the kill (7A32D0 -> 79ECB0), but it has no die
 # module, and nothing else there takes the object away: 754060, the store emptied, does (a new first pick, 7B6080; or a swap's second step, 7D9E50). At 40 the
 # tank is gone, so the second pick is spent and sends nothing (7B62D0): no second step, no marker for s2, and the dead one stays till the next first pick.
-# GGC_RA3_CHRONO_MARKER_ATTACH_OLD=1: gone with the tank, as before.
+# CSE_RA3_CHRONO_MARKER_ATTACH_OLD=1: gone with the tank, as before.
 timebase: 15
 messages: on
 faction: Allies Soviet
@@ -22,19 +22,19 @@ faction: Allies Soviet
 2: protocol PlayerTech_Allied_HighTechnology
 3: protocol PlayerTech_Allied_ChronoSwap
 30: spellbook uiability RA3_SpecialPowerChronoSwapSelect s1
-33: ifr4new GGC_RA3_PP_CHRONOMARKER_OLD expect objects ChronoTargetMarker = 1
+33: ifr4new CSE_RA3_PP_CHRONOMARKER_OLD expect objects ChronoTargetMarker = 1
 35: s1 kill
-36: ifr4new GGC_RA3_PP_CHRONOMARKER_OLD ifr4new GGC_RA3_PP_MARKERDIE_OLD ifr4new GGC_RA3_CHRONO_MARKER_ATTACH_OLD expect objects ChronoTargetMarker = 1
-36: ifr4new GGC_RA3_PP_MARKERDIE_OLD ifr4old GGC_RA3_CHRONO_MARKER_ATTACH_OLD expect objects ChronoTargetMarker = 0
-36: ifr4old GGC_RA3_PP_CHRONOMARKER_OLD expect objects ChronoTargetMarker = 0
+36: ifr4new CSE_RA3_PP_CHRONOMARKER_OLD ifr4new CSE_RA3_PP_MARKERDIE_OLD ifr4new CSE_RA3_CHRONO_MARKER_ATTACH_OLD expect objects ChronoTargetMarker = 1
+36: ifr4new CSE_RA3_PP_MARKERDIE_OLD ifr4old CSE_RA3_CHRONO_MARKER_ATTACH_OLD expect objects ChronoTargetMarker = 0
+36: ifr4old CSE_RA3_PP_CHRONOMARKER_OLD expect objects ChronoTargetMarker = 0
 40: spellbook uiability RA3_SpecialPowerChronoSwapTeleport s2
-41: ifr4old GGC_RA3_CHRONO_MARKER_ATTACH_OLD expect objects ChronoTargetMarker = 0
-41: ifr4new GGC_RA3_PP_CHRONOMARKER_OLD ifr4new GGC_RA3_PP_MARKERDIE_OLD ifr4new GGC_RA3_CHRONO_MARKER_ATTACH_OLD expect objects ChronoTargetMarker = 1
+41: ifr4old CSE_RA3_CHRONO_MARKER_ATTACH_OLD expect objects ChronoTargetMarker = 0
+41: ifr4new CSE_RA3_PP_CHRONOMARKER_OLD ifr4new CSE_RA3_PP_MARKERDIE_OLD ifr4new CSE_RA3_CHRONO_MARKER_ATTACH_OLD expect objects ChronoTargetMarker = 1
 41: expect s2 nostatus MASKED
-41: ifr4new GGC_RA3_PP_CHRONOTIME_OLD ifr4old GGC_RA3_SWAP_REFUND_OLD expect spellbook ready RA3_SpecialPowerChronoSwapSelect
-41: ifr4new GGC_RA3_PP_CHRONOTIME_OLD ifr4new GGC_RA3_SWAP_REFUND_OLD expect spellbook notready RA3_SpecialPowerChronoSwapSelect
-41: ifr4new GGC_RA3_PP_CHRONOTIME_OLD ifr4old GGC_RA3_SWAP_REFUND_OLD expect spellbook ready RA3_SpecialPowerChronoSwapTeleport
-41: ifr4new GGC_RA3_PP_CHRONOTIME_OLD ifr4new GGC_RA3_SWAP_REFUND_OLD expect spellbook notready RA3_SpecialPowerChronoSwapTeleport
-41: ifr4old GGC_RA3_PP_CHRONOTIME_OLD expect spellbook notready RA3_SpecialPowerChronoSwapTeleport
+41: ifr4new CSE_RA3_PP_CHRONOTIME_OLD ifr4old CSE_RA3_SWAP_REFUND_OLD expect spellbook ready RA3_SpecialPowerChronoSwapSelect
+41: ifr4new CSE_RA3_PP_CHRONOTIME_OLD ifr4new CSE_RA3_SWAP_REFUND_OLD expect spellbook notready RA3_SpecialPowerChronoSwapSelect
+41: ifr4new CSE_RA3_PP_CHRONOTIME_OLD ifr4old CSE_RA3_SWAP_REFUND_OLD expect spellbook ready RA3_SpecialPowerChronoSwapTeleport
+41: ifr4new CSE_RA3_PP_CHRONOTIME_OLD ifr4new CSE_RA3_SWAP_REFUND_OLD expect spellbook notready RA3_SpecialPowerChronoSwapTeleport
+41: ifr4old CSE_RA3_PP_CHRONOTIME_OLD expect spellbook notready RA3_SpecialPowerChronoSwapTeleport
 60: expect s2 distance near start 300 600 < 1
 70: quit

@@ -169,7 +169,7 @@ TurretAIData *AIUpdateModuleData::newTurretData() const
 		}
 		self->m_locomotorTemplates[set].push_back(lt);
 	}
-	// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) the original's locomotor sets are the GameObject's (every AI module's): the AI module
+	// CustomSageEngine (rules 4, E168 12-06, FIRSTMODULE) the original's locomotor sets are the GameObject's (every AI module's): the AI module
 	// marked RA3FirstAIModule (the Sea-wing's AIUpdate, after its JetAIUpdate) gets the same
 	if (AIUpdateModuleData *other = tt->friend_getAdditionalAIModuleInfo())
 		if (other != self)
@@ -461,7 +461,7 @@ void AIUpdateInterface::transferAttack(ObjectID fromID, ObjectID toID)
 //-------------------------------------------------------------------------------------------------
 AIStateType AIUpdateInterface::getAIStateType() const
 {
-	// (OpenCNC S3-0) in Generals' numbers (Red Alert 3's machine has its own: aiStateTypeOf)
+	// (CustomSageEngine S3-0) in Generals' numbers (Red Alert 3's machine has its own: aiStateTypeOf)
 	return (AIStateType)getStateMachine()->aiStateTypeOf( getStateMachine()->getCurrentStateID() );
 }
 

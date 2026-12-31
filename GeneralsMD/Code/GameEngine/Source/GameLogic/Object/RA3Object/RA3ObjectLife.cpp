@@ -100,7 +100,7 @@ void RA3ObjectExtension::takeModule(BehaviorModule *module)
 
 //-------------------------------------------------------------------------------------------------
 /** (7C1C90, E1) its modules, its owner, its experience, each module told that all are there; then the game has it. The engine's own helpers only
-	* where the data has none of them (hasOwnHelpers). GGC_RA3_TEAM_FIRST_OLD=1: its owner before its modules */
+	* where the data has none of them (hasOwnHelpers). CSE_RA3_TEAM_FIRST_OLD=1: its owner before its modules */
 void RA3ObjectExtension::makeModules(const ThingTemplate *tt, Team *team)
 {
 	Object *obj = m_object;
@@ -109,7 +109,7 @@ void RA3ObjectExtension::makeModules(const ThingTemplate *tt, Team *team)
 	obj->m_behaviors[0] = nullptr;
 	if (team == nullptr)
 		team = ThePlayerList->getNeutralPlayer()->getDefaultTeam();
-	const Bool teamFirst = !isNew( GGC_LOGIC_ENV("GGC_RA3_TEAM_FIRST_OLD") );
+	const Bool teamFirst = !isNew( CSE_LOGIC_ENV("CSE_RA3_TEAM_FIRST_OLD") );
 	if (teamFirst)
 		obj->setTeam( team );
 
@@ -153,11 +153,11 @@ void RA3ObjectExtension::makeModules(const ThingTemplate *tt, Team *team)
 //-------------------------------------------------------------------------------------------------
 Bool RA3ObjectExtension::looksWhenMade()
 {
-	return isNew( GGC_LOGIC_ENV("GGC_RA3_FIRST_WAKE_OLD") );
+	return isNew( CSE_LOGIC_ENV("CSE_RA3_FIRST_WAKE_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (OpenCNC) how its AI feels about others, and what it shoots first: its team's
+/// (CustomSageEngine) how its AI feels about others, and what it shoots first: its team's
 void RA3ObjectExtension::moodOfTeam(Team *team)
 {
 	AIUpdateInterface *ai = m_object->getAIUpdateInterface();
@@ -228,12 +228,12 @@ void RA3ObjectExtension::outOfGame()
 
 //-------------------------------------------------------------------------------------------------
 /** (79ECB0, E1) it dies while it is being built: BUILD_BEING_CANCELED, and it shows no building any more.
-	* GGC_RA3_DIE_UNBUILT_OLD=1: neither */
+	* CSE_RA3_DIE_UNBUILT_OLD=1: neither */
 void RA3ObjectExtension::giveUpBuilding()
 {
 	const Drawable *draw = m_object->getDrawable();
 	if (draw == nullptr || !draw->getModelConditionFlags().test( MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED ) ||
-			!isNew( GGC_LOGIC_ENV("GGC_RA3_DIE_UNBUILT_OLD") ))
+			!isNew( CSE_LOGIC_ENV("CSE_RA3_DIE_UNBUILT_OLD") ))
 		return;
 	RA3WeaponStatuses::set( m_object, "BUILD_BEING_CANCELED", TRUE );
 	m_object->clearModelConditionState( MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED );
@@ -241,24 +241,24 @@ void RA3ObjectExtension::giveUpBuilding()
 
 //-------------------------------------------------------------------------------------------------
 /** (7451D0, E1) destroyed: out of what holds it, its power back (6FC720), then each module may clean up. It sees until it is gone, later in
-	* the frame (6FC9D0: unmake). GGC_RA3_DESTROY_ORDER_OLD=1: the modules first, then its sight is taken, its power as it is gone. The cells it goes
-	* to and stands on are free at once (69D5F0, 69D610). GGC_RA3_DESTROY_CLAIM_OLD=1: as it is gone */
+	* the frame (6FC9D0: unmake). CSE_RA3_DESTROY_ORDER_OLD=1: the modules first, then its sight is taken, its power as it is gone. The cells it goes
+	* to and stands on are free at once (69D5F0, 69D610). CSE_RA3_DESTROY_CLAIM_OLD=1: as it is gone */
 void RA3ObjectExtension::destroyed()
 {
 	Object *obj = m_object;
 	CC3KWBodyFilterExtensions::onCaptureTargetInvalidated( obj );
 	CC3KWBodyFilterExtensions::onCaptorInvalidated( obj );
-	// (4EE150 -> 727890, E1) dead from now on, whatever took it away. GGC_RA3_DESTROY_DEAD_OLD=1: only if it died
-	if (!obj->isEffectivelyDead() && isNew( GGC_LOGIC_ENV("GGC_RA3_DESTROY_DEAD_OLD") ))
+	// (4EE150 -> 727890, E1) dead from now on, whatever took it away. CSE_RA3_DESTROY_DEAD_OLD=1: only if it died
+	if (!obj->isEffectivelyDead() && isNew( CSE_LOGIC_ENV("CSE_RA3_DESTROY_DEAD_OLD") ))
 		setDead( TRUE );
 	if (Object *holder = obj->m_containedBy)
 		if (holder->getContain())
 			if (ContainModuleInterface *contain = holder->findContainingModule( obj ))
 				contain->removeFromContain( obj );
-	const Bool powerFirst = isNew( GGC_LOGIC_ENV("GGC_RA3_DESTROY_ORDER_OLD") );
+	const Bool powerFirst = isNew( CSE_LOGIC_ENV("CSE_RA3_DESTROY_ORDER_OLD") );
 	if (powerFirst && obj->getControllingPlayer())
 		obj->friend_adjustPowerForPlayer( FALSE );
-	if (obj->getAIUpdateInterface() != nullptr && isNew( GGC_LOGIC_ENV("GGC_RA3_DESTROY_CLAIM_OLD") ))
+	if (obj->getAIUpdateInterface() != nullptr && isNew( CSE_LOGIC_ENV("CSE_RA3_DESTROY_CLAIM_OLD") ))
 	{
 		TheAI->pathfinder()->removeGoal( obj );
 		TheAI->pathfinder()->removePos( obj );
@@ -273,11 +273,11 @@ void RA3ObjectExtension::destroyed()
 //-------------------------------------------------------------------------------------------------
 /** (7C2700, 6FC9D0, E1) it is gone, at the end of the frame it was destroyed in: the scripts look again, its drawable goes, it sees no more; its
 	* modules, then its team: what a module gives back as it goes (the power of its modifiers) goes to its player.
-	* GGC_RA3_TEAM_LAST_OLD=1: its team before its modules */
+	* CSE_RA3_TEAM_LAST_OLD=1: its team before its modules */
 void RA3ObjectExtension::unmake()
 {
 	Object *obj = m_object;
-	if (isNew( GGC_LOGIC_ENV("GGC_RA3_DESTROY_ORDER_OLD") ))
+	if (isNew( CSE_LOGIC_ENV("CSE_RA3_DESTROY_ORDER_OLD") ))
 		lookAgain();		// (destroyed: what it saw is taken back)
 	TheAI->pathfinder()->removeObjectFromPathfindMap( obj );
 	if (isCountedByScripts( obj ))
@@ -288,7 +288,7 @@ void RA3ObjectExtension::unmake()
 	if (obj->m_radarData)
 		TheRadar->removeObject( obj );
 	TheGameLogic->sendObjectDestroyed( obj );
-	const Bool teamLast = isNew( GGC_LOGIC_ENV("GGC_RA3_TEAM_LAST_OLD") );
+	const Bool teamLast = isNew( CSE_LOGIC_ENV("CSE_RA3_TEAM_LAST_OLD") );
 	if (!teamLast)
 		obj->setTeam( nullptr );
 	if (obj->m_partitionData)
@@ -343,13 +343,13 @@ void RA3ObjectExtension::uncontained(Object *container)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (7AE280, E1) into a team, whose name it keeps; that of a player who is out of the game: outOfGame. GGC_RA3_OUT_OF_GAME_OLD=1: into the
+/** (7AE280, E1) into a team, whose name it keeps; that of a player who is out of the game: outOfGame. CSE_RA3_OUT_OF_GAME_OLD=1: into the
 	* neutral player's default team */
 void RA3ObjectExtension::joinTeam(Team *team)
 {
 	if (team && !team->getControllingPlayer()->isPlayerActive())
 	{
-		if (isNew( GGC_LOGIC_ENV("GGC_RA3_OUT_OF_GAME_OLD") ))
+		if (isNew( CSE_LOGIC_ENV("CSE_RA3_OUT_OF_GAME_OLD") ))
 		{
 			outOfGame();
 			m_object->m_originalTeamName.clear();
@@ -374,7 +374,7 @@ Relationship RA3ObjectExtension::relationshipTo(const Object *other, const Team 
 
 //-------------------------------------------------------------------------------------------------
 /** (75CC80, E1) a script's flag: another sight; DISABLED disables it for as long as the flag is on; UNPOWERED, on or off, switches its power as its
-	* player would (850350): off when it was on, on when it was off. GGC_RA3_SCRIPT_POWER_OLD=1: UNPOWERED disables it too */
+	* player would (850350): off when it was on, on when it was off. CSE_RA3_SCRIPT_POWER_OLD=1: UNPOWERED disables it too */
 void RA3ObjectExtension::setScriptFlag(ObjectScriptStatusBit flag, Bool on)
 {
 	Object *obj = m_object;
@@ -390,7 +390,7 @@ void RA3ObjectExtension::setScriptFlag(ObjectScriptStatusBit flag, Bool on)
 			continue;
 		if (obj->m_partitionData)
 			obj->m_partitionData->makeDirty( true );
-		if (d.flag == OBJECT_STATUS_SCRIPT_UNPOWERED && isNew( GGC_LOGIC_ENV("GGC_RA3_SCRIPT_POWER_OLD") ))
+		if (d.flag == OBJECT_STATUS_SCRIPT_UNPOWERED && isNew( CSE_LOGIC_ENV("CSE_RA3_SCRIPT_POWER_OLD") ))
 		{
 			if (obj->getControllingPlayer())
 				RA3Player::switchPowerOf( obj );
@@ -406,15 +406,15 @@ void RA3ObjectExtension::setScriptFlag(ObjectScriptStatusBit flag, Bool on)
 //-------------------------------------------------------------------------------------------------
 /** (79EA50, 78E360, E1) at once; but for one whose own AI is being updated it is kept with a delay of 1, and so carried out as the frame after
 	* the next starts: the delay goes down by 1 as each frame starts, and it is due below 0. Till then the unit goes on. The first of several
-	* counts, the others would find it dead. GGC_RA3_KILL_QUEUE_OLD=1: always at once */
+	* counts, the others would find it dead. CSE_RA3_KILL_QUEUE_OLD=1: always at once */
 void RA3ObjectExtension::killNow(DamageType type, DeathType death)
 {
-	if (!m_aiUpdating || !isNew( GGC_LOGIC_ENV("GGC_RA3_KILL_QUEUE_OLD") ))
+	if (!m_aiUpdating || !isNew( CSE_LOGIC_ENV("CSE_RA3_KILL_QUEUE_OLD") ))
 	{
 		hitToDeath( type, death );
 		return;
 	}
-	if (isNew( GGC_LOGIC_ENV("GGC_RA3_HIT_KEPT_OLD") ))
+	if (isNew( CSE_LOGIC_ENV("CSE_RA3_HIT_KEPT_OLD") ))
 	{
 		hitToDeath( type, death );		// (a hit as any other: keepsHit)
 		return;
@@ -435,7 +435,7 @@ void RA3ObjectExtension::killNow(DamageType type, DeathType death)
 	* ask; neither can come from its own AI's update */
 Bool RA3ObjectExtension::keepsHit(const DamageInfo *damageInfo)
 {
-	if (!m_aiUpdating || !isNew( GGC_LOGIC_ENV("GGC_RA3_KILL_QUEUE_OLD") ) || !isNew( GGC_LOGIC_ENV("GGC_RA3_HIT_KEPT_OLD") ))
+	if (!m_aiUpdating || !isNew( CSE_LOGIC_ENV("CSE_RA3_KILL_QUEUE_OLD") ) || !isNew( CSE_LOGIC_ENV("CSE_RA3_HIT_KEPT_OLD") ))
 		return FALSE;
 	KeptHit kept;
 	kept.hit = *damageInfo;
@@ -444,7 +444,7 @@ Bool RA3ObjectExtension::keepsHit(const DamageInfo *damageInfo)
 	kept.frame = TheGameLogic->getFrame() + 1;
 	kept.order = TheRA3WeaponStore ? TheRA3WeaponStore->ra3TakeOrder() : 1;
 	m_keptHits.push_back( kept );
-	static const Bool log = getenv("GGC_RA3_HITKEPT_LOG") != nullptr && getenv("GGC_RA3_HITKEPT_LOG")[0] == '1';
+	static const Bool log = getenv("CSE_RA3_HITKEPT_LOG") != nullptr && getenv("CSE_RA3_HITKEPT_LOG")[0] == '1';
 	if (log)
 		fprintf( stderr, "[hitkept] f%u %u %s: %.1f of type %d, death %d, from %u%s\n", TheGameLogic->getFrame(), (unsigned)m_object->getID(),
 			m_object->getTemplate()->getName().str(), damageInfo->in.m_amount, (int)damageInfo->in.m_damageType, (int)damageInfo->in.m_deathType,
@@ -468,8 +468,8 @@ Bool RA3ObjectExtension::keepsHit(const DamageInfo *damageInfo)
 /*static*/ Bool RA3ObjectExtension::keepsShock(Object *obj, const Shock &shock)
 {
 	RA3ObjectExtension *of = get( obj );
-	if (of == nullptr || !of->m_aiUpdating || !isNew( GGC_LOGIC_ENV("GGC_RA3_KILL_QUEUE_OLD") ) || !isNew( GGC_LOGIC_ENV("GGC_RA3_HIT_KEPT_OLD") ) ||
-		!isNew( GGC_LOGIC_ENV("GGC_RA3_SHOCK_KEPT_OLD") ))
+	if (of == nullptr || !of->m_aiUpdating || !isNew( CSE_LOGIC_ENV("CSE_RA3_KILL_QUEUE_OLD") ) || !isNew( CSE_LOGIC_ENV("CSE_RA3_HIT_KEPT_OLD") ) ||
+		!isNew( CSE_LOGIC_ENV("CSE_RA3_SHOCK_KEPT_OLD") ))
 		return FALSE;
 	Shock kept = shock;
 	kept.frame = TheGameLogic->getFrame() + 1;
@@ -500,7 +500,7 @@ Bool RA3ObjectExtension::keepsHit(const DamageInfo *damageInfo)
 			continue;
 		KeptHit kept = of->m_keptHits[i];
 		of->m_keptHits.erase( of->m_keptHits.begin() + i );
-		const Bool told = deadAskNothing() && isNew( GGC_LOGIC_ENV("GGC_RA3_HIT_TOLD_OLD") );
+		const Bool told = deadAskNothing() && isNew( CSE_LOGIC_ENV("CSE_RA3_HIT_TOLD_OLD") );
 		if (obj->isDestroyed() || (obj->isEffectivelyDead() && !told))
 			return;
 		const RA3DamageWeaponScope by( kept.weapon, kept.fired, &kept.hit );
@@ -564,11 +564,11 @@ void RA3ObjectExtension::xferKeptHits(Xfer *xfer)
 
 //-------------------------------------------------------------------------------------------------
 /** (7AE230, E1) TEMPORARILY_DEFECTED and in the neutral player's default team, but it keeps the name of its own; once only.
-	* GGC_RA3_UNMANNED_TEAM_OLD=1: in that team for good */
+	* CSE_RA3_UNMANNED_TEAM_OLD=1: in that team for good */
 /*static*/ void RA3ObjectExtension::nobodyDrives(Object *obj)
 {
 	Team *nobodys = ThePlayerList->getNeutralPlayer()->getDefaultTeam();
-	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_UNMANNED_TEAM_OLD") ))
+	if (!isNew( CSE_LOGIC_ENV("CSE_RA3_UNMANNED_TEAM_OLD") ))
 		obj->setTeam( nobodys );
 	else if (!RA3WeaponStatuses::isOn( obj, "TEMPORARILY_DEFECTED" ) && obj->getTeam() != nobodys)
 	{
@@ -581,7 +581,7 @@ void RA3ObjectExtension::xferKeptHits(Xfer *xfer)
 /// (7B78D0's end, E1) after it has gone over to the new one's player and is UNMANNED no more
 /*static*/ void RA3ObjectExtension::drivenAgain(Object *obj)
 {
-	if (isNew( GGC_LOGIC_ENV("GGC_RA3_UNMANNED_TEAM_OLD") ))
+	if (isNew( CSE_LOGIC_ENV("CSE_RA3_UNMANNED_TEAM_OLD") ))
 		RA3WeaponStatuses::set( obj, "TEMPORARILY_DEFECTED", FALSE );
 }
 
@@ -627,10 +627,10 @@ void RA3ObjectExtension::changeLayer(PathfindLayerEnum layer)
 
 //-------------------------------------------------------------------------------------------------
 /** (77DE00 -> 989760, E1) a building becomes a ruin, or is whole again: its shapes stay, each with that height.
-	* GGC_RA3_SHAPES_HEIGHT_OLD=1: only the first of them is left */
+	* CSE_RA3_SHAPES_HEIGHT_OLD=1: only the first of them is left */
 Bool RA3ObjectExtension::changeHeight(Real height)
 {
-	if (!isNew( GGC_LOGIC_ENV("GGC_RA3_SHAPES_HEIGHT_OLD") ))
+	if (!isNew( CSE_LOGIC_ENV("CSE_RA3_SHAPES_HEIGHT_OLD") ))
 		return FALSE;
 	m_object->m_geometryInfo = RA3GeometryInfo::withHeight( m_object->m_geometryInfo, height );
 	return TRUE;
@@ -750,10 +750,10 @@ void RA3ObjectExtension::pauseAllPowers(Bool pause)
 
 //-------------------------------------------------------------------------------------------------
 /** (6FD190, E1) none when the other one has NO_COLLISIONS: the one told first may have got it by that. Else each collide module, until one of
-	* them (or something before) gives it to this one. (Command & Conquer 3 asks only this one.) GGC_RA3_COLLIDE_OTHER_OLD=1: as there */
+	* them (or something before) gives it to this one. (Command & Conquer 3 asks only this one.) CSE_RA3_COLLIDE_OTHER_OLD=1: as there */
 void RA3ObjectExtension::collide(Object *other, const Coord3D *at, const Coord3D *normal)
 {
-	if (other != nullptr && other->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS ) && isNew( GGC_LOGIC_ENV("GGC_RA3_COLLIDE_OTHER_OLD") ))
+	if (other != nullptr && other->getStatusBits().test( OBJECT_STATUS_NO_COLLISIONS ) && isNew( CSE_LOGIC_ENV("CSE_RA3_COLLIDE_OTHER_OLD") ))
 		return;
 	collided( other );
 	for (BehaviorModule **m = m_object->m_behaviors; *m; ++m)
@@ -857,7 +857,7 @@ void RA3ObjectExtension::noteTriggerAreas()
 //-------------------------------------------------------------------------------------------------
 /** (79BDE0, E1, read by the weapons' package) a shot of the weapon in hand, when it is ready: at the one that draws the shot to itself, if any.
 	* A clip emptied frees its choice of weapon; a defector who fires at somebody is found out, one who fires at a place is not.
-	* GGC_RA3_GROUND_SHOT_HIDDEN_OLD=1: either way */
+	* CSE_RA3_GROUND_SHOT_HIDDEN_OLD=1: either way */
 void RA3ObjectExtension::fireInHand(Object *target, const Coord3D *at, Bool noRange)
 {
 	Object *obj = m_object;
@@ -871,7 +871,7 @@ void RA3ObjectExtension::fireInHand(Object *target, const Coord3D *at, Bool noRa
 	obj->notifyFiringTrackerShotFired( weapon, target ? target->getID() : INVALID_ID );
 	if (emptied && RA3WeaponSet::ra3HasLocks())		// (79BDE0, E1: no such step)
 		obj->releaseWeaponLock( LOCKED_TEMPORARILY );
-	if (target != nullptr || !isNew( GGC_LOGIC_ENV("GGC_RA3_GROUND_SHOT_HIDDEN_OLD") ))
+	if (target != nullptr || !isNew( CSE_LOGIC_ENV("CSE_RA3_GROUND_SHOT_HIDDEN_OLD") ))
 		obj->friend_setUndetectedDefector( FALSE );
 }
 
@@ -922,10 +922,10 @@ void RA3ObjectExtension::applyMapProperties(Dict *properties)
 	if (has)
 		setScriptFlag( OBJECT_STATUS_SCRIPT_DISABLED, !enabled );
 	// (722700, E1) it takes no orders and does nothing till a script wakes it: six units of Uprising's campaign, eight of arctic_circle_redux.
-	// GGC_RA3_MAP_SLEEP_OLD=1: not read
+	// CSE_RA3_MAP_SLEEP_OLD=1: not read
 	const Bool asleep = properties->getBool( NAMEKEY( "objectSleeping" ), &has );
 	RA3AIUpdateInterface *const sleeper = has && asleep && ai ? RA3AIUpdateInterface::fromAI( ai ) : nullptr;
-	if (sleeper != nullptr && isNew( GGC_LOGIC_ENV("GGC_RA3_MAP_SLEEP_OLD") ))
+	if (sleeper != nullptr && isNew( CSE_LOGIC_ENV("CSE_RA3_MAP_SLEEP_OLD") ))
 		sleeper->ra3SetAsleep( TRUE );
 	const Bool powered = properties->getBool( TheKey_objectPowered, &has );
 	if (has)
@@ -943,9 +943,9 @@ void RA3ObjectExtension::applyMapProperties(Dict *properties)
 	if (has)
 		obj->m_visionRange = (Real)max( sees, 0 );
 	// (78EC20: 78EF10, the key at 0xCB0760; 6FCA80: +604 x +600; E1 + E2) how far it sees, times this: eleven of the campaign's maps have it.
-	// GGC_RA3_MAP_VISION_MOD_OLD=1: not read
+	// CSE_RA3_MAP_VISION_MOD_OLD=1: not read
 	const Real seesBy = properties->getReal( NAMEKEY( "objectVisionRangeMod" ), &has );
-	if (has && isNew( GGC_LOGIC_ENV("GGC_RA3_MAP_VISION_MOD_OLD") ))
+	if (has && isNew( CSE_LOGIC_ENV("CSE_RA3_MAP_VISION_MOD_OLD") ))
 		obj->m_visionRange *= max( seesBy, 0.0f );
 	const Int clears = properties->getInt( TheKey_objectShroudClearingDistance, &has );
 	if (has)
@@ -969,7 +969,7 @@ void RA3ObjectExtension::applyMapProperties(Dict *properties)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (OpenCNC, the client's) none for what the interface ignores, unless a squad speaks for it, nor for the squad itself
+/// (CustomSageEngine, the client's) none for what the interface ignores, unless a squad speaks for it, nor for the squad itself
 Bool RA3ObjectExtension::getHealthBox(Real &height, Real &width) const
 {
 	height = width = 0.0f;
@@ -984,7 +984,7 @@ Bool RA3ObjectExtension::getHealthBox(Real &height, Real &width) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (OpenCNC) what two machines must agree on; the order and the sizes are what a recorded game was checked with
+/// (CustomSageEngine) what two machines must agree on; the order and the sizes are what a recorded game was checked with
 void RA3ObjectExtension::crcOfObject(Xfer *xfer)
 {
 	Object *obj = m_object;

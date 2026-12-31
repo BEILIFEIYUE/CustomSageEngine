@@ -1,4 +1,4 @@
--- tests/shell/profiles_credits.lua -- OpenCNC: end-to-end UI & screenshot test for:
+-- tests/shell/profiles_credits.lua -- CustomSageEngine: end-to-end UI & screenshot test for:
 --   1. OPTIONS > Credits (feg_m_mainMenu3D creditMC, Credits:RA3Credits surface scroll, CreditsTrack)
 --   2. PROFILES > Manage Profiles (feg_m_profileManager: create, validate, switch, delete)
 --   3. PROFILES > Statistics (feg_m_profileStats + careerStatsComponent: Overall & Online sub-tabs)

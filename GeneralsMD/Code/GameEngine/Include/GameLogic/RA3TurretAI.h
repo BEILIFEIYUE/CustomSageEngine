@@ -205,7 +205,7 @@ EMPTY_DTOR(RA3TurretAIHoldTurretState)
 
 //-----------------------------------------------------------------------------------------------------------
 /**
- * OpenCNC (rules 4, r26 D S-6) 7: TurretAIBusyState (enter / update 8805C0: it waits); its conditions take it on
+ * CustomSageEngine (rules 4, r26 D S-6) 7: TurretAIBusyState (enter / update 8805C0: it waits); its conditions take it on
  */
 class RA3TurretAIBusyState : public RA3TurretState
 {
@@ -229,7 +229,7 @@ public:
 	virtual TurretAI *createTurret(Object *owner, WhichTurretType tur) const override;
 	virtual BuildMultiIniFieldProc getFieldParseProc() const override { return buildFieldParse; }
 
-	// OpenCNC (S3-2, Red Alert 3's RA3TurretAIData; IDA round 11 11.9, round 13 13.6)
+	// CustomSageEngine (S3-2, Red Alert 3's RA3TurretAIData; IDA round 11 11.9, round 13 13.6)
 	Real						m_ra3HaltJiggle = 0.0f;	///< ComeToHaltJiggle (+0x54; radians): how far it swings as a slow turn ends (getHaltJiggle)
 	Real						m_ra3PitchHeight = 0.5f;	///< PitchHeight (+0x0C; 4AB6C0's default 50%): how much of its owner's height its pitch is reckoned from (831410)
 	Real						m_ra3IdleTurnRate = 0.5f;	///< IdleTurnRateModifier: idle scan, recenter (0.5 as Zero Hour's)
@@ -241,7 +241,7 @@ public:
 	std::vector<AsciiString>	m_ra3HardpointWeapons;	///< (rules 4, r26 D S-6) weapons of the original's hardpoint slots in an engine slot this turret controls: not its
 	std::vector<AsciiString>	m_ra3TurretWeapons;	///< (rules 4, E245 12-13, TURRET_LATER_WEAPONS) the turret slot's weapons a later weapon set lays in an engine slot ControlledWeaponSlots does not name: that slot is the turret's while it holds one
 	Real						m_ra3BlindFireDistance = 0.0f;	///< (rules 4, r26 D S-5) BlindFireDistance (RA3TurretAIData +80): the weapon's request within it, aimed or not
-	/// OpenCNC (rules 4 in use, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM: R51-29 = R51C-29-1..4, every WeaponSlotTurret's own RA3TurretAI,
+	/// CustomSageEngine (rules 4 in use, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM: R51-29 = R51C-29-1..4, every WeaponSlotTurret's own RA3TurretAI,
 	/// E1 + E2) RA3SlotTurret: the Red Alert 3 slot ID of the later turret slot this turret is (the importer's AltTurret / RA3Turret3); 0: not
 	/// one. Made only while RA3TurretAI::ra3SlotTurretsOn (AIUpdateInterface's constructor)
 	UnsignedInt					m_ra3SlotTurret = 0;
@@ -250,7 +250,7 @@ public:
 	virtual Bool mayHoldNoWeapon() const override { return m_ra3ParentTurret != 0 || (Sage::sage2PathsOn() && m_ra3SlotTurret != 0); }
 	/// (E254, TURRET_ARC_PICK: R51E-84, 80E250's +0x2A, E2) RA3CanPickTargetsOutOfTurretAngle: its look takes a target out of its arc (the data: none)
 	Bool						m_ra3PickOutOfArc = FALSE;
-	/// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; the turret's own TurretAITargetChooserData, the importer's
+	/// CustomSageEngine (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets"; the turret's own TurretAITargetChooserData, the importer's
 	/// ra3TurretChooserLines) RA3AcquireDynamicOutOfRange: CanAcquireDynamicIfAssignedOutOfRange (+0x29: 7F2A10, R52TB-2 / R52A-44, E2);
 	/// RA3TurretVisionMultiplier: max(1, its ObjectVisionRange Ranges) (the record's +32, 7FE210; 80E310's rule, R34-07, E1);
 	/// RA3TurretIdleScanDelay: its IdleScanDelay in seconds (R52A-22; -1: no chooser's data, no look of its own);
@@ -271,7 +271,7 @@ public:
 		WeaponObjectFilter filter;
 	};
 	std::vector<RA3TurretVisionRule> m_ra3VisionRules;
-	/// OpenCNC (Uprising RU1-13): WeaponSlot_Turret ForceRotateObjectToMaintainFiringArc (default TRUE; FALSE on Giga-Fortress sea corner turrets)
+	/// CustomSageEngine (Uprising RU1-13): WeaponSlot_Turret ForceRotateObjectToMaintainFiringArc (default TRUE; FALSE on Giga-Fortress sea corner turrets)
 	Bool						m_ra3ForceRotateHull = TRUE;
 	static void parseRA3Deflection(INI* ini, void *instance, void *store, const void* userData);
 	static void parseRA3TurretVisionRule(INI* ini, void *instance, void *store, const void* userData);
@@ -301,7 +301,7 @@ public:
 
 	Real getIdleTurnRateModifier() const { return m_data->m_ra3IdleTurnRate; }	///< (S3-2) 0.5 but Red Alert 3's IdleTurnRateModifier
 	Bool isRA3IdleScanBlocked() const;	///< (S3-2) it has an InvalidIdleScanObjectStatus (the original's busy branch)
-	Bool isRA3Busy() const;				///< (rules 4, r26 D S-6: 7FF2F0) busy: GGC_RA3_TURRET_BUSY_OLD unset and isRA3IdleScanBlocked
+	Bool isRA3Busy() const;				///< (rules 4, r26 D S-6: 7FF2F0) busy: CSE_RA3_TURRET_BUSY_OLD unset and isRA3IdleScanBlocked
 	/// (835540) it is in 3 (or 10) at this target, an object or (nullptr) a point: its slot may ask for a shot
 	Bool ra3FiresAt(const Object *target, const Coord3D *at = nullptr) const;
 	Bool isRA3InArc(Real bodyAngle) const;	///< (rules 4, E235 12-12, TURRET_ARC_AIM: 7F2940) an aim at bodyAngle (from the body's facing) in its turn range
@@ -313,7 +313,7 @@ public:
 	virtual Bool isWeaponSlotOnTurret(WeaponSlotType wslot) const override;
 	virtual Bool isAttackingObject() const override { return m_target == TARGET_OBJECT; }	///< (its target's kind, +0x78: 1 an object, 2 a point: 831330, E1)
 	Bool isForceAttacking() const { return m_isForceAttacking; }
-	/// OpenCNC (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM) a Red Alert 3 game of rules 4 and GGC_RA3_SLOT_TURRET_AIM_OLD not 1:
+	/// CustomSageEngine (rules 4, E254 12-14, the fourth cycle's no. 4 SLOT_TURRET_AIM) a Red Alert 3 game of rules 4 and CSE_RA3_SLOT_TURRET_AIM_OLD not 1:
 	/// the slot turrets are made (RA3TurretAIData::m_ra3SlotTurret), fed, asked
 	static Bool ra3SlotTurretsOn();
 	/// SLOT_BY_SLOT (7AD3C0, 7AD200; E1): its update, and what it asks of its slot (a blind shot, a shot) kept till ra3AskNow, after the slot's weapons'
@@ -323,7 +323,7 @@ public:
 	void ra3AskNow();
 	Bool ra3KeepsAsk( Bool blind, const Object *victim, const Coord3D *pos );		///< TRUE: kept, not now
 	Bool isRA3SlotTurret() const { return m_data->m_ra3SlotTurret != 0; }
-	/// (6FB720 with its slot, +148) the weapon its slot has in use, for that target; with GGC_RA3_TURRET_ANY_WEAPON_OLD=1 the unit's current one or,
+	/// (6FB720 with its slot, +148) the weapon its slot has in use, for that target; with CSE_RA3_TURRET_ANY_WEAPON_OLD=1 the unit's current one or,
 	/// where that is not on this turret, none
 	const RA3Weapon *ra3OwnWeapon(const Object *victim) const;
 	static Bool ra3AnyWeaponOn();
@@ -333,7 +333,7 @@ public:
 	Bool ra3HasNoWeapon() const { return m_data->m_turretWeaponSlots == 0; }
 	/// (+152's +100) how far the turret it stands on is turned; its own angle is from there
 	Real ra3ParentAngle() const;
-	static Bool ra3HierarchicalOn();	///< GGC_RA3_HIER_TURRET_OLD is not 1
+	static Bool ra3HierarchicalOn();	///< CSE_RA3_HIER_TURRET_OLD is not 1
 	UnsignedInt getRA3SlotTurretId() const { return m_data->m_ra3SlotTurret; }
 	/// (E254) it takes an object target: a slot turret while a slot of its Red Alert 3 slot holds a weapon; another, the current weapon on it
 	Bool ra3TakesTarget() const;
@@ -351,9 +351,9 @@ public:
 	/// (717480, 6F8A20, 835720; E1) a target taken away is only its record's: AIM and FIRE go on their own way at its next update, FIRE by AIM
 	Bool ra3LetsGoItself() const;
 	StateReturnType ra3SlotLetsGo();	///< (833AA0, 833900) without a target: 3 goes to 2, and 2 fails
-	/// OpenCNC (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets") its switches: GGC_RA3_SLOT_TURRET_DROP_OLD (835610: the
-	/// assigned target given up out of 7FE210's reach), GGC_RA3_SLOT_TURRET_SCAN_OLD (its own look on its own timer),
-	/// GGC_RA3_TURRET_SHORT_WAY_OLD (80DE60: the turn the short way round); each =1, or not rules 4: as before
+	/// CustomSageEngine (rules 4, E267 12-16, the fifth cycle's no. 3 "the slot turrets") its switches: CSE_RA3_SLOT_TURRET_DROP_OLD (835610: the
+	/// assigned target given up out of 7FE210's reach), CSE_RA3_SLOT_TURRET_SCAN_OLD (its own look on its own timer),
+	/// CSE_RA3_TURRET_SHORT_WAY_OLD (80DE60: the turn the short way round); each =1, or not rules 4: as before
 	static Bool ra3DropOn();
 	static Bool ra3ScanOn();
 	static Bool ra3ShortWayOn();
@@ -366,7 +366,7 @@ public:
 	/// (E267) updateTurretAI's step before its machine: the assigned target given up / taken back (DROP), its own look (SCAN); the frame
 	/// it must run again at the latest (0: none asked)
 	UnsignedInt ra3TargetStep(UnsignedInt now);
-	/// (+144) its own target chooser; none without a TurretAITargetChooserData (8261F0) or with GGC_RA3_CHOOSER_OLD=1
+	/// (+144) its own target chooser; none without a TurretAITargetChooserData (8261F0) or with CSE_RA3_CHOOSER_OLD=1
 	RA3TargetRecord *ra3TargetRecord() const;
 	/// (838150, E1) 837E90 for the turret, then what it has is the turret's target; the frame to come again
 	UnsignedInt ra3TargetRecordStep(RA3TargetRecord &chooser, UnsignedInt now);
@@ -393,7 +393,7 @@ public:
 	Bool m_ra3AskLater = FALSE, m_ra3Asks = FALSE, m_ra3AsksBlind = FALSE;		///< SLOT_BY_SLOT: within one update of its weapon set (not saved)
 	ObjectID m_ra3BlindVictim = INVALID_ID;
 	Coord3D m_ra3BlindPlace = { 0.0f, 0.0f, 0.0f };
-	Bool m_ra3BusyAimed = FALSE;					///< (r26 D S-6) 9 passed for this target: 10 does not look again (not saved; GGC_RA3_TURRET_BUSY10_OLD=1 only since r27 D S-6b)
+	Bool m_ra3BusyAimed = FALSE;					///< (r26 D S-6) 9 passed for this target: 10 does not look again (not saved; CSE_RA3_TURRET_BUSY10_OLD=1 only since r27 D S-6b)
 
 	// this will cause the turret to continuously track the given victim.
 	// passing null will allow the turret to revert back to "normal" position.

@@ -134,6 +134,6 @@ protected:
 	//
 	Bool m_reconstructViewBox;										///< true when we need to reconstruct the box
 	ICoord2D m_viewBox[ 4 ];											///< radar cell points for the 4 corners of view box
-	IRegion2D m_drawRegion;												///< OpenCNC (Red Alert 3, R7.6): where draw() draws it (the view box is clipped to it; Generals: to its radar window)
+	IRegion2D m_drawRegion;												///< CustomSageEngine (Red Alert 3, R7.6): where draw() draws it (the view box is clipped to it; Generals: to its radar window)
 
 };

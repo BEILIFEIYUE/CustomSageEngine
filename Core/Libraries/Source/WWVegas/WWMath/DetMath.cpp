@@ -1,4 +1,4 @@
-// OpenCNC (M1, the four-line plan): see DetMath.h.
+// CustomSageEngine (M1, the four-line plan): see DetMath.h.
 
 #include "WWMath/DetMath.h"
 

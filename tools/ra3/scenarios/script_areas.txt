@@ -1,6 +1,6 @@
 # script_areas: HUMAN_IMPASSABLE_AREA (59AB00, 68CAB0, 696FC0): the ground of an area is closed to the human players' units, not to
 # the computers'; TEAM_GUARD_AREA (583410, 7223C0: state 79): the team goes to the area's middle and guards the area;
-# TEAM_GUARD_AREA_FROM_POSITION (82D200): it goes to the waypoint. GGC_RA3_SCRIPT_OPS_OLD=1: as before (orders into a closed area
+# TEAM_GUARD_AREA_FROM_POSITION (82D200): it goes to the waypoint. CSE_RA3_SCRIPT_OPS_OLD=1: as before (orders into a closed area
 # refused, not the way through it; a team guards where it stands). UNIT_AFFECT_OBJECT_PANEL_FLAGS Powered (75CC80, 850350, 7C2E80):
 # the building's own switch, turned by a change only.
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
@@ -29,25 +29,25 @@ faction: Allies Soviet
 6: campaign5 act TEAM_GUARD_AREA @enemyteam Guarded
 7: campaign5 act UNIT_AFFECT_OBJECT_PANEL_FLAGS Unit_Far Powered 0
 8: campaign5 act UNIT_AFFECT_OBJECT_PANEL_FLAGS Unit_Far Powered 0
-9: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect far status USER_POWERED_DOWN
-9: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect far nostatus USER_POWERED_DOWN
-9: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect far disabled UNDERPOWERED
+9: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect far status USER_POWERED_DOWN
+9: ifr4old CSE_RA3_SCRIPT_OPS_OLD expect far nostatus USER_POWERED_DOWN
+9: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect far disabled UNDERPOWERED
 10: campaign5 act UNIT_AFFECT_OBJECT_PANEL_FLAGS Unit_Far Powered 1
 11: expect far nostatus USER_POWERED_DOWN
 11: expect far enabled
 150: expect campaign5 cond NAMED_INSIDE_AREA Unit_Mine Closed = 0
-150: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond NAMED_INSIDE_AREA Unit_Tank Guarded = 1
-150: ifr4old GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond NAMED_INSIDE_AREA Unit_Tank Guarded = 0
+150: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond NAMED_INSIDE_AREA Unit_Tank Guarded = 1
+150: ifr4old CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond NAMED_INSIDE_AREA Unit_Tank Guarded = 0
 # to the other side: round it
 151: mine move at 1760 1960
-175: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond NAMED_INSIDE_AREA Unit_Mine Closed = 0
-190: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond NAMED_INSIDE_AREA Unit_Mine Closed = 0
-205: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond NAMED_INSIDE_AREA Unit_Mine Closed = 0
-400: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond NAMED_INSIDE_AREA Unit_Mine Beyond = 1
+175: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond NAMED_INSIDE_AREA Unit_Mine Closed = 0
+190: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond NAMED_INSIDE_AREA Unit_Mine Closed = 0
+205: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond NAMED_INSIDE_AREA Unit_Mine Closed = 0
+400: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond NAMED_INSIDE_AREA Unit_Mine Beyond = 1
 401: campaign5 act HUMAN_IMPASSABLE_AREA Closed 0
 402: mine move at 1610 1960
 # without the waypoint as TEAM_GUARD_AREA
 403: campaign5 act TEAM_GUARD_AREA_FROM_POSITION @enemyteam Beyond NoSuchWaypoint
 520: expect campaign5 cond NAMED_INSIDE_AREA Unit_Mine Closed = 1
-520: ifr4new GGC_RA3_SCRIPT_OPS_OLD expect campaign5 cond NAMED_INSIDE_AREA Unit_Tank Beyond = 1
+520: ifr4new CSE_RA3_SCRIPT_OPS_OLD expect campaign5 cond NAMED_INSIDE_AREA Unit_Tank Beyond = 1
 520: quit

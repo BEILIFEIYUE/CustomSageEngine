@@ -7,11 +7,11 @@
 #   is after frame t (t46c's row t + 1; a line at t sees the end of our frame t, the scenario starting at our logic frame 2):
 #   f130 (5561.3164, 1200.0513), f135 (5568.1678, 1179.4966), f140 (5575.0194, 1158.9419), f144 in range 22.774 from the place
 #   (approach977-style reckoning, 1.0 then 4.3333 a frame).
-#   GGC_RA3_ABILITY_APPROACH_SPOT_OLD=1 (the HEAD's): straight to the place (its facing -63 by f140), in range f144 20.6 from it.
+#   CSE_RA3_ABILITY_APPROACH_SPOT_OLD=1 (the HEAD's): straight to the place (its facing -63 by f140), in range f144 20.6 from it.
 # Our facing turns to the path over a few frames (the HEAD's: -46 after f130, -55 after f131): checked at f140.
 # The rest of the stage (slide, turn, the power plant f155) is replace_slide_t22d2's (its lines split on this switch).
-# With GGC_RA3_ABILITY=1 the .err has "[ra3ability] ... approach spot 5581.0000 1141.0000 (cell 279 57, 4 of 15 ...)" (d) and, with
-# GGC_RA3_MOVER_LOG=977, the path / goal claim lines ([linenow], [claim]: the R47T3-4 side check, does our straight path's end move).
+# With CSE_RA3_ABILITY=1 the .err has "[ra3ability] ... approach spot 5581.0000 1141.0000 (cell 279 57, 4 of 15 ...)" (d) and, with
+# CSE_RA3_MOVER_LOG=977, the path / goal claim lines ([linenow], [claim]: the R47T3-4 side check, does our straight path's end move).
 # Map: -ra3skirmish map_mp_2_feasel1 (Cabana Republic, the original's; start position 1, the east); without graphics:
 #   -headless -noFPSLimit.
 
@@ -33,16 +33,16 @@ original: C:\personal\GeneralsGameCode\tools\ra3\ref\t22d2_orders.txt
 144: report c
 145: report c
 # new: toward the approach spot (5581, 1141), heading -71.57 degrees, the original's points
-130: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5561.3164 1200.0513 < 0.1
-135: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5568.1678 1179.4966 < 0.5
-140: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5575.0194 1158.9419 < 0.5
-140: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c facing = -71.6
-143: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5597.38 1127.21 > 24.4
-144: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5597.38 1127.21 > 22.6
-144: ifr4new GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5597.38 1127.21 < 23.0
+130: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5561.3164 1200.0513 < 0.1
+135: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5568.1678 1179.4966 < 0.5
+140: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5575.0194 1158.9419 < 0.5
+140: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD expect c facing = -71.6
+143: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5597.38 1127.21 > 24.4
+144: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5597.38 1127.21 > 22.6
+144: ifr4new CSE_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5597.38 1127.21 < 23.0
 # old (the HEAD's, e205ns1 dax replace_slide_t22d2: t=140 at 5580.8 1161.3 facing -63, t=144 at 5588.6 1145.8): straight to the place
-140: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c facing = -63
-140: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5580.8 1161.3 < 0.5
-144: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5597.38 1127.21 < 21
-144: ifr4old GGC_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5597.38 1127.21 > 20
+140: ifr4old CSE_RA3_ABILITY_APPROACH_SPOT_OLD expect c facing = -63
+140: ifr4old CSE_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5580.8 1161.3 < 0.5
+144: ifr4old CSE_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5597.38 1127.21 < 21
+144: ifr4old CSE_RA3_ABILITY_APPROACH_SPOT_OLD expect c distance at 5597.38 1127.21 > 20
 150: quit

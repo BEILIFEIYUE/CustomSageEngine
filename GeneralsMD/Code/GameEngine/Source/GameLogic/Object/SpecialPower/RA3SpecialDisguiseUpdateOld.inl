@@ -17,7 +17,7 @@
 */
 
 // RA3SpecialDisguiseUpdateOld.inl -- the change of looks before 1.12's 7CA0D0 and 753BB0 were read for its sound and effect: with
-// GGC_RA3_DISGUISE_SHOW_OLD=1. Included by RA3SpecialDisguiseUpdate.cpp.
+// CSE_RA3_DISGUISE_SHOW_OLD=1. Included by RA3SpecialDisguiseUpdate.cpp.
 
 #pragma once
 
@@ -78,7 +78,7 @@ void RA3SpecialDisguiseUpdate::changeVisualDisguiseOld()
 		}
 
 		if ( !keepOwn && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-			!( GGC_LOGIC_ENV("GGC_RA3_DISGUISE_LUA_OLD") && GGC_LOGIC_ENV("GGC_RA3_DISGUISE_LUA_OLD")[0] == '1' ) )
+			!( CSE_LOGIC_ENV("CSE_RA3_DISGUISE_LUA_OLD") && CSE_LOGIC_ENV("CSE_RA3_DISGUISE_LUA_OLD")[0] == '1' ) )
 		{
 			char id[16];
 			snprintf( id, sizeof(id), "%u", (unsigned)Sage::instanceHash( m_disguiseAsTemplate->getName().str() ) );
@@ -153,12 +153,12 @@ void RA3SpecialDisguiseUpdate::changeVisualDisguiseOld()
 }
 
 //-------------------------------------------------------------------------------------------------
-// GGC_RA3_PROP_CHOICE_OLD=1
+// CSE_RA3_PROP_CHOICE_OLD=1
 const ThingTemplate *RA3SpecialDisguiseUpdate::propToLookLikeOld() const
 {
 	const RA3SpecialDisguiseUpdateModuleData *d = getRA3SpecialDisguiseUpdateModuleData();
 	const Object *obj = getObject();
-	static const bool log = getenv("GGC_RA3_DISGUISE_LOG") && getenv("GGC_RA3_DISGUISE_LOG")[0] == '1';
+	static const bool log = getenv("CSE_RA3_DISGUISE_LOG") && getenv("CSE_RA3_DISGUISE_LOG")[0] == '1';
 	if (d->m_propScanRadius > 0.0f && ThePartitionManager)
 	{
 		TreeFilter trees;
@@ -208,7 +208,7 @@ const ThingTemplate *RA3SpecialDisguiseUpdate::propToLookLikeOld() const
 	return TheThingFactory->findTemplate(d->m_propDisguise, FALSE);
 }
 
-// GGC_RA3_DISGUISE_TRUNK_OLD=1, GGC_RA3_DISGUISE_USABLE_OLD=1 (preventedOld)
+// CSE_RA3_DISGUISE_TRUNK_OLD=1, CSE_RA3_DISGUISE_USABLE_OLD=1 (preventedOld)
 //-------------------------------------------------------------------------------------------------
 Bool RA3SpecialDisguiseUpdate::preventedOld() const
 {
@@ -250,7 +250,7 @@ void RA3SpecialDisguiseUpdate::disguiseNowOld()
 			draw->setStealthLook( calcStealthedStatusForPlayer( self, rts::getObservedOrLocalPlayer() ) );
 		}
 	}
-	static const Bool log = getenv("GGC_RA3_DISGUISE_LOG") != nullptr && getenv("GGC_RA3_DISGUISE_LOG")[0] == '1';
+	static const Bool log = getenv("CSE_RA3_DISGUISE_LOG") != nullptr && getenv("CSE_RA3_DISGUISE_LOG")[0] == '1';
 	if ( log )
 		fprintf( stderr, "[ra3disguise] f%u %s %u: disguised now (no transition)%s\n", (unsigned)TheGameLogic->getFrame(),
 			self->getTemplate()->getName().str(), (unsigned)self->getID(), self->getDrawable() ? "" : " (no drawable: nothing done)" );
@@ -293,7 +293,7 @@ void RA3SpecialDisguiseUpdate::disguiseAsObjectOld( const Object *target )
 		m_transitioningToDisguise = FALSE;
 		m_disguiseHalfpointReached = FALSE;
 
-		const char *revealOld = GGC_LOGIC_ENV( "GGC_RA3_DISGUISE_REVEAL_INSTANT_OLD" );
+		const char *revealOld = CSE_LOGIC_ENV( "CSE_RA3_DISGUISE_REVEAL_INSTANT_OLD" );
 		if ( disguiseInstantOn() && !( revealOld != nullptr && revealOld[0] == '1' ) && self->getDrawable() )
 		{
 			m_disguiseTransitionFramesLeft = 0;
@@ -307,7 +307,7 @@ void RA3SpecialDisguiseUpdate::disguiseAsObjectOld( const Object *target )
 			m_disguiseActive = FALSE;
 			clearStealthed();
 			self->clearStatus( MAKE_OBJECT_STATUS_MASK( OBJECT_STATUS_DETECTED ) );
-			static const Bool revealLog = getenv("GGC_RA3_DISGUISE_LOG") != nullptr && getenv("GGC_RA3_DISGUISE_LOG")[0] == '1';
+			static const Bool revealLog = getenv("CSE_RA3_DISGUISE_LOG") != nullptr && getenv("CSE_RA3_DISGUISE_LOG")[0] == '1';
 			if ( revealLog )
 				fprintf( stderr, "[ra3disguise] f%u %s %u: revealed now (no transition)\n", (unsigned)TheGameLogic->getFrame(),
 					self->getTemplate()->getName().str(), (unsigned)self->getID() );

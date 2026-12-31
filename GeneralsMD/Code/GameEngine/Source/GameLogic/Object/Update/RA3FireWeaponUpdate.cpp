@@ -102,17 +102,17 @@ static UnsignedInt ra3TruncTime(UnsignedInt before, UnsignedInt r4)
 {
 	if (r4 == ~0u || !RA3Pathfinder::ra3Rules4Game())
 		return before;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_TIME_TRUNC_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_TIME_TRUNC_OLD");
 	return (old != nullptr && old[0] == '1') ? before : r4;
 }
 
 //-------------------------------------------------------------------------------------------------
 /// (788A80, 73C780, 7AA700 E1 + E2) one clock for the whole module: the frame after it is made, then every FireInterval; at each tick every
-/// weapon whose own delay is over. GGC_RA3_FIREUPDATE_TICK_OLD=1: a clock for each weapon from its delay on, looked at every frame while
+/// weapon whose own delay is over. CSE_RA3_FIREUPDATE_TICK_OLD=1: a clock for each weapon from its delay on, looked at every frame while
 /// the statuses are not right, as before
 static Bool ra3FireOneClockOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_FIREUPDATE_TICK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_FIREUPDATE_TICK_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 
@@ -205,8 +205,8 @@ UpdateSleepTime RA3FireWeaponUpdate::update()
 
 	Object *parent = nullptr;
 	if (Sage::currentGame() == Sage::Game::Uprising &&
-	    !(GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD") && GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD")[0] == '1') &&
-	    !(GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD") && GGC_LOGIC_ENV("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1'))
+	    !(CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD") && CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD")[0] == '1') &&
+	    !(CSE_LOGIC_ENV("CSE_RAU_STREAM_SLAVE_OLD") && CSE_LOGIC_ENV("CSE_RAU_STREAM_SLAVE_OLD")[0] == '1'))
 	{
 		if (const RA3AttachUpdate *att = RA3AttachUpdate::of(obj))
 		{

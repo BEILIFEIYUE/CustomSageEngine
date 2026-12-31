@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-r"""gapsum.py -- OpenCNC R11.1 (3): what many games' [ra3gap] summaries add up to.
+r"""gapsum.py -- CustomSageEngine R11.1 (3): what many games' [ra3gap] summaries add up to.
 
     python gapsum.py <log or folder>... [--out <file>]
 
-With GGC_RA3_GAP=1 the engine writes, at the end of each game (a scenario's quit, a replay's end, the game's
+With CSE_RA3_GAP=1 the engine writes, at the end of each game (a scenario's quit, a replay's end, the game's
 reset), a summary of what Red Alert 3's data asked for in it and the engine did not do (Common/RA3Game.h):
 
   [ra3gap] import <item> <times> <first object>      a part of an object's definition the importer did not take,

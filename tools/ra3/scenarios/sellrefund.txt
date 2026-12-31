@@ -2,7 +2,7 @@
 # RefundValue (the SDK's Xml): the Allied refinery 500 (Allied/Structures/AlliedRefinery.xml 38; BuildCost 2000), the Soviet
 # refinery 300 (Soviet/Structures/SovietRefinery.xml 73; 2000), the Japanese refinery 550 (Japan/Structures/JapanRefinery.xml
 # 71; 2500), the Soviet bunker 250 (Soviet/Structures/SovietBunker.xml 29; 500). Under rules 4 (the importer's
-# RA3RefundValue, RA3StructureSellUpdate) a sale gives that back; before (rules 2 / 3, and GGC_RA3_REFUND_OLD=1) the game
+# RA3RefundValue, RA3StructureSellUpdate) a sale gives that back; before (rules 2 / 3, and CSE_RA3_REFUND_OLD=1) the game
 # data's SellPercentage (50 %) of the cost: 1000 / 1000 / 1250 / 250 (the bunker the same both ways). The first version
 # gives the value as it is: whether the original scales it too (a percentage, the production bonuses) is IDA R34-12.
 # Sold: SOLD for SellTime (2 s), then the money (sellrepair.txt). The refineries' ore collectors are taken away first.
@@ -29,20 +29,20 @@ faction: Soviet Allies
 101: ar sell
 102: expect ar status SOLD
 170: expect ar dead
-170: ifr4new GGC_RA3_REFUND_OLD expect money = 500
-170: ifr4old GGC_RA3_REFUND_OLD expect money = 1000
+170: ifr4new CSE_RA3_REFUND_OLD expect money = 500
+170: ifr4old CSE_RA3_REFUND_OLD expect money = 1000
 # the Soviet refinery: 300 (before 1000)
 200: money 0
 201: sr sell
 270: expect sr dead
-270: ifr4new GGC_RA3_REFUND_OLD expect money = 300
-270: ifr4old GGC_RA3_REFUND_OLD expect money = 1000
+270: ifr4new CSE_RA3_REFUND_OLD expect money = 300
+270: ifr4old CSE_RA3_REFUND_OLD expect money = 1000
 # the Japanese refinery: 550 (before 1250)
 300: money 0
 301: jr sell
 370: expect jr dead
-370: ifr4new GGC_RA3_REFUND_OLD expect money = 550
-370: ifr4old GGC_RA3_REFUND_OLD expect money = 1250
+370: ifr4new CSE_RA3_REFUND_OLD expect money = 550
+370: ifr4old CSE_RA3_REFUND_OLD expect money = 1250
 # the Soviet bunker: 250 both ways (its RefundValue is half its cost)
 400: money 0
 401: bu sell

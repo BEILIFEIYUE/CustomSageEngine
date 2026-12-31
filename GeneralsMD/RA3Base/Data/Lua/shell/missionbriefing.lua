@@ -1,4 +1,4 @@
--- shell/missionbriefing.lua -- OpenCNC: Campaign Mission Briefing & Co-Commander Mode Selection
+-- shell/missionbriefing.lua -- CustomSageEngine: Campaign Mission Briefing & Co-Commander Mode Selection
 -- (fes_m_missionBriefing + <mission>_global_briefing), controller of "fes_m_missionbriefing".
 --
 -- Screen structure & behaviour (matching fes_m_missionBriefing):

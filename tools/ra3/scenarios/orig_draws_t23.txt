@@ -13,7 +13,7 @@
 # with the switches 1 (the o run, = the HEAD's) the HEAD's: 12 draws while the map loads (four thrown away, seed % 7, before
 # 111's random faction: the HEAD's "original p2:" slot is random, SLOT_PLAYER's setState clears it; one colour, 111's (the
 # others fixed); six idle draws (0, 30)), none after.
-# With GGC_RANDOM_LOG=320 GGC_RANDOM_LOG_WORDS=1 the .err has every draw: claude_docs/seed_tools/cmp_draws.py <the trace.tsv>
+# With CSE_RANDOM_LOG=320 CSE_RANDOM_LOG_WORDS=1 the .err has every draw: claude_docs/seed_tools/cmp_draws.py <the trace.tsv>
 # <.err> --strict --upto 300 --offset 2 compares them one by one.
 # Map: -ra3skirmish map_mp_2_feasel1 (Cabana Republic); without graphics: -headless -noFPSLimit.
 
@@ -26,23 +26,23 @@ original: C:\personal\GeneralsGameCode\tools\ra3\ref\t23_orders.txt
 original p2: C:\personal\GeneralsGameCode\tools\ra3\ref\t23_orders_111.txt
 0: money 40000
 0: money 40000 enemy
-0: ifr4new GGC_RA3_ORIG_SEED_OLD expect randomseed 1998381249
-0: ifr4new GGC_RA3_ORIG_SEED_OLD expect randomstream 1998381249
-0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 0 start 1
-0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 1 start 0
-0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 2 start 1
-0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 0 color 2
-0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 1 color 1
-0: ifr4new GGC_RA3_START_DRAWS_OLD expect slot 2 color 5
-0: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 982
-53: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 982
-54: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 983
-196: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 983
-197: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 984
-231: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 984
-232: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 985
-299: ifr4new GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 985
-0: ifr4new GGC_RA3_ORIG_SEED_OLD ifr4old GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 12
-299: ifr4new GGC_RA3_ORIG_SEED_OLD ifr4old GGC_RA3_OBJ_ROLL_OLD expect logicdraws = 12
-299: ifr4new GGC_RA3_ORIG_SEED_OLD expect randomstream 1998381249
+0: ifr4new CSE_RA3_ORIG_SEED_OLD expect randomseed 1998381249
+0: ifr4new CSE_RA3_ORIG_SEED_OLD expect randomstream 1998381249
+0: ifr4new CSE_RA3_START_DRAWS_OLD expect slot 0 start 1
+0: ifr4new CSE_RA3_START_DRAWS_OLD expect slot 1 start 0
+0: ifr4new CSE_RA3_START_DRAWS_OLD expect slot 2 start 1
+0: ifr4new CSE_RA3_START_DRAWS_OLD expect slot 0 color 2
+0: ifr4new CSE_RA3_START_DRAWS_OLD expect slot 1 color 1
+0: ifr4new CSE_RA3_START_DRAWS_OLD expect slot 2 color 5
+0: ifr4new CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 982
+53: ifr4new CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 982
+54: ifr4new CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 983
+196: ifr4new CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 983
+197: ifr4new CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 984
+231: ifr4new CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 984
+232: ifr4new CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 985
+299: ifr4new CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 985
+0: ifr4new CSE_RA3_ORIG_SEED_OLD ifr4old CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 12
+299: ifr4new CSE_RA3_ORIG_SEED_OLD ifr4old CSE_RA3_OBJ_ROLL_OLD expect logicdraws = 12
+299: ifr4new CSE_RA3_ORIG_SEED_OLD expect randomstream 1998381249
 300: quit

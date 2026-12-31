@@ -21,7 +21,7 @@
 #include "PreRTS.h"
 
 #include "Common/ActionManager.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/Xfer.h"
 #include "GameLogic/SageAIStates.h"
 #include "GameLogic/GameLogic.h"
@@ -120,7 +120,7 @@ static State *makeMoveAndEnter( StateMachine *machine, const SageFsm::StateDef &
 AIStateMachine *CC3AIUpdateInterface::makeCC3EnterStateMachine( Object *obj, const ModuleData *moduleData, Bool &outCalls )
 {
 	outCalls = RA3CreateAndEnterObjectSpecialPower::of( obj, FALSE ) != nullptr;
-	const SageFsm::GameTable *table = OpenCNCRules::fsmTable( obj );
+	const SageFsm::GameTable *table = CustomSageRules::fsmTable( obj );
 	if (!outCalls || !RA3CreateAndEnterObjectSpecialPower::entersLater() || table == nullptr || table->root[0] == nullptr ||
 	    static_cast<const RA3AIUpdateModuleData *>( moduleData )->m_stateMachineMode != 0)
 		return nullptr;

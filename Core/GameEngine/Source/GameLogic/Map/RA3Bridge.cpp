@@ -70,7 +70,7 @@ RA3Bridge::RA3Bridge( const RA3BridgeGeom &geom )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridges, commit 3): does the segment from-to (two-dimensional) touch the quadrangle: an end on
+/** CustomSageEngine (Red Alert 3, bridges, commit 3): does the segment from-to (two-dimensional) touch the quadrangle: an end on
 	* it (isPointOnBridge), or across one of its four sides */
 //-------------------------------------------------------------------------------------------------
 Bool RA3Bridge::ra3CrossesLine(const Coord3D *from, const Coord3D *to)
@@ -99,7 +99,7 @@ Bool RA3Bridge::ra3CrossesLine(const Coord3D *from, const Coord3D *to)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridges, commit 4): is the point (two-dimensional) over one of the broken stretches: its place
+/** CustomSageEngine (Red Alert 3, bridges, commit 4): is the point (two-dimensional) over one of the broken stretches: its place
 	* along the axis (from `from` towards `to`) within one (RA3BridgeBuilderBehavior's breakPiece: [t - r / 2 - 1,
 	* t + r / 2 + 1], the original's 7D1030 765-766) */
 //-------------------------------------------------------------------------------------------------
@@ -117,7 +117,7 @@ Bool RA3Bridge::ra3InGap(const Coord3D *pLoc) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridges, commit 4): isPointOnBridge with the broken stretches left out */
+/** CustomSageEngine (Red Alert 3, bridges, commit 4): isPointOnBridge with the broken stretches left out */
 //-------------------------------------------------------------------------------------------------
 Bool RA3Bridge::ra3OnQuad(const Coord3D *pLoc)
 {
@@ -131,7 +131,7 @@ Bool RA3Bridge::ra3OnQuad(const Coord3D *pLoc)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridges, commit 3): a Red Alert 3 bridge (RA3BridgeBuilderBehavior::registerLayer), as
+/** CustomSageEngine (Red Alert 3, bridges, commit 3): a Red Alert 3 bridge (RA3BridgeBuilderBehavior::registerLayer), as
 	* addLandmarkBridgeToLogic: its Bridge in the list, its layer from the pathfinder (RA3Pathfinder::addRA3Bridge: the
 	* first free from 2, as the original's 699C60; after newMap its cells are classified there) */
 //-------------------------------------------------------------------------------------------------
@@ -149,7 +149,7 @@ PathfindLayerEnum RA3Bridge::addToLogic(const RA3BridgeGeom &geom)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridges, commit 3): does the segment from-to touch a Red Alert 3 bridge's quadrangle (only the
+/** CustomSageEngine (Red Alert 3, bridges, commit 3): does the segment from-to touch a Red Alert 3 bridge's quadrangle (only the
 	* bridges Bridge(const RA3BridgeGeom &) built: Generals' never) */
 //-------------------------------------------------------------------------------------------------
 Bool RA3Bridge::anyCrossesLine(const Coord3D *from, const Coord3D *to)
@@ -165,7 +165,7 @@ Bool RA3Bridge::anyCrossesLine(const Coord3D *from, const Coord3D *to)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridges, commit 4): the broken stretches of the Red Alert 3 bridge whose shell this is
+/** CustomSageEngine (Red Alert 3, bridges, commit 4): the broken stretches of the Red Alert 3 bridge whose shell this is
 	* (RA3BridgeBuilderBehavior: breakPiece, repair, restoreGaps), and its layer's cells classified again: a cell with a
 	* corner over one is not on the bridge; the ground or the water under them as without a bridge
 	* (RA3Pathfinder::reclassifyRA3Bridge) */
@@ -188,7 +188,7 @@ void RA3Bridge::setGapsOf(ObjectID shellID, const std::vector<Real> &gaps)
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, bridge 7 crossing, 2026-11-04): is there a Red Alert 3 bridge (Bridge(const RA3BridgeGeom &)) */
+/** CustomSageEngine (Red Alert 3, bridge 7 crossing, 2026-11-04): is there a Red Alert 3 bridge (Bridge(const RA3BridgeGeom &)) */
 //-------------------------------------------------------------------------------------------------
 Bool RA3Bridge::any()
 {
@@ -201,26 +201,26 @@ Bool RA3Bridge::any()
 }
 
 /**
- * OpenCNC (Red Alert 3, bridges, commits 4, 4b): the clearance under a Red Alert 3 bridge below which its ground cells
+ * CustomSageEngine (Red Alert 3, bridges, commits 4, 4b): the clearance under a Red Alert 3 bridge below which its ground cells
  * are impassable: the original's CE3E2C+60 (IDA round 19, 19.5.4.1d), PathfindSettings' LayerZCloseEnough, 10 (IDA
  * round 20 reader B, item 4, E1, and the SDK's Xml/System/PathfindSettings.xml): Generals' LAYER_Z_CLOSE_ENOUGH_F. The
  * original's test (694DE0, IDA round 21 reader C, 21.7, E1): the height map's ground at the cell's centre (no water)
  * + the clearance over the deck (the bridge's flat z, max(shell z, end z): 7923D0), strict. (A low bridge over water is closed by its
- * pieces, 6A8EB0: RA3Pathfinder::ra3BridgePieceFootprint.) GGC_RA3_BRIDGE_CLEARANCE=<value> (40: the guess before round 20). (Generals' bridges: their
+ * pieces, 6A8EB0: RA3Pathfinder::ra3BridgePieceFootprint.) CSE_RA3_BRIDGE_CLEARANCE=<value> (40: the guess before round 20). (Generals' bridges: their
  * deck less than LAYER_Z_CLOSE_ENOUGH_F over the ground, below, unchanged)
  */
 static Real ra3BridgeClearance()
 {
 	const Real clearance = []()
 	{
-		const char *v = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_CLEARANCE");
+		const char *v = CSE_LOGIC_ENV("CSE_RA3_BRIDGE_CLEARANCE");
 		return v != nullptr && v[0] != 0 ? (Real)atof(v) : 10.0f;
 	}();
 	return clearance;
 }
 
 /**
- * OpenCNC (Red Alert 3, bridges, commit 4): GGC_RA3_BRIDGE_CLEARANCE_OLD=1: a Red Alert 3 bridge's ground cells as before
+ * CustomSageEngine (Red Alert 3, bridges, commit 4): CSE_RA3_BRIDGE_CLEARANCE_OLD=1: a Red Alert 3 bridge's ground cells as before
  * commit 4 (Generals' test below: the ground's height, not the water's, + LAYER_Z_CLOSE_ENOUGH_F; no cell freed again).
  * No CLEARANCE value gives that: 0 frees the banks under the deck's ends, 10 and up count the water's surface
  */
@@ -228,14 +228,14 @@ static Bool ra3BridgeClearanceOld()
 {
 	const Bool old = []()
 	{
-		const char *v = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_CLEARANCE_OLD");
+		const char *v = CSE_LOGIC_ENV("CSE_RA3_BRIDGE_CLEARANCE_OLD");
 		return v != nullptr && v[0] == '1';
 	}();
 	return old;
 }
 
 /**
- * OpenCNC (Red Alert 3, bridges, commit 4): the ground (water) cell under a Red Alert 3 bridge's layer cell (19.5.4.1d):
+ * CustomSageEngine (Red Alert 3, bridges, commit 4): the ground (water) cell under a Red Alert 3 bridge's layer cell (19.5.4.1d):
  * impassable when the layer cell is on the deck (not impassable, not an end cell joining the ground) and the deck is less
  * than ra3BridgeClearance() over the height map's ground (694DE0, strict), and the cell's centre is
  * not over a broken stretch (Generals' layer keeps the cells on the side lines BRIDGE_IMPASSABLE through a gap,
@@ -280,8 +280,8 @@ static void classifyRA3BridgeGround(Int i, Int j, PathfindCell *cell, RA3Bridge 
 	}
 	if (block)
 	{
-		// (694DE0, E1) neither what stands there nor a cliff is touched. GGC_RA3_BRIDGE_CLIFF_OLD=1: a cliff is closed too, as before
-		const char *cliffOld = GGC_LOGIC_ENV("GGC_RA3_BRIDGE_CLIFF_OLD");
+		// (694DE0, E1) neither what stands there nor a cliff is touched. CSE_RA3_BRIDGE_CLIFF_OLD=1: a cliff is closed too, as before
+		const char *cliffOld = CSE_LOGIC_ENV("CSE_RA3_BRIDGE_CLIFF_OLD");
 		const Bool cliffStays = RA3Pathfinder::ra3Rules4Game() && !(cliffOld != nullptr && cliffOld[0] == '1');
 		if (groundCell->getType() != PathfindCell::CELL_OBSTACLE && !(cliffStays && groundCell->getType() == PathfindCell::CELL_CLIFF))
 			groundCell->setType(blocked);

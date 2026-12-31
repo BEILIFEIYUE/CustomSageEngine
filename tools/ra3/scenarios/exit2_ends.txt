@@ -8,8 +8,8 @@
 # miner (5821, 1121) (994, 1042) and (5221, 1281) (993, 1027), the Dreadnought and the Soviet naval miner (5381, 541) (t22c
 # 1020, 1021 / 1029), the Carrier (5781, 781) (t22b 1005), the Prospector (5241, 1561) (t22b 989; ours P1 holds it: its end is
 # only computed), the refineries' miners (1021, 1521) / (1181, 1701) / (2581, 1101) (979 / 981 / 985).
-# Checked here: the three capital ships stop at their ends; =1 (GGC_RA3_RALLY_OFFSET40_OLD): the old ones (110 ahead, our
-# 10-unit snap). Every unit's computed end, from the [exit] lines (GGC_RA3_EXIT_LOG=1, a log): ~/p2tools/land/diag/e44/ana/
+# Checked here: the three capital ships stop at their ends; =1 (CSE_RA3_RALLY_OFFSET40_OLD): the old ones (110 ahead, our
+# 10-unit snap). Every unit's computed end, from the [exit] lines (CSE_RA3_EXIT_LOG=1, a log): ~/p2tools/land/diag/e44/ana/
 # exit2_check.py (the smoke's extra): all ten the original's to the unit in the calibration e44x2c2c.
 # Scenario t = logic frame - 2. Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
 timebase: 15
@@ -33,14 +33,14 @@ messages: on
 0: spawn bl me SovietTechStructure at 1600 1600 facing 270
 0: spawn p4 me AlliedPowerPlant at 1215 1934 facing 90
 0: spawn p5 me AlliedPowerPlant at 1215 2234 facing 90
-# (E169 12-06, the start power package GGC_RA3_START_YARD_POWER_OLD; the coordinator 12-06) the start construction yard's power
+# (E169 12-06, the start power package CSE_RA3_START_YARD_POWER_OLD; the coordinator 12-06) the start construction yard's power
 # counted once, as the original (50, not 100): this base would make 550 for its 575 (short: its yards at low power's speed, the
 # Shogun and the Dreadnought not out by 1000). A second yard (the new way only) gives back the 50 the lines were written with
 # (e169cpw: 600 / 575, every line as before).
-0: ifr4new GGC_RA3_START_YARD_POWER_OLD spawn ay2 me AlliedConstructionYard at 1215 2534 facing 270
+0: ifr4new CSE_RA3_START_YARD_POWER_OLD spawn ay2 me AlliedConstructionYard at 1215 2534 facing 270
 # (rules 4, E91 11-29, GD-5: as the original's 741E70, a factory's clearance without a source is code 6 and the carrier is not
 # made; the cheat names an object it is noted as handed on from (p1; a test's cheat: any of the player's not EMP'd or paralysed);
-# GGC_RA3_DEP_TECH_SOURCE_OLD=1 and the HEAD: not read)
+# CSE_RA3_DEP_TECH_SOURCE_OLD=1 and the HEAD: not read)
 1: ay upgrade RA3_Upgrade_AlliedTech3 from p1
 1: y4 upgrade RA3_Upgrade_JapanNavalYardTech3
 2: y4 produce JapanMiner_Naval
@@ -61,12 +61,12 @@ every 300: report all
 1000: find sh JapanAntiStructureShip near y4 0 0
 1000: find dr SovietAntiStructureShip near sy 0 0
 1000: report cv sh dr
-1000: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect cv distance at 5781 781 < 2
-1000: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect cv distance at 5765 795 < 2
-1000: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect sh distance at 5810 1130 < 2
-1000: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect sh distance at 5805 1135 < 2
-1000: ifr4new GGC_RA3_RALLY_OFFSET40_OLD expect dr distance at 5381 541 < 2
-1000: ifr4old GGC_RA3_RALLY_OFFSET40_OLD expect dr distance at 5405 555 < 2
+1000: ifr4new CSE_RA3_RALLY_OFFSET40_OLD expect cv distance at 5781 781 < 2
+1000: ifr4old CSE_RA3_RALLY_OFFSET40_OLD expect cv distance at 5765 795 < 2
+1000: ifr4new CSE_RA3_RALLY_OFFSET40_OLD expect sh distance at 5810 1130 < 2
+1000: ifr4old CSE_RA3_RALLY_OFFSET40_OLD expect sh distance at 5805 1135 < 2
+1000: ifr4new CSE_RA3_RALLY_OFFSET40_OLD expect dr distance at 5381 541 < 2
+1000: ifr4old CSE_RA3_RALLY_OFFSET40_OLD expect dr distance at 5405 555 < 2
 1000: expect cv still
 1000: expect sh still
 1000: expect dr still

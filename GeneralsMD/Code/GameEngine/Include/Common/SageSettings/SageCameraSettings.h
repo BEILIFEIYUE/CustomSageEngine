@@ -50,7 +50,7 @@ struct Diagnostics
 	Bool m_scriptedActive = FALSE;
 };
 
-/// True when Red Alert 3 / Uprising uses the decoupled 1.12 IDA camera engine (!GGC_RA3_CAMERA_ENGINE_OLD).
+/// True when Red Alert 3 / Uprising uses the decoupled 1.12 IDA camera engine (!CSE_RA3_CAMERA_ENGINE_OLD).
 Bool shouldUseDecoupledCamera();
 void probeCommand(const char *op, const Real *args, Int numArgs, const char *strArg = nullptr, ObjectID objArg = INVALID_ID);
 Diagnostics getDiagnostics();
@@ -58,7 +58,7 @@ Diagnostics getDiagnostics();
 
 namespace CC3CameraEngine
 {
-/// True when Command & Conquer 3 / Kane's Wrath uses the CC3 1.9 IDA camera engine (!GGC_CC3_CAMERA_ENGINE_OLD).
+/// True when Command & Conquer 3 / Kane's Wrath uses the CC3 1.9 IDA camera engine (!CSE_CC3_CAMERA_ENGINE_OLD).
 Bool shouldUseDecoupledCamera();
 }
 

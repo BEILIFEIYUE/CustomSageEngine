@@ -126,10 +126,10 @@ private:
 	Bool m_endAnnounced;
 };
 
-/// Red Alert 3's own rules; GGC_RA3_VICTORY_RULES_OLD=1: as before
+/// Red Alert 3's own rules; CSE_RA3_VICTORY_RULES_OLD=1: as before
 static Bool ownRulesOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_RULES_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_VICTORY_RULES_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -143,7 +143,7 @@ VictoryConditionsInterface *createVictoryConditions()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, R6.9 (1)): an object of the player's that keeps him in the game (MP_COUNT_FOR_VICTORY: his
+/** CustomSageEngine (Red Alert 3, R6.9 (1)): an object of the player's that keeps him in the game (MP_COUNT_FOR_VICTORY: his
 	* structures but the ones IGNORE_FOR_VICTORY, his MCVs and Japanese nanocores; Common/SageObjectImport.cpp) */
 //-------------------------------------------------------------------------------------------------
 static void ra3KeepsInGame( Object *obj, void *userData )
@@ -153,8 +153,8 @@ static void ra3KeepsInGame( Object *obj, void *userData )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (Red Alert 3, rules 4, base package 2a M-32; IDA round 34 R34-27 + Phase 5, E1+E2: 0x570FF0 mode 3):
-	* Legacy fallback when GGC_RA3_VICTORY_KEEPALIVE_OLD=1 (scans every player object with player=nullptr). */
+/** CustomSageEngine (Red Alert 3, rules 4, base package 2a M-32; IDA round 34 R34-27 + Phase 5, E1+E2: 0x570FF0 mode 3):
+	* Legacy fallback when CSE_RA3_VICTORY_KEEPALIVE_OLD=1 (scans every player object with player=nullptr). */
 //-------------------------------------------------------------------------------------------------
 static void ra3KeepsInGameByFilters( Object *obj, void *userData )
 {
@@ -165,13 +165,13 @@ static void ra3KeepsInGameByFilters( Object *obj, void *userData )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, base package 2a M-32) the victory filters decide (UnitAISettings');
-	* GGC_RA3_VICTORY_FILTER_OLD=1: not (MP_COUNT_FOR_VICTORY, as before). To go with GGC_RA3_EQUIV_OLD's new way (a naval MCV
+/** CustomSageEngine (rules 4, base package 2a M-32) the victory filters decide (UnitAISettings');
+	* CSE_RA3_VICTORY_FILTER_OLD=1: not (MP_COUNT_FOR_VICTORY, as before). To go with CSE_RA3_EQUIV_OLD's new way (a naval MCV
 	* is an MCV by EquivalentTo) */
 //-------------------------------------------------------------------------------------------------
 static Bool ra3VictoryFiltersOn()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_FILTER_OLD") && GGC_LOGIC_ENV("GGC_RA3_VICTORY_FILTER_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_VICTORY_FILTER_OLD") && CSE_LOGIC_ENV("CSE_RA3_VICTORY_FILTER_OLD")[0] == '1';
 	if (old || !RA3Pathfinder::ra3Rules4Game() || !TheAI)
 		return FALSE;
 	const SageUnitAISettings &settings = SageUnitAISettings::get();
@@ -179,12 +179,12 @@ static Bool ra3VictoryFiltersOn()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, Phase 5; IDA E1+E2: 0x570FF0 mode 3 -> 0x838E60 / 0x83B890 / 0x852550 / 0x6FC510 / 0x845090 + R41A-10):
-	* GGC_RA3_VICTORY_KEEPALIVE_OLD=1 reverts to ra3KeepsInGameByFilters above. */
+/** CustomSageEngine (rules 4, Phase 5; IDA E1+E2: 0x570FF0 mode 3 -> 0x838E60 / 0x83B890 / 0x852550 / 0x6FC510 / 0x845090 + R41A-10):
+	* CSE_RA3_VICTORY_KEEPALIVE_OLD=1 reverts to ra3KeepsInGameByFilters above. */
 //-------------------------------------------------------------------------------------------------
 static Bool ra3VictoryKeepAliveOn()
 {
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_KEEPALIVE_OLD") && GGC_LOGIC_ENV("GGC_RA3_VICTORY_KEEPALIVE_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_VICTORY_KEEPALIVE_OLD") && CSE_LOGIC_ENV("CSE_RA3_VICTORY_KEEPALIVE_OLD")[0] == '1';
 	return !old && ra3VictoryFiltersOn();
 }
 
@@ -287,11 +287,11 @@ Bool RA3Player::hasNothingLeft() const
 }
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_VICTORY_SCRIPTS_OLD=1: on a map with scripts of its own nobody is out, and nothing a script decides is asked for; what comes after the
+/// CSE_RA3_VICTORY_SCRIPTS_OLD=1: on a map with scripts of its own nobody is out, and nothing a script decides is asked for; what comes after the
 /// end still counts for the statistics; an enemy's end is not announced after it
 static Bool asksScripts()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_SCRIPTS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_VICTORY_SCRIPTS_OLD");
 	return ownRulesOn() && !(old != nullptr && old[0] == '1');
 }
 
@@ -314,7 +314,7 @@ static Bool isLostByScript()
 }
 
 /// (600DE0, E1) not in the campaign's mode, whatever scripts a map has: update asks for the mode, and a test that plays a mission as a skirmish
-/// says so itself. Uprising (not read) and GGC_RA3_VICTORY_SCRIPTS_OLD=1: a map with scripts is a mission
+/// says so itself. Uprising (not read) and CSE_RA3_VICTORY_SCRIPTS_OLD=1: a map with scripts is a mission
 static Bool isMission()
 {
 	if (RA3Tutorial::isActive())
@@ -355,10 +355,10 @@ Bool RA3VictoryConditions::hasSinglePlayerBeenDefeated(Player *player)
 
 //-------------------------------------------------------------------------------------------------
 /// (632920, E2: the test at +72 of [CE3A74]) all who play are in one team, that of the local slot, or without one that of the first
-/// slot taken: nobody can win or lose. Those who look on do not matter. GGC_RA3_VICTORY_ONETEAM_OLD=1: not asked, as before
+/// slot taken: nobody can win or lose. Those who look on do not matter. CSE_RA3_VICTORY_ONETEAM_OLD=1: not asked, as before
 static Bool allInOneTeam()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_ONETEAM_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_VICTORY_ONETEAM_OLD");
 	if (TheGameInfo == nullptr || (old != nullptr && old[0] == '1'))
 		return false;
 	const Int local = TheGameInfo->getLocalSlotNum();
@@ -435,7 +435,7 @@ Bool RA3VictoryConditions::addPlayer(Player *player, const PlayerTemplate *civil
 
 //-------------------------------------------------------------------------------------------------
 /** (558450, E1) those of the player list, in its order; without the local player among them he looks on, and has no defeat to wait for.
-	* (558450 does not begin at 0 again: it is called once after a reset. OpenCNC: ours may be called again) */
+	* (558450 does not begin at 0 again: it is called once after a reset. CustomSageEngine: ours may be called again) */
 void RA3VictoryConditions::cachePlayerPtrs()
 {
 	if (!TheRecorder->isMultiplayer())
@@ -468,11 +468,11 @@ Bool RA3VictoryConditions::oneSideLeft()
 
 //-------------------------------------------------------------------------------------------------
 /** (570B30, 558240, E1) to a player: his own end, his ally's, else an enemy's; to one who looks on: the end of the one he follows, or of
-	* that one's ally, else an enemy's. GGC_RA3_VICTORY_CALLS_OLD=1: as before (the followed one's end as one's own, and to one who
+	* that one's ally, else an enemy's. CSE_RA3_VICTORY_CALLS_OLD=1: as before (the followed one's end as one's own, and to one who
 	* follows nobody "ObservedPlayerDefeated" for each) */
 RA3VictoryConditions::EndLine RA3VictoryConditions::endLineOf(const Player *gone) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_CALLS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_VICTORY_CALLS_OLD");
 	const Player *local = ThePlayerList->getLocalPlayer();
 	const Player *followed = rts::getObservedOrLocalPlayer();
 	if (local == nullptr || followed == nullptr)
@@ -503,16 +503,16 @@ static void say(const char *event)
 }
 
 /// (5586B0, 580F30, 56D8D0, E1) his own end, or the game's: the announcer has nothing more to say after it. A sound's switch only:
-/// GGC_RA3_EVA_AFTER_END_OLD=1: she goes on
+/// CSE_RA3_EVA_AFTER_END_OLD=1: she goes on
 static void sayNoMore()
 {
-	static const char *const s_old = getenv("GGC_RA3_EVA_AFTER_END_OLD");
+	static const char *const s_old = getenv("CSE_RA3_EVA_AFTER_END_OLD");
 	if (TheEva && ownRulesOn() && !(s_old != nullptr && s_old[0] == '1'))
 		RA3Eva::get()->quietAfterEnd();
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (OpenCNC: 870DB0 tells the original's client that a player is gone; ours for the local one) the radar stays on, and he can talk to
+/** (CustomSageEngine: 870DB0 tells the original's client that a player is gone; ours for the local one) the radar stays on, and he can talk to
 	* everybody only */
 void RA3VictoryConditions::endForLocalPlayer(const Player *gone)
 {
@@ -553,8 +553,8 @@ Bool RA3VictoryConditions::takeOut(Int slot)
 	}
 
 	// (570E2F, E2: its loop over the slots compares the player's name with "", not with the slot's, so that no slot of one with a name gets
-	// the frame: a bug of the original's, kept.) GGC_RA3_VICTORY_SLOTFRAME_OLD=1: a computer's slot gets it, as before
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_SLOTFRAME_OLD");
+	// the frame: a bug of the original's, kept.) CSE_RA3_VICTORY_SLOTFRAME_OLD=1: a computer's slot gets it, as before
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_VICTORY_SLOTFRAME_OLD");
 	const Int gameSlot = TheGameInfo && old != nullptr && old[0] == '1' ? ThePlayerList->getSlotIndex(gone->getPlayerIndex()) : -1;
 	if (GameSlot *info = gameSlot >= 0 ? TheGameInfo->getSlot(gameSlot) : nullptr)
 		if (info->isAI())
@@ -602,7 +602,7 @@ void RA3VictoryConditions::update()
 		if (m_players[i] != nullptr && !m_isDefeated[i] && isOut(i) && takeOut(i))
 			enemyGone = true;
 
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_CALLS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_VICTORY_CALLS_OLD");
 	Player *who = old != nullptr && old[0] == '1' ? rts::getObservedOrLocalPlayer() : ThePlayerList->getLocalPlayer();
 	if (m_endAnnounced && !asksScripts())
 		return;
@@ -652,10 +652,10 @@ Bool RA3VictoryConditions::hasBeenDefeated(Player *player)
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (558570, E1) in a game of one team nobody has won, a script's word or not. GGC_RA3_ONE_TEAM_WINS_OLD=1: the script's word goes first
+/// (558570, E1) in a game of one team nobody has won, a script's word or not. CSE_RA3_ONE_TEAM_WINS_OLD=1: the script's word goes first
 Bool RA3VictoryConditions::isLocalAlliedVictory()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_ONE_TEAM_WINS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_ONE_TEAM_WINS_OLD");
 	if (ownRulesOn() && !(old != nullptr && old[0] == '1') && localOne() != nullptr && allInOneTeam())
 		return false;
 	return !m_isObserver && hasAchievedVictory(localOne());
@@ -665,7 +665,7 @@ Bool RA3VictoryConditions::isLocalAlliedVictory()
 /// (5585C0, E1) to one who looks on: the game is decided
 Bool RA3VictoryConditions::isLocalAlliedDefeat()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_VICTORY_CALLS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_VICTORY_CALLS_OLD");
 	if (m_isObserver)
 		return m_singleAllianceRemaining && (m_anyoneDefeated || !ownRulesOn() || (old != nullptr && old[0] == '1'));
 	return hasBeenDefeated(localOne());

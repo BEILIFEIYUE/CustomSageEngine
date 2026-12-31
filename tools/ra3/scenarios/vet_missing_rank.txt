@@ -1,4 +1,4 @@
-# vet_missing_rank (rules 4, the veterancy package 1, E109 11-30; GGC_RA3_VET_MISSING_RANK_OLD; claude_docs/vetpkg1_1130.md,
+# vet_missing_rank (rules 4, the veterancy package 1, E109 11-30; CSE_RA3_VET_MISSING_RANK_OLD; claude_docs/vetpkg1_1130.md,
 # claude_docs/exp_audit_1130.md and its continuation, XP-1): an object whose ExperienceLevelTemplates are Rank 1 alone (the base defences,
 # superweapons, yards, factories, power plants, MCVs, the burst drone...: 44 that take experience) stays at Rank 1 for
 # ever, as the original's level check (6DCD20: the next level by 4F18E0; none: it stops; E1) and is worth its Rank 1
@@ -11,7 +11,7 @@
 # C a Guardian tank (Rank 1-4) given 2700: veteran (1) both ways.
 # D an enemy Soviet sentry gun kills an Allied dog (worth 200): it has 200 experience, level 0 (=1: 3); then a Guardian
 #   tank kills it: 500 experience (=1: 0, its heroic level's award), level 0.
-# GGC_RA3_VET_MISSING_RANK_OLD=1 (the package's o run): as before (the ifr4old lines). Logic frames (timebase 15).
+# CSE_RA3_VET_MISSING_RANK_OLD=1 (the package's o run): as before (the ifr4old lines). Logic frames (timebase 15).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.
 
@@ -33,25 +33,25 @@ timebase: 15
 # A
 10: ap experience 5000
 11: report ap
-11: ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect ap experience = 5001
-11: ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect ap experience = 5000
-11: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect ap level = 0
-11: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect ap level = 3
+11: ifr4new CSE_RA3_VET_FLOAT_XP_OLD expect ap experience = 5001
+11: ifr4old CSE_RA3_VET_FLOAT_XP_OLD expect ap experience = 5000
+11: ifr4new CSE_RA3_VET_MISSING_RANK_OLD expect ap level = 0
+11: ifr4old CSE_RA3_VET_MISSING_RANK_OLD expect ap level = 3
 12: ap level 2
 13: report ap
-13: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect ap level = 0
-13: ifr4new GGC_RA3_VET_FLOAT_XP_OLD ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect ap experience = 5001
-13: ifr4old GGC_RA3_VET_FLOAT_XP_OLD ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect ap experience = 5000
-13: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect ap level = 2
-13: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect ap experience = 1
+13: ifr4new CSE_RA3_VET_MISSING_RANK_OLD expect ap level = 0
+13: ifr4new CSE_RA3_VET_FLOAT_XP_OLD ifr4new CSE_RA3_VET_MISSING_RANK_OLD expect ap experience = 5001
+13: ifr4old CSE_RA3_VET_FLOAT_XP_OLD ifr4new CSE_RA3_VET_MISSING_RANK_OLD expect ap experience = 5000
+13: ifr4old CSE_RA3_VET_MISSING_RANK_OLD expect ap level = 2
+13: ifr4old CSE_RA3_VET_MISSING_RANK_OLD expect ap experience = 1
 # B
 20: jd upgrade RA3_Upgrade_CreationVeterancy_VETERAN
 21: report jd
-21: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect jd level = 0
-21: ifr4new GGC_RA3_VET_FLOAT_XP_OLD ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect jd experience = 1
-21: ifr4old GGC_RA3_VET_FLOAT_XP_OLD ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect jd experience = 0
-21: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect jd level = 3
-21: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect jd experience = 1
+21: ifr4new CSE_RA3_VET_MISSING_RANK_OLD expect jd level = 0
+21: ifr4new CSE_RA3_VET_FLOAT_XP_OLD ifr4new CSE_RA3_VET_MISSING_RANK_OLD expect jd experience = 1
+21: ifr4old CSE_RA3_VET_FLOAT_XP_OLD ifr4new CSE_RA3_VET_MISSING_RANK_OLD expect jd experience = 0
+21: ifr4old CSE_RA3_VET_MISSING_RANK_OLD expect jd level = 3
+21: ifr4old CSE_RA3_VET_MISSING_RANK_OLD expect jd experience = 1
 # C
 30: g2 experience 2700
 31: report g2
@@ -59,10 +59,10 @@ timebase: 15
 # D
 every 30: report sg d1
 150: expect d1 dead
-150: ifr4new GGC_RA3_VET_FLOAT_XP_OLD expect sg experience = 201
-150: ifr4old GGC_RA3_VET_FLOAT_XP_OLD expect sg experience = 200
-150: ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect sg level = 0
-150: ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect sg level = 3
+150: ifr4new CSE_RA3_VET_FLOAT_XP_OLD expect sg experience = 201
+150: ifr4old CSE_RA3_VET_FLOAT_XP_OLD expect sg experience = 200
+150: ifr4new CSE_RA3_VET_MISSING_RANK_OLD expect sg level = 0
+150: ifr4old CSE_RA3_VET_MISSING_RANK_OLD expect sg level = 3
 151: sg stance HOLD_FIRE
 155: spawn g1 me AlliedAntiVehicleVehicleTech1 near sg -150 0 facing 0
 155: g1 stance HOLD_FIRE
@@ -71,8 +71,8 @@ every 30: report sg d1
 200: report g1 sg
 200: expect sg dead
 200: expect g1 level = 0
-200: ifr4new GGC_RA3_VET_FLOAT_XP_OLD ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect g1 experience = 501
-200: ifr4old GGC_RA3_VET_FLOAT_XP_OLD ifr4new GGC_RA3_VET_MISSING_RANK_OLD expect g1 experience = 500
-200: ifr4new GGC_RA3_VET_FLOAT_XP_OLD ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect g1 experience = 1
-200: ifr4old GGC_RA3_VET_FLOAT_XP_OLD ifr4old GGC_RA3_VET_MISSING_RANK_OLD expect g1 experience = 0
+200: ifr4new CSE_RA3_VET_FLOAT_XP_OLD ifr4new CSE_RA3_VET_MISSING_RANK_OLD expect g1 experience = 501
+200: ifr4old CSE_RA3_VET_FLOAT_XP_OLD ifr4new CSE_RA3_VET_MISSING_RANK_OLD expect g1 experience = 500
+200: ifr4new CSE_RA3_VET_FLOAT_XP_OLD ifr4old CSE_RA3_VET_MISSING_RANK_OLD expect g1 experience = 1
+200: ifr4old CSE_RA3_VET_FLOAT_XP_OLD ifr4old CSE_RA3_VET_MISSING_RANK_OLD expect g1 experience = 0
 210: quit

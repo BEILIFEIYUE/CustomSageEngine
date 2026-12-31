@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3AIStrategyOld.inl -- the hunting tactic's order as GGC_RA3_AI_HUNT_OLD=1 and the other games give it. Included by RA3AIStrategy.cpp
+// RA3AIStrategyOld.inl -- the hunting tactic's order as CSE_RA3_AI_HUNT_OLD=1 and the other games give it. Included by RA3AIStrategy.cpp
 
 /// a command 1.12 has not got (787500)
 void RA3AIPlayer::oldHuntOrder( Object *unit, AIUpdateInterface *ai )
@@ -36,13 +36,13 @@ void RA3AIPlayer::oldHuntOrder( Object *unit, AIUpdateInterface *ai )
 	* frame already; it is the same guard to a unit guarding (AI_GUARD); the same order went within 4 periods of one after
 	* which the unit did not move (20) (it waits 4 periods, then is ordered again); it is a move of any kind (move, attack
 	* move, guard a place, enter, hunt) to a unit that cannot move (IMMOBILE; Red Alert 3's IMMOBILE /
-	* IMMOBILE_ALLOW_ROTATE: a Tank Bounty Hunter in its hole). GGC_RA3_AI_REISSUE_OLD=1, or not rules 4: as before */
+	* IMMOBILE_ALLOW_ROTATE: a Tank Bounty Hunter in its hole). CSE_RA3_AI_REISSUE_OLD=1, or not rules 4: as before */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::mayOrder( const Object *unit, Int cmd, const Object *obj, const Coord3D *pos )
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_REISSUE_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_REISSUE_OLD");
 	const Bool old = v != nullptr && v[0] == '1';
-	const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+	const Bool rules4 = CustomSageRules::has(CustomSageRules::FEATURE_NEW_PHYSICS) || CustomSageRules::has(CustomSageRules::FEATURE_RA3_STATE_MACHINE);
 	if (old || !rules4 || unit == nullptr)
 		return TRUE;
 	const UnsignedInt now = TheGameLogic->getFrame();
@@ -110,13 +110,13 @@ Bool RA3AIPlayer::mayOrder( const Object *unit, Int cmd, const Object *obj, cons
 	* goal): a new path request each time (e20a, ai6v6 N0: an engineer and a conscript three times each); mayOrder's
 	* criterion (the same order to a unit already doing it: as its guard rule) now keeps that enter back (MoveToGoalAndEnter,
 	* 54, once built: the same). STAND-IN as mayOrder: how the original's AI keeps from ordering a unit again is not known
-	* (round 32). GGC_RA3_AI_REENTER_OLD=1, or not rules 4: as before */
+	* (round 32). CSE_RA3_AI_REENTER_OLD=1, or not rules 4: as before */
 //-------------------------------------------------------------------------------------------------
 Bool RA3AIPlayer::alreadyEntering( const Object *unit, const Object *target ) const
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_AI_REENTER_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_AI_REENTER_OLD");
 	const Bool old = v != nullptr && v[0] == '1';
-	const Bool rules4 = OpenCNCRules::has(OpenCNCRules::FEATURE_NEW_PHYSICS) || OpenCNCRules::has(OpenCNCRules::FEATURE_RA3_STATE_MACHINE);
+	const Bool rules4 = CustomSageRules::has(CustomSageRules::FEATURE_NEW_PHYSICS) || CustomSageRules::has(CustomSageRules::FEATURE_RA3_STATE_MACHINE);
 	if (old || !rules4 || unit == nullptr || target == nullptr)
 		return FALSE;
 	AIUpdateInterface *ai = const_cast<Object *>(unit)->getAI();
@@ -139,19 +139,19 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 	// (R8.6) the transports and passengers on their way: updateLift's
 	if ((op.lift == 1 || op.lift == 2) && std::find(op.lifted.begin(), op.lifted.end(), unit->getID()) != op.lifted.end())
 		return;
-	// OpenCNC (rules 4, E89 11-29, R42A-2; GGC_RA3_AI_MICRO_STATE_OLD) its team's micromanager orders it in its states 0 / 3 / 6 / 9
+	// CustomSageEngine (rules 4, E89 11-29, R42A-2; CSE_RA3_AI_MICRO_STATE_OLD) its team's micromanager orders it in its states 0 / 3 / 6 / 9
 	// (ALPHA_STRIKE, CLEANUP, OPEN_TARGET, DEMOLISH_WALL: RA3AIMicro.cpp updateTeamMicro); the tactic leaves it alone then (the
 	// original's tactics move a team only when its micromanager is at the goal or idle: 8AE8F0, E1)
 	if (microStateNew())
 	{
 		const Int micro = teamMicroState(i, unit->getID());
-		// OpenCNC (rules 4, E152 12-05, package 8B) and in COMBAT / SIEGE / GATHER once those give their orders (8AE8F0: the tactic
+		// CustomSageEngine (rules 4, E152 12-05, package 8B) and in COMBAT / SIEGE / GATHER once those give their orders (8AE8F0: the tactic
 		// moves a team only when its micromanager is at the goal or idle)
 		if (micro == 0 || micro == 3 || micro == 6 || micro == 9 || (micro == 2 && microCombatNew()) ||
 			(micro == 4 && microSiegeNew()) || (micro == 5 && microGatherNew()))
 			return;
 	}
-	// OpenCNC (rules 4, E132 12-01; GGC_RA3_AI_POWER_DRAWS_OLD) one carrying out a power its micromanager gave is left alone (STAND-IN for
+	// CustomSageEngine (rules 4, E132 12-01; CSE_RA3_AI_POWER_DRAWS_OLD) one carrying out a power its micromanager gave is left alone (STAND-IN for
 	// the task table's 6 / 7: the micromanager's, not the tactic's)
 	if (powerDriverNew() && RA3AI::usingPower(unit))
 		return;
@@ -236,7 +236,7 @@ void RA3AIPlayer::orderMember( Object *unit, size_t i, Bool started )
 		}
 		// there: the target itself (the units do not go for a building that does not fight back by themselves)
 		const Real reach = ARRIVED + (target ? radiusOf(target) : 0.0f);
-		// (rules 4, E89 11-29, R42A-2) GGC_RA3_AI_MICRO_STATE_OLD unset: not this; the team's micromanager's OPEN_TARGET attacks the
+		// (rules 4, E89 11-29, R42A-2) CSE_RA3_AI_MICRO_STATE_OLD unset: not this; the team's micromanager's OPEN_TARGET attacks the
 		// target once it is in a member's circle (its vision times EnemySearchDistanceVisionMultiplier: updateTeamMicro)
 		if (!microStateNew() && target && distance2(*unit->getPosition(), at) <= reach * reach &&
 		    unit->getAbleToAttackSpecificObject(ATTACK_NEW_TARGET, target, CMD_FROM_AI) != ATTACKRESULT_NOT_POSSIBLE)
@@ -393,7 +393,7 @@ void RA3AIPlayer::updateExpansion( size_t i )
 					    un.building->getName().str(), node->getPosition()->x, node->getPosition()->y);
 				continue;
 			}
-			// OpenCNC (rules 4, E132 12-01, R43A-18; GGC_RA3_AI_UNPACK_SPOT_OLD) where and turned how as the original's 8893F0
+			// CustomSageEngine (rules 4, E132 12-01, R43A-18; CSE_RA3_AI_UNPACK_SPOT_OLD) where and turned how as the original's 8893F0
 			Real unpackAngle = INVALID_ANGLE;
 			unpackSpot(u, un.power, un.building, pos, unpackAngle);
 			RA3Orders::aiPlayerPowerAtLocation(u, spm, &pos, unpackAngle, 0);

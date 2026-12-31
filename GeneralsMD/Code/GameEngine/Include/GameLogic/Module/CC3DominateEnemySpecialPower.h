@@ -22,7 +22,7 @@
 // vtable 0x00A7DD14, trigger 0x0069C664, dominate 0x0069C532,
 // HordeContain::playFXOnMembers 0x00626B07).
 // Used by AlienBlinkMastermind / Traveler59BlinkMastermind (SpecialPower_AOEMindControl).
-// Gated by GGC_LOGIC_ENV("GGC_CC3_DOMINATE_ENEMY_OLD").
+// Gated by CSE_LOGIC_ENV("CSE_CC3_DOMINATE_ENEMY_OLD").
 // ---------------------------------------------------------------------------
 
 #pragma once

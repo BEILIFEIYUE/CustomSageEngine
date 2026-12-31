@@ -1,5 +1,5 @@
 # cc3_camera_decouple_matrix -- Positive/negative CC3 1.9 IDA verification matrix for
-# GGC_CC3_CAMERA_ENGINE_OLD (standalone CC3View : public RA3View, gamedata.ini raw
+# CSE_CC3_CAMERA_ENGINE_OLD (standalone CC3View : public RA3View, gamedata.ini raw
 # DefaultCameraPitchAngle=37.5 + ScrollPitchMultiplier=0.15 + CameraLockHeightDelta=150.0 +
 # CameraEaseFactor=0.2 + Horizontal/Vertical/ScreenEdge/Keyboard scroll factors 0xA639E0/0x5643E4,
 # AIData AltCameraZoomOverride=1.4 / AltCameraPitchOverride=0.5 0xA6CAD0, per-map WorldInfo
@@ -18,30 +18,30 @@
 0: everyone stance HOLD_FIRE
 
 # 1. Structural decoupling & gamedata.ini / aidata.ini camera config (CC3 1.9 retail values)
-2: ifr4old GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera decoupled = 0
-2: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera decoupled = 1
+2: ifr4old CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera decoupled = 0
+2: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera decoupled = 1
 2: expect ra3camera settings_loaded = 1
 2: expect ra3camera cfg_min_h = 120
 2: expect ra3camera cfg_max_h = 300
-2: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_pitch_deg = 37.5
-2: ifr4old GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_pitch_deg = 52.5
+2: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_pitch_deg = 37.5
+2: ifr4old CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_pitch_deg = 52.5
 2: expect ra3camera cfg_yaw_deg = 0
 2: expect ra3camera cfg_adjust_speed = 0.3
 2: expect ra3camera cfg_max_shake = 10.0
 2: expect ra3camera cfg_max_shake_range = 150
-2: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_scroll_scalar = 1.0
-2: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_smooth_scalar = 1.0
-2: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_scroll_pitch_mult = 0.15
-2: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_lock_delta = 150
-2: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_sample_radius = 1.0
-2: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_ease_factor = 0.2
-2: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_horiz_scroll = 0.4
-2: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_vert_scroll = 0.5
-2: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_edge_scroll = 1.0
-2: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_edge_ramp = 0.25
-2: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_kbd_scroll = 1.0
-2: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera aidata_alt_zoom = 1.4
-2: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera aidata_alt_pitch = 0.5
+2: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_scroll_scalar = 1.0
+2: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_smooth_scalar = 1.0
+2: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_scroll_pitch_mult = 0.15
+2: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_lock_delta = 150
+2: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_sample_radius = 1.0
+2: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_ease_factor = 0.2
+2: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_horiz_scroll = 0.4
+2: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_vert_scroll = 0.5
+2: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_edge_scroll = 1.0
+2: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_edge_ramp = 0.25
+2: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cfg_kbd_scroll = 1.0
+2: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera aidata_alt_zoom = 1.4
+2: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera aidata_alt_pitch = 0.5
 
 # 2. Initialize standalone CC3View CPU probe (1280x720): map_mp_2_bass1 WorldInfo overrides
 #    (37.5, 0, 170, 400) -> offset (0x73E4D9: 0, -521.29, 400), 50*1.33 = 66.5 deg widescreen FOV
@@ -49,79 +49,79 @@
 3: ra3camera init 1280 720
 3: expect ra3camera has_ra3view = 1
 3: expect ra3camera has_cc3view = 1
-3: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera smooth_ready = 1
-3: ifr4old GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera smooth_ready = 0
+3: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera smooth_ready = 1
+3: ifr4old CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera smooth_ready = 0
 3: expect ra3camera cam_hfov_deg > 66.4
 3: expect ra3camera cam_hfov_deg < 66.6
-3: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera default_pitch_deg = 0
-3: ifr4old GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera default_pitch_deg > 52.4
-3: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera offset_x = 0
-3: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera offset_y < -521.1
-3: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera offset_y > -521.5
-3: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera offset_z > 399.9
-3: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera offset_z < 400.1
+3: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera default_pitch_deg = 0
+3: ifr4old CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera default_pitch_deg > 52.4
+3: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera offset_x = 0
+3: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera offset_y < -521.1
+3: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera offset_y > -521.5
+3: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera offset_z > 399.9
+3: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera offset_z < 400.1
 3: ra3camera lookat 1200 1000 0
 3: ra3camera defaultzoom
-3: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur > 399.9
-3: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur < 400.1
-3: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera eye_pitch_deg > 37.4
-3: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera eye_pitch_deg < 37.6
+3: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur > 399.9
+3: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur < 400.1
+3: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera eye_pitch_deg > 37.4
+3: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera eye_pitch_deg < 37.6
 
 # 3. Map WorldInfo height clamp [170, 400] (0x76D029), 0.3 zoom settling WITHOUT lateral drift
 #    (0x76C339), and ScrollPitchMultiplier=0.15 rad (8.59 deg) zoom-in pitch flattening -> 28.91 deg (0x75346B)
 4: ra3camera lookat 1200 1000 0
 4: ra3camera defaultzoom
-4: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera scroll_pitch_deg = 0
+4: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera scroll_pitch_deg = 0
 4: ra3camera setheight 50
-4: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera height_wanted = 170
-4: ifr4old GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera height_wanted = 120
+4: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera height_wanted = 170
+4: ifr4old CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera height_wanted = 120
 4: ra3camera tick 1
 4: expect ra3camera pos_x = 1200
 4: expect ra3camera pos_y = 1000
-4: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur > 330.8
-4: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur < 331.2
+4: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur > 330.8
+4: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur < 331.2
 4: ra3camera tick 25
 4: expect ra3camera pos_x = 1200
 4: expect ra3camera pos_y = 1000
-4: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur > 170.0
-4: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur < 170.3
-4: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera scroll_pitch_deg > 8.54
-4: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera scroll_pitch_deg < 8.65
-4: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera eye_pitch_deg > 28.8
-4: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera eye_pitch_deg < 29.1
-4: ifr4old GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera eye_pitch_deg > 52.3
+4: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur > 170.0
+4: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur < 170.3
+4: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera scroll_pitch_deg > 8.54
+4: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera scroll_pitch_deg < 8.65
+4: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera eye_pitch_deg > 28.8
+4: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera eye_pitch_deg < 29.1
+4: ifr4old CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera eye_pitch_deg > 52.3
 
 # 4. Delta pitch clamping [-36 deg, +36 deg] (0x46FDB4)
 5: ra3camera defaultzoom
 5: ra3camera setpitch 60
-5: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pitch_deg > 35.9
-5: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pitch_deg < 36.1
+5: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pitch_deg > 35.9
+5: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pitch_deg < 36.1
 5: ra3camera setpitch -60
-5: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pitch_deg < -35.9
-5: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pitch_deg > -36.1
-5: ifr4old GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pitch_deg > 0.05
+5: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pitch_deg < -35.9
+5: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pitch_deg > -36.1
+5: ifr4old CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pitch_deg > 0.05
 5: ra3camera defaultpitch
-5: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pitch_deg = 0
+5: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pitch_deg = 0
 
 # 5. CC3 1.9 scrollBy (0x76CBCD: scrollSpeedScalar * m_zoom * 0.25f) & map border stop (0x75D064)
 6: ra3camera lookat 1200 1000 0
 6: ra3camera defaultzoom
 6: ra3camera tick 1
 6: ra3camera scroll 100 0
-6: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x > 1225
-6: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x < 1232
-6: ifr4old GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x > 1248
-6: ifr4old GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x < 1255
+6: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x > 1225
+6: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x < 1232
+6: ifr4old CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x > 1248
+6: ifr4old CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x < 1255
 6: expect ra3camera stop_x = 0
 6: ra3camera scroll -10000 0
-6: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera stop_x = 1
+6: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera stop_x = 1
 
 # 6. Polygon camera constraint clamp (0x73E59E + 0x74AB7B + 0x7463EB)
 7: ra3camera lookat 1200 1000 0
 7: ra3camera poly_box 1200 1000 120
 7: ra3camera scroll 2000 0
-7: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x < 1330
-7: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x > 1300
+7: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x < 1330
+7: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x > 1300
 7: ra3camera poly_clear
 
 # 7. Bookmark save & restore with desired heightAboveGround (0x46FDFC + 0x46FE90)
@@ -129,7 +129,7 @@
 8: ra3camera setangle 25
 8: ra3camera setheight 180
 8: ra3camera bookmark_save
-8: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera bookmark_zoom = 180
+8: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera bookmark_zoom = 180
 8: ra3camera lookat 1100 950 0
 8: ra3camera setangle -15
 8: ra3camera setheight 300
@@ -138,8 +138,8 @@
 8: expect ra3camera pos_y = 1050
 8: expect ra3camera angle_deg > 24.9
 8: expect ra3camera angle_deg < 25.1
-8: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera height_wanted > 179.9
-8: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera height_wanted < 180.1
+8: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera height_wanted > 179.9
+8: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera height_wanted < 180.1
 8: ra3camera setangle 0
 8: ra3camera defaultzoom
 
@@ -149,36 +149,36 @@
 9: ra3camera tick 1
 9: expect ra3camera pos_x > 1209.5
 9: expect ra3camera pos_x < 1210.5
-9: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur > 130
-9: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur < 170
+9: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur > 130
+9: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera height_cur < 170
 9: ra3camera unlock
 9: ra3camera lookat 1200 1000 0
 9: ra3camera defaultzoom
 9: ra3camera tether pred1 50
 9: ra3camera tick 1
-9: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x > 1235
-9: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x < 1242
-9: ifr4old GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x > 1294
-9: ifr4old GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x < 1298
+9: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x > 1235
+9: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x < 1242
+9: ifr4old CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x > 1294
+9: ifr4old CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera pos_x < 1298
 9: ra3camera unlock
 
 # 9. AltCamera trigger zone pitch (0.5) & zoom (1.4) 0.08 lerp (0x76C339 + 0xA6CAD0: offset_y = -521.29 * 0.5 = -260.64)
 10: ra3camera altcam_box 1200 1000 150
 10: ra3camera lookat 1200 1000 0
 10: ra3camera tick 1
-10: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_pitch < 0.98
-10: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_zoom > 1.02
+10: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_pitch < 0.98
+10: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_zoom > 1.02
 10: ra3camera tick 30
-10: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_pitch > 0.49
-10: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_pitch < 0.51
-10: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_zoom > 1.39
-10: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_zoom < 1.41
-10: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera offset_y > -261.0
-10: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera offset_y < -260.3
+10: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_pitch > 0.49
+10: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_pitch < 0.51
+10: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_zoom > 1.39
+10: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_zoom < 1.41
+10: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera offset_y > -261.0
+10: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera offset_y < -260.3
 10: ra3camera lookat 1500 1000 0
 10: ra3camera tick 30
-10: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_pitch = 1.0
-10: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_zoom = 1.0
+10: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_pitch = 1.0
+10: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera alt_zoom = 1.0
 10: ra3camera altcam_clear
 
 # 10. Scripted moveCameraTo + pitchCamera + resetCamera slerp (0x76D65D: WorldInfo maxHeight = 400 vs legacy 300)
@@ -193,30 +193,30 @@
 11: expect ra3camera fx_pitch = 0.75
 11: ra3camera setangle 40
 11: ra3camera resetcam 1200 1000 330
-11: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera scripted_active = 1
+11: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera scripted_active = 1
 11: ra3camera tick 15
 11: expect ra3camera scripted_active = 0
 11: expect ra3camera pos_x = 1200
 11: expect ra3camera pos_y = 1000
 11: expect ra3camera angle_deg = 0
 11: expect ra3camera fx_pitch = 1.0
-11: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera height_wanted = 400
-11: ifr4old GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera height_wanted = 300
+11: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera height_wanted = 400
+11: ifr4old CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera height_wanted = 300
 
 # 11. 2D Camera Shake cap at MaxShakeIntensity=10.0 (0x746F31: two INSANE shakes cap at 10.0 in d-mode vs 3.0 bug in o-mode) & 0.75 damping
 12: ra3camera shake 1200 1000 5
 12: ra3camera shake 1200 1000 5
-12: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera shake_intensity = 10.0
-12: ifr4old GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera shake_intensity = 3.0
+12: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera shake_intensity = 10.0
+12: ifr4old CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera shake_intensity = 3.0
 12: ra3camera tick 1
-12: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera shake_intensity = 7.5
+12: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera shake_intensity = 7.5
 
 # 12. 4:3 (1024x768) non-widescreen FOV check (0x81E751: 50.0 deg in d-mode vs 52.39 deg in o-mode) & clean teardown
 13: ra3camera init 1024 768
-13: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cam_hfov_deg > 49.9
-13: ifr4new GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cam_hfov_deg < 50.1
-13: ifr4old GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cam_hfov_deg > 52.3
-13: ifr4old GGC_CC3_CAMERA_ENGINE_OLD expect ra3camera cam_hfov_deg < 52.5
+13: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cam_hfov_deg > 49.9
+13: ifr4new CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cam_hfov_deg < 50.1
+13: ifr4old CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cam_hfov_deg > 52.3
+13: ifr4old CSE_CC3_CAMERA_ENGINE_OLD expect ra3camera cam_hfov_deg < 52.5
 13: ra3camera destroy
 13: expect ra3camera has_ra3view = 0
 13: expect ra3camera has_cc3view = 0

@@ -83,10 +83,10 @@ void RA3YurikoShieldSphereUpdate::fireBack(Object *at, const Coord3D &hit, const
 		SageFXList::doFXPos(fx, &hit);
 }
 
-/// GGC_RAU_SHIELD_REFLECT_OLD=1: nothing of its owner's team is fired back, a bite is, and a shot without a launcher just goes
+/// CSE_RAU_SHIELD_REFLECT_OLD=1: nothing of its owner's team is fired back, a bite is, and a shot without a launcher just goes
 static Bool reflectsAsOriginal()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RAU_SHIELD_REFLECT_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RAU_SHIELD_REFLECT_OLD"));
 }
 
 /// 0x7CAC80 (E2): a hit it took whole, not one its owner did herself (7CAD0A: +0xE0, their numbers); nor a bite (7CAD16)

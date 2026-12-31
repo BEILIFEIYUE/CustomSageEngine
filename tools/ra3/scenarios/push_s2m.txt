@@ -2,7 +2,7 @@
 # drives through a row of five Conscripts of its own side that WALK across its way. The original: the moving tank writes
 # into each moving infantryman's queue (786210 -> 76D230, the tank the source), the infantryman's own step adds it
 # (777DC0 -> 7559A0): the Conscripts are pushed sideways off the tank's front, not crushed and not driven through; the
-# tank does not slow down for them. Run it with GGC_RULES_ON=physics (rules 4); GGC_RA3_PUSH_LOG=1 shows the writes and
+# tank does not slow down for them. Run it with CSE_RULES_ON=physics (rules 4); CSE_RA3_PUSH_LOG=1 shows the writes and
 # the consumes. Standing infantry are another matter (the classifier's 1: no disturbance; giving way: M3 item 3).
 # The row's report every 3 original frames: tools/ra3/pushan.py (closest approach, sideways shift).
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics.

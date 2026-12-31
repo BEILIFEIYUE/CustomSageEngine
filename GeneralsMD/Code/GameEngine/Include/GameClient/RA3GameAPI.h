@@ -17,7 +17,7 @@
 */
 
 // ---------------------------------------------------------------------------
-// RA3GameAPI.h -- OpenCNC (Red Alert 3, R7.5): the game as the interface's Lua scripts see it: the native module
+// RA3GameAPI.h -- CustomSageEngine (Red Alert 3, R7.5): the game as the interface's Lua scripts see it: the native module
 // `game` (GameClient/RA3UI.h opens it with `apt`).
 //
 // What the scripts read is the game's state as it is now (nothing is changed by reading); what they do goes to the logic
@@ -265,10 +265,10 @@ int pointer(const Object *hovered, const Coord3D *worldPos = nullptr);
 bool aiming();
 /// Retail 1.12 CanAffectObjectFilter target highlight while aiming (0x00AB2450 / 0x00709FD0): returns RA3Render::OUTLINE_* or 0
 unsigned highlightOutlineFor(const Object *obj);
-/// OpenCNC (E262 12-14: the tester's report 8, E3: the original draws no mouse cursor while a building is being placed) a building's
+/// CustomSageEngine (E262 12-14: the tester's report 8, E3: the original draws no mouse cursor while a building is being placed) a building's
 /// ghost (game.ghost) or a wall line's (game.wallGhost) is shown: InGameUI::setMouseCursor takes Mouse::NONE over the world (over
 /// the interface its own. Not found where the original puts it away: B14050's mode has B0FD30 and B11FA0 -> B116C0, its drag B13540
-/// and B13560, none does). Never under GGC_RA3_PLACE_HIDE_POINTER_OLD=1
+/// and B13560, none does). Never under CSE_RA3_PLACE_HIDE_POINTER_OLD=1
 bool placing();
 }
 
@@ -288,7 +288,7 @@ struct Cell
 const std::vector<Cell> &cells();
 /// changes whenever the cells are set again
 unsigned version();
-/// OpenCNC (rules 4, E273 12-18, BUILD_RANGE_FRAME: R52-30 = R52C-1 / -2 / -3 + R51-36, ACDC70 / B109E0 / AA2FC0, E1 + E2)
+/// CustomSageEngine (rules 4, E273 12-18, BUILD_RANGE_FRAME: R52-30 = R52C-1 / -2 / -3 + R51-36, ACDC70 / B109E0 / AA2FC0, E1 + E2)
 /// mode 0 = BuildTexture (ProjectedBuildabilityInfo union), mode 1 = DefenseTexture (same-WeaponCategory base defense / invisibility range)
 struct RangeCircle
 {
@@ -306,15 +306,15 @@ bool buildCloudBoxAddOn();
 bool footprintExitGridOn();
 }
 
-/// OpenCNC (rules 4, base package 1 / M-43; claude_docs/base1_1123.md) Red Alert 3's placement assistance, the interface's only
+/// CustomSageEngine (rules 4, base package 1 / M-43; claude_docs/base1_1123.md) Red Alert 3's placement assistance, the interface's only
 /// (nothing of the game's logic: the place and the angle go out in the player's command, as the original's player sends
 /// them). While a building is being placed (game.placementHints) each object with AssistedPlacementInfoBehavior (the ore
 /// nodes) shows a hint (AA31C0, IDA r27 sm27.c, E1: its transform x SuggestedOffset, facing the node, through 544E30 / 544E40;
 /// the first HintObject the player and the building take, 6E0740; none where an object PlacementRestriction takes is near,
 /// 71BC40), and game.snap takes a cursor's point as the original's B126E0: the footprint's corner on the logic's 30-unit grid
-/// (544E40 = 4E0720 / 4DC9E0, E2; GGC_RA3_PLACE_CORNER_OLD=1: its centre, RA3BuildabilityGrid::snapToGrid, as before), then the
+/// (544E40 = 4E0720 / 4DC9E0, E2; CSE_RA3_PLACE_CORNER_OLD=1: its centre, RA3BuildabilityGrid::snapToGrid, as before), then the
 /// first hint within the building's SnappingDistance (3D) gives the place and the angle (A867A0, IDA r38 B R38-12, E2; the
-/// building needs an AssistedPlacementBehavior: the refineries). GGC_RA3_ASSIST_PLACE_OLD=1: no hints, as before. Rules 4 only
+/// building needs an AssistedPlacementBehavior: the refineries). CSE_RA3_ASSIST_PLACE_OLD=1: no hints, as before. Rules 4 only
 class Player;
 class ThingTemplate;
 namespace RA3PlacementAssist
@@ -328,9 +328,9 @@ struct Hint
 	float opacity = 1.0f;                  ///< HintOpacity
 	bool shaders = false;                  ///< HintUsesShaders
 };
-/// the hints are made (rules 4, GGC_RA3_ASSIST_PLACE_OLD not 1)
+/// the hints are made (rules 4, CSE_RA3_ASSIST_PLACE_OLD not 1)
 bool on();
-/// the cursor's footprint corner goes on the grid (rules 4, the grid rule, GGC_RA3_PLACE_CORNER_OLD not 1)
+/// the cursor's footprint corner goes on the grid (rules 4, the grid rule, CSE_RA3_PLACE_CORNER_OLD not 1)
 bool cornerOn();
 /// AA31C0: the hints for that player placing that building, in the original's table order (the nodes', each one at most)
 void build(const ThingTemplate *placed, const Player *player, std::vector<Hint> &out);
@@ -347,11 +347,11 @@ bool cursor(const ThingTemplate *placed, const Player *player, Coord3D &pos, flo
 /// game.placementHints: the local player's hints for placing that building shown (see-through drawables of no object);
 /// nullptr: none shown. How many
 int show(const ThingTemplate *placed);
-/// (BASE1-6) a drag turns the building being placed (rules 4, the grid rule, GGC_RA3_PLACE_DRAGROT_OLD not 1)
+/// (BASE1-6) a drag turns the building being placed (rules 4, the grid rule, CSE_RA3_PLACE_DRAGROT_OLD not 1)
 bool dragOn();
 /// (rules 4, terrain package, BASE1-6: the user's decision of 11-27 23:51; IDA round 40 R40D-14, E2: B129E0 has no distance gate)
 /// whether a move of dx, dy pixels from where the building being placed was pressed turns it: any move (atOnce: the release
-/// turns it once more, the original's B0F0B0); GGC_RA3_DRAG_START_OLD=1: 6 pixels or more, as before; client only
+/// turns it once more, the original's B0F0B0); CSE_RA3_DRAG_START_OLD=1: 6 pixels or more, as before; client only
 bool dragStarts(double dx, double dy, bool *atOnce = nullptr);
 /// B129E0 (E2): the building at pos turned toward the ground point to: the angle (fpatan) through 544E30, pos through 544E40
 /// again, then A867A0 (on a hint: its place and angle); true: on a hint. pos.z made here (the ground, or the sea over it)
@@ -359,7 +359,7 @@ bool rotate(const ThingTemplate *placed, const Player *player, Coord3D &pos, con
 }
 
 
-/// OpenCNC (rules 4, terrain package R40C-1; claude_docs/terrain_1128.md) the placement grid game.grid makes, its cells judged
+/// CustomSageEngine (rules 4, terrain package R40C-1; claude_docs/terrain_1128.md) the placement grid game.grid makes, its cells judged
 /// (the scenarios' placegrid)
 namespace RA3PlacementGrid
 {
@@ -374,12 +374,12 @@ struct Judged
 	bool foot = false;
 };
 /// the grid game.grid makes for that building there for that player (ok: whyNotHere's answer, the old grid's footprint
-/// colour), its cells in their order; false: the old grid (GGC_RA3_GRID_CELLCHECK_OLD=1, or not rules 4): its cells' (i, j)
+/// colour), its cells in their order; false: the old grid (CSE_RA3_GRID_CELLCHECK_OLD=1, or not rules 4): its cells' (i, j)
 /// and kind only
 bool judge(const ThingTemplate *t, Player *player, const Coord3D &at, float angle, bool ok, std::vector<Judged> &out);
 }
 
-/// OpenCNC: the saved games of Red Alert 3's front end (game.savedGames, game.loadSavedGame)
+/// CustomSageEngine: the saved games of Red Alert 3's front end (game.savedGames, game.loadSavedGame)
 namespace RA3SavedGames
 {
 /// (once a frame) goes on with the saved game the front end asked for

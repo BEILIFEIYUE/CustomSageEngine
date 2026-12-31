@@ -561,7 +561,7 @@ Bool look(Object *obj, Record &r)
 //-------------------------------------------------------------------------------------------------
 Bool RA3InvisibilityManager::cc3On()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_INVISIBILITY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_INVISIBILITY_OLD");
 	return Sage::tiberiumGame() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -570,7 +570,7 @@ Bool RA3InvisibilityManager::on()
 {
 	if (cc3On())
 		return TRUE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_INVIS_MANAGER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_INVIS_MANAGER_OLD");
 	return Sage::isRedAlert3Family() && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 

@@ -1,9 +1,9 @@
 # Rules 4, the computer's powers package (E132 12-01; claude_docs/aipwrpkg_1201.md: LCM-4, r44_result_B 2-(c) INSTAKILL): a
 # hard Allied computer (1AlliedBalanced) with Tanya and a Cryocopter, attacked at its yard by 8 Soviet conscripts and two
-# Hammers. GGC_RA3_AI_MICRO_POWERS_OLD: the six other uses as the original's (883770 INSTAKILL: its team's hostile targets its
+# Hammers. CSE_RA3_AI_MICRO_POWERS_OLD: the six other uses as the original's (883770 INSTAKILL: its team's hostile targets its
 # ObjectFilter takes): the Cryocopter's shrink ray at a Hammer (t 1927; hm1 shrunk); =1: the old rule at the nearest enemy,
 # whatever its filter (conscripts: refused, NEEDS_OBJECT_FILTER, every 15 frames from t 1937), ready all along.
-# Expectations: ours (the E132 12-01 calibrations apwc3..c5, RA3_AI_POWERS=1 RA3_AI_REPORT=10 GGC_RA3_ORDERS_LOG=1); when
+# Expectations: ours (the E132 12-01 calibrations apwc3..c5, RA3_AI_POWERS=1 RA3_AI_REPORT=10 CSE_RA3_ORDERS_LOG=1); when
 # follows the computer's own choices (any change to them may move it).
 # (t: the logic frame; a line's time below is twice that.)
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
@@ -22,7 +22,7 @@ faction: Allies Soviet
 400: hm1 attackmove near cy 350 0
 400: hm2 attackmove near cy 350 0
 1000: expect cc ready RA3_SpecialPower_ShrinkRay
-1050: ifr4new GGC_RA3_AI_TEAM_MICRO_OLD ifr4new GGC_RA3_AI_WEAPON_DATA_OLD expect cc notready RA3_SpecialPower_ShrinkRay
-1050: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect cc ready RA3_SpecialPower_ShrinkRay
-3900: ifr4old GGC_RA3_AI_TEAM_MICRO_OLD expect cc ready RA3_SpecialPower_ShrinkRay
+1050: ifr4new CSE_RA3_AI_TEAM_MICRO_OLD ifr4new CSE_RA3_AI_WEAPON_DATA_OLD expect cc notready RA3_SpecialPower_ShrinkRay
+1050: ifr4old CSE_RA3_AI_TEAM_MICRO_OLD expect cc ready RA3_SpecialPower_ShrinkRay
+3900: ifr4old CSE_RA3_AI_TEAM_MICRO_OLD expect cc ready RA3_SpecialPower_ShrinkRay
 3910: quit

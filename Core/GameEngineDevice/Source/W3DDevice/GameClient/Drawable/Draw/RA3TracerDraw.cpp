@@ -72,8 +72,8 @@ const float CLIENT_FPS = 30.0f;         // the tracers' frames (FrameLifeTime, M
 
 bool logBeams()
 {
-	// GGC_RA3_BEAMS=1: what the beams and tracers read, and each beam lit
-	static const bool on = getenv("GGC_RA3_BEAMS") && getenv("GGC_RA3_BEAMS")[0] == '1';
+	// CSE_RA3_BEAMS=1: what the beams and tracers read, and each beam lit
+	static const bool on = getenv("CSE_RA3_BEAMS") && getenv("CSE_RA3_BEAMS")[0] == '1';
 	return on;
 }
 
@@ -204,11 +204,11 @@ void readRule(const Sage::TokenObject &module, StatusRule &rule)
 	rule.any = !rule.need.empty() || !rule.forbid.empty();
 }
 
-/// whether the module may draw now: the object's statuses now; without an object (or GGC_RA3_BEAM_STATUS_ONCE=1) the
+/// whether the module may draw now: the object's statuses now; without an object (or CSE_RA3_BEAM_STATUS_ONCE=1) the
 /// statuses it starts with (statusAllows)
 bool statusNow(const StatusRule &rule, bool atStart, const Object *obj, bool strictFiring = false)
 {
-	static const bool once = getenv("GGC_RA3_BEAM_STATUS_ONCE") && getenv("GGC_RA3_BEAM_STATUS_ONCE")[0] == '1';
+	static const bool once = getenv("CSE_RA3_BEAM_STATUS_ONCE") && getenv("CSE_RA3_BEAM_STATUS_ONCE")[0] == '1';
 	static const Int isFiringIdx = RA3WeaponStatuses::statusIndex("IS_FIRING_WEAPON");
 	if (!rule.any)
 		return true;
@@ -285,10 +285,10 @@ Int engineSlotOf(const RA3ModelDrawModuleData *d, Int slotId, Int ordering)
 
 /// where a weapon's shots start: its bone, else the middle of the object. (2026-10-29) Of its barrels (WeaponFireFXBone
 /// BONE_MUZZLE_: BONE_MUZZLE_01, 02...) the one its last shot came from, as the fire effects (before: always the first; the
-/// tracers did not go from barrel to barrel with the flashes). GGC_RA3_TRACER_BARREL_OLD=1: always the first
+/// tracers did not go from barrel to barrel with the flashes). CSE_RA3_TRACER_BARREL_OLD=1: always the first
 Coord3D weaponOrigin(const Drawable *draw, WeaponSlotType wslot, const std::string &bone)
 {
-	static const bool firstOnly = getenv("GGC_RA3_TRACER_BARREL_OLD") && getenv("GGC_RA3_TRACER_BARREL_OLD")[0] == '1';
+	static const bool firstOnly = getenv("CSE_RA3_TRACER_BARREL_OLD") && getenv("CSE_RA3_TRACER_BARREL_OLD")[0] == '1';
 	const Int barrel = firstOnly || !draw ? 0 : RA3DrawableExtension::lastFiredBarrel(draw, wslot);
 	Matrix3D m;
 	if ((!bone.empty() && RA3ModelDraw::boneWorld(draw, bone.c_str(), m)) || RA3ModelDraw::weaponBoneWorld(draw, wslot, barrel, m) ||
@@ -455,18 +455,18 @@ void readTracer(const RA3ModelDrawModuleData *d, TracerLook &look)
 
 bool tracerTargetLossOn()
 {
-	const char *v = getenv("GGC_RA3_TRACER_TARGET_LOSS_OLD");
+	const char *v = getenv("CSE_RA3_TRACER_TARGET_LOSS_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
 #include "RA3TracerDrawOld.inl"
 
 //-------------------------------------------------------------------------------------------------
-/// GGC_RA3_TRACER_EMITTER_OLD=1 (and Command & Conquer 3, Kane's Wrath): a tracer a shot and more while it attacks, swept by a sine, at the
+/// CSE_RA3_TRACER_EMITTER_OLD=1 (and Command & Conquer 3, Kane's Wrath): a tracer a shot and more while it attacks, swept by a sine, at the
 /// target's middle, as before
 bool tracerEmitterOn()
 {
-	static const bool old = getenv("GGC_RA3_TRACER_EMITTER_OLD") && getenv("GGC_RA3_TRACER_EMITTER_OLD")[0] == '1';
+	static const bool old = getenv("CSE_RA3_TRACER_EMITTER_OLD") && getenv("CSE_RA3_TRACER_EMITTER_OLD")[0] == '1';
 	return !old && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame();
 }
 

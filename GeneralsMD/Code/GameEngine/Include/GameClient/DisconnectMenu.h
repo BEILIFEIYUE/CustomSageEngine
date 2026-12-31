@@ -61,7 +61,7 @@ public:
 	void voteForPlayer(Int slot);
 	void updateVotes(Int slot, Int votes);
 
-	// OpenCNC (R9.3): what the screen shows, for a front end of its own (Red Alert 3 mode's feg_m_disconnect: game.network,
+	// CustomSageEngine (R9.3): what the screen shows, for a front end of its own (Red Alert 3 mode's feg_m_disconnect: game.network,
 	// GameClient/RA3GameAPI.h): the players not heard from (by slot), the seconds until they are dropped, their votes;
 	// the packet router's seconds (-1: not shown)
 	struct Row
@@ -77,10 +77,10 @@ public:
 protected:
 	DisconnectManager *m_disconnectManager;		///< For retrieving status updates from the disconnect manager.
 	DisconnectMenuStateType m_menuState;			///< The current state of the menu screen.
-	Row m_rows[MAX_SLOTS];										///< OpenCNC (R9.3): see row()
-	Int m_routerSeconds;											///< OpenCNC (R9.3): see packetRouterSeconds()
+	Row m_rows[MAX_SLOTS];										///< CustomSageEngine (R9.3): see row()
+	Int m_routerSeconds;											///< CustomSageEngine (R9.3): see packetRouterSeconds()
 
-	// OpenCNC: the layout has rows for 7 other players; the entries past them are null.
+	// CustomSageEngine: the layout has rows for 7 other players; the entries past them are null.
 	static const char *const m_playerNameTextControlNames[MAX_SLOTS];	///< names of the player name controls in the window.
 	static const char *const m_playerTimeoutTextControlNames[MAX_SLOTS]; ///< names of the timeout controls in the window.
 	static const char *const m_playerVoteButtonControlNames[MAX_SLOTS];	///< names of the vote button controls in the window.

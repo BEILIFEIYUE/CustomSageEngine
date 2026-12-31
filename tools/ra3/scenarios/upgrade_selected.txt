@@ -1,6 +1,6 @@
 # A building at work on an upgrade is selected (the user's crash of 2026-12-27: Zero Hour's control bar, still updated behind Red Alert 3's
 # interface, read the upgrade's picture from an entry that has none; b2839 went on, b2840 crashed). Run with a window: without one the
-# bar was never updated. GGC_RA3_CONTROL_BAR_OLD=1 crashes at frame 66. Data/Lua/tests/game/upgradeselected.lua.
+# bar was never updated. CSE_RA3_CONTROL_BAR_OLD=1 crashes at frame 66. Data/Lua/tests/game/upgradeselected.lua.
 # Map: -ra3skirmish map_mp_2_feasel1, windowed (-win -xres 1024 -yres 768 -noFPSLimit).
 
 timebase: 15

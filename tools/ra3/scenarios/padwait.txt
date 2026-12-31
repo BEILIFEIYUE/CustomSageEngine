@@ -1,4 +1,4 @@
-# Waiting for a pad (rules 4, R38-11 (2), GGC_RA3_PAD_KEPT_OLD; STAND-IN, the coordinator 11-23: the original's landing
+# Waiting for a pad (rules 4, R38-11 (2), CSE_RA3_PAD_KEPT_OLD; STAND-IN, the coordinator 11-23: the original's landing
 # queue, 763790 / 74C5F0, is not ported, so a 1009 UnitAIWaitForClearanceState without a pad takes the first free one
 # itself, each frame): two airfields (the player's limit 8), four Vindicators of af out and back through 54, out again
 # from 54 (new: their pads let go); while they are out af queues a fifth (new: a free pad, 4 of 8; =1: the pads held, no
@@ -34,26 +34,26 @@
 3070: expect vv#4 height > 20
 # a fifth at af while they are out
 3080: af produce AlliedAntiGroundAircraft
-3084: ifr4new GGC_RA3_PAD_KEPT_OLD expect af queue = 1
-3084: ifr4old GGC_RA3_PAD_KEPT_OLD expect af queue = 0
+3084: ifr4new CSE_RA3_PAD_KEPT_OLD expect af queue = 1
+3084: ifr4old CSE_RA3_PAD_KEPT_OLD expect af queue = 0
 # back: new, three pads for four, vv#4 waits over af; =1: on its own pad
-4000: ifr4new GGC_RA3_PAD_KEPT_OLD expect objects AlliedAntiGroundAircraft = 5
-4000: ifr4old GGC_RA3_PAD_KEPT_OLD expect objects AlliedAntiGroundAircraft = 4
+4000: ifr4new CSE_RA3_PAD_KEPT_OLD expect objects AlliedAntiGroundAircraft = 5
+4000: ifr4old CSE_RA3_PAD_KEPT_OLD expect objects AlliedAntiGroundAircraft = 4
 4000: expect vv#1 height < 8
-4000: ifr4old GGC_RA3_LANDING_QUEUE_OLD ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_PAD_KEPT_OLD expect vv#4 height > 20
-4000: ifr4new GGC_RA3_PAD_KEPT_OLD expect vv#4 distance near af 0 0 < 120
-4000: ifr4old GGC_RA3_PAD_KEPT_OLD expect vv#4 height < 8
+4000: ifr4old CSE_RA3_LANDING_QUEUE_OLD ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_PAD_KEPT_OLD expect vv#4 height > 20
+4000: ifr4new CSE_RA3_PAD_KEPT_OLD expect vv#4 distance near af 0 0 < 120
+4000: ifr4old CSE_RA3_PAD_KEPT_OLD expect vv#4 height < 8
 # vv#1 out again: new, its pad freed and taken by vv#4
 4050: vv#1 attack wn
 4400: expect vv#4 height < 8
 4400: expect vv#4 distance near af 0 0 < 80
 4401: quit
-# (rules 4, air package 3, E37 11-24; GGC_RA3_EXIT_CMD61_OLD, T38-14: the original's t38k, E3) new: an aircraft made at
+# (rules 4, air package 3, E37 11-24; CSE_RA3_EXIT_CMD61_OLD, T38-14: the original's t38k, E3) new: an aircraft made at
 # an airfield with no rally point is in 54 as it is made, so the first sortie is from 54 too and lets the pads go; back,
 # each takes the first free pad (line 22: "the pads kept in flight both ways" hold with it =1). The checks are
 # unchanged: all four are back on pads before the second sortie, which these lines are about.
-# (rules 4, air package 4, E55 11-28; GGC_RA3_LANDING_QUEUE_OLD, PD-2: the original's landing queue, IDA round 39 B
+# (rules 4, air package 4, E55 11-28; CSE_RA3_LANDING_QUEUE_OLD, PD-2: the original's landing queue, IDA round 39 B
 # R39B-15, E1 + E2) new: vv#4 finds no pad, is queued (763790) and af makes room for it (7B1590: the fifth, on its pad,
 # whole and full, is sent off), so vv#4 is down on that pad by 4000 (line 43 with it =1: the STAND-IN, waiting over af).
 # The calibration run e55a4c2 (claude_docs/air4_1127.md).
-4000: ifr4new GGC_RA3_PAD_KEPT_OLD ifr4new GGC_RA3_LANDING_QUEUE_OLD expect vv#4 height < 8
+4000: ifr4new CSE_RA3_PAD_KEPT_OLD ifr4new CSE_RA3_LANDING_QUEUE_OLD expect vv#4 height < 8

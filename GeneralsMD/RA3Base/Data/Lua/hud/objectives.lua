@@ -1,4 +1,4 @@
--- hud/objectives.lua -- OpenCNC (Tutorial Module): in-game mission objectives, banners, radar markers, and mission
+-- hud/objectives.lua -- CustomSageEngine (Tutorial Module): in-game mission objectives, banners, radar markers, and mission
 -- hotspots on TacticalHUD:
 --   - main.objectiveIndicatorStage -> TacticalHUDObjectiveIndicatorStage ("OnScreenIndicator", "OffScreenIndicator",
 --     and hover/click TacticalObjectiveIndicatorPopUp)

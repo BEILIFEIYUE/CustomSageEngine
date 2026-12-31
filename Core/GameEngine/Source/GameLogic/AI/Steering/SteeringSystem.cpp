@@ -1,5 +1,5 @@
 /*
-**	Command & Conquer Generals Zero Hour(tm) / OpenCNC
+**	Command & Conquer Generals Zero Hour(tm) / CustomSageEngine
 **	Navigation redesign, Phase 1 (P1-S2): ORCA continuous steering layer.
 **	See SteeringSystem.h.
 */
@@ -10,7 +10,7 @@
 
 #include "Common/GlobalData.h"
 #include "Common/Debug.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "Common/LogicSwitch.h"
 #include "WWMath/DetMath.h"
 
@@ -47,21 +47,21 @@ SteeringSystem *TheSteering = nullptr;
 
 namespace
 {
-	// (B2) tuning aids for tests (the defaults are the values in use): GGC_STEER_TH / GGC_STEER_THO the
-	// time horizons in seconds (other units / obstacles), GGC_STEER_RSCALE the agent radius as a share of the bounding
-	// circle, GGC_STEER_PUSH=1 steered units keep the physics' spring push
+	// (B2) tuning aids for tests (the defaults are the values in use): CSE_STEER_TH / CSE_STEER_THO the
+	// time horizons in seconds (other units / obstacles), CSE_STEER_RSCALE the agent radius as a share of the bounding
+	// circle, CSE_STEER_PUSH=1 steered units keep the physics' spring push
 	// (net0, P0-7: logic switches, Common/LogicSwitch.h: read in each game, the defaults in a network game; they were
 	// read once when the program started)
 	Real envReal(const char *e, Real def)
 	{
 		return e != nullptr && e[0] != 0 ? (Real)atof(e) : def;
 	}
-	Real timeHorizonSec() { return envReal(GGC_LOGIC_ENV("GGC_STEER_TH"), 1.0f); }
-	Real timeHorizonObstSec() { return envReal(GGC_LOGIC_ENV("GGC_STEER_THO"), 1.0f); }
-	Real radiusScale() { return envReal(GGC_LOGIC_ENV("GGC_STEER_RSCALE"), 1.0f); }
-	Bool keepPush() { return envReal(GGC_LOGIC_ENV("GGC_STEER_PUSH"), 0.0f) != 0.0f; }
-	// (C1) structures and cliffs are not RVO2 obstacles (GGC_STEER_OBSTACLES=1: they are, as before)
-	Bool staticObstacles() { return envReal(GGC_LOGIC_ENV("GGC_STEER_OBSTACLES"), 0.0f) != 0.0f; }
+	Real timeHorizonSec() { return envReal(CSE_LOGIC_ENV("CSE_STEER_TH"), 1.0f); }
+	Real timeHorizonObstSec() { return envReal(CSE_LOGIC_ENV("CSE_STEER_THO"), 1.0f); }
+	Real radiusScale() { return envReal(CSE_LOGIC_ENV("CSE_STEER_RSCALE"), 1.0f); }
+	Bool keepPush() { return envReal(CSE_LOGIC_ENV("CSE_STEER_PUSH"), 0.0f) != 0.0f; }
+	// (C1) structures and cliffs are not RVO2 obstacles (CSE_STEER_OBSTACLES=1: they are, as before)
+	Bool staticObstacles() { return envReal(CSE_LOGIC_ENV("CSE_STEER_OBSTACLES"), 0.0f) != 0.0f; }
 }
 
 // The RVO2 side of the system (hidden from the engine's headers).
@@ -69,8 +69,8 @@ namespace
 {
 // (10-31, the user's decision: threads for the avoidance only) The agents' solve of one RVO2 step, split over worker
 // threads. Each agent reads the others' state from before the step and writes only its own new velocity, so the
-// result does not depend on the split or the number of threads (checked: GGC_STEER_THREADS=1 against several).
-// GGC_STEER_THREADS=<n>: how many threads in all (1: none; default: the machine's, at most 8).
+// result does not depend on the split or the number of threads (checked: CSE_STEER_THREADS=1 against several).
+// CSE_STEER_THREADS=<n>: how many threads in all (1: none; default: the machine's, at most 8).
 class SolvePool
 {
 public:
@@ -152,7 +152,7 @@ private:
 
 Int steerThreads()
 {
-	if (const char *e = getenv("GGC_STEER_THREADS"))
+	if (const char *e = getenv("CSE_STEER_THREADS"))
 		return std::max(1, atoi(e));
 	const unsigned hw = std::thread::hardware_concurrency();
 	return (Int)std::min(8u, hw > 0 ? hw : 1u);
@@ -235,7 +235,7 @@ SteeringSystem::~SteeringSystem()
 //-------------------------------------------------------------------------------------------------
 Bool SteeringSystem::isEnabled() const
 {
-	return OpenCNCRules::pathPart(OpenCNCRules::PATH_STEERING);
+	return CustomSageRules::pathPart(CustomSageRules::PATH_STEERING);
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -504,11 +504,11 @@ void SteeringSystem::buildTerrainObstacles()
 //-------------------------------------------------------------------------------------------------
 namespace
 {
-// (C4) GGC_STEER_TIMING=1: where the steering's time goes (the whole update, the agents' set-up, the solve, the store),
+// (C4) CSE_STEER_TIMING=1: where the steering's time goes (the whole update, the agents' set-up, the solve, the store),
 // averaged over 300 frames; real time, printed only (it decides nothing)
 struct SteerTiming
 {
-	const bool on = getenv("GGC_STEER_TIMING") != nullptr;
+	const bool on = getenv("CSE_STEER_TIMING") != nullptr;
 	double total = 0, prep = 0, solve = 0, store = 0;
 	Int frames = 0;
 	size_t agents = 0;
@@ -560,12 +560,12 @@ void SteeringSystem::update()
 
 	m_impl->frameInputs.clear();
 
-	// OpenCNC nav redesign P3: count the agents' goal cells; a goal with enough
+	// CustomSageEngine nav redesign P3: count the agents' goal cells; a goal with enough
 	// of them gets one flow field (the direction then comes from the field, not
 	// from each unit's own path: the group converges instead of queueing).
 	std::map<std::pair<Int, Int>, Int> goalCounts;
 	std::map<ObjectID, Int> agentLane;	///< P3-2: this agent's lane in its goal group
-	if (OpenCNCRules::pathPart(OpenCNCRules::PATH_FLOWFIELD) && TheFlowField != nullptr)
+	if (CustomSageRules::pathPart(CustomSageRules::PATH_FLOWFIELD) && TheFlowField != nullptr)
 	{
 		for (auto it = m_impl->agents.begin(); it != m_impl->agents.end(); ++it)
 		{
@@ -653,7 +653,7 @@ void SteeringSystem::update()
 
 		// The field's steepest descent replaces the path's direction for the
 		// members of a large group (same goal); the path stays as the fallback.
-		if (OpenCNCRules::pathPart(OpenCNCRules::PATH_FLOWFIELD) && TheFlowField != nullptr)
+		if (CustomSageRules::pathPart(CustomSageRules::PATH_FLOWFIELD) && TheFlowField != nullptr)
 		{
 			const ICoord2D *goal = ai->getPathfindGoalCell();
 			if (goal != nullptr)
@@ -743,13 +743,13 @@ void SteeringSystem::update()
 			}
 			m_impl->sim.setAgentPrefVelocity(ndx, wantSpeed * RVO::Vector2(dir.x, dir.y));
 			// (10-31) a unit not steered this frame is only a neighbour: no solve for it (its solved velocity was
-			// never used). GGC_STEER_SKIPIDLE_OLD=1: every agent solved, as before
-			const Bool s_skipIdleOld = GGC_LOGIC_ENV("GGC_STEER_SKIPIDLE_OLD") && GGC_LOGIC_ENV("GGC_STEER_SKIPIDLE_OLD")[0] == '1';
+			// never used). CSE_STEER_SKIPIDLE_OLD=1: every agent solved, as before
+			const Bool s_skipIdleOld = CSE_LOGIC_ENV("CSE_STEER_SKIPIDLE_OLD") && CSE_LOGIC_ENV("CSE_STEER_SKIPIDLE_OLD")[0] == '1';
 			m_impl->sim.setAgentActive(ndx, s_skipIdleOld || wantSpeed > 0.0f);
 			// (Red Alert 3 survey, 2026-11-01) the object it goes to (to get into, dock with, attack) is no neighbour to
-			// keep clear of: the conscripts went round the Bullfrog they were to get into. GGC_STEER_GOALOBJ_OLD=1: kept
+			// keep clear of: the conscripts went round the Bullfrog they were to get into. CSE_STEER_GOALOBJ_OLD=1: kept
 			// clear of as any other (RVO2 local change: setAgentIgnore)
-			const Bool s_goalObjOld = GGC_LOGIC_ENV("GGC_STEER_GOALOBJ_OLD") && GGC_LOGIC_ENV("GGC_STEER_GOALOBJ_OLD")[0] == '1';
+			const Bool s_goalObjOld = CSE_LOGIC_ENV("CSE_STEER_GOALOBJ_OLD") && CSE_LOGIC_ENV("CSE_STEER_GOALOBJ_OLD")[0] == '1';
 			size_t ignoreNdx = RVO::RVO_ERROR;
 			if (!s_goalObjOld)
 				if (const Object *goalObj = ai->getGoalObject())

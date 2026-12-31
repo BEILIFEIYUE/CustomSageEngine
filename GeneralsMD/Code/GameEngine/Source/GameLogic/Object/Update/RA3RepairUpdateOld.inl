@@ -41,12 +41,12 @@ const char *RA3RepairUpdate::toggleOld()
 	Player *player = obj->getControllingPlayer();
 	if (!player)
 		return "no player";
-	// (0x006F52E0: costPercent[state] / 100 * (1 - curHealth / maxHealth) * buildCost under !GGC_RA3_REPAIR_SPEED_OLD)
+	// (0x006F52E0: costPercent[state] / 100 * (1 - curHealth / maxHealth) * buildCost under !CSE_RA3_REPAIR_SPEED_OLD)
 	static auto ra3RepairSpeedOn = []() -> Bool
 	{
 		if (!TheGlobalData || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 			return FALSE;
-		const char *v = GGC_LOGIC_ENV("GGC_RA3_REPAIR_SPEED_OLD");
+		const char *v = CSE_LOGIC_ENV("CSE_RA3_REPAIR_SPEED_OLD");
 		return !(v && v[0] == '1');
 	};
 	Int state = 0;
@@ -98,7 +98,7 @@ UpdateSleepTime RA3RepairUpdate::updateOld()
 		stop();
 		return UPDATE_SLEEP_FOREVER;
 	}
-	const char *repairOld = GGC_LOGIC_ENV("GGC_RA3_REPAIR_SPEED_OLD");
+	const char *repairOld = CSE_LOGIC_ENV("CSE_RA3_REPAIR_SPEED_OLD");
 	if (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(repairOld && repairOld[0] == '1'))
 	{
 		// Retail 0x00772480: accumulate credit debt and pending HP per frame; only apply healing when >= 1 credit is withdrawn

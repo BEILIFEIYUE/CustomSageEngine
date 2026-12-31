@@ -95,7 +95,7 @@ void ExitIfNoVulkan( void *window, bool quiet )
 		// (the game's window is still empty)
 		if (window)
 			ShowWindow(static_cast<HWND>(window), SW_HIDE);
-		MessageBoxW(nullptr, text.c_str(), chinese ? L"OpenCNC - 画面启动失败" : L"OpenCNC - no graphics",
+		MessageBoxW(nullptr, text.c_str(), chinese ? L"CustomSageEngine - 画面启动失败" : L"CustomSageEngine - no graphics",
 			MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST);
 	}
 	// (not exit(): the engine is only half made)

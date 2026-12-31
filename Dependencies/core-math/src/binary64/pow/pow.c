@@ -1312,7 +1312,7 @@ exact_pow (double *r, double x, double y, const dint64_t *z,
   /* case (a) */
 
   /* no overflow in n << F since 2^F*n <= 34 */
-  { // OpenCNC: a block (C++: a goto may not jump past these initializations)
+  { // CustomSageEngine: a block (C++: a goto may not jump past these initializations)
   uint64_t t = n << F;
   int64_t k = 1;
 

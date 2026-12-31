@@ -252,7 +252,7 @@ Bool CC3SpawnHordeMemberSpecialPower::kwSpawnHordeMemberOn()
 {
 	if (!Sage::tiberiumGame())
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV( "GGC_KW_SPAWN_HORDE_MEMBER_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_KW_SPAWN_HORDE_MEMBER_OLD" );
 	return !(old != nullptr && old[0] == '1');
 }
 

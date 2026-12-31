@@ -214,7 +214,7 @@ public:
 
 	virtual Bool usesStandard3DSampleDistanceOrder() const override
 	{
-		static const Bool orderOn = !getenv( "GGC_RA3_MILES_ORDER" ) || getenv( "GGC_RA3_MILES_ORDER" )[0] != '0';
+		static const Bool orderOn = !getenv( "CSE_RA3_MILES_ORDER" ) || getenv( "CSE_RA3_MILES_ORDER" )[0] != '0';
 		return orderOn;
 	}
 
@@ -296,7 +296,7 @@ public:
 			const DWORD tlen = GetTempPathA( ARRAY_SIZE( tempDir ), tempDir );
 			if (tlen > 0 && tlen < ARRAY_SIZE( tempDir ) - 32)
 			{
-				std::string cacheDir = std::string( tempDir ) + "OpenCNC_Cursors";
+				std::string cacheDir = std::string( tempDir ) + "CustomSageEngine_Cursors";
 				CreateDirectoryA( cacheDir.c_str(), nullptr );
 				for (const char *ext : { ".ani", ".cur" })
 				{
@@ -358,7 +358,7 @@ void EngineExtension::enableStandaloneMode()
 {
 	TheWritableGlobalData->m_ra3Only = TRUE;
 	Int fps = 15;
-	if (const char *e = GGC_LOGIC_ENV( "GGC_RA3_LOGIC_FPS" ))
+	if (const char *e = CSE_LOGIC_ENV( "CSE_RA3_LOGIC_FPS" ))
 		if (atoi( e ) > 0)
 			fps = atoi( e );
 	SetLogicFramesPerSecond( fps );

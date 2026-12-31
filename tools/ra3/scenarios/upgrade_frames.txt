@@ -1,8 +1,8 @@
-# upgrade_frames (rules 4, the upgrade package, E83 11-29; GGC_RA3_PROD_FLOATSUM_OLD; claude_docs/upgpkg_1129.md): UG-3 (upgrades
+# upgrade_frames (rules 4, the upgrade package, E83 11-29; CSE_RA3_PROD_FLOATSUM_OLD; claude_docs/upgpkg_1129.md): UG-3 (upgrades
 # only). As the original (7BA770 LABEL_44 -> 6F4870 / 70F440 / 6F4D00, E1 + E2): an upgrade's progress is a float summed,
 # each update min(100, progress + 100 / frames), done in the update it reaches 100: 225 frames (Advanced Clearance, 15 s)
 # -> 226 updates, 450 (the Japanese dojo's tech level, 30 s) -> 451 (float32: 225 steps of 0.44444445 come to 99.99993).
-# Full power. GGC_RA3_PROD_FLOATSUM_OLD=1 (as before: frames / total): 225 and 450. Both queued at 10 (the first update is
+# Full power. CSE_RA3_PROD_FLOATSUM_OLD=1 (as before: frames / total): 225 and 450. Both queued at 10 (the first update is
 # seen at 11). The numbers: E83's calibration (cal_frames, 11-29), as ugcalc.py (numpy float32) gives them.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -26,13 +26,13 @@ timebase: 15
 11: expect ay queue = 1
 11: expect jb queue = 1
 234: expect ay notupgraded RA3_Upgrade_AlliedTech2
-235: ifr4new GGC_RA3_PROD_FLOATSUM_OLD expect ay notupgraded RA3_Upgrade_AlliedTech2
-235: ifr4new GGC_RA3_PROD_FLOATSUM_OLD expect ay making RA3_Upgrade_AlliedTech2 > 99.9
-235: ifr4old GGC_RA3_PROD_FLOATSUM_OLD expect ay upgraded RA3_Upgrade_AlliedTech2
+235: ifr4new CSE_RA3_PROD_FLOATSUM_OLD expect ay notupgraded RA3_Upgrade_AlliedTech2
+235: ifr4new CSE_RA3_PROD_FLOATSUM_OLD expect ay making RA3_Upgrade_AlliedTech2 > 99.9
+235: ifr4old CSE_RA3_PROD_FLOATSUM_OLD expect ay upgraded RA3_Upgrade_AlliedTech2
 236: expect ay upgraded RA3_Upgrade_AlliedTech2
 459: expect jb notupgraded RA3_Upgrade_JapanBarracksTech2
-460: ifr4new GGC_RA3_PROD_FLOATSUM_OLD expect jb notupgraded RA3_Upgrade_JapanBarracksTech2
-460: ifr4old GGC_RA3_PROD_FLOATSUM_OLD expect jb upgraded RA3_Upgrade_JapanBarracksTech2
+460: ifr4new CSE_RA3_PROD_FLOATSUM_OLD expect jb notupgraded RA3_Upgrade_JapanBarracksTech2
+460: ifr4old CSE_RA3_PROD_FLOATSUM_OLD expect jb upgraded RA3_Upgrade_JapanBarracksTech2
 461: expect jb upgraded RA3_Upgrade_JapanBarracksTech2
 470: expect money = 18000
 471: quit

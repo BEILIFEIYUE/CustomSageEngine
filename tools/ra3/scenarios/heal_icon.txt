@@ -2,7 +2,7 @@
 # heal / repair icon over one's own (or an ally's) damaged unit, not a building, for HealingIconDisplayTime (3 s: round(3 x 15 + 0.5) = 45
 # frames) after its last healing (STAND-IN: ActiveBody's healing timestamp), none at full health. drone_repair's set-up: a Guardian tank at
 # 30 % healed by a war factory's repair drones (attached about 147, a pulse every 20 frames from 153, whole at 393). The client's look only
-# (0 CRC). GGC_RA3_HEAL_ICON_OLD=1 (and rules 2 / 3): none of Red Alert 3's, as before.
+# (0 CRC). CSE_RA3_HEAL_ICON_OLD=1 (and rules 2 / 3): none of Red Alert 3's, as before.
 # Map: -ra3skirmish map_mp_2_feasel1 (as slaves.txt); without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
@@ -17,10 +17,10 @@ every 20: report dr t1
 100: expect t1 healicon no
 # healed every 20 frames: the icon on (its own unit, a VEHICLE: the repair sequence). (12-26: which drone is nearest, and when its pulse comes, goes by the draws: over fourteen seeds the first
 # pulse at 126, 146 or 166, whole at 366, 386 or 406. So asked where every one of them has it)
-200: ifr4new GGC_RA3_HEAL_ICON_OLD expect t1 healicon yes
-200: ifr4old GGC_RA3_HEAL_ICON_OLD expect t1 healicon no
-300: ifr4new GGC_RA3_HEAL_ICON_OLD expect t1 healicon yes
-300: ifr4old GGC_RA3_HEAL_ICON_OLD expect t1 healicon no
+200: ifr4new CSE_RA3_HEAL_ICON_OLD expect t1 healicon yes
+200: ifr4old CSE_RA3_HEAL_ICON_OLD expect t1 healicon no
+300: ifr4new CSE_RA3_HEAL_ICON_OLD expect t1 healicon yes
+300: ifr4old CSE_RA3_HEAL_ICON_OLD expect t1 healicon no
 # whole: none
 410: expect t1 healthpct = 100
 410: expect t1 healicon no
@@ -37,8 +37,8 @@ every 20: report dr t1
 150: expect t2 healicon no
 200: t2 heal
 200: t2 health 50
-201: ifr4new GGC_RA3_HEAL_ICON_OLD expect t2 healicon yes
-245: ifr4new GGC_RA3_HEAL_ICON_OLD expect t2 healicon yes
-201: ifr4old GGC_RA3_HEAL_ICON_OLD expect t2 healicon no
+201: ifr4new CSE_RA3_HEAL_ICON_OLD expect t2 healicon yes
+245: ifr4new CSE_RA3_HEAL_ICON_OLD expect t2 healicon yes
+201: ifr4old CSE_RA3_HEAL_ICON_OLD expect t2 healicon no
 246: expect t2 healicon no
 460: quit

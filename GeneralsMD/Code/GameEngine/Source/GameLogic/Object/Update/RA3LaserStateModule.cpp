@@ -39,8 +39,8 @@ void parseEndOffset(INI *ini, void *instance, void *store, const void *)
 
 Bool rauLaserStateOn()
 {
-	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-	const char *sweepOld = GGC_LOGIC_ENV("GGC_RAU_SWEEP_LASER_OLD");
+	const char *compatOld = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
+	const char *sweepOld = CSE_LOGIC_ENV("CSE_RAU_SWEEP_LASER_OLD");
 	return !(compatOld && compatOld[0] == '1') && !(sweepOld && sweepOld[0] == '1');
 }
 }
@@ -102,8 +102,8 @@ Bool RA3LaserStateModule::statusesFit() const
 void RA3LaserStateModule::activateLaser(Object *shooter, Int laserId, const Coord3D &target, UnsignedInt lifetime, Bool onlyIfInactive)
 {
 	// 7CF5E0, 6E35E0 (E1): the first one with that number is lit, whatever its statuses (it looks at them as it draws, 7C3B30) and whoever fires, dead or
-	// not; a sweeping one draws its side then (7C3E80), so it is a number of the logic's. GGC_RA3_LASER_FIRST_OLD=1: each whose statuses fit, of a live one
-	if (shooter != nullptr && !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_LASER_FIRST_OLD")))
+	// not; a sweeping one draws its side then (7C3E80), so it is a number of the logic's. CSE_RA3_LASER_FIRST_OLD=1: each whose statuses fit, of a live one
+	if (shooter != nullptr && !Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_LASER_FIRST_OLD")))
 	{
 		for (BehaviorModule **m = shooter->getBehaviorModules(); *m != nullptr; ++m)
 			if (RA3LaserStateModule *laser = dynamic_cast<RA3LaserStateModule *>(*m); laser != nullptr && laser->getLaserId() == laserId)

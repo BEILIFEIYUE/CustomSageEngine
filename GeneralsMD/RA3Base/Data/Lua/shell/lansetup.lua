@@ -1,4 +1,4 @@
--- shell/lansetup.lua -- OpenCNC (R9.2): a network game's setup (fem_m_lanGameSetup), the controller of the screen
+-- shell/lansetup.lua -- CustomSageEngine (R9.2): a network game's setup (fem_m_lanGameSetup), the controller of the screen
 -- "fem_m_langamesetup" (after the lobby has made or joined a game: shell/lanlobby.lua).
 --
 -- The screen, and what its classes (GameSetupBase, fem_m_lanGameSetup) did, done here through game.lan (GameClient/

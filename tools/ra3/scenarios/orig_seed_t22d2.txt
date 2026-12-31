@@ -1,4 +1,4 @@
-# orig_seed_t22d2 (rules 4, the seed package, E113 11-30; GGC_RA3_ORIG_SEED_OLD; claude_docs/seedpkg_1130.md and
+# orig_seed_t22d2 (rules 4, the seed package, E113 11-30; CSE_RA3_ORIG_SEED_OLD; claude_docs/seedpkg_1130.md and
 # claude_docs/seed_1130.md SD-1 / SD-8): the user's original game t22d-2 (11-24, Japanese, alone with a commentator, no
 # computer; claude_docs/t22d2_decode.md) played from its replay's orders (tools/ra3/ref/t22d2_orders.txt, made by
 # tools/ra3/ra3orig.py with tools/ra3/ref/t22d2_ids.txt; its "seed -992193069" line is the header's SD=), the first 300
@@ -9,8 +9,8 @@
 # SD-2..SD-4, later packages).
 # expect randomseed: the seed the game was given; expect randomstream: the logic stream's words now are k draws after that
 # seeding and k = the draws counted since it (the text has k).
-# GGC_RA3_ORIG_SEED_OLD=1 (the package's o run) and rules 3: 1234 as before (the ifr4old lines).
-# With GGC_RANDOM_LOG=300 GGC_RANDOM_LOG_WORDS=1 the .err has every logic draw with its words (seed_tools/rng.py checklog,
+# CSE_RA3_ORIG_SEED_OLD=1 (the package's o run) and rules 3: 1234 as before (the ifr4old lines).
+# With CSE_RANDOM_LOG=300 CSE_RANDOM_LOG_WORDS=1 the .err has every logic draw with its words (seed_tools/rng.py checklog,
 # cmp_draws.py against a t44s trace).
 # Map: -ra3skirmish map_mp_2_feasel1 (Cabana Republic, the original's; start position 1, the east); without graphics:
 #   -headless -noFPSLimit.
@@ -22,14 +22,14 @@ players: 1
 starts: 1
 original: C:\personal\GeneralsGameCode\tools\ra3\ref\t22d2_orders.txt
 0: money 40000
-0: ifr4new GGC_RA3_ORIG_SEED_OLD expect randomseed -992193069
-0: ifr4old GGC_RA3_ORIG_SEED_OLD expect randomseed 1234
-0: ifr4new GGC_RA3_ORIG_SEED_OLD expect randomstream -992193069
-0: ifr4old GGC_RA3_ORIG_SEED_OLD expect randomstream 1234
-150: ifr4new GGC_RA3_ORIG_SEED_OLD expect randomstream -992193069
-150: ifr4old GGC_RA3_ORIG_SEED_OLD expect randomstream 1234
-299: ifr4new GGC_RA3_ORIG_SEED_OLD expect randomseed -992193069
-299: ifr4old GGC_RA3_ORIG_SEED_OLD expect randomseed 1234
-299: ifr4new GGC_RA3_ORIG_SEED_OLD expect randomstream -992193069
-299: ifr4old GGC_RA3_ORIG_SEED_OLD expect randomstream 1234
+0: ifr4new CSE_RA3_ORIG_SEED_OLD expect randomseed -992193069
+0: ifr4old CSE_RA3_ORIG_SEED_OLD expect randomseed 1234
+0: ifr4new CSE_RA3_ORIG_SEED_OLD expect randomstream -992193069
+0: ifr4old CSE_RA3_ORIG_SEED_OLD expect randomstream 1234
+150: ifr4new CSE_RA3_ORIG_SEED_OLD expect randomstream -992193069
+150: ifr4old CSE_RA3_ORIG_SEED_OLD expect randomstream 1234
+299: ifr4new CSE_RA3_ORIG_SEED_OLD expect randomseed -992193069
+299: ifr4old CSE_RA3_ORIG_SEED_OLD expect randomseed 1234
+299: ifr4new CSE_RA3_ORIG_SEED_OLD expect randomstream -992193069
+299: ifr4old CSE_RA3_ORIG_SEED_OLD expect randomstream 1234
 300: quit

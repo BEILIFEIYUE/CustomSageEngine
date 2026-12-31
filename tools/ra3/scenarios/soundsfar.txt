@@ -1,5 +1,5 @@
 # Sounds of units going off the screen (R10.11): a Hammer tank and a conscript drive and walk away from the view
-# (which stays where it is), far beyond the screen's edge. GGC_AUDIO_LOG=1 logs the world sounds playing every 2 s
+# (which stays where it is), far beyond the screen's edge. CSE_AUDIO_LOG=1 logs the world sounds playing every 2 s
 # (their distance from the microphone, their volume) and each one stopped and why. Map: -ra3skirmish map_mp_2_feasel1,
 # windowed (what is drawn makes its animations' sounds), muted.
 

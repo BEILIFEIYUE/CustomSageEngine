@@ -16,11 +16,11 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3GarrisonContainOld.inl -- the end of RA3GarrisonContain.cpp: its functions as they were before GGC_RA3_GARRISON_POINTS_OLD,
-// GGC_RA3_GARRISON_OWNER_OLD and GGC_RA3_GARRISON_OUT_OLD. Command & Conquer 3's and Kane's Wrath's garrisons still come here always
+// RA3GarrisonContainOld.inl -- the end of RA3GarrisonContain.cpp: its functions as they were before CSE_RA3_GARRISON_POINTS_OLD,
+// CSE_RA3_GARRISON_OWNER_OLD and CSE_RA3_GARRISON_OUT_OLD. Command & Conquer 3's and Kane's Wrath's garrisons still come here always
 // (RA3OpenContainOld.inl).
 
-/// before GGC_RA3_GARRISON_POINTS_OLD: one that does not shoot, or not that far, is at none
+/// before CSE_RA3_GARRISON_POINTS_OLD: one that does not shoot, or not that far, is at none
 void RA3GarrisonContain::removeInvalidObjectsFromGarrisonPointsOld()
 {
 	if ( m_garrisonPointsInUse == 0 )

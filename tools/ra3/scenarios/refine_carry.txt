@@ -1,4 +1,4 @@
-# refine_carry (rules 4, E234 12-12, the third cycle's P1 "the miner's unload"; GGC_RA3_REFINE_STEP_OLD; diag/e234). As the original
+# refine_carry (rules 4, E234 12-12, the third cycle's P1 "the miner's unload"; CSE_RA3_REFINE_STEP_OLD; diag/e234). As the original
 # (R50-51 = R50C-4: 84CA30 -> 8493A0, the amount x its type's rate (2: a miner's ore) plus the money's +16, floor paid, the rest kept as +16
 # for the next, E1): the Allies with their production protocol (Free Trade: a miner's ore a quarter more, as powers6.txt: the protocols in
 # its order), the Allied refinery and its free miner m1 (powers6's place), the money 0. Each frame of an unload 8 x 1.25 = 10, the last 18 x
@@ -28,26 +28,26 @@ faction: Allies Soviet
 30: find m1 AlliedMiner near ar 0 0
 # the first unload: 10 a frame, the last 22 (0.5 kept)
 # (12-25: the refinery 100 nearer: the unloads 22 and 44 frames sooner, the steps the same)
-# (12-26: the free miner comes a frame later with GGC_RA3_SPAWN_STEPS_OLD=1 or GGC_RA3_SPAWN_BEGINS_OLD=1: 10 less at each look.
-# GGC_RA3_REFINE_STEP_OLD=1 counts in the old dock alone, GGC_RA3_QUEUE_DOCK_OLD=1)
+# (12-26: the free miner comes a frame later with CSE_RA3_SPAWN_STEPS_OLD=1 or CSE_RA3_SPAWN_BEGINS_OLD=1: 10 less at each look.
+# CSE_RA3_REFINE_STEP_OLD=1 counts in the old dock alone, CSE_RA3_QUEUE_DOCK_OLD=1)
 171: expect money = 0
-173: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4new GGC_RA3_SPAWN_BEGINS_OLD expect money = 20
-173: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_SPAWN_STEPS_OLD expect money = 10
-173: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4old GGC_RA3_SPAWN_BEGINS_OLD expect money = 10
-173: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_REFINE_STEP_OLD ifr4old GGC_RA3_SPAWN_STEPS_OLD expect money = 10
-200: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4new GGC_RA3_SPAWN_BEGINS_OLD expect money = 290
-200: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_SPAWN_STEPS_OLD expect money = 280
-200: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4old GGC_RA3_SPAWN_BEGINS_OLD expect money = 280
-200: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_REFINE_STEP_OLD ifr4old GGC_RA3_SPAWN_STEPS_OLD expect money = 280
-201: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 0
+173: ifr4new CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_SPAWN_STEPS_OLD ifr4new CSE_RA3_SPAWN_BEGINS_OLD expect money = 20
+173: ifr4new CSE_RA3_QUEUE_DOCK_OLD ifr4old CSE_RA3_SPAWN_STEPS_OLD expect money = 10
+173: ifr4new CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_SPAWN_STEPS_OLD ifr4old CSE_RA3_SPAWN_BEGINS_OLD expect money = 10
+173: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_REFINE_STEP_OLD ifr4old CSE_RA3_SPAWN_STEPS_OLD expect money = 10
+200: ifr4new CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_SPAWN_STEPS_OLD ifr4new CSE_RA3_SPAWN_BEGINS_OLD expect money = 290
+200: ifr4new CSE_RA3_QUEUE_DOCK_OLD ifr4old CSE_RA3_SPAWN_STEPS_OLD expect money = 280
+200: ifr4new CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_SPAWN_STEPS_OLD ifr4old CSE_RA3_SPAWN_BEGINS_OLD expect money = 280
+200: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_REFINE_STEP_OLD ifr4old CSE_RA3_SPAWN_STEPS_OLD expect money = 280
+201: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4old CSE_RA3_REFINE_STEP_OLD expect money = 0
 202: expect money = 312
 # the second: the kept half makes its last 23
 373: expect money = 312
-402: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4new GGC_RA3_SPAWN_BEGINS_OLD expect money = 602
-402: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_SPAWN_STEPS_OLD expect money = 592
-402: ifr4new GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_SPAWN_STEPS_OLD ifr4old GGC_RA3_SPAWN_BEGINS_OLD expect money = 592
-402: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_REFINE_STEP_OLD ifr4old GGC_RA3_SPAWN_STEPS_OLD expect money = 592
-404: ifr4new GGC_RA3_QUEUE_DOCK_OLD expect money = 625
-404: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4new GGC_RA3_REFINE_STEP_OLD expect money = 625
-404: ifr4old GGC_RA3_QUEUE_DOCK_OLD ifr4old GGC_RA3_REFINE_STEP_OLD expect money = 624
+402: ifr4new CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_SPAWN_STEPS_OLD ifr4new CSE_RA3_SPAWN_BEGINS_OLD expect money = 602
+402: ifr4new CSE_RA3_QUEUE_DOCK_OLD ifr4old CSE_RA3_SPAWN_STEPS_OLD expect money = 592
+402: ifr4new CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_SPAWN_STEPS_OLD ifr4old CSE_RA3_SPAWN_BEGINS_OLD expect money = 592
+402: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_REFINE_STEP_OLD ifr4old CSE_RA3_SPAWN_STEPS_OLD expect money = 592
+404: ifr4new CSE_RA3_QUEUE_DOCK_OLD expect money = 625
+404: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4new CSE_RA3_REFINE_STEP_OLD expect money = 625
+404: ifr4old CSE_RA3_QUEUE_DOCK_OLD ifr4old CSE_RA3_REFINE_STEP_OLD expect money = 624
 1000: quit

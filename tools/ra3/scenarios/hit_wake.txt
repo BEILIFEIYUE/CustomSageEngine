@@ -1,4 +1,4 @@
-# hit_wake (E248 12-13; the third cycle's group 2 no. 18, second half: HITREACT_WAKE; GGC_RA3_HITREACT_WAKE_OLD). The original (t50a e-1,
+# hit_wake (E248 12-13; the third cycle's group 2 no. 18, second half: HITREACT_WAKE; CSE_RA3_HITREACT_WAKE_OLD). The original (t50a e-1,
 # r50_t50a_result_B 3-1, E3): a Peacekeeper with its riot shield up takes no new reaction on a hit in the frame of its until (72C4F0:
 # now > until; 30071 = until, hit, no reaction; 30074 the next); hit every frame it reacts each 31 frames. Ours before (D1 e246_hit_until /
 # hitu_d, diag/e246/D1_result.md 4, E3): RA3WeaponStatuses' wake clears the until in that frame, before the frame's hits: a hit there
@@ -9,12 +9,12 @@
 #  pr: hit at 60 and at 91 (logic 93, the frame after the until): a reaction in both ways (until 123);
 #  pq: a small hit every frame 120..300 (logic 122..302): new reactions at 122, 153, 184, 215, 246, 277 (each 31: untils 152, 183, 214, ...,
 #      307); =1 at 122, 152, ..., 302 (each 30: untils 152, 182, 212, ..., 332).
-# hituntil is a logic frame (the scenario's + 2). Prints: GGC_RA3_HIT_LOG=1 ([ra3hit] each reaction).
+# hituntil is a logic frame (the scenario's + 2). Prints: CSE_RA3_HIT_LOG=1 ([ra3hit] each reaction).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start's bay); without graphics:
 # -headless -noFPSLimit.
 # (193, 12-26) What was "new" above was a stand-in: the end a frame later. The original's module ends it in its last frame, in phase 2, after the AIs
 # (phase 0) have shot (703F20, C21DC8's +4 = 880710, E2). The hits here are given by hand after all updates, where it is over: they are answered, as
-# the lines below ask by default and with every switch at 1. With GGC_RA3_HITREACT_PHASE_OLD=1 alone: the stand-in, red at 90, 91, 151, 182, 300.
+# the lines below ask by default and with every switch at 1. With CSE_RA3_HITREACT_PHASE_OLD=1 alone: the stand-in, red at 90, 91, 151, 182, 300.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn pk me AlliedAntiInfantryInfantry near start -400 -100 facing 0

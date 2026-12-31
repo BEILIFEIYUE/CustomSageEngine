@@ -1,4 +1,4 @@
-# suppress (rules 4, E138 12-01, the damage package one; GGC_RA3_SUPPRESSION_OLD; claude_docs/dmgpkg1_1201.md): NBM-3 / NUG-1 / M-05
+# suppress (rules 4, E138 12-01, the damage package one; CSE_RA3_SUPPRESSION_OLD; claude_docs/dmgpkg1_1201.md): NBM-3 / NUG-1 / M-05
 # (r34_results_C R34-10, E2; r44_result_C-cont 8.2). Red Alert 3's suppression (RA3Suppression): a SuppressionNugget's entry is kept
 # for the firer's player (6F9D90: trunc(ceil(15 x seconds)) frames, a frame less each logic frame); an infantryman's
 # SuppressionUpdate (BaseInfantry: UpdateDelay 1 s = 15 frames, Suppressability 50, SuppressionDuration 5 s = 75 frames) adds up
@@ -30,25 +30,25 @@ timebase: 15
 every 15: report c1 m1 c2 c3
 10: expect c1 notsuppressed
 10: expect c2 notsuppressed
-20: ifr4new GGC_RA3_SUPPRESSION_OLD expect c1 suppressed
-20: ifr4new GGC_RA3_SUPPRESSION_OLD expect c1 modified Modifier_Test_Suppression
-20: ifr4new GGC_RA3_SUPPRESSION_OLD expect c1 modifier ARMOR = 0.75
-20: ifr4new GGC_RA3_SUPPRESSION_OLD expect c1 modifier SPEED = 0.75
-20: ifr4old GGC_RA3_SUPPRESSION_OLD expect c1 notsuppressed
-20: ifr4old GGC_RA3_SUPPRESSION_OLD expect c1 unmodified Modifier_Test_Suppression
+20: ifr4new CSE_RA3_SUPPRESSION_OLD expect c1 suppressed
+20: ifr4new CSE_RA3_SUPPRESSION_OLD expect c1 modified Modifier_Test_Suppression
+20: ifr4new CSE_RA3_SUPPRESSION_OLD expect c1 modifier ARMOR = 0.75
+20: ifr4new CSE_RA3_SUPPRESSION_OLD expect c1 modifier SPEED = 0.75
+20: ifr4old CSE_RA3_SUPPRESSION_OLD expect c1 notsuppressed
+20: ifr4old CSE_RA3_SUPPRESSION_OLD expect c1 unmodified Modifier_Test_Suppression
 20: expect m1 notsuppressed
 20: expect m1 unmodified Modifier_Test_Suppression
-20: ifr4new GGC_RA3_SUPPRESSION_OLD expect c2 suppressed
-20: ifr4old GGC_RA3_SUPPRESSION_OLD expect c2 notsuppressed
+20: ifr4new CSE_RA3_SUPPRESSION_OLD expect c2 suppressed
+20: ifr4old CSE_RA3_SUPPRESSION_OLD expect c2 notsuppressed
 20: expect c3 notsuppressed
 35: expect c2 notsuppressed
 35: expect c2 unmodified Modifier_Test_Suppression
 40: s suppress 50 5 20 near c3 0 0
-50: ifr4new GGC_RA3_SUPPRESSION_OLD expect c3 suppressed
-50: ifr4old GGC_RA3_SUPPRESSION_OLD expect c3 notsuppressed
+50: ifr4new CSE_RA3_SUPPRESSION_OLD expect c3 suppressed
+50: ifr4old CSE_RA3_SUPPRESSION_OLD expect c3 notsuppressed
 100: expect m1 notsuppressed
-160: ifr4new GGC_RA3_SUPPRESSION_OLD expect c1 suppressed
-160: ifr4old GGC_RA3_SUPPRESSION_OLD expect c1 notsuppressed
+160: ifr4new CSE_RA3_SUPPRESSION_OLD expect c1 suppressed
+160: ifr4old CSE_RA3_SUPPRESSION_OLD expect c1 notsuppressed
 170: expect c1 notsuppressed
 170: expect c1 unmodified Modifier_Test_Suppression
 170: expect m1 notsuppressed

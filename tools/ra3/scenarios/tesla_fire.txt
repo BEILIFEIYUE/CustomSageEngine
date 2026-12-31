@@ -7,7 +7,7 @@
 # tesla_powerdown) at its own Guardian 150 away, 800 from the coil. The HEAD exe, no change: a diagnosis, its expectations
 # tell which part fails (the suspects, in order: (1) too short a test; (2) the RequiredAntiMask import; (3) the Hardpoint
 # slot + the structure AI's path to no fire request; (4) the PreAttack not advancing on our structures). Run with
-# RA3_REPORT_AI=1 (AI state, victim, weapon status), GGC_RA3_ATTACK_DEBUG=SovietBaseDefenseAdvanced, GGC_RA3_FSM_LOG=1.
+# RA3_REPORT_AI=1 (AI state, victim, weapon status), CSE_RA3_ATTACK_DEBUG=SovietBaseDefenseAdvanced, CSE_RA3_FSM_LOG=1.
 # Power (E79 cal 1): the start 100, a Soviet power plant 100, a coil uses 75, a sentry gun 25.
 # Run 12-05 (HEAD 9dab666c1, e148t1): the coil fires (ev full at 60, 30 left at 75, dead before 120; ev3 dead before
 # 240): AP3-12 was the short test (suspect 1), not the engine. The lines now ask for the Guardians gone (dead).

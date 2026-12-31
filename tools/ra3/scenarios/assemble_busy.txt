@@ -1,5 +1,5 @@
 # assemble_busy (rules 4, E239 12-12, the third cycle's group 2 no. 12 ASSEMBLE_BUSY: E218-ASM's engineer half; diag/e239;
-# GGC_RA3_ASSEMBLE_BUSY_OLD). The original (t50e W-b = R50T-12, E3; 7C6690's machine code, E2): the Soviet combat engineer reaches its
+# CSE_RA3_ASSEMBLE_BUSY_OLD). The original (t50e W-b = R50T-12, E3; 7C6690's machine code, E2): the Soviet combat engineer reaches its
 # place and in that frame the bunker is made there and the engineer is TEMPORARILY_BUSY for NewObjectAssemblyTime (10 s: 150 frames),
 # the ability over at once; its commands meanwhile are kept in its one slot (the last one wins) and the last one is given in the frame
 # the busy time ends (1215: put up 18541, moves 18566 / 18571 / 18576, the last one's point given at 18691 = +150). The bunker as
@@ -7,8 +7,8 @@
 # Here as fullhp_bunker_wall's A (e218rk1: put up at logic 71, finished 222): three moves while busy (80, 90, 100), the last to P3.
 # New: not HELD, still till the busy time ends (71 + 150 = 221, our frozen time), then it walks to P3 (not to P1 / P2).
 # =1 (the HEAD's): HELD till the bunker is finished (222), the moves told meanwhile lost (it stays).
-# The process (rule 11-3): GGC_RA3_ABILITY=1's [ra3ability] "put up; the ability over, its unit TEMPORARILY_BUSY (frozen) till N" (d) and
-# GGC_RA3_STORED_LOG=1's [ra3stored] "frozen till N", the three kept moves, "busy / frozen time over", the move given (d: at N).
+# The process (rule 11-3): CSE_RA3_ABILITY=1's [ra3ability] "put up; the ability over, its unit TEMPORARILY_BUSY (frozen) till N" (d) and
+# CSE_RA3_STORED_LOG=1's [ra3stored] "frozen till N", the three kept moves, "busy / frozen time over", the move given (d: at N).
 # The calibration e239wk1 (d): put up and frozen at logic 71 till 221, the three moves kept (command 0), the last given at 221; this
 # scenario's t runs about two logic frames behind (t=220 reports two steps done): still at t 218, moving at t 220, at P3 by t 280.
 # =1 (a / o): HELD 71-222; the moves told while HELD are not kept: it stays at its spot (158 from P3) after the bunker is finished.
@@ -25,20 +25,20 @@ every 10: report en
 72: find bn SovietBunker near start -144 186.7
 72: expect bn status UNDER_CONSTRUCTION
 72: measure en
-72: ifr4new GGC_RA3_ASSEMBLE_BUSY_OLD expect en enabled
-72: ifr4old GGC_RA3_ASSEMBLE_BUSY_OLD expect en disabled HELD
+72: ifr4new CSE_RA3_ASSEMBLE_BUSY_OLD expect en enabled
+72: ifr4old CSE_RA3_ASSEMBLE_BUSY_OLD expect en disabled HELD
 80: en move near start -300 120
 90: en move near start -150 0
 100: en move near start 0 120
-150: ifr4new GGC_RA3_ASSEMBLE_BUSY_OLD expect en displacement < 1
-150: ifr4new GGC_RA3_ASSEMBLE_BUSY_OLD expect en enabled
-150: ifr4old GGC_RA3_ASSEMBLE_BUSY_OLD expect en disabled HELD
+150: ifr4new CSE_RA3_ASSEMBLE_BUSY_OLD expect en displacement < 1
+150: ifr4new CSE_RA3_ASSEMBLE_BUSY_OLD expect en enabled
+150: ifr4old CSE_RA3_ASSEMBLE_BUSY_OLD expect en disabled HELD
 150: expect bn status UNDER_CONSTRUCTION
-218: ifr4new GGC_RA3_ASSEMBLE_BUSY_OLD expect en displacement < 1
-220: ifr4new GGC_RA3_ASSEMBLE_BUSY_OLD expect en moving
+218: ifr4new CSE_RA3_ASSEMBLE_BUSY_OLD expect en displacement < 1
+220: ifr4new CSE_RA3_ASSEMBLE_BUSY_OLD expect en moving
 223: expect bn nostatus UNDER_CONSTRUCTION
-300: ifr4new GGC_RA3_ASSEMBLE_BUSY_OLD expect en distance near start 0 120 <= 20
-300: ifr4new GGC_RA3_ASSEMBLE_BUSY_OLD expect en distance near start -300 120 > 100
-300: ifr4old GGC_RA3_ASSEMBLE_BUSY_OLD expect en distance near start 0 120 > 100
+300: ifr4new CSE_RA3_ASSEMBLE_BUSY_OLD expect en distance near start 0 120 <= 20
+300: ifr4new CSE_RA3_ASSEMBLE_BUSY_OLD expect en distance near start -300 120 > 100
+300: ifr4old CSE_RA3_ASSEMBLE_BUSY_OLD expect en distance near start 0 120 > 100
 300: expect bn here
 301: quit

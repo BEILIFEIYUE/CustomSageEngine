@@ -206,10 +206,10 @@ void parseRA3PassengerUpgrade( INI *ini, void *, void *store, const void * )
 }
 
 //-------------------------------------------------------------------------------------------------
-/*static*/ Bool RA3OpenContain::stepsOn() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_STEPS_OLD" ) ); }
-/*static*/ Bool RA3OpenContain::whoOn() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_WHO_OLD" ) ); }
-/*static*/ Bool RA3OpenContain::seatsOn() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_PASSENGER_SEATS_OLD" ) ); }
-/*static*/ Bool RA3OpenContain::exitOn() { return RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_EXIT_OLD" ) ); }
+/*static*/ Bool RA3OpenContain::stepsOn() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_CONTAIN_STEPS_OLD" ) ); }
+/*static*/ Bool RA3OpenContain::whoOn() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_CONTAIN_WHO_OLD" ) ); }
+/*static*/ Bool RA3OpenContain::seatsOn() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_PASSENGER_SEATS_OLD" ) ); }
+/*static*/ Bool RA3OpenContain::exitOn() { return RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_CONTAIN_EXIT_OLD" ) ); }
 
 namespace
 {
@@ -296,12 +296,12 @@ UpdateSleepTime RA3OpenContain::update()
 
 //-------------------------------------------------------------------------------------------------
 /** (491EA4, 4C4672, E2: the data is cleared before it is read) not written: no status at all, so its riders are seen and do not attack.
-	* GGC_RA3_NO_CONTAINED_STATUS_OLD=1: nullptr, they are hidden. Command & Conquer 3's data has no such field: nullptr */
+	* CSE_RA3_NO_CONTAINED_STATUS_OLD=1: nullptr, they are hidden. Command & Conquer 3's data has no such field: nullptr */
 const std::vector<AsciiString> *RA3OpenContain::getStatusOfContained() const
 {
 	const RA3OpenContainModuleData *d = getRA3OpenContainModuleData();
 	const std::vector<AsciiString> *base =
-		d->m_hasStatusOfContained || RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_NO_CONTAINED_STATUS_OLD" ) ) ?
+		d->m_hasStatusOfContained || RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_NO_CONTAINED_STATUS_OLD" ) ) ?
 		&d->m_statusOfContained : nullptr;
 	return CC3KWContainExtensions::resolveStatusOfContained( getObject(), d->m_kwOpenContainOverride, base );
 }
@@ -449,7 +449,7 @@ UnsignedInt RA3OpenContain::getHeroUnitsContained() const
 //-------------------------------------------------------------------------------------------------
 /** (794D90, E1 + E2) one that is in it: it may attack again (NO_ATTACK, 5, off: 794DAB; what 7B4CD0 put on it for want of a seat); the listener's
 	* upgrade, then out; the last one takes the container's statuses with it. Whether it is seen on its way out (exposeStealthUnits) is asked by
-	* nothing in there. (removeAllContained, 767A80, does not come here: the original's own.) GGC_RA3_OUT_NO_ATTACK_OLD=1: NO_ATTACK stays on it */
+	* nothing in there. (removeAllContained, 767A80, does not come here: the original's own.) CSE_RA3_OUT_NO_ATTACK_OLD=1: NO_ATTACK stays on it */
 void RA3OpenContain::removeFromContain( Object *rider, Bool exposeStealthUnits )
 {
 	if ( !stepsOn() )
@@ -459,7 +459,7 @@ void RA3OpenContain::removeFromContain( Object *rider, Bool exposeStealthUnits )
 	}
 	if ( rider == nullptr || !isContained( rider ) )
 		return;
-	if ( RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_OUT_NO_ATTACK_OLD" ) ) )
+	if ( RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_OUT_NO_ATTACK_OLD" ) ) )
 		RA3WeaponStatuses::set( rider, "NO_ATTACK", FALSE );
 	RA3SecondaryObjectListenerModule::notifyPassengerChanged( getObject(), rider, FALSE, m_containList );
 	letGo( rider );
@@ -635,7 +635,7 @@ void RA3OpenContain::onRemoving( Object *rider )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (6D6BD0, E1) the way its last owner's units went is forgotten. GGC_RA3_CONTAIN_EXIT_OLD=1: not */
+/** (6D6BD0, E1) the way its last owner's units went is forgotten. CSE_RA3_CONTAIN_EXIT_OLD=1: not */
 void RA3OpenContain::onCapture( Player * /*oldOwner*/, Player * /*newOwner*/ )
 {
 	if ( exitOn() )
@@ -654,7 +654,7 @@ Bool RA3OpenContain::passesDisabledToRiders( DisabledType type ) const
 /** (751460, E1) one with an AI that is on its way into this: the others' stealthy ones out; if it may go in with the room there is, and is
 	* not in it, in it goes. Its state is the garrisoned one at once (572D80, command 82, by whoever gave its last command). Not here: a squad (KindOf
 	* HORDE: no data makes one), CollidePickup (all data yes).
-	* GGC_RA3_TOUCH_GARRISONED_OLD=1: when its state machine has come to it (7F2430, asked in 15 alone). It walks on till then, inside; and one made IMMOBILE
+	* CSE_RA3_TOUCH_GARRISONED_OLD=1: when its state machine has come to it (7F2430, asked in 15 alone). It walks on till then, inside; and one made IMMOBILE
 	* in there (the Sudden Transport's ObjectStatusOfContained) stays on its way for good (813800) */
 void RA3OpenContain::onCollide( Object *other, const Coord3D * /*loc*/, const Coord3D * /*normal*/ )
 {
@@ -664,7 +664,7 @@ void RA3OpenContain::onCollide( Object *other, const Coord3D * /*loc*/, const Co
 		return;
 	if ( us->getContains().size() > 1 && us->getContainFor( other, FALSE ) != this )	// (an engineer's or a spy's way in is a container of ours)
 		return;
-	if ( !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_TOUCH_OLD" ) ) )
+	if ( !RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_CONTAIN_TOUCH_OLD" ) ) )
 	{
 		onCollideOld( other );
 		return;
@@ -674,7 +674,7 @@ void RA3OpenContain::onCollide( Object *other, const Coord3D * /*loc*/, const Co
 		return;
 	addToContain( other );
 	RA3AIUpdateInterface *its = !other->isDestroyed() && other->getContainedBy() == us ? RA3AIUpdateInterface::of( other ) : nullptr;
-	if ( its != nullptr && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_TOUCH_GARRISONED_OLD" ) ) )
+	if ( its != nullptr && RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_TOUCH_GARRISONED_OLD" ) ) )
 		its->ra3Garrison( its->getLastCommandSource() );
 }
 
@@ -719,10 +719,10 @@ void RA3OpenContain::turnOutEnemies( const Object *other )
 
 //-------------------------------------------------------------------------------------------------
 /** (767AD0, E1) it is taken off the map: each one out of it first, a living one its last attacker's kill, or, when he is gone, its owner's loss;
-	* and off the map with it. GGC_RA3_CONTAIN_LOSS_OLD=1: no loss. GGC_RA3_CONTAIN_DEATH_OLD=1: only off the map */
+	* and off the map with it. CSE_RA3_CONTAIN_LOSS_OLD=1: no loss. CSE_RA3_CONTAIN_DEATH_OLD=1: only off the map */
 void RA3OpenContain::onDelete()
 {
-	const Bool out = RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_DEATH_OLD" ) );
+	const Bool out = RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_CONTAIN_DEATH_OLD" ) );
 	const BodyModuleInterface *body = getObject()->getBodyModule();
 	const DamageInfo *last = body != nullptr ? body->getLastDamageInfo() : nullptr;
 	for ( Object *rider : copyOf( m_containList ) )
@@ -733,7 +733,7 @@ void RA3OpenContain::onDelete()
 			if ( !rider->isEffectivelyDead() && last != nullptr )
 			{
 				// (72F700 E1 + E2: a body has its record from the start, there as here: one that was never hit is nobody's kill, so a loss)
-				if ( RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_LOSS_OLD" ) ) )
+				if ( RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_CONTAIN_LOSS_OLD" ) ) )
 					creditKillerOrLoss( last->in.m_sourceID, rider );
 				else
 					creditKiller( last->in.m_sourceID, rider );
@@ -751,7 +751,7 @@ void RA3OpenContain::onDie( const DamageInfo *damageInfo )
 	const RA3OpenContainModuleData *d = getRA3OpenContainModuleData();
 	if ( !d->m_dieMuxData.isDieApplicable( getObject(), damageInfo ) )		// (734E00)
 		return;
-	if ( !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_DEATH_OLD" ) ) )
+	if ( !RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_CONTAIN_DEATH_OLD" ) ) )
 	{
 		onDieOld();
 		return;
@@ -823,14 +823,14 @@ void RA3OpenContain::killPassenger( Object *rider )
 
 //-------------------------------------------------------------------------------------------------
 /** (745940, E1) there at once: no way it came from; what it is at with an ability is called off (727AC0); no order, no path.
-	* GGC_RA3_PLACED_CALLS_OFF_OLD=1: its ability goes on. Last (7457F0) who else hears of it: RA3AttachUpdate::placedAtOnce */
+	* CSE_RA3_PLACED_CALLS_OFF_OLD=1: its ability goes on. Last (7457F0) who else hears of it: RA3AttachUpdate::placedAtOnce */
 void RA3OpenContain::placeAt( Object *obj, const Coord3D &at )
 {
 	const UnsignedInt now = TheGameLogic->getFrame();
 	obj->setPosition( &at );
 	RA3ObjectExtension::savePose( obj, now );
 	RA3ObjectExtension::savePose( obj, now );
-	const Bool callsOff = RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_PLACED_CALLS_OFF_OLD" ) );
+	const Bool callsOff = RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_PLACED_CALLS_OFF_OLD" ) );
 	if ( callsOff )
 	{
 		RA3SpecialAbilityUpdate::ra3CancelForFreeze( obj );
@@ -896,7 +896,7 @@ Bool RA3OpenContain::hasSeatFor( const Object *obj ) const
 /** (71F570, E1) the container is not frozen, nor made by the chronosphere (CLONED), nor one to be entered only on its airfield and away from it;
 	* the one that asks is there and has not changed sides for a time; PassengerFilter takes it; both are in one hive or out of any. With
 	* room asked for: whose it is (one that CAN_ENTER_ANYTHING need not care), and MaxPassengers. Not here: Enabled (all data yes); a KindOf
-	* COMBO_HORDE, CHUNK_VENDOR or ROCK_VENDOR (none is made). GGC_RA3_CONTAIN_WHO_OLD=1: as before */
+	* COMBO_HORDE, CHUNK_VENDOR or ROCK_VENDOR (none is made). CSE_RA3_CONTAIN_WHO_OLD=1: as before */
 Bool RA3OpenContain::isValidContainerFor( const Object *obj, Bool checkCapacity ) const
 {
 	if ( !whoOn() )
@@ -949,10 +949,10 @@ AsciiString RA3OpenContain::nextExitBones( AsciiString &endBone )
 /** (767E60, E1) out by the door: out of it; what leaves something hidden shows; the door open; at the ExitStart bone, turned as the container,
 	* on its layer; for a second it runs into nothing; to a free place by the ExitEnd bone and on to where the container sends them, that place
 	* its own. Without a way out: where it is. Not here: a SHIP's, a way to the shore (no data gives a ship a TransportContain).
-	* GGC_RA3_CONTAIN_DOOR_OLD=1: as before */
+	* CSE_RA3_CONTAIN_DOOR_OLD=1: as before */
 void RA3OpenContain::exitObjectViaDoor( Object *exitObj, ExitDoorType /*exitDoor*/ )
 {
-	if ( !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_DOOR_OLD" ) ) )
+	if ( !RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_CONTAIN_DOOR_OLD" ) ) )
 	{
 		exitObjectViaDoorOld( exitObj );
 		return;
@@ -1004,7 +1004,7 @@ void RA3OpenContain::exitObjectViaDoor( Object *exitObj, ExitDoorType /*exitDoor
 /** (768570, E1) as by the door, but a vehicle that stands idle keeps its place, and the one that comes out goes at once */
 void RA3OpenContain::exitObjectInAHurry( Object *exitObj )
 {
-	if ( !RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_CONTAIN_DOOR_OLD" ) ) )
+	if ( !RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_CONTAIN_DOOR_OLD" ) ) )
 	{
 		exitObjectInAHurryOld( exitObj );
 		return;
@@ -1111,10 +1111,10 @@ const AsciiString &RA3OpenContain::seatBoneFor( const Object *rider ) const
 
 //-------------------------------------------------------------------------------------------------
 /** (6E8B50 from 7A60B0, E1) PassengerData's SlingUnderBone, the first whose Filter takes it: it is shown hanging from its bone, its own height
-	* (985C70) lower. Only the picture: its place is the bone's. GGC_RA3_SLING_OFFSET_OLD=1: shown at the bone, in the helicopter */
+	* (985C70) lower. Only the picture: its place is the bone's. CSE_RA3_SLING_OFFSET_OLD=1: shown at the bone, in the helicopter */
 Bool RA3OpenContain::hangsUnder( const Object *rider ) const
 {
-	static const char *old = getenv( "GGC_RA3_SLING_OFFSET_OLD" );
+	static const char *old = getenv( "CSE_RA3_SLING_OFFSET_OLD" );
 	return RA3ObjectExtension::isNew( old ) && isSlingRider( rider );
 }
 
@@ -1126,7 +1126,7 @@ Bool RA3OpenContain::hangsUnder( const Object *rider ) const
 	*   seat for it).
 	* - No seat left: as with NONE, till there is one. With one: attacks again, when those in it can and are seen.
 	* - Without the bones nobody attacks (the player, 12-26: nobody fires out of a transport; the Sudden Transport's data lets them, its CHASSIS is
-	*   not in the model). GGC_RA3_TRANSPORT_HOLD_OLD=1: the last one to get in does till it moves (7B4EEA to 7B4FF2, E2: seat 0 the first time)
+	*   not in the model). CSE_RA3_TRANSPORT_HOLD_OLD=1: the last one to get in does till it moves (7B4EEA to 7B4FF2, E2: seat 0 the first time)
 	* - Those that are seen take the bone's place and facing (ForceOrientationContainer: all data yes), the others its place.
 	* A bone's number has a 0 before it in the search, 010 too (the original's own) */
 void RA3OpenContain::seatRiders()
@@ -1134,7 +1134,7 @@ void RA3OpenContain::seatRiders()
 	Object *us = getObject();
 	const Bool hidden = hasStatusOfContained( "ENCLOSED" );
 	const Bool attack = hasStatusOfContained( "CAN_ATTACK" );
-	const Bool nobodyFires = attack && RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_TRANSPORT_HOLD_OLD" ) );
+	const Bool nobodyFires = attack && RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_TRANSPORT_HOLD_OLD" ) );
 	enum { MOST_BONES = 32 };
 	Matrix3D bones[MOST_BONES];
 	AsciiString prefix;
@@ -1293,8 +1293,8 @@ void RA3OpenContain::onSelling()
 }
 
 //-------------------------------------------------------------------------------------------------
-/** (751630, E1) each its own order to go out; a player's order not while the container is disabled. GGC_RA3_CONTAIN_EXIT_OLD=1: then too.
-	* (instantly: only GGC_RA3_HELI_EVACUATE28_OLD=1's and Command & Conquer 3's) */
+/** (751630, E1) each its own order to go out; a player's order not while the container is disabled. CSE_RA3_CONTAIN_EXIT_OLD=1: then too.
+	* (instantly: only CSE_RA3_HELI_EVACUATE28_OLD=1's and Command & Conquer 3's) */
 void RA3OpenContain::orderAllPassengersToExit( CommandSourceType commandSource, Bool instantly )
 {
 	Object *us = getObject();
@@ -1327,7 +1327,7 @@ WeaponBonusConditionFlags RA3OpenContain::getWeaponBonusPassedToPassengers() con
 }
 
 //-------------------------------------------------------------------------------------------------
-/** ENCLOSED: as those in it are by the data; one that has it for want of a seat (7B4CD0). GGC_RA3_PASSENGER_SEATS_OLD=1: always */
+/** ENCLOSED: as those in it are by the data; one that has it for want of a seat (7B4CD0). CSE_RA3_PASSENGER_SEATS_OLD=1: always */
 Bool RA3OpenContain::isEnclosingContainerFor( const Object *obj ) const
 {
 	if ( !seatsOn() || getStatusOfContained() == nullptr )
@@ -1468,13 +1468,13 @@ void RA3OpenContain::xfer( Xfer *xfer )
 
 //-------------------------------------------------------------------------------------------------
 /** (751710, E1) the numbers become objects again, in the same order: on the list, not seen when this container or one around it hides them, off
-	* the pathfinder's map, the container theirs. One that is no more is passed over. GGC_RA3_LOAD_NO_RIDER_OLD=1: the save is refused then.
-	* GGC_RA3_LOAD_HIDDEN_OLD=1: the ones around it are not asked */
+	* the pathfinder's map, the container theirs. One that is no more is passed over. CSE_RA3_LOAD_NO_RIDER_OLD=1: the save is refused then.
+	* CSE_RA3_LOAD_HIDDEN_OLD=1: the ones around it are not asked */
 void RA3OpenContain::loadPostProcess()
 {
 	UpdateModule::loadPostProcess();
 	Bool hiddenFurtherOut = FALSE;
-	const Object *around = RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_LOAD_HIDDEN_OLD" ) ) ? getObject()->getContainedBy() : nullptr;
+	const Object *around = RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_LOAD_HIDDEN_OLD" ) ) ? getObject()->getContainedBy() : nullptr;
 	for ( ; around != nullptr && !hiddenFurtherOut; around = around->getContainedBy() )
 	{
 		const RA3OpenContain *its = dynamic_cast<const RA3OpenContain *>( around->getContain() );
@@ -1489,7 +1489,7 @@ void RA3OpenContain::loadPostProcess()
 		Object *rider = TheGameLogic->findObjectByID( id );
 		if ( rider == nullptr )
 		{
-			if ( RA3ObjectExtension::isNew( GGC_LOGIC_ENV( "GGC_RA3_LOAD_NO_RIDER_OLD" ) ) )
+			if ( RA3ObjectExtension::isNew( CSE_LOGIC_ENV( "CSE_RA3_LOAD_NO_RIDER_OLD" ) ) )
 				continue;
 			throw SC_INVALID_DATA;
 		}

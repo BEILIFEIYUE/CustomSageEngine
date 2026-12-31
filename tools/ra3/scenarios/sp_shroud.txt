@@ -3,7 +3,7 @@
 # place seen now by one of its player's (our partition's CELLSHROUD_CLEAR); objects and no-target powers are not asked. The
 # player's command (messages: RA3Commands) for the Soviet Desolator airstrike (rank 1, from the spell book) at a place never
 # seen (the far side of the map): refused, still ready (no recharge); at a place next to its own conscript: carried out (not
-# ready). GGC_RA3_SP_SHROUD_OLD=1: as before (the first one carried out too).
+# ready). CSE_RA3_SP_SHROUD_OLD=1: as before (the first one carried out too).
 # Expectations: ours, by the rule (no original recording of a refused power).
 # Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -17,8 +17,8 @@ faction: Soviet Allies
 8: expect spellbook canuse RA3_SpecialPower_DesolatorBomb_Level1
 8: expect spellbook ready RA3_SpecialPower_DesolatorBomb_Level1
 10: spellbook ability RA3_SpecialPower_DesolatorBomb_Level1 at 4800 1500
-15: ifr4new GGC_RA3_SP_SHROUD_OLD expect spellbook ready RA3_SpecialPower_DesolatorBomb_Level1
-15: ifr4old GGC_RA3_SP_SHROUD_OLD expect spellbook notready RA3_SpecialPower_DesolatorBomb_Level1
+15: ifr4new CSE_RA3_SP_SHROUD_OLD expect spellbook ready RA3_SpecialPower_DesolatorBomb_Level1
+15: ifr4old CSE_RA3_SP_SHROUD_OLD expect spellbook notready RA3_SpecialPower_DesolatorBomb_Level1
 20: spellbook charge RA3_SpecialPower_DesolatorBomb_Level1
 21: expect spellbook ready RA3_SpecialPower_DesolatorBomb_Level1
 25: spellbook ability RA3_SpecialPower_DesolatorBomb_Level1 near c1 80 0

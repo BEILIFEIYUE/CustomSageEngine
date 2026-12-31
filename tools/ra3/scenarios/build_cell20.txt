@@ -1,4 +1,4 @@
-# Rules 4, terrain package R40C-2 / R40C-4 (GGC_RA3_BUILD_CELL20_OLD, GGC_RA3_BUILD_PLANE_OLD; claude_docs/terrain_1128.md;
+# Rules 4, terrain package R40C-2 / R40C-4 (CSE_RA3_BUILD_CELL20_OLD, CSE_RA3_BUILD_PLANE_OLD; claude_docs/terrain_1128.md;
 # IDA round 40 4E7590 / 4E08F0 / 4DD250 / 4D9550, E1, replayed in claude_docs/r40_C_tools/fill4dd250.py): the ground test cell
 # by cell of the footprint, each cell of 30 through the 20-unit cells its corners span (P1 P2 P3 P0 to the lattice, 4DD250's
 # fill: mostly 2 x 2), their type against where it may stand (2: never), no samples every 10. A base defence (AlliedBaseDefense:
@@ -17,12 +17,12 @@ faction: Allies Soviet
 0: spawn cy3 me AlliedConstructionYard at 2317.20 1360.55 facing 315
 0: spawn cy4 me AlliedConstructionYard at 5300 2000 facing 315
 3: placegrid cy2 AlliedBaseDefense 3624.55 2718.20 0
-3: ifr4new GGC_RA3_BUILD_CELL20_OLD placegrid cy2 AlliedBaseDefense 3624.55 2718.20 0 place no
-3: ifr4old GGC_RA3_BUILD_CELL20_OLD placegrid cy2 AlliedBaseDefense 3624.55 2718.20 0 place yes
-3: ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4new GGC_RA3_BUILD_CELL20_OLD placegrid cy2 AlliedBaseDefense 3624.55 2718.20 0 cell 134 149 FB
+3: ifr4new CSE_RA3_BUILD_CELL20_OLD placegrid cy2 AlliedBaseDefense 3624.55 2718.20 0 place no
+3: ifr4old CSE_RA3_BUILD_CELL20_OLD placegrid cy2 AlliedBaseDefense 3624.55 2718.20 0 place yes
+3: ifr4new CSE_RA3_GRID_CELLCHECK_OLD ifr4new CSE_RA3_BUILD_CELL20_OLD placegrid cy2 AlliedBaseDefense 3624.55 2718.20 0 cell 134 149 FB
 4: placegrid cy3 AlliedBaseDefense 2097.20 1360.55 0
-4: ifr4new GGC_RA3_BUILD_CELL20_OLD placegrid cy3 AlliedBaseDefense 2097.20 1360.55 0 place yes
-4: ifr4old GGC_RA3_BUILD_CELL20_OLD placegrid cy3 AlliedBaseDefense 2097.20 1360.55 0 place no
-4: ifr4new GGC_RA3_GRID_CELLCHECK_OLD ifr4new GGC_RA3_BUILD_CELL20_OLD placegrid cy3 AlliedBaseDefense 2097.20 1360.55 0 cell 130 81 FF
+4: ifr4new CSE_RA3_BUILD_CELL20_OLD placegrid cy3 AlliedBaseDefense 2097.20 1360.55 0 place yes
+4: ifr4old CSE_RA3_BUILD_CELL20_OLD placegrid cy3 AlliedBaseDefense 2097.20 1360.55 0 place no
+4: ifr4new CSE_RA3_GRID_CELLCHECK_OLD ifr4new CSE_RA3_BUILD_CELL20_OLD placegrid cy3 AlliedBaseDefense 2097.20 1360.55 0 cell 130 81 FF
 5: placegrid cy4 AlliedWallPiece 5215.54 2230.29 225 place yes
 10: quit

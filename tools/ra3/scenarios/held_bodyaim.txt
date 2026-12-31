@@ -2,7 +2,7 @@
 # claude_docs/drwpkg_1204.md; r45_result_B 3-(1) / (4), r46_result_B 2-(3) / (4): 7FB7E0 / 7FBA00 / 712EE0 widen a HELD
 # shooter's aim tolerance to 0.3 rad, BE704C; 712EE0's own 0.30 with the owner's +620 bit 8, E1).
 # 4A (5b891fbbf) widened AIStates' three places; the RA3 attack machines' weapon set fires through RA3FsmTable's
-# bodyAimed (our 712EE0, a base slot's aim), not widened yet: 4B's third block, its own switch GGC_RA3_HELD_BODYAIM_OLD.
+# bodyAimed (our 712EE0, a base slot's aim), not widened yet: 4B's third block, its own switch CSE_RA3_HELD_BODYAIM_OLD.
 # A conscript (a base slot, no turret) HELD by the test's cheat (no JUST_BUILT: it cannot move nor turn) told to attack a
 # Guardian tank 0.25 rad off its facing, 150 away (HOLD_FIRE). New: it fires without turning; =1 (the HEAD before 4B): it
 # does not fire while HELD. CAL: the lines at 90 are a guess until 4B's first run (which path the conscript's attack takes,

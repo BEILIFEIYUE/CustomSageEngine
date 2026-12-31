@@ -166,7 +166,7 @@ RA3PhysicsOldSteps::RA3PhysicsOldSteps( Thing *thing, const ModuleData* moduleDa
 	m_previousOverlap = INVALID_ID;
 	m_lastCollidee = INVALID_ID;
 
-	// OpenCNC: the original never sets m_originalAllowBounce (the pool's zeroes: FALSE), so a bounce that ends always
+	// CustomSageEngine: the original never sets m_originalAllowBounce (the pool's zeroes: FALSE), so a bounce that ends always
 	// turns bouncing off, also with AllowBouncing = Yes. The module data's value here changed 6v6 replays from frame 5006
 	m_originalAllowBounce = FALSE;
 	setAllowBouncing(getRA3PhysicsOldStepsData()->m_allowBouncing);
@@ -770,7 +770,7 @@ void RA3PhysicsOldSteps::pushApart( Object *other, Bool otherImmobile )
 
 	if (getAllowCollideForce())
 	{
-		// OpenCNC (nav redesign P1): a unit the steering drives avoids the others through it, not by the push (but off immobile ones)
+		// CustomSageEngine (nav redesign P1): a unit the steering drives avoids the others through it, not by the push (but off immobile ones)
 		if (!otherImmobile && TheSteering != nullptr && TheSteering->isSteered(getObject()->getID()))
 		{
 			return;

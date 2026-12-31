@@ -55,7 +55,7 @@ CC3TemporarilyDefectUpdate::~CC3TemporarilyDefectUpdate()
 //-------------------------------------------------------------------------------------------------
 Bool CC3TemporarilyDefectUpdate::cc3TempDefectOn()
 {
-	const char *old = GGC_LOGIC_ENV( "GGC_CC3_TEMP_DEFECT_OLD" );
+	const char *old = CSE_LOGIC_ENV( "CSE_CC3_TEMP_DEFECT_OLD" );
 	return TheGlobalData && TheGlobalData->m_ra3Only && Sage::tiberiumGame() && !( old != nullptr && old[0] == '1' );
 }
 
@@ -114,7 +114,7 @@ void CC3TemporarilyDefectUpdate::propagateDefectionToContained( Object *target, 
 
 //-------------------------------------------------------------------------------------------------
 /// (KW 0x0069B408..0x0069B43C) Skips HORDE_MEMBER (status 38 = [esi+80h] bit 6) for ability/machine swap;
-/// in OpenCNC CC3Horde, each member also has an independent AIUpdateInterface whose prior target is cleared.
+/// in CustomSageEngine CC3Horde, each member also has an independent AIUpdateInterface whose prior target is cleared.
 void CC3TemporarilyDefectUpdate::onDefectionEnteredAI( Object *target, Bool permanentlyConvert ) const
 {
 	if( target == nullptr )

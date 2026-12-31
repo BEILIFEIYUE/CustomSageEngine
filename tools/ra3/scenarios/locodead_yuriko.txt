@@ -1,6 +1,6 @@
 # Package 9A (E153 12-05, claude_docs/pkg9_1205.md): LC-5 / M-20 (7DCFD0: a dead unit's mover runs only with its locomotor's
 # LocomotorWorksWhenDead, +371; E1 dlayer37, R37-32 E2). Yuriko (JapanCommandoTech1Locomotor: true; her slow death 8.5 s) killed
-# walking: new her locomotor goes on toward her goal while she dies; GGC_RA3_LOCODEAD_OLD=1: she stops where she died (HEAD).
+# walking: new her locomotor goes on toward her goal while she dies; CSE_RA3_LOCODEAD_OLD=1: she stops where she died (HEAD).
 # Lines marked (cal) take the first run's numbers.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
 #   -headless -noFPSLimit.

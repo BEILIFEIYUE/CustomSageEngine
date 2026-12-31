@@ -1,9 +1,9 @@
--- tests/shell/e263.lua -- OpenCNC (E263 12-14): a game of the command line never shows the front end before it starts; Esc
+-- tests/shell/e263.lua -- CustomSageEngine (E263 12-14): a game of the command line never shows the front end before it starts; Esc
 -- held does not shut the pause menu it opened. In a window:
 --
---   generalszh.exe ... -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1 -ra3ui tests/shell/e263
+--   customsageengine.exe ... -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1 -ra3ui tests/shell/e263
 --
--- With GGC_RA3_START_PENDING_OLD=1 / GGC_RA3_ESC_PAUSE_OLD=1 the steps of the new way are not judged (the HEAD's: the main
+-- With CSE_RA3_START_PENDING_OLD=1 / CSE_RA3_ESC_PAUSE_OLD=1 the steps of the new way are not judged (the HEAD's: the main
 -- menu is shown first; the key's repeat shuts the menu). The log has "[ra3lua] e263: ..." lines, "e263: N passed, M failed"
 -- at the end.
 
@@ -39,7 +39,7 @@ local steps = {
   { "before it: no main menu, no statistics (only a load screen)", 1000, function()
       ui.cancel(watch)
       if not launch.startPending then
-        print("e263: (GGC_RA3_START_PENDING_OLD=1: not judged)")
+        print("e263: (CSE_RA3_START_PENDING_OLD=1: not judged)")
         return true
       end
       return not seen.main and not seen.postgame and not seen.skirmish
@@ -55,7 +55,7 @@ local steps = {
       ui.input.key("ESC", true, true)
       ui.input.key("ESC", true, true)
       if launch.escPauseOld then
-        print("e263: (GGC_RA3_ESC_PAUSE_OLD=1: not judged)")
+        print("e263: (CSE_RA3_ESC_PAUSE_OLD=1: not judged)")
         if not pausemenu.isOpen() then
           pausemenu.open()
         end

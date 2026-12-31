@@ -65,8 +65,8 @@ const float CLIENT_FPS = 30.0f;         // the tracers' frames (FrameLifeTime, M
 
 bool logBeams()
 {
-	// GGC_RA3_BEAMS=1: what the beams and tracers read, and each beam lit
-	static const bool on = getenv("GGC_RA3_BEAMS") && getenv("GGC_RA3_BEAMS")[0] == '1';
+	// CSE_RA3_BEAMS=1: what the beams and tracers read, and each beam lit
+	static const bool on = getenv("CSE_RA3_BEAMS") && getenv("CSE_RA3_BEAMS")[0] == '1';
 	return on;
 }
 
@@ -197,11 +197,11 @@ void readRule(const Sage::TokenObject &module, StatusRule &rule)
 	rule.any = !rule.need.empty() || !rule.forbid.empty();
 }
 
-/// whether the module may draw now: the object's statuses now; without an object (or GGC_RA3_BEAM_STATUS_ONCE=1) the
+/// whether the module may draw now: the object's statuses now; without an object (or CSE_RA3_BEAM_STATUS_ONCE=1) the
 /// statuses it starts with (statusAllows)
 bool statusNow(const StatusRule &rule, bool atStart, const Object *obj, bool strictFiring = false)
 {
-	static const bool once = getenv("GGC_RA3_BEAM_STATUS_ONCE") && getenv("GGC_RA3_BEAM_STATUS_ONCE")[0] == '1';
+	static const bool once = getenv("CSE_RA3_BEAM_STATUS_ONCE") && getenv("CSE_RA3_BEAM_STATUS_ONCE")[0] == '1';
 	static const Int isFiringIdx = RA3WeaponStatuses::statusIndex("IS_FIRING_WEAPON");
 	if (!rule.any)
 		return true;
@@ -278,10 +278,10 @@ Int engineSlotOf(const RA3ModelDrawModuleData *d, Int slotId, Int ordering)
 
 /// where a weapon's shots start: its bone, else the middle of the object. (2026-10-29) Of its barrels (WeaponFireFXBone
 /// BONE_MUZZLE_: BONE_MUZZLE_01, 02...) the one its last shot came from, as the fire effects (before: always the first; the
-/// tracers did not go from barrel to barrel with the flashes). GGC_RA3_TRACER_BARREL_OLD=1: always the first
+/// tracers did not go from barrel to barrel with the flashes). CSE_RA3_TRACER_BARREL_OLD=1: always the first
 Coord3D weaponOrigin(const Drawable *draw, WeaponSlotType wslot, const std::string &bone)
 {
-	static const bool firstOnly = getenv("GGC_RA3_TRACER_BARREL_OLD") && getenv("GGC_RA3_TRACER_BARREL_OLD")[0] == '1';
+	static const bool firstOnly = getenv("CSE_RA3_TRACER_BARREL_OLD") && getenv("CSE_RA3_TRACER_BARREL_OLD")[0] == '1';
 	const Int barrel = firstOnly || !draw ? 0 : RA3DrawableExtension::lastFiredBarrel(draw, wslot);
 	Matrix3D m;
 	if ((!bone.empty() && RA3ModelDraw::boneWorld(draw, bone.c_str(), m)) || RA3ModelDraw::weaponBoneWorld(draw, wslot, barrel, m) ||
@@ -415,7 +415,7 @@ struct Beam
 
 bool laserTargetBoneOrderingOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_LASER_TARGET_BONE_ORDERING_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -451,10 +451,10 @@ void resolveBeamVictimTarget(const Beam &b, const Object *victim, const Coord3D 
 	}
 	const GeometryInfo &geom = victim->getGeometryInfo();
 	geom.getCenterPosition(*victim->getPosition(), to);
-	// OpenCNC (Soviet Playtest-20 S3): when no TargetBone or LocalTarget was provided (e.g. Apocalypse Magnetic Harpoon beam on
+	// CustomSageEngine (Soviet Playtest-20 S3): when no TargetBone or LocalTarget was provided (e.g. Apocalypse Magnetic Harpoon beam on
 	// structures/vehicles), project the laser impact point onto the outer front hull surface facing `from` so LaserEndParticleSystem
 	// (Sov_Apoc_TB_End/End02/End03/Light/EndDust/Glow) renders visibly on the target armor instead of buried inside opaque meshes!
-	const char *apocOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
+	const char *apocOld = CSE_LOGIC_ENV("CSE_RA3_APOC_HARPOON_REWRITE_OLD");
 	if (from != nullptr && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	    !(apocOld != nullptr && apocOld[0] == '1'))
 	{
@@ -673,8 +673,8 @@ void readLaser(const RA3ModelDrawModuleData *d, LaserLook &look)
 		}
 		break;
 	}
-	// GGC_RA3_TEXTURE_DUMP=<folder>: the beams' textures written there as .dds (to look at them)
-	if (const char *dir = getenv("GGC_RA3_TEXTURE_DUMP"))
+	// CSE_RA3_TEXTURE_DUMP=<folder>: the beams' textures written there as .dds (to look at them)
+	if (const char *dir = getenv("CSE_RA3_TEXTURE_DUMP"))
 		for (const Sage::Asset *t : look.texture)
 		{
 			const uint8_t *dds = nullptr;
@@ -920,9 +920,9 @@ bool drawBeam(const LaserLook &look, const float from[3], const float to[3], con
 	// and the user's second look) V runs the other way along the beam: it goes down from the shooter to the target, and
 	// a positive ScrollRate (adding with time) moves the texture toward the target with its sharp edge in front (the
 	// Hydrofoil's scrambler: the mask's band cut off at its head, fading at its tail, as the original's). Before
-	// (GGC_RA3_LASER_SCROLL_OLD=1) V went up from the shooter and the texture ran back to it; dd034bd0a turned the
+	// (CSE_RA3_LASER_SCROLL_OLD=1) V went up from the shooter and the texture ran back to it; dd034bd0a turned the
 	// scroll only, which ran it the right way but back to front
-	static const bool scrollOld = getenv("GGC_RA3_LASER_SCROLL_OLD") && getenv("GGC_RA3_LASER_SCROLL_OLD")[0] == '1';
+	static const bool scrollOld = getenv("CSE_RA3_LASER_SCROLL_OLD") && getenv("CSE_RA3_LASER_SCROLL_OLD")[0] == '1';
 	const float alongSign = scrollOld ? 1.0f : -1.0f;
 	float frameBase[2] = {0.0f, 0.0f};
 	float frameScale[2] = {1.0f, 1.0f};
@@ -934,7 +934,7 @@ bool drawBeam(const LaserLook &look, const float from[3], const float to[3], con
 			frameScale[k] = 1.0f / (float)nf;
 			frameBase[k] = (float)curFrame * frameScale[k];
 		}
-	const char *laserUvOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
+	const char *laserUvOld = CSE_LOGIC_ENV("CSE_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
 	const bool retailLaserV = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 		!(laserUvOld != nullptr && laserUvOld[0] == '1');
 	LaserVertex v[4];
@@ -1017,7 +1017,7 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 		readLaser(getRA3ModelDrawModuleData(), r.look);
 	}
 	const Object *owner = getDrawable() ? getDrawable()->getObject() : nullptr;
-	static const bool rauCompatOld = getenv("GGC_RAU_COMPAT_OLD") && getenv("GGC_RAU_COMPAT_OLD")[0] == '1';
+	static const bool rauCompatOld = getenv("CSE_RAU_COMPAT_OLD") && getenv("CSE_RAU_COMPAT_OLD")[0] == '1';
 	const bool rauStrict = r.look.isUprising && !rauCompatOld;
 	if (frames == 0 && laserId >= 0)
 	{
@@ -1029,7 +1029,7 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 		}
 		return;
 	}
-	// RAU 1.0 E2: ActivateLaserNugget::fire (0x007D7790) activates LaserState before OpenCNC Weapon::privateFireWeapon
+	// RAU 1.0 E2: ActivateLaserNugget::fire (0x007D7790) activates LaserState before CustomSageEngine Weapon::privateFireWeapon
 	// calls ra3NoteFiring (Weapon.cpp:5003), so only LaserState's own stateRule enforces strictFiring here while
 	// W3DLaserDraw::updateLaser (0x00889B10) enforces strictFiring in renderAll on every render frame.
 	if (!statusNow(r.look.rule, r.look.valid, owner, false) ||
@@ -1079,7 +1079,7 @@ void RA3LaserDraw::activateLaser(Int laserId, WeaponSlotType wslot, ObjectID vic
 	};
 	if (laserId >= 0)
 	{
-		const char *laserFrameOld = GGC_LOGIC_ENV("GGC_RA3_LASER_CLIENT_FRAME_OLD");
+		const char *laserFrameOld = CSE_LOGIC_ENV("CSE_RA3_LASER_CLIENT_FRAME_OLD");
 		const bool seamlessRenew = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 			!(laserFrameOld != nullptr && laserFrameOld[0] == '1');
 		if (!r.beams.empty() && r.beams.back().on &&
@@ -1138,11 +1138,11 @@ Bool RA3LaserDraw::getActiveLaserTarget(Int laserId, Coord3D& outTarget) const
 	if (laserId >= 0 && r->look.laserStateId != laserId)
 		return FALSE;
 	const Object *owner = getDrawable() ? getDrawable()->getObject() : nullptr;
-	static const bool rauCompatOld = getenv("GGC_RAU_COMPAT_OLD") && getenv("GGC_RAU_COMPAT_OLD")[0] == '1';
+	static const bool rauCompatOld = getenv("CSE_RAU_COMPAT_OLD") && getenv("CSE_RAU_COMPAT_OLD")[0] == '1';
 	const bool rauStrict = r->look.isUprising && !rauCompatOld;
 	if (!statusNow(r->look.rule, r->look.valid, owner, rauStrict))
 		return FALSE;
-	const char *laserFrameOld = GGC_LOGIC_ENV("GGC_RA3_LASER_CLIENT_FRAME_OLD");
+	const char *laserFrameOld = CSE_LOGIC_ENV("CSE_RA3_LASER_CLIENT_FRAME_OLD");
 	const bool useClientFrame = TheGameClient != nullptr && TheGlobalData && TheGlobalData->m_ra3Only &&
 		RA3Pathfinder::ra3Rules4Game() && !(laserFrameOld != nullptr && laserFrameOld[0] == '1');
 	const UnsignedInt now = useClientFrame ? TheGameClient->getFrame() : TheGameLogic->getFrame();
@@ -1167,11 +1167,11 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 		return;
 	RA3Render::View view;
 	bool viewMade = false;
-	// OpenCNC (Empire Playtest-2 E2, IDA 0x00761D30 / 0x007C3A40 / 0x005CC400): GameLogic::update post-increments m_frame at the end of
+	// CustomSageEngine (Empire Playtest-2 E2, IDA 0x00761D30 / 0x007C3A40 / 0x005CC400): GameLogic::update post-increments m_frame at the end of
 	// each tick after setting TheGameClient->setFrame(now), so a 2-frame (0.1s) continuous beam like JapanAntiVehicleInfantryTech3LockDownGun
 	// (shot at F=100 -> b.end=102, next shot due on logic tick 102) must test against TheGameClient->getFrame() (101 after tick 101) rather
 	// than post-incremented TheGameLogic->getFrame() (already 102 before tick 102 runs), preventing 50%-duty-cycle 7.5 Hz strobe flicker.
-	const char *laserFrameOld = GGC_LOGIC_ENV("GGC_RA3_LASER_CLIENT_FRAME_OLD");
+	const char *laserFrameOld = CSE_LOGIC_ENV("CSE_RA3_LASER_CLIENT_FRAME_OLD");
 	const bool useClientFrame = TheGameClient != nullptr && TheGlobalData && TheGlobalData->m_ra3Only &&
 		RA3Pathfinder::ra3Rules4Game() && !(laserFrameOld != nullptr && laserFrameOld[0] == '1');
 	const UnsignedInt now = useClientFrame ? TheGameClient->getFrame() : TheGameLogic->getFrame();
@@ -1189,7 +1189,7 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 		if (!r)
 			continue;
 		const Object *owner = d->getDrawable() ? d->getDrawable()->getObject() : nullptr;
-		static const bool rauCompatOld = getenv("GGC_RAU_COMPAT_OLD") && getenv("GGC_RAU_COMPAT_OLD")[0] == '1';
+		static const bool rauCompatOld = getenv("CSE_RAU_COMPAT_OLD") && getenv("CSE_RAU_COMPAT_OLD")[0] == '1';
 		const bool rauStrict = r->look.isUprising && !rauCompatOld;
 		const bool allowed = statusNow(r->look.rule, r->look.valid, owner, rauStrict);
 		if (allowed && r->look.converging)
@@ -1230,9 +1230,9 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			// (2026-10-29, test2 f7992-8043) turned onto the target over its Lifetime, it stays lit on it while the object
 			// still shows its ModelConditions and while its shot still fires (the Athena's FIRING_OR_PREATTACK_A: 2 s aiming,
 			// then the weapon's FiringDuration, 2 s; the engine's FIRING_A is only the frame of the shot), then fades out.
-			// The original's red line until f8043; ours went at the end of the turn, f8006. GGC_RA3_CONVERGE_OLD=1: only for
+			// The original's red line until f8043; ours went at the end of the turn, f8006. CSE_RA3_CONVERGE_OLD=1: only for
 			// its Lifetime, as before
-			static const bool convergeOld = getenv("GGC_RA3_CONVERGE_OLD") && getenv("GGC_RA3_CONVERGE_OLD")[0] == '1';
+			static const bool convergeOld = getenv("CSE_RA3_CONVERGE_OLD") && getenv("CSE_RA3_CONVERGE_OLD")[0] == '1';
 			bool firing = false;
 			if (obj)
 				if (const Weapon *w = obj->getCurrentWeapon())
@@ -1260,10 +1260,10 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 		}
 		// (2026-10-28) a beam lit while the object attacks with a weapon that lights it (WeaponSlotID: the Javelin's
 		// laser on what it locks on to, the original test2 f8248-8392, all the time it attacks the ground there)
-		const bool rauStreamSlave = !(getenv("GGC_RAU_COMPAT_OLD") && getenv("GGC_RAU_COMPAT_OLD")[0] == '1') &&
-			!(getenv("GGC_RAU_STREAM_SLAVE_OLD") && getenv("GGC_RAU_STREAM_SLAVE_OLD")[0] == '1');
+		const bool rauStreamSlave = !(getenv("CSE_RAU_COMPAT_OLD") && getenv("CSE_RAU_COMPAT_OLD")[0] == '1') &&
+			!(getenv("CSE_RAU_STREAM_SLAVE_OLD") && getenv("CSE_RAU_STREAM_SLAVE_OLD")[0] == '1');
 		const bool laserRangeGate = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-			!(getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1');
+			!(getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD") && getenv("CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD")[0] == '1');
 		// Retail LaserStateModule (0x7C3A40 / 0x7C3B30) only lights when activated by ActivateLaserNugget (or Sweeping/Converging);
 		// never pre-light during PreAttackDelay (e.g. Javelin RadarLock 3.5s lock-on or Spectrum Tower 1.0s charge).
 		if (!laserTargetBoneOrderingOn() && allowed && !r->look.converging && r->look.weaponSlotId >= 0 && !(r->look.isStream && rauStreamSlave))
@@ -1324,7 +1324,7 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			// RAU 1.0 E2: W3DLaserDraw::updateLaser (0x00889B10 -> 0x006FA8B0) checks ObjectStatusValidation every
 			// frame; when RequiredStatus (e.g. IS_FIRING_WEAPON) clears, it destroys start/end particle systems and
 			// hides the beam immediately so an active sweep never drags along when the unit walks/jumps away.
-			const char *laserUvOld = GGC_LOGIC_ENV("GGC_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
+			const char *laserUvOld = CSE_LOGIC_ENV("CSE_RA3_ANIM_FIRSTMATCH_LASER_UV_OLD");
 			const bool ra3LaserGate = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!(laserUvOld != nullptr && laserUvOld[0] == '1');
 			if ((rauStrict || ra3LaserGate) && !allowed)
@@ -1348,9 +1348,9 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			}
 			if (victim)
 				resolveBeamVictimTarget(b, victim, &from, to);
-			// OpenCNC (rules 4, Phase 1B-2: LaserState::EndOffset 0x72C790, client-only 0-CRC)
+			// CustomSageEngine (rules 4, Phase 1B-2: LaserState::EndOffset 0x72C790, client-only 0-CRC)
 			if (r->look.hasEndOffset && TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
-				!(GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD") && GGC_LOGIC_ENV("GGC_RA3_CLIENT_VISUAL_1B2_OLD")[0] == '1'))
+				!(CSE_LOGIC_ENV("CSE_RA3_CLIENT_VISUAL_1B2_OLD") && CSE_LOGIC_ENV("CSE_RA3_CLIENT_VISUAL_1B2_OLD")[0] == '1'))
 			{
 				const float edx = to.x - from.x, edy = to.y - from.y, edz = to.z - from.z;
 				const float elen = sqrtf(edx * edx + edy * edy + edz * edz);
@@ -1382,15 +1382,15 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			}
 			// (2026-10-29, test4 f3660-3690) a sweeping beam: its end goes round the target within Radius, and its SweepFXList
 			// goes off there every SweepFXTimeout (the original's blue sparks on what the Terror Drone shocks; ours had none).
-			// GGC_RA3_SWEEP_LASER_OLD=1: straight at the target, no sparks, as before
-			static const bool sweepOld = getenv("GGC_RA3_SWEEP_LASER_OLD") && getenv("GGC_RA3_SWEEP_LASER_OLD")[0] == '1';
+			// CSE_RA3_SWEEP_LASER_OLD=1: straight at the target, no sparks, as before
+			static const bool sweepOld = getenv("CSE_RA3_SWEEP_LASER_OLD") && getenv("CSE_RA3_SWEEP_LASER_OLD")[0] == '1';
 			if (r->look.sweeping && !sweepOld)
 			{
 				// (IDA round 9, 9.5.1: 0x7C3E80) across the target, not round it: from the target + Radius x side to the target
 				// - Radius x side (or the other way, at random each time it is lit) over the time it is lit (the Terror Drone's
 				// zap: 0.3 s), side = (d.y, -d.x, 0) of the unit direction to the target (not normalised).
-				// GGC_RA3_SWEEP_ROUND=1: round the target 1.5 times a second, as before round 9
-				static const bool sweepRound = getenv("GGC_RA3_SWEEP_ROUND") && getenv("GGC_RA3_SWEEP_ROUND")[0] == '1';
+				// CSE_RA3_SWEEP_ROUND=1: round the target 1.5 times a second, as before round 9
+				static const bool sweepRound = getenv("CSE_RA3_SWEEP_ROUND") && getenv("CSE_RA3_SWEEP_ROUND")[0] == '1';
 				if (sweepRound)
 				{
 					const float age = (now - b.start) / (float)LOGICFRAMES_PER_SECOND;
@@ -1477,7 +1477,7 @@ void RA3LaserDraw::renderAll(CameraClass *camera)
 			end.x = t[0];
 			end.y = t[1];
 			end.z = t[2];
-			const char *apocOld = GGC_LOGIC_ENV("GGC_RA3_APOC_HARPOON_REWRITE_OLD");
+			const char *apocOld = CSE_LOGIC_ENV("CSE_RA3_APOC_HARPOON_REWRITE_OLD");
 			const bool orientBeamEnds = TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 				!(apocOld != nullptr && apocOld[0] == '1');
 			const Coord3D toFrom = {from.x - end.x, from.y - end.y, from.z - end.z};

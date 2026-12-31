@@ -84,7 +84,7 @@ RA3SelectiveVisibilityBehavior::~RA3SelectiveVisibilityBehavior() {}
 /// every UpdateRate, as before
 UpdateSleepTime RA3SelectiveVisibilityBehavior::update()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SELECTIVE_VIEW_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SELECTIVE_VIEW_OLD");
 	if (!RA3ObjectExtension::isNew(old))
 		return updateOld();
 

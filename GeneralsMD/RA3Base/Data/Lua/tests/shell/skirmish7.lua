@@ -1,7 +1,7 @@
--- tests/shell/skirmish7.lua -- OpenCNC (12-23): the skirmish's setup with seven rows, and a local player who watches six
+-- tests/shell/skirmish7.lua -- CustomSageEngine (12-23): the skirmish's setup with seven rows, and a local player who watches six
 -- computers on a map for six, in a window:
 --
---   generalszh.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/skirmish7
+--   customsageengine.exe ... -win -xres 1280 -yres 720 -ra3ui tests/shell/skirmish7
 --
 -- With the mouse: the setup, a map for six: seven rows, the seventh closed while the local player plays; Observer: the
 -- seventh opens, the other six computers of all four levels, a start position goes to the seventh; playing again closes it;

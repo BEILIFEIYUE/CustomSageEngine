@@ -2,7 +2,7 @@
 # Collider's five beams (OCL_ParticleCannonProjectiles: FlingObject x 5, ParticleCannonProjectile, DistanceFromTarget 75, AngleAroundTarget
 # 0 / 72 / 144 / 216 / 288, Offset z 500, DistanceAtTarget 50, UsePrimaryObjectForOffsets true, InitialDelay 0..4 s). Target P = start
 # + (810, 10); the collider C at start + (-300, 0): the quarter of C - P is (-277.5, -2.5).
-# New (GGC_RA3_FLING_PRIMARY_OLD not 1): beam k starts at P + 75 (cos 72k, sin 72k) + (-277.5, -2.5) and lands at P + 50 (cos 72k,
+# New (CSE_RA3_FLING_PRIMARY_OLD not 1): beam k starts at P + 75 (cos 72k, sin 72k) + (-277.5, -2.5) and lands at P + 50 (cos 72k,
 # sin 72k): a pentagon. =1: it starts at P + 75 (cos, sin) (no move) and lands 50 from P at a random angle.
 # Expectations: the rule (E1). Frame 80 (E150 cal 1, both ways): all five made (ids in a row), beam 0 already on its way (InitialDelay 0:
 # found near where it lands), beams 1-4 still where they start (they wait their InitialDelay).
@@ -18,24 +18,24 @@ faction: Allies Soviet
 20: pc charge RA3_SpecialPowerParticleCannon
 30: pc ability RA3_SpecialPowerParticleCannon near start 810 10
 80: expect objects ParticleCannonProjectile >= 5
-79: ifr4new GGC_RA3_FLING_PRIMARY_OLD find b0 ParticleCannonProjectile near start 860 10   # (164, 12-26: a frame sooner, at 80 it is down)
-80: ifr4new GGC_RA3_FLING_PRIMARY_OLD find b1 ParticleCannonProjectile near start 555.68 78.83
-80: ifr4new GGC_RA3_FLING_PRIMARY_OLD find b2 ParticleCannonProjectile near start 471.82 51.58
-80: ifr4new GGC_RA3_FLING_PRIMARY_OLD find b3 ParticleCannonProjectile near start 471.82 -36.58
-80: ifr4new GGC_RA3_FLING_PRIMARY_OLD find b4 ParticleCannonProjectile near start 555.68 -63.83
-80: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b1 distance near start 555.68 78.83 < 1
-80: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b2 distance near start 471.82 51.58 < 1
-80: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b3 distance near start 471.82 -36.58 < 1
-80: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b4 distance near start 555.68 -63.83 < 1
-79: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b0 flungto near start 860 10 < 0.5
-80: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b1 flungto near start 825.45 57.55 < 0.5
-80: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b2 flungto near start 769.55 39.39 < 0.5
-80: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b3 flungto near start 769.55 -19.39 < 0.5
-80: ifr4new GGC_RA3_FLING_PRIMARY_OLD expect b4 flungto near start 825.45 -37.55 < 0.5
+79: ifr4new CSE_RA3_FLING_PRIMARY_OLD find b0 ParticleCannonProjectile near start 860 10   # (164, 12-26: a frame sooner, at 80 it is down)
+80: ifr4new CSE_RA3_FLING_PRIMARY_OLD find b1 ParticleCannonProjectile near start 555.68 78.83
+80: ifr4new CSE_RA3_FLING_PRIMARY_OLD find b2 ParticleCannonProjectile near start 471.82 51.58
+80: ifr4new CSE_RA3_FLING_PRIMARY_OLD find b3 ParticleCannonProjectile near start 471.82 -36.58
+80: ifr4new CSE_RA3_FLING_PRIMARY_OLD find b4 ParticleCannonProjectile near start 555.68 -63.83
+80: ifr4new CSE_RA3_FLING_PRIMARY_OLD expect b1 distance near start 555.68 78.83 < 1
+80: ifr4new CSE_RA3_FLING_PRIMARY_OLD expect b2 distance near start 471.82 51.58 < 1
+80: ifr4new CSE_RA3_FLING_PRIMARY_OLD expect b3 distance near start 471.82 -36.58 < 1
+80: ifr4new CSE_RA3_FLING_PRIMARY_OLD expect b4 distance near start 555.68 -63.83 < 1
+79: ifr4new CSE_RA3_FLING_PRIMARY_OLD expect b0 flungto near start 860 10 < 0.5
+80: ifr4new CSE_RA3_FLING_PRIMARY_OLD expect b1 flungto near start 825.45 57.55 < 0.5
+80: ifr4new CSE_RA3_FLING_PRIMARY_OLD expect b2 flungto near start 769.55 39.39 < 0.5
+80: ifr4new CSE_RA3_FLING_PRIMARY_OLD expect b3 flungto near start 769.55 -19.39 < 0.5
+80: ifr4new CSE_RA3_FLING_PRIMARY_OLD expect b4 flungto near start 825.45 -37.55 < 0.5
 # =1: beam 2 waits at P + 75 (cos 144, sin 144) (no move); beam 0 (on its way, nearest to where it started) lands 50 from P
-80: ifr4old GGC_RA3_FLING_PRIMARY_OLD find b0 ParticleCannonProjectile near start 885 10
-80: ifr4old GGC_RA3_FLING_PRIMARY_OLD find b2 ParticleCannonProjectile near start 749.32 54.08
-80: ifr4old GGC_RA3_FLING_PRIMARY_OLD expect b2 distance near start 749.32 54.08 < 1
-80: ifr4old GGC_RA3_FLING_PRIMARY_OLD expect b0 flungto near start 810 10 < 50.5
-80: ifr4old GGC_RA3_FLING_PRIMARY_OLD expect b0 flungto near start 810 10 > 49.5
+80: ifr4old CSE_RA3_FLING_PRIMARY_OLD find b0 ParticleCannonProjectile near start 885 10
+80: ifr4old CSE_RA3_FLING_PRIMARY_OLD find b2 ParticleCannonProjectile near start 749.32 54.08
+80: ifr4old CSE_RA3_FLING_PRIMARY_OLD expect b2 distance near start 749.32 54.08 < 1
+80: ifr4old CSE_RA3_FLING_PRIMARY_OLD expect b0 flungto near start 810 10 < 50.5
+80: ifr4old CSE_RA3_FLING_PRIMARY_OLD expect b0 flungto near start 810 10 > 49.5
 140: quit

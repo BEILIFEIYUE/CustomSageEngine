@@ -1,4 +1,4 @@
--- hud/selection.lua -- OpenCNC (R7.6): the selection panel of the in-game interface, TacticalHUDSelectionDetails,
+-- hud/selection.lua -- CustomSageEngine (R7.6): the selection panel of the in-game interface, TacticalHUDSelectionDetails,
 -- which hud/tactical.lua loads into main.lowerSidebar.selectionDetails: what the player has selected, its ability and
 -- the orders for it.
 --
@@ -225,7 +225,7 @@ local function setUpCommands(root)
         clip:on("click", function()
           if clip.enabled then
             order(name)
-          elseif not game.ruleSwitch or game.ruleSwitch("GGC_RA3_STORE_FLASH_OLD") then
+          elseif not game.ruleSwitch or game.ruleSwitch("CSE_RA3_STORE_FLASH_OLD") then
             ui.sound("GuiFixedButtonClick")
           end
         end)
@@ -272,7 +272,7 @@ end
 
 -- --- the ability ------------------------------------------------------------------------------------
 
--- OpenCNC (E227 12-11, UI-2) what an object's production queue holds of one thing: { count, first (the first of them heads the
+-- CustomSageEngine (E227 12-11, UI-2) what an object's production queue holds of one thing: { count, first (the first of them heads the
 -- queue), held (the first of them on hold) }; nil: none
 local function queuedOf(id, name)
   local m = nil
@@ -321,7 +321,7 @@ end
 -- then OBJECT_UPGRADE / PLAYER_UPGRADE with a UnitAbilityButtonTemplate (Empire barracks / Mecha Bay / naval yard Tech2 -> Tech3,
 -- Allied outpost / construction yard clearance).
 local function upgradeAbility(o)
-  local gateUnpack = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UNPACK_PROD_GATE_OLD")
+  local gateUnpack = not game.ruleSwitch or game.ruleSwitch("CSE_RA3_UNPACK_PROD_GATE_OLD")
   if o.underConstruction or o.selling or (gateUnpack and o.unpacking) then
     return nil
   end
@@ -348,7 +348,7 @@ end
 local function useAbility()
   local a = s.ability
   if not a or not s.abilityReady then
-    if a and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_STORE_FLASH_OLD")) then
+    if a and (not game.ruleSwitch or game.ruleSwitch("CSE_RA3_STORE_FLASH_OLD")) then
       ui.sound("GuiFixedButtonClick")
     end
     return
@@ -380,11 +380,11 @@ local function useAbility()
     game.evacuate()
     return
   end
-  -- OpenCNC (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12: AD4500 / AD5510 / AD4B60, E1) an Unpack /
+  -- CustomSageEngine (E121 11-30, the interface package BTN-1; r43_result_A-cont 8-1, R43A-12: AD4500 / AD5510 / AD4B60, E1) an Unpack /
   -- AssembleStructure ability places its building (a.place: hud/commandbar.lua's placing: the ghost, the grid, snapped, turned
   -- by a drag; may it stand there: game.canUnpack), one unit selected and not in a garrison; put down: the command at that place
   -- with its angle. STAND-IN: more selected (the original's E0) aim at a place as before
-  local bunkerGridOn = not (game.ruleSwitch and not game.ruleSwitch("GGC_RA3_BUNKER_GRID_ANGLE_OLD"))
+  local bunkerGridOn = not (game.ruleSwitch and not game.ruleSwitch("CSE_RA3_BUNKER_GRID_ANGLE_OLD"))
   if a.place and (#s.ids == 1 or bunkerGridOn) then
     local leadId = s.lead or s.ids[1]
     local o = leadId and game.object(leadId) or nil
@@ -406,8 +406,8 @@ local function useAbility()
   if a.target == "position" or a.target == "object" or a.target == "either" then
     local function aimed(x, y, at)
       -- (B0F7C0, A86C20, E1) an object only if one of them can use it there, else the place; "object": aimed still.
-      -- GGC_RA3_ABILITY_TARGET_OLD=1: whatever object is there
-      if a.target ~= "position" and at.object and game.powerTakes and game.ownSwitch and game.ownSwitch("GGC_RA3_ABILITY_TARGET_OLD") then
+      -- CSE_RA3_ABILITY_TARGET_OLD=1: whatever object is there
+      if a.target ~= "position" and at.object and game.powerTakes and game.ownSwitch and game.ownSwitch("CSE_RA3_ABILITY_TARGET_OLD") then
         local taken = false
         for _, id in ipairs(users) do
           if game.powerTakes(a.power, at.object, id) then
@@ -425,7 +425,7 @@ local function useAbility()
         return
       end
       local groundTarget = not (a.target ~= "position" and at.object)
-      if groundTarget and game.ruleSwitch and game.ruleSwitch("GGC_RA3_SP_MIN_RANGE_CURSOR_OLD") and game.powerLocationValid then
+      if groundTarget and game.ruleSwitch and game.ruleSwitch("CSE_RA3_SP_MIN_RANGE_CURSOR_OLD") and game.powerLocationValid then
         local validUsers = {}
         for _, id in ipairs(users) do
           if game.powerLocationValid(id, a.power, x, y) then
@@ -525,7 +525,7 @@ local function showAbility(a)
     stage:on("click", function()
       useAbility()
     end)
-    -- OpenCNC (E182 12-07, the interface package: PT6-C1) its tooltip: the ability's button (CommandHelpTitle at its kind), the
+    -- CustomSageEngine (E182 12-07, the interface package: PT6-C1) its tooltip: the ability's button (CommandHelpTitle at its kind), the
     -- unit a building makes itself (UNIT_BUILD: the unit's, with its cost); the box's top right at the panel's helpSite0
     stage:on("enter", function()
       helpbox.enter(stage, function()
@@ -576,7 +576,7 @@ local function showAbility(a)
       -- (E227 12-11, UI-2: the playtest 12-09 issue 42, Q42 E3) the clock only for what is being made or a power recharging; not
       -- usable otherwise (an empty transport's evacuate, issue 45's paratroopers, a building that cannot make one now): grey alone
       -- (E273 12-18, CLOCK_RUNNING: R52-78 = R52C-19, A86DB0, E2 + E3) paused with progress <= 0 hides the clock; active power has ready = 0
-      local hidePausedZero = a.paused and (a.ready or 0) <= 0 and (not game.ruleSwitch or game.ruleSwitch("GGC_RA3_CLOCK_RUNNING_OLD"))
+      local hidePausedZero = a.paused and (a.ready or 0) <= 0 and (not game.ruleSwitch or game.ruleSwitch("CSE_RA3_CLOCK_RUNNING_OLD"))
       t.visible = a.progress ~= nil or (a.power ~= nil and (a.ready or 0) < 1 and not hidePausedZero)
       if t.visible then
         local f = math.floor((a.progress or a.ready or 0) * 100 + 0.5) + 1
@@ -657,7 +657,7 @@ local function showSingle(o)
   end
 end
 
--- OpenCNC (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md; PT6-C2 / R47D-10, B207C0 -> AEF420, E2) an ore
+-- CustomSageEngine (E182 12-07, the interface package no. 6: claude_docs/pkg_ui_1206.md; PT6-C2 / R47D-10, B207C0 -> AEF420, E2) an ore
 -- node selected alone: its ore left of its MaximumGatheredValue, "%d / %d" (money), "(Depleted)" (APT:OreNodeDepleted) at none;
 -- anything else hides it (a miner too: the original's panel shows no load; its overhead bar does, 528500)
 local function showOre(o)
@@ -804,7 +804,7 @@ function selection.update(ms)
       aim.cancel()
     end
     s.units = false
-    -- OpenCNC (E182 12-07, PT6-C2 / R47D-10) an ore node selected alone (nobody's): its portrait, name, health and ore left (B207C0
+    -- CustomSageEngine (E182 12-07, PT6-C2 / R47D-10) an ore node selected alone (nobody's): its portrait, name, health and ore left (B207C0
     -- gives the panel the selected object's, E2); nothing to order
     local selected = game.selection()
     local node = #selected == 1 and game.object(selected[1]) or nil
@@ -853,7 +853,7 @@ function selection.update(ms)
       order[#order + 1] = o.template
     end
   end
-  local subSortOn = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD")
+  local subSortOn = not game.ruleSwitch or game.ruleSwitch("CSE_RA3_SUBGROUP_SORT_HIGHLIGHT_OLD")
   table.sort(order, function(a, b)
     local ka, kb = kinds[a], kinds[b]
     if ka.priority ~= kb.priority then
@@ -880,7 +880,7 @@ function selection.update(ms)
       ability = a
     end
   end
-  -- OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 45, E3 the user's) a power that throws the passengers out (game.abilities'
+  -- CustomSageEngine (E227 12-11, UI-2: the playtest 12-09 issue 45, E3 the user's) a power that throws the passengers out (game.abilities'
   -- ejects: the Century bomber's paratroopers): grey while none of the selected ones that have it carries anyone (STAND-IN: more
   -- selected, as the evacuate's below)
   if ability and ability.ejects then
@@ -903,7 +903,7 @@ function selection.update(ms)
   end
   -- (R11.1) a transport's evacuate (EVACUATE, with its button): usable when one of the selected ones that has it
   -- carries someone and is not on the water (the Riptide ACV's description: on land only)
-  local gateUnpack = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UNPACK_PROD_GATE_OLD")
+  local gateUnpack = not game.ruleSwitch or game.ruleSwitch("CSE_RA3_UNPACK_PROD_GATE_OLD")
   if not ability and not (gateUnpack and (first.underConstruction or first.unpacking or first.selling)) then
     for _, a in ipairs(game.abilities(first.id)) do
       if not ability and a.type == "EVACUATE" and a.buttons and #a.buttons > 0 then
@@ -919,7 +919,7 @@ function selection.update(ms)
       end
     end
   end
-  local gateUnpack = not game.ruleSwitch or game.ruleSwitch("GGC_RA3_UNPACK_PROD_GATE_OLD")
+  local gateUnpack = not game.ruleSwitch or game.ruleSwitch("CSE_RA3_UNPACK_PROD_GATE_OLD")
   if not ability and not (gateUnpack and (first.underConstruction or first.unpacking or first.selling)) then
     for _, a in ipairs(game.abilities(first.id)) do
       -- (E227 12-11, UI-2: the playtest 12-09 issue 20) only a BuildUnit button's (UnitAbilityButtonTemplate: the three refineries'
@@ -977,7 +977,7 @@ function selection.update(ms)
   for name, b in pairs(s.commands) do
     local enabled = units and WORKING[name] == true and (name ~= "reverseMoveButton" or reverse) and
       (name ~= "attackMoveButton" or attackMoves)
-    if enabled and STANCES[name] and first.stances and game.ruleSwitch and game.ruleSwitch("GGC_RA3_DEFENSE_STOP_CLEAR_OLD") then
+    if enabled and STANCES[name] and first.stances and game.ruleSwitch and game.ruleSwitch("CSE_RA3_DEFENSE_STOP_CLEAR_OLD") then
       enabled = first.stances[STANCES[name]] == true
     end
     if name == "unitIntroButton" then

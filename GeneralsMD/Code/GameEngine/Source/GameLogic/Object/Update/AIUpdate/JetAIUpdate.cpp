@@ -47,7 +47,7 @@
 #include "GameLogic/PartitionManager.h"
 #include "GameLogic/TerrainLogic.h"
 #include "GameLogic/Weapon.h"
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
 const Real BIGNUM = 99999.0f;
 
@@ -323,7 +323,7 @@ protected:
 private:
 	Int m_checkAirfield;
 
-	// only recheck for new airfields every second or so (OpenCNC (R11.5 (6)): was an enum)
+	// only recheck for new airfields every second or so (CustomSageEngine (R11.5 (6)): was an enum)
 	static Int howOftenToCheck() { return LOGICFRAMES_PER_SECOND; }
 
 public:

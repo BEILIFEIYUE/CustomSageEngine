@@ -1,9 +1,9 @@
-# enter_flying (E266 12-16, the fifth cycle's no. 2 "the pads and the aircraft's spread"; GGC_RA3_GARRISON_PARKED_OLD; rules 4;
+# enter_flying (E266 12-16, the fifth cycle's no. 2 "the pads and the aircraft's spread"; CSE_RA3_GARRISON_PARKED_OLD; rules 4;
 # r52_result_TA 3-4, R52TA-9): a container with KindOf 251 (AIRCRAFT_TRANSPORT_ONLY_GARRISONABLE_WHILE_PARKED: the Century Bomber
 # alone in the data; the two campaign kinds take it off) takes no one unless it is parked at its airfield (status 173). The original
 # (71F570 call 12, E2; the cursor's query is the same function): parked = may enter, in the air = may not, the cursor follows.
 # Here: a Century Bomber made at the airfield (parked: may enter), sent far off; in the air it takes no one (the contain's own
-# answer and the command's), an enter order given then puts no one in. GGC_RA3_GARRISON_PARKED_OLD=1: the HEAD's (the contain says
+# answer and the command's), an enter order given then puts no one in. CSE_RA3_GARRISON_PARKED_OLD=1: the HEAD's (the contain says
 # yes in the air too).
 # The process (rule 11-3): the answer by the frame while it flies (every 5 frames through the flight), the passenger count 0 to the end.
 # Set-up items the calibration checks: the bomber is in the air from 440 to 560 (the move far east; an idle fixed wing goes home:
@@ -37,9 +37,9 @@ every 1: within 400 600 report cb k1 k2
 # in the air: status 173 off; the contain takes no one (new), the command's answer with it
 every 5: within 440 560 expect cb nostatus PARKED_AT_AIRFIELD
 every 5: within 440 560 expect cb airborne
-every 5: within 440 560 ifr4new GGC_RA3_GARRISON_PARKED_OLD expect k1 cannotenter cb
-every 5: within 440 560 ifr4new GGC_RA3_GARRISON_PARKED_OLD expect k1 maynotenter cb
-every 5: within 440 560 ifr4old GGC_RA3_GARRISON_PARKED_OLD expect k1 canenter cb
+every 5: within 440 560 ifr4new CSE_RA3_GARRISON_PARKED_OLD expect k1 cannotenter cb
+every 5: within 440 560 ifr4new CSE_RA3_GARRISON_PARKED_OLD expect k1 maynotenter cb
+every 5: within 440 560 ifr4old CSE_RA3_GARRISON_PARKED_OLD expect k1 canenter cb
 450: k1 enter cb
 450: k2 enter cb
 every 5: within 450 560 expect cb passengers = 0

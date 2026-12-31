@@ -21,7 +21,7 @@ def make_fixture(folder):
     times=accessor([0,1,2],1)
     translation=accessor([0,0,0,1,0,0,0,0,0],3)
     primitive=dict(attributes=dict(POSITION=pos,NORMAL=normals,TEXCOORD_0=uv),indices=idx,material=0)
-    model=dict(asset=dict(version='2.0',generator='OpenCNC original fixture'),scene=0,scenes=[dict(nodes=[0])],
+    model=dict(asset=dict(version='2.0',generator='CustomSageEngine original fixture'),scene=0,scenes=[dict(nodes=[0])],
                nodes=[dict(name='Triangle',mesh=0)],meshes=[dict(primitives=[primitive])],
                materials=[dict(name='Red',pbrMetallicRoughness=dict(baseColorFactor=[1,0.05,0.02,1],metallicFactor=0,roughnessFactor=0.7),extensions={'KHR_materials_unlit':{}})],
                extensionsUsed=['KHR_materials_unlit'],animations=[dict(name='Slide',samplers=[dict(input=times,output=translation,interpolation='LINEAR')],channels=[dict(sampler=0,target=dict(node=0,path='translation'))])])

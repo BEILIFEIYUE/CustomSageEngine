@@ -1,7 +1,7 @@
 # rau_yuriko_ragdoll (Uprising, ra3ep1_1.0.game): Yuriko throws infantry (0x7F3F60): each is made its _Collapse (her ObjectMaps), whose DynamicsDraw is a body
 # of balls held together by joints (0x8A69C0, 0xA32650, 0xA2DCA0): its pieces fly together and fall on the ground. Her third mission's map, as
-# rau_yuriko_throw. GGC_RA3_DYNAMICS_LOG=1: each piece's places. Pictures ragdoll_0..5 in VK8_DUMP_DIR.
-#   CAMPAIGN_MISSION=13 CAMPAIGN_FRAMES=170 generalszh.exe ... -raugame <Uprising dir> -win -noFPSLimit -ra3ui tests/campaign/rau_one
+# rau_yuriko_throw. CSE_RA3_DYNAMICS_LOG=1: each piece's places. Pictures ragdoll_0..5 in VK8_DUMP_DIR.
+#   CAMPAIGN_MISSION=13 CAMPAIGN_FRAMES=170 customsageengine.exe ... -raugame <Uprising dir> -win -noFPSLimit -ra3ui tests/campaign/rau_one
 #     -ra3scenario <this file>
 timebase: 15
 faction: Japan Soviet

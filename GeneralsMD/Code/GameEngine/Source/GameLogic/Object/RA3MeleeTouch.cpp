@@ -65,7 +65,7 @@ Bool s_neighbourLooks = FALSE;
 
 Bool on()
 {
-	return RA3ObjectExtension::isNew( GGC_LOGIC_ENV("GGC_RA3_MELEE_TOUCH_OLD") );
+	return RA3ObjectExtension::isNew( CSE_LOGIC_ENV("CSE_RA3_MELEE_TOUCH_OLD") );
 }
 
 Bool isNamed( const Object *obj, const char *kind )
@@ -211,10 +211,10 @@ Bool reaches( const Object *obj, const Footprint &on, const Object *target )
 }
 
 /// (vtable +524, 6D9520, E2) it attacks as it moves (RA3Push::attacksOnItsWay): one ordered to attack something is not turned from it by whom it touches.
-/// GGC_RA3_MELEE_WAY_OLD=1: any attack
+/// CSE_RA3_MELEE_WAY_OLD=1: any attack
 Bool isOnTheAttack( const Object *obj )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MELEE_WAY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MELEE_WAY_OLD");
 	return old != nullptr && old[0] == '1' ? obj->getAI()->isAttacking() : RA3Push::attacksOnItsWay( obj );
 }
 
@@ -246,7 +246,7 @@ Bool goesAway( const Object *obj, const Object *it )
 		ahead = -ahead;
 	if (ahead < 0.0f)
 		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MELEE_WAY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MELEE_WAY_OLD");
 	Real top = RA3Push::speedNow( it );		// (78D170: 75C8C0 within +36, not what a crush has left it)
 	if (old != nullptr && old[0] == '1')
 	{
@@ -277,7 +277,7 @@ Bool isSeen( const Object *obj, const Object *it )
 /// (75CE20 with 2, 78E220) it would rather crush it: it may, it is fast enough, and it is on its way or could get there
 Bool wouldCrush( Object *obj, Object *it )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_MELEE_WAY_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_MELEE_WAY_OLD");
 	if (!(old != nullptr && old[0] == '1'))
 		return RA3Push::crushes( obj, it, FALSE ) && RA3Crush::fastEnough( obj );
 	if (RA3WeaponStatuses::isOn( it, "ENCLOSED" ) || RA3WeaponStatuses::isOn( it, "INSIDE_GARRISON" ))

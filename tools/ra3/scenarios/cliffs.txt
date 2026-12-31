@@ -1,7 +1,7 @@
 # The view's region of drawables (R10.11, W3DView::getAxisAlignedViewRegion): Red Alert 3's ground lies far above
 # z = 0 and its cliffs' rock faces are large models placed at their foot; the region counts the screen's corners at
 # the lowest and the highest ground, with a wider overscan. The camera at places of the map one after another (the
-# map seen); GGC_RA3_VIEWREGION_LOG=1 logs what is drawn now that was not ("[ra3view] ..."), GGC_RA3_VIEWREGION=0
+# map seen); CSE_RA3_VIEWREGION_LOG=1 logs what is drawn now that was not ("[ra3view] ..."), CSE_RA3_VIEWREGION=0
 # draws as before (screenshots of both: VK8_DUMP_FRAMES). Map: -ra3skirmish map_mp_2_feasel1, windowed.
 
 faction: Allies Soviet

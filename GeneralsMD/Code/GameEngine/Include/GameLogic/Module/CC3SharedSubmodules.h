@@ -18,7 +18,7 @@
 
 // ---------------------------------------------------------------------------
 // CC3SharedSubmodules.h -- Command & Conquer 3 1.9 derived classes for shared
-// SAGE 2.0 modules whose RA3* base classes already exist in OpenCNC (Rule 8):
+// SAGE 2.0 modules whose RA3* base classes already exist in CustomSageEngine (Rule 8):
 //   - CC3ArmorUpgrade (: RA3ArmorUpgrade, 0x670F8D)
 //   - CC3AudioLoopUpgrade (: RA3AudioLoopUpgrade + KillAfterMS/KillOnDeath, 0x6710AD / 0x5C8D5A / 0x5C8E23)
 //   - CC3ToppleUpdate (: RA3ToppleUpdate)

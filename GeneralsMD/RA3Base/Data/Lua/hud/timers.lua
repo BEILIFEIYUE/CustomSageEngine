@@ -1,4 +1,4 @@
--- hud/timers.lua -- OpenCNC (R7.6): the superweapons' timers of the in-game interface, TacticalHUDSpecialPowerTimers,
+-- hud/timers.lua -- CustomSageEngine (R7.6): the superweapons' timers of the in-game interface, TacticalHUDSpecialPowerTimers,
 -- which hud/tactical.lua loads into main.specialPowerTimerDisplay.
 --
 -- The movie, and what its scripts did (done here): a stack of "Timer"s for each player whose powers have their
@@ -32,7 +32,7 @@ end
 
 local function timeText(t)
   if (t.ready or 0) >= 1 then
-    if not game.ruleSwitch or game.ruleSwitch("GGC_RA3_TIMER_ZERO_TEXT_OLD") then
+    if not game.ruleSwitch or game.ruleSwitch("CSE_RA3_TIMER_ZERO_TEXT_OLD") then
       return "0:00"
     end
     return readyText()

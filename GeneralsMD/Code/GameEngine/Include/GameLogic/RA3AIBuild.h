@@ -27,7 +27,7 @@
 //
 // A producer is a building and one of its queues: a construction yard is two.
 //
-// GGC_RA3_AI_BUILD_OLD=1, and the other games: none of this (RA3AIBase.cpp, RA3AIUnits.cpp)
+// CSE_RA3_AI_BUILD_OLD=1, and the other games: none of this (RA3AIBase.cpp, RA3AIUnits.cpp)
 // ---------------------------------------------------------------------------
 
 #pragma once
@@ -113,7 +113,7 @@ public:
 	Bool noYard() const { return m_noYard; }
 	/// (8D0590) where one unpacks that a state places (UnpackBuildingPlacement), and how it is turned; FALSE: nowhere now
 	Bool placeToUnpack( Object *unit, const ThingTemplate *building, const RA3AI::TargetDef &def, Coord3D &at, Real &angle );
-	void unpackCores();										///< its nanocores and MCVs sent to where they unpack (GGC_RA3_AI_TACTICS_OLD=1)
+	void unpackCores();										///< its nanocores and MCVs sent to where they unpack (CSE_RA3_AI_TACTICS_OLD=1)
 	Bool placeFor( Object *unit, const RA3AI::TargetDef &def, Coord3D &at );	///< (8D0590) a place found and kept for it
 	Bool tellToUnpack( Object *unit );						///< (8AE090) at the place kept for it; FALSE: there is none
 	Bool goesOnUnpacking( Object *unit, Bool anew = FALSE );	///< (8C84E0) a step; FALSE: it gives up. anew: told again whatever it does

@@ -82,7 +82,7 @@ void PathfindCell::reset()
 Bool PathfindCell::startPathfind( PathfindCell *goalCell  )
 {
 	DEBUG_ASSERTCRASH(m_info, ("Has to have info."));
-	newLineSearch();	// OpenCNC (R9.5): a search begins
+	newLineSearch();	// CustomSageEngine (R9.5): a search begins
 	m_info->m_nextOpen = nullptr;
 	m_info->m_prevOpen = nullptr;
 	m_info->m_pathParent = nullptr;
@@ -489,7 +489,7 @@ Bool PathfindCell::removeObstacle( Object *obstacle )
 
 #if RETAIL_COMPATIBLE_PATHFINDING
 // ---------------------------------------------------------------------------------------------------------------------
-// OpenCNC (R9.5): an index of the retail compatible open list, to find where a cell goes without walking the list.
+// CustomSageEngine (R9.5): an index of the retail compatible open list, to find where a cell goes without walking the list.
 //
 // The retail insertion walks the open list from its head past the cells costing no more than the new one, at most
 // PATHFIND_CELLS_PER_FRAME of them, and puts the new cell there; beyond that limit the list is no longer in cost order,
@@ -804,11 +804,11 @@ void PathfindCell::forwardInsertionSortRetailCompatible(PathfindCellList& list)
 		list.m_head = this;
 		m_info->m_prevOpen = nullptr;
 		m_info->m_nextOpen = nullptr;
-		PathfindOpenIndex::start(list, this);	// OpenCNC (R9.5): a list starting: indexed
+		PathfindOpenIndex::start(list, this);	// CustomSageEngine (R9.5): a list starting: indexed
 		return;
 	}
 
-	// OpenCNC (R9.5): the place found by the index (the same as the walk below)
+	// CustomSageEngine (R9.5): the place found by the index (the same as the walk below)
 	if (PathfindOpenIndex::isOn(list))
 	{
 		if (!PathfindOpenIndex::holds(m_info))
@@ -867,7 +867,7 @@ void PathfindCell::forwardInsertionSort(PathfindCellList& list)
 {
 #if RETAIL_COMPATIBLE_PATHFINDING
 	if (PathfindOpenIndex::isOn(list))
-		PathfindOpenIndex::off();	// OpenCNC (R9.5): the fixed pathfinding has no index
+		PathfindOpenIndex::off();	// CustomSageEngine (R9.5): the fixed pathfinding has no index
 #endif
 	DEBUG_ASSERTCRASH(m_info, ("Has to have info."));
 	DEBUG_ASSERTCRASH(m_info->m_closed == FALSE && m_info->m_open == FALSE, ("Serious error - Invalid flags. jba"));
@@ -917,7 +917,7 @@ void PathfindCell::reverseInsertionSort(PathfindCellList& list)
 {
 #if RETAIL_COMPATIBLE_PATHFINDING
 	if (PathfindOpenIndex::isOn(list))
-		PathfindOpenIndex::off();	// OpenCNC (R9.5): the fixed pathfinding has no index
+		PathfindOpenIndex::off();	// CustomSageEngine (R9.5): the fixed pathfinding has no index
 #endif
 	DEBUG_ASSERTCRASH(m_info, ("Has to have info."));
 	DEBUG_ASSERTCRASH(m_info->m_closed == FALSE && m_info->m_open == FALSE, ("Serious error - Invalid flags. jba"));
@@ -989,7 +989,7 @@ void PathfindCell::removeFromOpenList( PathfindCellList &list )
 	DEBUG_ASSERTCRASH(m_info, ("Has to have info."));
 	DEBUG_ASSERTCRASH(m_info->m_closed==FALSE && m_info->m_open==TRUE, ("Serious error - Invalid flags. jba"));
 #if RETAIL_COMPATIBLE_PATHFINDING
-	PathfindOpenIndex::remove(list, m_info);	// OpenCNC (R9.5)
+	PathfindOpenIndex::remove(list, m_info);	// CustomSageEngine (R9.5)
 #endif
 	if (m_info->m_nextOpen)
 		m_info->m_nextOpen->m_prevOpen = m_info->m_prevOpen;
@@ -1014,7 +1014,7 @@ Int PathfindCell::releaseOpenList( PathfindCellList &list )
 	Int count = 0;
 #if RETAIL_COMPATIBLE_PATHFINDING
 	if (PathfindOpenIndex::isOn(list))
-		PathfindOpenIndex::off();	// OpenCNC (R9.5): the list goes
+		PathfindOpenIndex::off();	// CustomSageEngine (R9.5): the list goes
 #endif
 	while (list.m_head) {
 		count++;
@@ -1090,7 +1090,7 @@ void PathfindCell::putOnClosedList( PathfindCellList &list )
 	DEBUG_ASSERTCRASH(m_info->m_closed==FALSE && m_info->m_open==FALSE, ("Serious error - Invalid flags. jba"));
 #if RETAIL_COMPATIBLE_PATHFINDING
 	if (m_info && PathfindOpenIndex::holds(m_info))
-		PathfindOpenIndex::off();	// OpenCNC (R9.5): a cell of the open list relinked: the index no longer holds
+		PathfindOpenIndex::off();	// CustomSageEngine (R9.5): a cell of the open list relinked: the index no longer holds
 #endif
 	// only put on list if not already on it
 	if (m_info->m_closed == FALSE)
@@ -1127,7 +1127,7 @@ void PathfindCell::removeFromClosedList( PathfindCellList &list )
 	DEBUG_ASSERTCRASH(m_info->m_closed==TRUE && m_info->m_open==FALSE, ("Serious error - Invalid flags. jba"));
 #if RETAIL_COMPATIBLE_PATHFINDING
 	if (m_info && PathfindOpenIndex::holds(m_info))
-		PathfindOpenIndex::off();	// OpenCNC (R9.5): as putOnClosedList
+		PathfindOpenIndex::off();	// CustomSageEngine (R9.5): as putOnClosedList
 #endif
 	if (m_info->m_nextOpen)
 		m_info->m_nextOpen->m_prevOpen = m_info->m_prevOpen;

@@ -1,12 +1,12 @@
 # playtest11_parity: End-to-end positive & negative matrix verification for Playtest-11 switches (rules 4, map_mp_2_feasel1).
 # Verifies both retail (d), dual-binding (ini DIFFBIND), and rollback (*_OLD=1, o) behavior plus negative controls:
-# - GGC_RA3_TECH_LINE_SHADER_OLD (#1): ConnectionLine.fx LineWidth=10, UVWorldSize=150, Wrap dual-layer scroll
-# - GGC_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD (#2, #6, #9): EngineerContain/InfiltratorContain no ShowPips, ACV 5 unshrunk pips, structure repair anchor
-# - GGC_RA3_GHOST_RALLY_REFINEMENT_GRID_OLD (#3, #7): 4-col 52x52 SelectionRefinementPage grid, production placement ghost RallyPointMarker
-# - GGC_RA3_LASER_TARGET_BONE_ORDERING_OLD (#5, #10): Spectrum Tower PrismLink PreferredTargetBone="FX_WeaponA", Javelin RadarLock no PreAttackDelay laser + USER_7/PREATTACK_B/FIRING_B
-# - GGC_RA3_FORCE_ATTACK_HOVER_CLICK_OLD (#11): Force-attacking unit does not report non-forced canAttack on friendly bystanders, still damages forced friendly target
-# - GGC_RA3_DRONE_DETACH_IDLE_OLD (#4): AlliedWarFactoryRepairDrone returns to idle state after detaching from healed vehicle
-# - GGC_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD (#8): Chrono Rift phased-out target loses collision/pathfind/placement footprint and restores on return
+# - CSE_RA3_TECH_LINE_SHADER_OLD (#1): ConnectionLine.fx LineWidth=10, UVWorldSize=150, Wrap dual-layer scroll
+# - CSE_RA3_CONTAIN_PIPS_REPAIR_ANCHOR_OLD (#2, #6, #9): EngineerContain/InfiltratorContain no ShowPips, ACV 5 unshrunk pips, structure repair anchor
+# - CSE_RA3_GHOST_RALLY_REFINEMENT_GRID_OLD (#3, #7): 4-col 52x52 SelectionRefinementPage grid, production placement ghost RallyPointMarker
+# - CSE_RA3_LASER_TARGET_BONE_ORDERING_OLD (#5, #10): Spectrum Tower PrismLink PreferredTargetBone="FX_WeaponA", Javelin RadarLock no PreAttackDelay laser + USER_7/PREATTACK_B/FIRING_B
+# - CSE_RA3_FORCE_ATTACK_HOVER_CLICK_OLD (#11): Force-attacking unit does not report non-forced canAttack on friendly bystanders, still damages forced friendly target
+# - CSE_RA3_DRONE_DETACH_IDLE_OLD (#4): AlliedWarFactoryRepairDrone returns to idle state after detaching from healed vehicle
+# - CSE_RA3_CHRONO_RIFT_PHASE_COLLIDE_OLD (#8): Chrono Rift phased-out target loses collision/pathfind/placement footprint and restores on return
 # Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
 
 timebase: 15
@@ -15,7 +15,7 @@ faction: Allies Soviet
 0: anchor at 1520 1980
 0: money 100000
 0: reveal
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips
 0: lua tests.game.playtest11
 
 # Base & containers (#2, #3, #7, #9)
@@ -66,8 +66,8 @@ faction: Allies Soviet
 # position fires at it; one that is told to hold its fire (above) does not
 9: st_assist stance HOLD_POSITION
 10: st_main attack st_enemy
-10: ifr4old GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 at 1700 1980
-10: ifr4new GGC_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftTeleportLvl1 at 1700 1980
+10: ifr4old CSE_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftSelectLvl1 at 1700 1980
+10: ifr4new CSE_RA3_PP_RIFT_TELEPORT_OLD spellbook ability RA3_SpecialPowerChronoRiftTeleportLvl1 at 1700 1980
 
 # Start #10 Javelin RadarLock toggle (frame 20 -> USER_7) and attack (frame 25 -> 3.5s = 52f PreAttackDelay -> fires around frame 78)
 20: jav1 ability RA3_SpecialPower_RadarLock
@@ -93,6 +93,6 @@ faction: Allies Soviet
 
 # Also verify #11 click/normal attack command from force-attacking fa_tank onto ally_bystander does NOT damage ally_bystander in d mode!
 120: fa_tank attack ally_bystander
-155: ifr4new GGC_RA3_FORCE_ATTACK_HOVER_CLICK_OLD expect ally_bystander health = 480
+155: ifr4new CSE_RA3_FORCE_ATTACK_HOVER_CLICK_OLD expect ally_bystander health = 480
 
 170: quit

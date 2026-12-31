@@ -16,7 +16,7 @@
 { "SpecialPowerTemplate", 84, 32 },
 { "StateMachinePool", 32, 32 },
 { "TeamPool", 128, 32 },
-{ "RA3TeamPool", 128, 32 },	// OpenCNC: RA3Team.h, SageTeam.h
+{ "RA3TeamPool", 128, 32 },	// CustomSageEngine: RA3Team.h, SageTeam.h
 { "SageTeamPool", 128, 32 },
 { "PlayerRelationMapPool", 128, 32 },
 { "TeamRelationMapPool", 128, 32 },
@@ -61,34 +61,34 @@
 { "RA3EngineSkirmishPlayerOld", 16, 16 },
 { "AIStateMachine", 600, 32 },
 { "JetAIStateMachine", 64, 32 },
-{ "RA3StateMachine", 600, 32 },	// OpenCNC (S2): Red Alert 3 units' AI state machine
-{ "SageMachine", 600, 32 },	// OpenCNC (rules 4, F0): the SAGE games' AI state machines from their tables (SageFsm.h)
-{ "SageChildMachine", 256, 32 },	// OpenCNC (rules 4, F0): their child machines
-{ "SageGapState", 64, 32 },	// OpenCNC (rules 4, F0): their states the engine has no class for yet
-{ "SageResetState", 32, 32 },	// OpenCNC (rules 4, IDA round 17 17.2.4): their machines' "reset the machine" (999997)
-{ "SageEmptyState", 32, 32 },	// OpenCNC (rules 4, F2 part 3, IDA round 19 19.6.3.1): a child machine's number none of its rows is (609B20)
-{ "RA3UnitIdleState", 600, 32 }, { "RA3UnitIdleOldState", 64, 32 }, { "RA3PlainIdleState", 128, 32 }, { "RA3DeleteUnitState", 256, 32 }, { "RA3PlainGarrisonedIdleState", 128, 32 }, { "RA3PlainGarrisonedState", 128, 32 }, { "RA3PickTargetFromSquadState", 256, 32 }, { "RA3UnitAttackSquadState", 256, 32 }, { "RA3AttackMoveRestState", 256, 32 }, { "RA3PlainGuardReturnState", 128, 32 }, { "RA3PlainGuardPassState", 128, 32 }, { "RA3PlainGuardIdleState", 128, 32 }, { "RA3PlainGuardState", 128, 32 }, { "RA3MoveToAndDeleteState", 256, 32 },	// OpenCNC (rules 4, F1): Red Alert 3's native root states (RA3FsmTable.cpp)
+{ "RA3StateMachine", 600, 32 },	// CustomSageEngine (S2): Red Alert 3 units' AI state machine
+{ "SageMachine", 600, 32 },	// CustomSageEngine (rules 4, F0): the SAGE games' AI state machines from their tables (SageFsm.h)
+{ "SageChildMachine", 256, 32 },	// CustomSageEngine (rules 4, F0): their child machines
+{ "SageGapState", 64, 32 },	// CustomSageEngine (rules 4, F0): their states the engine has no class for yet
+{ "SageResetState", 32, 32 },	// CustomSageEngine (rules 4, IDA round 17 17.2.4): their machines' "reset the machine" (999997)
+{ "SageEmptyState", 32, 32 },	// CustomSageEngine (rules 4, F2 part 3, IDA round 19 19.6.3.1): a child machine's number none of its rows is (609B20)
+{ "RA3UnitIdleState", 600, 32 }, { "RA3UnitIdleOldState", 64, 32 }, { "RA3PlainIdleState", 128, 32 }, { "RA3DeleteUnitState", 256, 32 }, { "RA3PlainGarrisonedIdleState", 128, 32 }, { "RA3PlainGarrisonedState", 128, 32 }, { "RA3PickTargetFromSquadState", 256, 32 }, { "RA3UnitAttackSquadState", 256, 32 }, { "RA3AttackMoveRestState", 256, 32 }, { "RA3PlainGuardReturnState", 128, 32 }, { "RA3PlainGuardPassState", 128, 32 }, { "RA3PlainGuardIdleState", 128, 32 }, { "RA3PlainGuardState", 128, 32 }, { "RA3MoveToAndDeleteState", 256, 32 },	// CustomSageEngine (rules 4, F1): Red Alert 3's native root states (RA3FsmTable.cpp)
 { "RA3UnitBusyState", 600, 32 },
 { "RA3UnitDeadState", 600, 32 }, { "RA3UnitDeadOldState", 64, 32 },
-{ "RA3UnitMoveOutOfTheWayState", 600, 32 },	// OpenCNC (rules 4, M3 item 3): 26 and its child's states (RA3FsmTable.cpp)
+{ "RA3UnitMoveOutOfTheWayState", 600, 32 },	// CustomSageEngine (rules 4, M3 item 3): 26 and its child's states (RA3FsmTable.cpp)
 { "RA3TimedIdleState", 64, 32 },
 { "RA3GetMoveAwayFromPathState", 64, 32 },
 { "RA3StartMoveState", 64, 32 },
 { "RA3RotateToPathState", 64, 32 },
 { "RA3MoveOnPathOldState", 64, 32 },
-{ "RA3UnitMoveToGoalState", 600, 32 },	// OpenCNC (rules 4, F2): 1 and its child 803CB0's states (RA3FsmTable.cpp)
+{ "RA3UnitMoveToGoalState", 600, 32 },	// CustomSageEngine (rules 4, F2): 1 and its child 803CB0's states (RA3FsmTable.cpp)
 { "RA3AttemptSkipMoveState", 256, 32 },
 { "RA3CreatePathState", 256, 32 },
 { "RA3MoveToGoalOnPathState", 256, 32 },
 { "RA3RotateToAngleState", 256, 32 },
-{ "RA3UnitFollowPathState", 256, 32 },	// OpenCNC (rules 4, F2 part 2): 6 / 7, 2-5 and their children's states (RA3FsmTable.cpp)
+{ "RA3UnitFollowPathState", 256, 32 },	// CustomSageEngine (rules 4, F2 part 2): 6 / 7, 2-5 and their children's states (RA3FsmTable.cpp)
 { "RA3UnitFollowWaypointPathState", 256, 32 },
 { "RA3StartPathMoveState", 256, 32 },
 { "RA3EndPathMoveState", 256, 32 },
 { "RA3StartWaypointPathMoveState", 256, 32 },
 { "RA3EndWaypointPathMoveState", 256, 32 },
 { "RA3CreatePathExactState", 64, 32 },
-{ "RA3UnitAttackObjectState", 600, 32 },	// OpenCNC (rules 4, F3): 10 / 11 / 9 and their children's states (RA3FsmTable.cpp)
+{ "RA3UnitAttackObjectState", 600, 32 },	// CustomSageEngine (rules 4, F3): 10 / 11 / 9 and their children's states (RA3FsmTable.cpp)
 { "RA3UnitAttackPositionState", 256, 32 },
 { "RA3AimFireState", 600, 32 },
 { "RA3MoveToAttackState", 600, 32 },
@@ -96,7 +96,7 @@
 { "RA3CreateAttackPathState", 256, 32 },
 { "RA3WallGapState", 64, 32 },
 { "RA3SetGoalToTargetState", 64, 32 },
-{ "RA3LocateNodeState", 64, 32 },	// OpenCNC (rules 4, F11): the ore miners' loop and its children 801070 / 800A80 (RA3FsmTable.cpp)
+{ "RA3LocateNodeState", 64, 32 },	// CustomSageEngine (rules 4, F11): the ore miners' loop and its children 801070 / 800A80 (RA3FsmTable.cpp)
 { "RA3LocateRefineryState", 64, 32 },
 { "RA3OreDockState", 64, 32 },
 { "RA3DockCanGoDirectState", 64, 32 },
@@ -105,42 +105,42 @@
 { "RA3UpdateNodeState", 64, 32 },
 { "RA3SetDestinationBoneState", 64, 32 },
 { "RA3DockActionState", 64, 32 },
-{ "RA3OreNodeState", 64, 32 },	// OpenCNC (rules 4, M4): 810440's states (RA3FsmTable.cpp)
+{ "RA3OreNodeState", 64, 32 },	// CustomSageEngine (rules 4, M4): 810440's states (RA3FsmTable.cpp)
 { "RA3KillMinerState", 64, 32 },
-{ "RA3EnterGoalState", 64, 32 },	// OpenCNC (rules 4, F6): 15 / 38 / 28 and their children 802190 / 802370 / 803590 (RA3FsmTable.cpp)
+{ "RA3EnterGoalState", 64, 32 },	// CustomSageEngine (rules 4, F6): 15 / 38 / 28 and their children 802190 / 802370 / 803590 (RA3FsmTable.cpp)
 { "RA3CanEnterState", 64, 32 },
 { "RA3ExitGoalState", 64, 32 },
 { "RA3MoveToAndEvacuateState", 64, 32 },
 { "RA3EvacuateState", 64, 32 },
-{ "RA3MoveToGoalAndEnterState", 64, 32 },	// OpenCNC (rules 4, S-C1): 54 MoveToGoalAndEnter and its child 803EC0 (RA3FsmTable.cpp)
+{ "RA3MoveToGoalAndEnterState", 64, 32 },	// CustomSageEngine (rules 4, S-C1): 54 MoveToGoalAndEnter and its child 803EC0 (RA3FsmTable.cpp)
 { "RA3SetGoalPosNowState", 64, 32 },
 { "RAUGuardObjectState", 32, 32 },
 { "RAUComputeGuardPositionState", 32, 32 },	// Uprising: 80 GuardObject's child (RA3FsmTable.cpp)
 { "RA3ResetEnterState", 64, 32 },
 { "RA3CaptureOverTimeState", 64, 32 },
-{ "RA3UnitAttackMoveToGoalState", 600, 32 },	// OpenCNC (rules 4, F4): root 33 (RA3FsmTable.cpp)
-{ "RA3UnitGuardState", 600, 32 },	// OpenCNC (rules 4, F5): roots 16 / 79 (RA3FsmTable.cpp)
-{ "RA3UnitGarrisonedState", 256, 32 },	// OpenCNC (rules 4, F9): root 77 and its child 8205F0's 0 (RA3FsmTable.cpp)
-{ "RA3HostedJetState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
-{ "RA3ReturnForLandingState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
-{ "RA3ParkedState", 128, 32 }, { "RA3ParkedOldState", 32, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
-{ "RA3RequestClearanceState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
-{ "RA3WaitForClearanceState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
-{ "RA3AirRunPointState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
-{ "RA3AirVerticalState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
-{ "RA3AirHoverOrientState", 128, 32 },	// OpenCNC (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
-{ "RA3ReturnToSourceState", 128, 32 },	// OpenCNC (rules 4, F10, round 24 B C): mode 14's 54 (RA3FsmTable.cpp)
-{ "RA3EnterAndDieState", 128, 32 },	// OpenCNC (rules 4, F10, round 24 B C): 804220's 15 (RA3FsmTable.cpp)
+{ "RA3UnitAttackMoveToGoalState", 600, 32 },	// CustomSageEngine (rules 4, F4): root 33 (RA3FsmTable.cpp)
+{ "RA3UnitGuardState", 600, 32 },	// CustomSageEngine (rules 4, F5): roots 16 / 79 (RA3FsmTable.cpp)
+{ "RA3UnitGarrisonedState", 256, 32 },	// CustomSageEngine (rules 4, F9): root 77 and its child 8205F0's 0 (RA3FsmTable.cpp)
+{ "RA3HostedJetState", 128, 32 },	// CustomSageEngine (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
+{ "RA3ReturnForLandingState", 128, 32 },	// CustomSageEngine (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
+{ "RA3ParkedState", 128, 32 }, { "RA3ParkedOldState", 32, 32 },	// CustomSageEngine (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
+{ "RA3RequestClearanceState", 128, 32 },	// CustomSageEngine (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
+{ "RA3WaitForClearanceState", 128, 32 },	// CustomSageEngine (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
+{ "RA3AirRunPointState", 128, 32 },	// CustomSageEngine (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
+{ "RA3AirVerticalState", 128, 32 },	// CustomSageEngine (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
+{ "RA3AirHoverOrientState", 128, 32 },	// CustomSageEngine (rules 4, F10): aircraft machines (RA3FsmTable.cpp / JetAIUpdate.cpp)
+{ "RA3ReturnToSourceState", 128, 32 },	// CustomSageEngine (rules 4, F10, round 24 B C): mode 14's 54 (RA3FsmTable.cpp)
+{ "RA3EnterAndDieState", 128, 32 },	// CustomSageEngine (rules 4, F10, round 24 B C): 804220's 15 (RA3FsmTable.cpp)
 { "RA3AirLandingState", 128, 32 },	// 1.12's 1019, 28 and 68 with their children (RA3FsmTable.cpp)
 { "RA3ChuteState", 32, 32 },	// 1.12's 107 with its children (RA3FsmTable.cpp)
-{ "RA3MoveToRallyPointState", 128, 32 },	// OpenCNC (rules 4, SM-14 1007): the aircraft roots' 1007 (RA3FsmTable.cpp)
+{ "RA3MoveToRallyPointState", 128, 32 },	// CustomSageEngine (rules 4, SM-14 1007): the aircraft roots' 1007 (RA3FsmTable.cpp)
 { "RA3GarrisonedIdleState", 256, 32 },
-{ "RA3UnitHoldGroundState", 256, 32 },	// OpenCNC (rules 4, F8): root 94 (RA3FsmTable.cpp)
-{ "RA3StanceIdleState", 600, 32 },	// OpenCNC (rules 4, F8): 95 and 8016A0's / 820760's 0 (RA3FsmTable.cpp)
-{ "RA3DisguiseState", 64, 32 },	// OpenCNC (rules 4, round 24 D (c)): mode 12's 2000 (RA3FsmTable.cpp)
-{ "RA3DisguiseWhenIdleState", 128, 32 },	// OpenCNC (rules 4, round 24 D (c)): mode 12's DisguiseWhenIdle / 95 (RA3FsmTable.cpp)
-{ "RA3DoSpecialPowerState", 128, 32 },	// OpenCNC (rules 4, F7 / c7): 96 UnitAIDoSpecialPowerState (RA3FsmTable.cpp)
-{ "RA3Mover", 600, 32 },	// OpenCNC (rules 4, M1): Red Alert 3 ground units' movers (RA3Mover.h)
+{ "RA3UnitHoldGroundState", 256, 32 },	// CustomSageEngine (rules 4, F8): root 94 (RA3FsmTable.cpp)
+{ "RA3StanceIdleState", 600, 32 },	// CustomSageEngine (rules 4, F8): 95 and 8016A0's / 820760's 0 (RA3FsmTable.cpp)
+{ "RA3DisguiseState", 64, 32 },	// CustomSageEngine (rules 4, round 24 D (c)): mode 12's 2000 (RA3FsmTable.cpp)
+{ "RA3DisguiseWhenIdleState", 128, 32 },	// CustomSageEngine (rules 4, round 24 D (c)): mode 12's DisguiseWhenIdle / 95 (RA3FsmTable.cpp)
+{ "RA3DoSpecialPowerState", 128, 32 },	// CustomSageEngine (rules 4, F7 / c7): 96 UnitAIDoSpecialPowerState (RA3FsmTable.cpp)
+{ "RA3Mover", 600, 32 },	// CustomSageEngine (rules 4, M1): Red Alert 3 ground units' movers (RA3Mover.h)
 { "HeliAIStateMachine", 64, 32 },
 { "AIAttackMoveStateMachine", 2048, 32 },
 { "AIAttackThenIdleStateMachine", 512, 32 },
@@ -484,9 +484,9 @@
 { "RA3GatherEjectUpdate", 32, 16 }, // Red Alert 3 the Vacuum Imploder's pull (RA3Superweapons.h)
 { "RA3EncloseUpdate", 32, 16 }, // Red Alert 3 the Nanoswarm Hive's dome (RA3Superweapons.h)
 { "RA3MonitorSpecialPowerTimerUpdate", 32, 16 }, // Red Alert 3 a superweapon's look when ready (RA3Superweapons.h)
-{ "RA3MonitorConditionUpdate", 32, 16 }, // OpenCNC (rules 4, E82 11-29, MT-9) Red Alert 3's MonitorConditionUpdate: the Japanese miners' ore dump (SupplyTruckAIUpdate.h)
-{ "RA3StrafeChooser", 16, 16 }, // OpenCNC (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) Red Alert 3's StrafeAreaTargetChooser: the Final Squadron's seeds (RA3PlayerPowers.h)
-{ "RA3AssignSlavesPower", 32, 16 }, // OpenCNC (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES) Red Alert 3's AssignSlavesTargetObjectSpecialPower: the Repair Vehicle button (RA3AttachUpdate.h)
+{ "RA3MonitorConditionUpdate", 32, 16 }, // CustomSageEngine (rules 4, E82 11-29, MT-9) Red Alert 3's MonitorConditionUpdate: the Japanese miners' ore dump (SupplyTruckAIUpdate.h)
+{ "RA3StrafeChooser", 16, 16 }, // CustomSageEngine (rules 4, E212 12-08, 9-5 STRAFE_CHOOSER) Red Alert 3's StrafeAreaTargetChooser: the Final Squadron's seeds (RA3PlayerPowers.h)
+{ "RA3AssignSlavesPower", 32, 16 }, // CustomSageEngine (rules 4, E215 12-08, 9-2b ASSIGN_SLAVES) Red Alert 3's AssignSlavesTargetObjectSpecialPower: the Repair Vehicle button (RA3AttachUpdate.h)
 { "RA3SlaughterHordeContain", 32, 16 }, // Red Alert 3 SlaughterHordeContain (RA3SlaughterHordeContain.h)
 { "RA3EvaAnnounceClientCreate", 32, 16 }, // Red Alert 3 EvaAnnounceClientCreate (RA3EvaAnnounceClientCreate.h)
 { "RA3EvaAnnounceSpecialPowerReadyClientUpdate", 64, 32 }, // Red Alert 3 EvaAnnounceSpecialPowerReadyClientUpdate

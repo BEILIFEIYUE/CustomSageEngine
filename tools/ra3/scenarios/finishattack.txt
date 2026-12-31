@@ -3,10 +3,10 @@
 # the Hammer drives away out of range. The original keeps it at its aiming (81C520: no leaving while the weapon is in
 # PreFire or Fire) and lets the shot go (759DF0: the range is not asked meanwhile); then it goes after it. Its Fire
 # also stops it taking targets by itself for the FiringDuration (NO_AUTO_ACQUIRE).
-# Before (GGC_RA3_WEAPON14_OLD=1): it left its aiming at once to go after it, and fired later.
+# Before (CSE_RA3_WEAPON14_OLD=1): it left its aiming at once to go after it, and fired later.
 # Map: -ra3skirmish map_mp_2_feasel1 (anchor as stances.txt); without graphics: -headless -noFPSLimit.
 # (F-1 step 2a, the user 11-11) line 35 for rules 2 / 3 only, lines 36 / 37 for rules 4 inserted: those below 2 down (38 -> 40, 44 -> 46)
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips   # (E145 12-04, TEST-ONLY) units ready from their making, as before WPN-3 (its own test: newunit_firstshot.txt)
 0: anchor at 1520 1980
 0: spawn s1 me SovietAntiNavyShipTech1 near start -420 -400 facing 0
 0: spawn e1 enemy SovietAntiVehicleVehicleTech1 near s1 150 0 facing 0
@@ -25,7 +25,7 @@
 # and is not the original's.)
 # (Round 25 D 25.8 / section 8 (a), E1) the decode's "4 frames" is planning mode 2's and holds two frames of turret
 # turning; here the turret is at its natural angle and need not turn: the original asks to fire at +1 (the turret enters
-# AIM at its own next update: GGC_RA3_TURRET_AIM_LATENCY_OLD), PreFire from +2, the shot at +2+N (N = 8..11: +10..+13).
+# AIM at its own next update: CSE_RA3_TURRET_AIM_LATENCY_OLD), PreFire from +2, the shot at +2+N (N = 8..11: +10..+13).
 # (F-1 step 2a, r27 D 27.4.6, E1; the user 11-11) N = Rand_rangeInt(8, 11) (600A80, the logic stream): planning mode 2's
 # N = 11 is one draw, the original's first shot falls on logic 13-16 and any draw is right. Ours: N = 9 (the PreFire from
 # logic 5, the shot at logic 14 = start + N). By rules 4 lines 36 / 37 (24: still 550, 32: hit) for 35; line 34 as it was.
@@ -33,11 +33,11 @@
 # frames from an order at 6, so its 18 / 24 / 30 / 45 are logic 15 / 21 / 27 / 42 after ours: 30 / 42 / 54 / 84 here.)
 30: report s1 e1
 30: expect s1 moved < 5
-30: ifenv GGC_RULES_ON= expect e1 health = 550
-24: ifenv GGC_RULES_ON=physics,fsm expect e1 health = 550
+30: ifenv CSE_RULES_ON= expect e1 health = 550
+24: ifenv CSE_RULES_ON=physics,fsm expect e1 health = 550
 # (172, 12-26: 831410 -> 6FEDD0, 7AD200, E1) its turret turns a little, to the point chosen on the tank, and what is asked for in one update goes on in the next:
 # at the longest PreFire (11) 15 frames after the order, as in planning mode 2
-38: ifenv GGC_RULES_ON=physics,fsm expect e1 health < 550
+38: ifenv CSE_RULES_ON=physics,fsm expect e1 health < 550
 42: report s1 e1
 42: expect s1 shots > 0
 42: expect e1 health < 550

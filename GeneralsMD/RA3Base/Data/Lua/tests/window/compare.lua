@@ -1,6 +1,6 @@
--- tests/window/compare.lua -- OpenCNC (R10.2): pictures to hold against Red Alert 3's own, in a window:
+-- tests/window/compare.lua -- CustomSageEngine (R10.2): pictures to hold against Red Alert 3's own, in a window:
 --
---   generalszh.exe ... -win -xres 2048 -yres 1152 -ra3ui tests/window/compare     (VK8_DUMP_DIR: where they go)
+--   customsageengine.exe ... -win -xres 2048 -yres 1152 -ra3ui tests/window/compare     (VK8_DUMP_DIR: where they go)
 --
 -- the main menu (compare_menu), then a skirmish on map_mp_2_feasel1 as a player sets it up (40000 to start with, the
 -- local player Allies on the second start position, yellow; a medium Soviet computer on the first): the view as the

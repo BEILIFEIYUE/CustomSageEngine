@@ -2,7 +2,7 @@
 # FireFX (FX_TeslaTrooperFire) makes the STREAK systems TeslaFireLightning01/02 with UseTarget: a bolt from the
 # trooper to the tank through as many points as the system has particles, waved by its two RandomSets, drawn with
 # LineRenderers.fx (ADDITIVE_ALPHA_TEST: its lightning technique). Then the same FXList played by the scenario (fx ... to:
-# a bolt along the grass). Pictures bolt_* in VK8_DUMP_DIR; GGC_RA3_PARTICLES=1 logs "bolt of N points".
+# a bolt along the grass). Pictures bolt_* in VK8_DUMP_DIR; CSE_RA3_PARTICLES=1 logs "bolt of N points".
 # Map: -ra3skirmish map_mp_2_feasel1, windowed.
 faction: Soviet Allies
 0: anchor at 1520 1980

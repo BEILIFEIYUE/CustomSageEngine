@@ -1,4 +1,4 @@
-# propbody_splash (rules 4, E138 12-01, the damage package one; GGC_RA3_PROPBODY_OLD; claude_docs/dmgpkg1_1201.md): NBM-2 / GOC-1 /
+# propbody_splash (rules 4, E138 12-01, the damage package one; CSE_RA3_PROPBODY_OLD; claude_docs/dmgpkg1_1201.md): NBM-2 / GOC-1 /
 # R44C-1. The original's PropBody (its body interface 7A32D0, E1 + E2) takes a hit only with its kill flag (DamageInfo +0x81: Object
 # kill 79EA50, the topple 7AC690, the vehicle-style crush); any other damage or healing leaves it as it is. Cabana Republic's street
 # light (YU_StreetLight01) and mailbox (ST_Mailbox), PropBody props (ours: imported as ActiveBody 100, RA3PropBody):
@@ -8,7 +8,7 @@
 #       100 (=1: 65); killed: dead (both)
 # Ours keeps the imported 100 as its full health (the original's 0: the readers of the full health would divide by it).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
-# (164, 12-26) The original's prop has no health at all (C24238), and that is what it says now: 0 of 0, and it stands. GGC_RA3_PROP_HEALTH_OLD=1: 100.
+# (164, 12-26) The original's prop has no health at all (C24238), and that is what it says now: 0 of 0, and it stands. CSE_RA3_PROP_HEALTH_OLD=1: 100.
 timebase: 15
 0: anchor at 1520 1980
 0: spawn h me SovietAntiVehicleVehicleTech1 near start -420 -300 facing 0
@@ -17,26 +17,26 @@ timebase: 15
 0: everyone stance HOLD_FIRE
 2: all stop
 5: report sl mb
-5: ifr4old GGC_RA3_PROP_HEALTH_OLD expect sl health = 100
-5: ifr4new GGC_RA3_PROP_HEALTH_OLD expect sl health = 0
-5: ifr4old GGC_RA3_PROP_HEALTH_OLD expect mb health = 100
-5: ifr4new GGC_RA3_PROP_HEALTH_OLD expect mb health = 0
+5: ifr4old CSE_RA3_PROP_HEALTH_OLD expect sl health = 100
+5: ifr4new CSE_RA3_PROP_HEALTH_OLD expect sl health = 0
+5: ifr4old CSE_RA3_PROP_HEALTH_OLD expect mb health = 100
+5: ifr4new CSE_RA3_PROP_HEALTH_OLD expect mb health = 0
 5: expect mb alive
 6: sl damage 50 CANNON by h
 7: report sl
-7: ifr4new GGC_RA3_PROPBODY_OLD ifr4old GGC_RA3_PROP_HEALTH_OLD expect sl health = 100
-7: ifr4old GGC_RA3_PROPBODY_OLD expect sl health = 50
+7: ifr4new CSE_RA3_PROPBODY_OLD ifr4old CSE_RA3_PROP_HEALTH_OLD expect sl health = 100
+7: ifr4old CSE_RA3_PROPBODY_OLD expect sl health = 50
 7: expect sl alive
 10: h fire RA3_SovietAntiVehicleVehicleTech1CannonWeapon mb
 16: report mb
-16: ifr4new GGC_RA3_PROPBODY_OLD ifr4old GGC_RA3_PROP_HEALTH_OLD expect mb health = 100
-16: ifr4new GGC_RA3_PROPBODY_OLD expect mb alive
-16: ifr4old GGC_RA3_PROPBODY_OLD expect mb health = 65
+16: ifr4new CSE_RA3_PROPBODY_OLD ifr4old CSE_RA3_PROP_HEALTH_OLD expect mb health = 100
+16: ifr4new CSE_RA3_PROPBODY_OLD expect mb alive
+16: ifr4old CSE_RA3_PROPBODY_OLD expect mb health = 65
 18: sl damage 1000 UNRESISTABLE by h
 19: report sl
-19: ifr4new GGC_RA3_PROPBODY_OLD expect sl alive
-19: ifr4new GGC_RA3_PROPBODY_OLD ifr4old GGC_RA3_PROP_HEALTH_OLD expect sl health = 100
-19: ifr4old GGC_RA3_PROPBODY_OLD expect sl dead
+19: ifr4new CSE_RA3_PROPBODY_OLD expect sl alive
+19: ifr4new CSE_RA3_PROPBODY_OLD ifr4old CSE_RA3_PROP_HEALTH_OLD expect sl health = 100
+19: ifr4old CSE_RA3_PROPBODY_OLD expect sl dead
 30: sl kill
 30: mb kill
 31: expect sl dead

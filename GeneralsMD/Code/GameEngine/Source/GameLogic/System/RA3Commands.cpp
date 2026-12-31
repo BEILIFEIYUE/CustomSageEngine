@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Commands.cpp -- OpenCNC (Red Alert 3, R7.5): see RA3Commands.h.
+// RA3Commands.cpp -- CustomSageEngine (Red Alert 3, R7.5): see RA3Commands.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "GameLogic/RA3Commands.h"
@@ -50,7 +50,7 @@
 #include "GameLogic/Module/RA3ConstructionQueue.h"
 #include "GameLogic/Module/RA3RepairUpdate.h"
 #include "GameLogic/Module/RA3StancesBehavior.h"
-#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// OpenCNC (rules 4, E256 12-14, CANCEL_ABILITY_CMD) ra3CancelForPress
+#include "GameLogic/Module/RA3SpecialAbilityUpdate.h"	// CustomSageEngine (rules 4, E256 12-14, CANCEL_ABILITY_CMD) ra3CancelForPress
 #include "GameLogic/Module/RA3ToggleAbilityUpdate.h"	// (E256 12-14, CANCEL_ABILITY_CMD)
 #include "GameLogic/Module/RA3WeaponStatuses.h"	// (E256 12-14, CANCEL_ABILITY_CMD) 77 / 93
 #include "GameLogic/RA3Scripts.h"
@@ -66,7 +66,7 @@ void (*g_log)(const char *text) = nullptr;
 UnsignedInt s_refusals = 0;
 Int g_sender = -1;   // (test9) setSender: the player index messages are posted for (-1: the local player)
 
-/// OpenCNC (rules 4, E256 12-14, the fourth cycle's no. 6 CANCEL_ABILITY_CMD; R51-18 = R51B-63 / -64, r51_result_B-cont2 18-2 (b): 510's
+/// CustomSageEngine (rules 4, E256 12-14, the fourth cycle's no. 6 CANCEL_ABILITY_CMD; R51-18 = R51B-63 / -64, r51_result_B-cont2 18-2 (b): 510's
 /// record 81D5E0 calls 727AC0 at 81D84A / 81D932 / 81D96C once the new power is good for the unit (838460 / 838500 / 838540: 7D9910 /
 /// 7D9C50 / 7D9DB0, our checks of MSG_RA3_POWER before this), then 717930 / 7178D0 / 7178A0 -> 7176C0, the disabled gate; R51B-54: with
 /// 77 / 93 (or AI+1094) on it returns first, E2 order + E1) a power's command found good for o: what of its abilities is in its unpacking ..
@@ -76,7 +76,7 @@ Int g_sender = -1;   // (test9) setSender: the player index messages are posted 
 /// group, a7 = 0, 80520A) too. (E274 12-18, R52-17 / R52-72, E2 + E1: AI+1094 is PREVENT_PLAYER_COMMANDS, unused on skirmish abilities;
 /// 81D5E0 retries queued records without calling 727AC0 until good -- E256-D3 / D13 promoted final; one pass in module order, the toggles in
 /// ra3CancelForFreeze's: see ra3CancelAbilities).
-/// GGC_RA3_CANCEL_ABILITY_CMD_OLD=1: none, as before
+/// CSE_RA3_CANCEL_ABILITY_CMD_OLD=1: none, as before
 void ra3CancelForPress(Object *o)
 {
 	if (o == nullptr || !RA3SpecialAbilityUpdate::ra3CancelCmdOn())
@@ -87,7 +87,7 @@ void ra3CancelForPress(Object *o)
 		return;
 	const Bool sa = RA3SpecialAbilityUpdate::ra3CancelForFreeze(o);
 	const Bool tg = RA3ToggleAbilityUpdate::ra3FlowCancelForFreeze(o);
-	static const bool tell = getenv("GGC_RA3_ABILITY") && getenv("GGC_RA3_ABILITY")[0] == '1';
+	static const bool tell = getenv("CSE_RA3_ABILITY") && getenv("CSE_RA3_ABILITY")[0] == '1';
 	if (tell && (sa || tg))
 		fprintf(stderr, "[ra3ability] frame %u %s %u: called off by a power's command (727AC0):%s%s\n", TheGameLogic->getFrame(),
 			o->getTemplate()->getName().str(), (unsigned)o->getID(), sa ? " ability" : "", tg ? " toggle" : "");
@@ -100,8 +100,8 @@ void refused(const GameMessage *msg, const char *what, const char *why)
 	char text[256];
 	snprintf(text, sizeof(text), "%s %s refused: %s", msg->getCommandAsString(), what, why);
 	DEBUG_LOG(("RA3Commands: %s", text));
-	// (2026-10-30) GGC_RA3_CMD_LOG=1: on stderr too
-	static const bool toStderr = getenv("GGC_RA3_CMD_LOG") && getenv("GGC_RA3_CMD_LOG")[0] == '1';
+	// (2026-10-30) CSE_RA3_CMD_LOG=1: on stderr too
+	static const bool toStderr = getenv("CSE_RA3_CMD_LOG") && getenv("CSE_RA3_CMD_LOG")[0] == '1';
 	if (toStderr)
 	{
 		fprintf(stderr, "[ra3cmd] frame %u: %s\n", TheGameLogic ? TheGameLogic->getFrame() : 0u, text);
@@ -180,10 +180,10 @@ void RA3Commands::setSender(Int playerIndex)
 }
 
 /// (7176C0, E1) a power's place goes on as the order has it: on a bridge's deck when that is what was pointed at.
-/// GGC_RA3_SP_WATER_DECK_OLD=1: the ground's height, as before
+/// CSE_RA3_SP_WATER_DECK_OLD=1: the ground's height, as before
 static Real powerPlaceHeight(const Coord3D &at)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SP_WATER_DECK_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SP_WATER_DECK_OLD");
 	if (Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
 		return TheTerrainLogic->getGroundHeight(at.x, at.y);
 	return TheTerrainLogic->getLayerHeight(at.x, at.y, TheTerrainLogic->getLayerForDestination(&at));
@@ -322,7 +322,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			// - 4F23E0's 517: those on hold go on (0x00757C10 -> 0x00757AD0), and nothing is queued then; else 0x00723F50: may it be made (0x006F48F0: the
 			//   queue, the places, MaxSimultaneousOfType), once; then five or one, till the queue or the places are full.
 			//   (Asked for each here: only the UNIQUE_UNITs have a MaxSimultaneousOfType, so it comes to the same)
-			const char *shiftOldEnv = GGC_LOGIC_ENV("GGC_RA3_SHIFT_PRODUCE_FIVE_OLD");
+			const char *shiftOldEnv = CSE_LOGIC_ENV("CSE_RA3_SHIFT_PRODUCE_FIVE_OLD");
 			static const Int s_unique = RA3GameObjectTemplate::kindOfBit("UNIQUE_UNIT");
 			if ((shiftOldEnv != nullptr && shiftOldEnv[0] == '1') || t->isKindOf(KINDOF_STRUCTURE) || RA3GameObjectTemplate::of(t).hasKindOfBit(s_unique))
 			{
@@ -330,7 +330,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 					count = 1;
 			}
 			// (rules 4, E90 11-29, R42C-9b; 757C10 -> 757AD0, E2) as the original's left click: every one of them on hold there
-			// goes on first; any did, none more queued (ProductionUpdate::ra3HoldByType; GGC_RA3_PROD_HOLD_SKIP_OLD=1: queued as
+			// goes on first; any did, none more queued (ProductionUpdate::ra3HoldByType; CSE_RA3_PROD_HOLD_SKIP_OLD=1: queued as
 			// before)
 			if (RA3ProductionUpdate::holdByType() && RA3ProductionUpdate::hold(pu, t, nullptr, FALSE) == nullptr)
 				break;
@@ -359,13 +359,13 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 		{
 			// (4F23E0's 518 -> 6DA800, 6DA780, E1) a right click with SHIFT (its flag, here a count above 1) is a right click first: all of them that go on
 			// are held, and nothing is taken off; none left to hold: all of them go, from the last (as many as MaxQueueEntries, the module data's +8, not
-			// five). GGC_RA3_SHIFT_CANCEL_ALL_OLD=1: up to that count at once
+			// five). CSE_RA3_SHIFT_CANCEL_ALL_OLD=1: up to that count at once
 			const ThingTemplate *t = templateArg(msg, 1);
 			ProductionUpdateInterface *pu = RA3ProductionUpdate::queueFor(o, t);
 			if (!pu)
 				pu = o->getProductionUpdateInterface();
 			Int count = msg->getArgumentCount() >= 3 ? msg->getArgument(2)->integer : 1;
-			const char *shiftOldEnv = GGC_LOGIC_ENV("GGC_RA3_SHIFT_PRODUCE_FIVE_OLD");
+			const char *shiftOldEnv = CSE_LOGIC_ENV("CSE_RA3_SHIFT_PRODUCE_FIVE_OLD");
 			if (count < 1 || (shiftOldEnv != nullptr && shiftOldEnv[0] == '1'))
 				count = 1;
 			what = nameOf(t);
@@ -374,7 +374,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 				why = !pu ? "not a factory" : "no such object";
 				break;
 			}
-			const char *allOld = GGC_LOGIC_ENV("GGC_RA3_SHIFT_CANCEL_ALL_OLD");
+			const char *allOld = CSE_LOGIC_ENV("CSE_RA3_SHIFT_CANCEL_ALL_OLD");
 			if (count > 1 && Sage::isRedAlert3Family() && RA3ProductionUpdate::holdByType() && !(allOld != nullptr && allOld[0] == '1'))
 			{
 				Bool goesOn = FALSE;
@@ -420,7 +420,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			const RA3ConstructionQueue *cq = RA3ConstructionQueue::of(o);
 			what = u ? u->getUpgradeName().str() : "?";
 			// (rules 4, E83 11-29, UG-1) not the money when it is paid for as it is made (ProductionUpdate::ra3UpgradePaysAsBuilt;
-			// GGC_RA3_UPGRADE_PAY_OLD=1: as before)
+			// CSE_RA3_UPGRADE_PAY_OLD=1: as before)
 			why = !u ? "no such upgrade" : !pu ? "it researches nothing" : !RA3ObjectExtension::canProduceUpgrade(o, u) ? "no button for it"
 			    : (RA3Scripts::hasRA3Scripts() && !RA3Scripts::isUpgradeAllowedForPlayer(player, u)) ? "disallowed by script"
 			    : !RA3ProductionUpdate::upgradePaysAsBuilt(o) && u->calcCostToBuild(player) > player->getMoney()->countMoney() ? "not enough money"
@@ -484,7 +484,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			const Bool points = mode == 1 && !more.empty() && RA3SpecialPowerModule::ra3PathLineOn();
 			const Bool unchecked = mode == 1 && !more.empty() && RA3SpecialPowerModule::ra3PointsUncheckedOn();
 			{
-				static const bool tell = getenv("GGC_RA3_CMD_LOG") && getenv("GGC_RA3_CMD_LOG")[0] == '1';
+				static const bool tell = getenv("CSE_RA3_CMD_LOG") && getenv("CSE_RA3_CMD_LOG")[0] == '1';
 				if (tell && !more.empty())
 					fprintf(stderr, "[ra3cmd] frame %u: power %u: %u more places after %.0f %.0f (BTN-2: %s)\n",
 							TheGameLogic ? TheGameLogic->getFrame() : 0u, (unsigned)msg->getArgument(1)->integer, (unsigned)more.size(), at.x, at.y,
@@ -498,7 +498,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			    : (RA3Scripts::hasRA3Scripts() && RA3Scripts::specialPowerAvailabilityForPlayer(player, powerName.str()) != RA3Scripts::POWER_AVAIL_AVAILABLE) ? "power locked by script"
 			    : !sp->playerTechAllows(player) ? "its protocol not bought"
 			    : !spm->isReady() ? "not ready" : mode == 2 && (!target || target->isEffectivelyDead()) ? "no such target"
-			    // OpenCNC (rules 4, MC-1 L1) its GameDependency's other fields (RA3SpecialPowerTemplate::ra3DepAllows)
+			    // CustomSageEngine (rules 4, MC-1 L1) its GameDependency's other fields (RA3SpecialPowerTemplate::ra3DepAllows)
 			    : !sp->ra3DepAllows(o) ? "its GameDependency's conditions"
 			    // (R11.2 (7)) its conditions: its own statuses (PreventConditions, RequiredConditions), its target's
 			    : !sp->ra3UserAllows(o) ? "not in its state" : !sp->ra3TargetAllows(target) ? "not on its target's state" : nullptr;
@@ -520,7 +520,7 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 			}
 			if (!why)
 			{
-				// OpenCNC (rules 4, E256 12-14, CANCEL_ABILITY_CMD) its abilities unpacking .. packing up called off first (ra3CancelForPress)
+				// CustomSageEngine (rules 4, E256 12-14, CANCEL_ABILITY_CMD) its abilities unpacking .. packing up called off first (ra3CancelForPress)
 				ra3CancelForPress(o);
 				// (rules 4, E133 12-01, BTN-2's logic half) more places than one: all of them, on the ground as a click gives them
 				if (points)
@@ -561,9 +561,9 @@ Bool RA3Commands::execute(GameMessage *msg, Player *player)
 				break;
 			}
 			// (4D84D0 to 4D84DC, E2) on itself only an AIRFIELD (its template's +196 bit 4: KindOf 36) forgets its place (6E3C70); any other building goes on
-			// with the one it has. GGC_RA3_RALLY_SELF_OLD=1: whoever sends out what it made one by one forgets it, an airfield does not
+			// with the one it has. CSE_RA3_RALLY_SELF_OLD=1: whoever sends out what it made one by one forgets it, an airfield does not
 			static const Int s_airfield = RA3GameObjectTemplate::kindOfBit("AIRFIELD");
-			const char *selfOld = GGC_LOGIC_ENV("GGC_RA3_RALLY_SELF_OLD");
+			const char *selfOld = CSE_LOGIC_ENV("CSE_RA3_RALLY_SELF_OLD");
 			const Bool selfNew = Sage::isRedAlert3Family() && !(selfOld != nullptr && selfOld[0] == '1');
 			if (!exit)
 				why = "it has no exit";
@@ -686,10 +686,10 @@ void RA3Commands::postSell(const Object *building)
 		m->appendObjectIDArgument(idOf(building));
 }
 
-/// (B0E5C0, 789CA0, E1) an ally's building too, for one's own money. GGC_RA3_REPAIR_ALLY_OLD=1: one's own alone
+/// (B0E5C0, 789CA0, E1) an ally's building too, for one's own money. CSE_RA3_REPAIR_ALLY_OLD=1: one's own alone
 Bool RA3Commands::repairsAllies()
 {
-	return RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_REPAIR_ALLY_OLD"));
+	return RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_REPAIR_ALLY_OLD"));
 }
 
 void RA3Commands::postRepair(const Object *building)
@@ -697,8 +697,8 @@ void RA3Commands::postRepair(const Object *building)
 	if (GameMessage *m = post(GameMessage::MSG_RA3_REPAIR))
 	{
 		m->appendObjectIDArgument(idOf(building));
-		// (A86080, E2: 553, not 552, for one that is being repaired) GGC_RA3_REPAIR_MEANT_OLD=1: the other way round, whatever it does by then
-		const char *old = GGC_LOGIC_ENV("GGC_RA3_REPAIR_MEANT_OLD");
+		// (A86080, E2: 553, not 552, for one that is being repaired) CSE_RA3_REPAIR_MEANT_OLD=1: the other way round, whatever it does by then
+		const char *old = CSE_LOGIC_ENV("CSE_RA3_REPAIR_MEANT_OLD");
 		const RA3RepairUpdate *repair = building != nullptr ? RA3RepairUpdate::of(building) : nullptr;
 		if (repair != nullptr && Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1'))
 			m->appendBooleanArgument(repair->isRepairing());
@@ -867,7 +867,7 @@ void RA3Commands::postPower(const Object *source, const RA3SpecialPowerTemplate 
 		m->appendLocationArgument(at ? *at : none);
 		m->appendObjectIDArgument(idOf(target));
 		m->appendRealArgument(angle);
-		// OpenCNC (E121 11-30, BTN-2) the places after the first: a 7th argument 0 (the interface's), their count, the places
+		// CustomSageEngine (E121 11-30, BTN-2) the places after the first: a 7th argument 0 (the interface's), their count, the places
 		if (more && !more->empty())
 		{
 			m->appendIntegerArgument(0);

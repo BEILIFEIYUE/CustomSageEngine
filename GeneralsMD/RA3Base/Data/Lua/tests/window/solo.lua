@@ -1,4 +1,4 @@
--- tests/window/solo.lua -- OpenCNC (2026-10-28): a skirmish of one player (-ra3ui tests/window/solo [-noFPSLimit]): from
+-- tests/window/solo.lua -- CustomSageEngine (2026-10-28): a skirmish of one player (-ra3ui tests/window/solo [-noFPSLimit]): from
 -- the main menu game.startSkirmish starts Rock Ridge with the local player alone (the other slots closed: it took two
 -- players before); the game must go on (game.result() nil: no victory at the start), then a computer on his team too
 -- (the second game: one side, Zero Hour's sandbox; on the same map in the same run, which crashed before the map's

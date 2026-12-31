@@ -1,5 +1,5 @@
 # ai_magsat_steer (E230 12-12, the third cycle's L4, the computer's second small package; diag/e230/dl/s_e230.py,
-# GGC_RA3_AI_MAGSAT_STEER_OLD; R49-09: 8A5AA0 / 8A58D0 / 888DD0 / 883210, E1 + E2): rules 4, a hard Soviet computer (1SovietBalanced)
+# CSE_RA3_AI_MAGSAT_STEER_OLD; R49-09: 8A5AA0 / 8A58D0 / 888DD0 / 883210, E1 + E2): rules 4, a hard Soviet computer (1SovietBalanced)
 # with the magnetic satellite (rank 1, its protocols given first, as ai_magsat) charged; the local Allied player's units beside its
 # construction yard, on hold fire: an IFV v1 (AlliedAntiAirVehicleTech1, 800) 300 east of the yard, the circle the computer takes (898BF0:
 # worth 800, more than m1's 750; v1 the costliest there); a Riptide m1 (AlliedAntiInfantryVehicle, 750: a VEHICLE, not T2 / T3, so the
@@ -21,9 +21,9 @@
 # Map: -ra3skirmish map_mp_2_feasel1 (the game's data); without graphics: -headless -noFPSLimit.
 # (162_8, 12-26) 1.12's computer uses its player's powers from its first frame on, looking once a second (8CC130 -> 8C34E0 -> 8B8ED0, E1): not only after 60 s.
 # So the power is made ready at 890 here, not at 5: its next look is at 901, as before.
-# The start yard stands with its corner on the grid now (605370, 605240, 544E40, E1 + E2; GGC_RA3_START_YARD_OLD): what is near it moves with it. So the places are told from it.
+# The start yard stands with its corner on the grid now (605370, 605240, 544E40, E1 + E2; CSE_RA3_START_YARD_OLD): what is near it moves with it. So the places are told from it.
 # (162_9, 12-26) Its units put down at 895 only: 1.12's computer builds and fights from its first frame on (8CC130, E1) and had killed some of them by 901.
-# (162_9) The way it is sent, over v1 where it is, ends in the middle of the cell now (69A070, E1; GGC_RA3_PATH_END_CELL_OLD): 10 from where it came down.
+# (162_9) The way it is sent, over v1 where it is, ends in the middle of the cell now (69A070, E1; CSE_RA3_PATH_END_CELL_OLD): 10 from where it came down.
 timebase: 15
 players: 2
 ai p2: hard 1SovietBalanced
@@ -44,30 +44,30 @@ faction: Allies Soviet
 935: expect objects MagneticSatelliteEffectLvl1 = 1
 935: find bm MagneticSatelliteEffectLvl1 near cy 300 0
 935: expect bm distance near cy 300 0 < 1
-965: ifr4old GGC_RA3_PATH_END_CELL_OLD expect bm distance near cy 300 0 < 1
-965: ifr4new GGC_RA3_PATH_END_CELL_OLD expect bm distance at 5790 1290 < 1
-970: ifr4old GGC_RA3_PATH_END_CELL_OLD expect bm distance near cy 300 0 < 1
-970: ifr4new GGC_RA3_PATH_END_CELL_OLD expect bm distance at 5790 1290 < 1
+965: ifr4old CSE_RA3_PATH_END_CELL_OLD expect bm distance near cy 300 0 < 1
+965: ifr4new CSE_RA3_PATH_END_CELL_OLD expect bm distance at 5790 1290 < 1
+970: ifr4old CSE_RA3_PATH_END_CELL_OLD expect bm distance near cy 300 0 < 1
+970: ifr4new CSE_RA3_PATH_END_CELL_OLD expect bm distance at 5790 1290 < 1
 # (E274 12-18, NOPHYS_MOVER: R52-21 = R52A-35, 79CFA0 HOVER on RA3Mover, E2) at t=975 (first move frame, turning 0 -> 45 deg toward m1 at 53 deg)
-# slowForTurn steps 0.16 (< 1), then full speed by t=976..980 (15.6 by t=980, 271.3 by t=1060). GGC_RA3_NOPHYS_MOVER_OLD=1: 3.33 at t=975, as before
-975: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD ifr4old GGC_RA3_NOPHYS_MOVER_OLD expect bm distance near cy 300 0 > 1
-976: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD ifr4new GGC_RA3_NOPHYS_MOVER_OLD expect bm distance near cy 300 0 > 1
-every 10: within 1000 1070 ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm moving
-every 10: within 1000 1070 ifr4old GGC_RA3_AI_MAGSAT_STEER_OLD expect bm distance at 5784.1 1276.6 < 1
-every 10: within 1000 1070 ifr4old GGC_RA3_NOPHYS_LOCO_OLD expect bm distance at 5784.1 1276.6 < 1
-1060: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm distance near cy 300 0 > 100
-1060: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm distance m1 > 480
-1060: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD ifr4new GGC_RA3_NOPHYS_LOCO_OLD expect bm distance m1 < 530
+# slowForTurn steps 0.16 (< 1), then full speed by t=976..980 (15.6 by t=980, 271.3 by t=1060). CSE_RA3_NOPHYS_MOVER_OLD=1: 3.33 at t=975, as before
+975: ifr4new CSE_RA3_AI_MAGSAT_STEER_OLD ifr4new CSE_RA3_NOPHYS_LOCO_OLD ifr4old CSE_RA3_NOPHYS_MOVER_OLD expect bm distance near cy 300 0 > 1
+976: ifr4new CSE_RA3_AI_MAGSAT_STEER_OLD ifr4new CSE_RA3_NOPHYS_LOCO_OLD ifr4new CSE_RA3_NOPHYS_MOVER_OLD expect bm distance near cy 300 0 > 1
+every 10: within 1000 1070 ifr4new CSE_RA3_AI_MAGSAT_STEER_OLD ifr4new CSE_RA3_NOPHYS_LOCO_OLD expect bm moving
+every 10: within 1000 1070 ifr4old CSE_RA3_AI_MAGSAT_STEER_OLD expect bm distance at 5784.1 1276.6 < 1
+every 10: within 1000 1070 ifr4old CSE_RA3_NOPHYS_LOCO_OLD expect bm distance at 5784.1 1276.6 < 1
+1060: ifr4new CSE_RA3_AI_MAGSAT_STEER_OLD ifr4new CSE_RA3_NOPHYS_LOCO_OLD expect bm distance near cy 300 0 > 100
+1060: ifr4new CSE_RA3_AI_MAGSAT_STEER_OLD ifr4new CSE_RA3_NOPHYS_LOCO_OLD expect bm distance m1 > 480
+1060: ifr4new CSE_RA3_AI_MAGSAT_STEER_OLD ifr4new CSE_RA3_NOPHYS_LOCO_OLD expect bm distance m1 < 530
 940: m1 move near cy 1300 300
 970: expect v1 gone
 970: expect m1 alive
 # the order taken: the first steering beat is logic 946 = t 944 here (the scenario's t runs 2 behind the logic frame), its order
 # runs the next frame: none at t 944, new: a move from t 945 (logic 947), =1 never
 944: expect bm remembered none
-945: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD expect bm remembered move
-945: ifr4old GGC_RA3_AI_MAGSAT_STEER_OLD expect bm remembered none
-1052: ifr4new GGC_RA3_AI_MAGSAT_STEER_OLD expect bm remembered move
-1052: ifr4old GGC_RA3_AI_MAGSAT_STEER_OLD expect bm remembered none
+945: ifr4new CSE_RA3_AI_MAGSAT_STEER_OLD expect bm remembered move
+945: ifr4old CSE_RA3_AI_MAGSAT_STEER_OLD expect bm remembered none
+1052: ifr4new CSE_RA3_AI_MAGSAT_STEER_OLD expect bm remembered move
+1052: ifr4old CSE_RA3_AI_MAGSAT_STEER_OLD expect bm remembered none
 1060: expect m1 alive
 1100: expect objects MagneticSatelliteEffectLvl1 = 0
 every 5: within 935 1100 report bm m1

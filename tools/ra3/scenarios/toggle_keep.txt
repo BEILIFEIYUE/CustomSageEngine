@@ -1,4 +1,4 @@
-# toggle_keep (E226 12-11 phase A, the third cycle's L2 "knock-down and disabled": GGC_RA3_DISABLED_TOGGLE_KEEP_OLD; R49-24 (a),
+# toggle_keep (E226 12-11 phase A, the third cycle's L2 "knock-down and disabled": CSE_RA3_DISABLED_TOGGLE_KEEP_OLD; R49-24 (a),
 # r49_result_C 1: 73F6E0 -> 71B6C0 makes a toggle's press command 85 with no disabled test; 787500 keeps it in the one slot like any
 # command while the unit ignores its commands (77 IGNORE_AI_COMMAND), leaves its factory (93), is frozen or has a disabled type its AI
 # does not process, the last one wins; given at the first AI update after (7DA034 -> 7DA0D9), E1 + E2; the original's quirk: a command
@@ -15,7 +15,7 @@
 #     SpecialPowerModule::doSpecialPower (the pause count of CHR8 and isBlockedByDisabled; R43A-8: the original's 7204C0 vt+0x9C, E0
 #     strong), so ra3KeepToggleOrder's disabled branch is not reached (decisions_phaseA.txt 1-1, the coordinator's (a)).
 # The frames: predicted (cmdkeep_toggle: a scenario command at t runs at the end of logic t + 2, an expect at t sees logic t + 2);
-# the calibration e226kk1 (GGC_RA3_STORED_LOG=1: [ra3stored] busy / power kept / given; GGC_RA3_TOGGLE_LOG=1) confirmed them all (d / o).
+# the calibration e226kk1 (CSE_RA3_STORED_LOG=1: [ra3stored] busy / power kept / given; CSE_RA3_TOGGLE_LOG=1) confirmed them all (d / o).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 # (12-26, 186) the presses are orders, as in the game: for 77 and 93 the order waits at the head of its unit's own list (81D5E0, E1), the ability itself for
 # nothing (73F6E0, 7EE300, E1). Without "messages" they came past that list.
@@ -41,7 +41,7 @@ every 10: report h1 h2 h3 h4
 20: measure h3
 21: expect h1 status IGNORE_AI_COMMAND
 21: expect h4 disabled EMP
-# h1: the press kept (12-26: with GGC_RA3_DISABLED_TOGGLE_KEEP_OLD=1 too, for it waits before it comes there: that switch is checked in toggle_keep_direct.txt)
+# h1: the press kept (12-26: with CSE_RA3_DISABLED_TOGGLE_KEEP_OLD=1 too, for it waits before it comes there: that switch is checked in toggle_keep_direct.txt)
 25: h1 ability RA3_SpecialPower_ToggleLeechBeam
 26: expect h1 status GENERIC_TOGGLE_STATE
 50: expect h1 status GENERIC_TOGGLE_STATE

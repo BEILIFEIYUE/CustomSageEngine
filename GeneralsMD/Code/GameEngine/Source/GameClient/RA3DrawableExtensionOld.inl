@@ -18,7 +18,7 @@
 
 // FILE: RA3DrawableExtensionOld.inl ///////////////////////////////////////////////////////////////
 // Desc:   the bodies on their locomotors as they were: Command & Conquer 3's and Kane's Wrath's, and with
-//         GGC_RA3_BODY_POSE_OLD=1 everybody's
+//         CSE_RA3_BODY_POSE_OLD=1 everybody's
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 //-------------------------------------------------------------------------------------------------
@@ -81,14 +81,14 @@ void RA3DrawableExtension::calcPhysicsXformHoverOrWingsOld( const RA3Locomotor *
 	if (physics == nullptr)
 		return;
 
-	// OpenCNC (E181 12-06, the aircraft move package; GGC_RA3_AIR_BANK_OLD, read once, the client only; r47_result_C (continued) 4 (c),
+	// CustomSageEngine (E181 12-06, the aircraft move package; CSE_RA3_AIR_BANK_OLD, read once, the client only; r47_result_C (continued) 4 (c),
 	// E1: 532CA0 -> 51E800 for the appearances HOVER / HOVER_TANK / WINGS) a Red Alert 3 one: once a logic frame its roll goes toward
 	// -cross(P1 - P0, P2 - P1) x LateralVelocityRollFactor of its last three positions (held to +-72 degrees: its path's bend, no slip
 	// or acceleration in it) on the spring (RollStiffness, RollDamping) times UniformAxialDamping; the pitch 0 (51E800 only holds it
 	// within AccelPitchLimit, nothing drives it), no yaw (no rudder or elevator read), no height. The Apollo's factor is the XSD's 0:
-	// the original's does not roll. The sign: into the turn (E0). GGC_RA3_AIR_BANK_LOG=<object id>: its values each logic frame
-	static const Bool s_ra3BankOld = getenv("GGC_RA3_AIR_BANK_OLD") != nullptr && getenv("GGC_RA3_AIR_BANK_OLD")[0] == '1';
-	static const Int s_ra3BankLog = getenv("GGC_RA3_AIR_BANK_LOG") != nullptr ? atoi(getenv("GGC_RA3_AIR_BANK_LOG")) : 0;
+	// the original's does not roll. The sign: into the turn (E0). CSE_RA3_AIR_BANK_LOG=<object id>: its values each logic frame
+	static const Bool s_ra3BankOld = getenv("CSE_RA3_AIR_BANK_OLD") != nullptr && getenv("CSE_RA3_AIR_BANK_OLD")[0] == '1';
+	static const Int s_ra3BankLog = getenv("CSE_RA3_AIR_BANK_LOG") != nullptr ? atoi(getenv("CSE_RA3_AIR_BANK_LOG")) : 0;
 	const Int ra3App = locomotor->getLocomotorTemplate()->getRA3Appearance();
 	if (!s_ra3BankOld && (ra3App == 2 || ra3App == 3 || ra3App == 4))	// (RA3MoverPath.h: HOVER, HOVER_TANK, WINGS)
 	{
@@ -223,7 +223,7 @@ void RA3DrawableExtension::calcPhysicsXformHoverOrWingsOld( const RA3Locomotor *
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (E194 12-07, the playtest package: PT7-1 / PT6-B1; 525AA0 from 526BD0, E1 cl30 (r48_result_C 4-1) + E2 data;
+/** CustomSageEngine (E194 12-07, the playtest package: PT7-1 / PT6-B1; 525AA0 from 526BD0, E1 cl30 (r48_result_C 4-1) + E2 data;
 	claude_docs/pkg_playtest_1207.md 1) the ground under a Red Alert 3 body whose locomotor has UseTerrainSmoothing, as the original's:
 	four corners (pos +- L/2 dir +- W/2 perp), each over the water at the water's surface (85A780; ours isUnderwater), else at its
 	layer's height, held to z + (L+W)/2; any corner more than (L+W)/2 off the body's z: FALSE (the centre's normal, the caller's own);
@@ -231,7 +231,7 @@ void RA3DrawableExtension::calcPhysicsXformHoverOrWingsOld( const RA3Locomotor *
 	Riptide ACV rocked on the sea floor's slope before). STAND-IN: L / W = the geometry's major / minor radius x 2 (the original's
 	obj+0x134 / +0x138, E0); 6FDD90's term 0 (E0); a SEA_LEVEL locomotor's corner on land not lowered by loco+0x54 + loco+0x44 (E0);
 	n = the cross of the diagonals (the original sums the corners' pairwise crosses: the same direction for four points in a plane) */
-// OpenCNC (E243 12-13, V1 WHEELS_SEA_CORNER: R50-45 Q4) landLower: a corner on land lowered by it (ra3SeaCornerLower; 0: as before)
+// CustomSageEngine (E243 12-13, V1 WHEELS_SEA_CORNER: R50-45 Q4) landLower: a corner on land lowered by it (ra3SeaCornerLower; 0: as before)
 static Bool ra3TerrainSmoothPose( const Object *obj, const Coord3D *pos, const Coord3D *dir, Real &pitch, Real &roll, Real h[4], Bool water[4],
 		Real landLower )
 {
@@ -253,7 +253,7 @@ static Bool ra3TerrainSmoothPose( const Object *obj, const Coord3D *pos, const C
 		water[k] = TheTerrainLogic->isUnderwater( c[k].x, c[k].y, &waterZ );
 		Real z = water[k] ? waterZ : TheTerrainLogic->getLayerHeight( c[k].x, c[k].y, obj->getLayer() );
 		if (!water[k])
-			z -= landLower;	// OpenCNC (E243 12-13, V1 WHEELS_SEA_CORNER) 525AA0: a SEA_LEVEL locomotor's corner on land
+			z -= landLower;	// CustomSageEngine (E243 12-13, V1 WHEELS_SEA_CORNER) 525AA0: a SEA_LEVEL locomotor's corner on land
 		if (z > pos->z + limit)
 			z = pos->z + limit;
 		if (fabs(z - pos->z) > limit)
@@ -287,14 +287,14 @@ static Bool ra3TerrainSmoothPose( const Object *obj, const Coord3D *pos, const C
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 WHEELS_SEA_CORNER: R50-45 Q4, r50_result_D; 715180-7151B4 E2, 525AA0 E1) how
+/** CustomSageEngine (E243 12-13, the third cycle's group 2 no. 16 V1 WHEELS_SEA_CORNER: R50-45 Q4, r50_result_D; 715180-7151B4 E2, 525AA0 E1) how
 	much 525AA0 lowers a corner on land (not over the water): a SEA_LEVEL locomotor's (Red Alert 3's BehaviorZ 1) preferred height now
 	(+0x44) plus +0x54 (0: no other writer, E1): the Tsunami's water locomotor (PreferredHeight -4) ground + 4; the others 0. Rules 4 in the
-	Red Alert 3 mode (WATER_WHEELS' new way); GGC_RA3_WHEELS_SEA_CORNER_OLD=1 (read once): 0, as before. The client's pose (0 CRC) */
+	Red Alert 3 mode (WATER_WHEELS' new way); CSE_RA3_WHEELS_SEA_CORNER_OLD=1 (read once): 0, as before. The client's pose (0 CRC) */
 //-------------------------------------------------------------------------------------------------
 static Real ra3SeaCornerLower( const RA3Locomotor *locomotor )
 {
-	static const Bool s_old = getenv("GGC_RA3_WHEELS_SEA_CORNER_OLD") != nullptr && getenv("GGC_RA3_WHEELS_SEA_CORNER_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_WHEELS_SEA_CORNER_OLD") != nullptr && getenv("CSE_RA3_WHEELS_SEA_CORNER_OLD")[0] == '1';
 	const Int SEA_LEVEL = 1;	// (Locomotor.cpp TheRA3LocoZNames: NO_MOTIVE_FORCE 0, SEA_LEVEL 1)
 	if (s_old || locomotor == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return 0.0f;
@@ -302,21 +302,21 @@ static Real ra3SeaCornerLower( const RA3Locomotor *locomotor )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (E243 12-13, the third cycle's group 2 no. 16 V1 WHEELS_OVERLAP: R50-45 Q6, r50_result_D; 526BD0 E1 cl30: 525AA0 at its start
+/** CustomSageEngine (E243 12-13, the third cycle's group 2 no. 16 V1 WHEELS_OVERLAP: R50-45 Q6, r50_result_D; 526BD0 E1 cl30: 525AA0 at its start
 	whatever it overlaps, no other branch) the treads take the four corners while they ride on what they crush too. Rules 4 in the Red
-	Alert 3 mode (ra3TerrainSmoothGround asks the rest); GGC_RA3_WHEELS_OVERLAP_OLD=1 (read once): not while it overlaps, as before. The
+	Alert 3 mode (ra3TerrainSmoothGround asks the rest); CSE_RA3_WHEELS_OVERLAP_OLD=1 (read once): not while it overlaps, as before. The
 	client's pose (0 CRC) */
 //-------------------------------------------------------------------------------------------------
 static Bool ra3SmoothOverlapOn()
 {
-	static const Bool s_old = getenv("GGC_RA3_WHEELS_OVERLAP_OLD") != nullptr && getenv("GGC_RA3_WHEELS_OVERLAP_OLD")[0] == '1';
+	static const Bool s_old = getenv("CSE_RA3_WHEELS_OVERLAP_OLD") != nullptr && getenv("CSE_RA3_WHEELS_OVERLAP_OLD")[0] == '1';
 	return !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 }
 
 //-------------------------------------------------------------------------------------------------
 static Bool ra3DrawSmoothDecalR3On()
 {
-	const char *v = getenv("GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD");
+	const char *v = getenv("CSE_RA3_DRAW_SMOOTH_DECAL_R3_OLD");
 	return TheGlobalData != nullptr && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 
@@ -331,15 +331,15 @@ Real RA3DrawableExtension::centerSmoothAngleForTest( Real dot )
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (E194 12-07, PT7-1; Route 3 R3-3 0x525AA0 LABEL_17) the wheels' and the treads' ground pitch / roll (526BD0 =
+/** CustomSageEngine (E194 12-07, PT7-1; Route 3 R3-3 0x525AA0 LABEL_17) the wheels' and the treads' ground pitch / roll (526BD0 =
 	FOUR_WHEELS / TREADS): a Red Alert 3 locomotor with UseTerrainSmoothing under rules 4 takes ra3TerrainSmoothPose's 4-corner
 	pose when valid, and on !UseTerrainSmoothing or corner height fallback takes 0x525AA0 LABEL_17's asinf(n . dir) / asinf(n . perp)
-	from the centre layer normal (GGC_RA3_DRAW_SMOOTH_DECAL_R3_OLD=1: Zero Hour's dot * pi/2, as before). Client only (0 CRC). */
+	from the centre layer normal (CSE_RA3_DRAW_SMOOTH_DECAL_R3_OLD=1: Zero Hour's dot * pi/2, as before). Client only (0 CRC). */
 static void ra3TerrainSmoothGround( const Object *obj, const RA3Locomotor *locomotor, const Coord3D *pos, const Coord3D *dir,
 	Real &groundPitch, Real &groundRoll, Real bodyPitch, Real bodyRoll, const char *kind )
 {
-	static const Bool s_old = getenv("GGC_RA3_WATER_WHEELS_OLD") != nullptr && getenv("GGC_RA3_WATER_WHEELS_OLD")[0] == '1';
-	static const char *s_log = getenv("GGC_RA3_WHEELS_LOG");
+	static const Bool s_old = getenv("CSE_RA3_WATER_WHEELS_OLD") != nullptr && getenv("CSE_RA3_WATER_WHEELS_OLD")[0] == '1';
+	static const char *s_log = getenv("CSE_RA3_WHEELS_LOG");
 	const Bool smoothing = locomotor->getLocomotorTemplate()->getRA3UseTerrainSmoothing();
 	const Bool rules4On = !s_old && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game();
 	const Bool on = smoothing && rules4On;
@@ -539,9 +539,9 @@ void RA3DrawableExtension::calcPhysicsXformTreadsOld( const RA3Locomotor *locomo
 
 	dot = normal.x * perp.x + normal.y * perp.y;
 	Real groundRoll = dot * (PI/2.0f);
-	// OpenCNC (E194 12-07, the playtest package: PT7-1) UseTerrainSmoothing (526BD0 takes the treads too): the four corners, not while
-	// it rides on what it crushes (Zero Hour's normal above). GGC_RA3_WATER_WHEELS_OLD=1: as before
-	// OpenCNC (E243 12-13, V1 WHEELS_OVERLAP: R50-45 Q6, 526BD0 E1) while it overlaps too (GGC_RA3_WHEELS_OVERLAP_OLD=1: not, as before)
+	// CustomSageEngine (E194 12-07, the playtest package: PT7-1) UseTerrainSmoothing (526BD0 takes the treads too): the four corners, not while
+	// it rides on what it crushes (Zero Hour's normal above). CSE_RA3_WATER_WHEELS_OLD=1: as before
+	// CustomSageEngine (E243 12-13, V1 WHEELS_OVERLAP: R50-45 Q6, 526BD0 E1) while it overlaps too (CSE_RA3_WHEELS_OVERLAP_OLD=1: not, as before)
 	if (overlapped == nullptr || ra3SmoothOverlapOn())
 		ra3TerrainSmoothGround( obj, locomotor, pos, dir, groundPitch, groundRoll, loco->m_pitch, loco->m_roll, "treads" );
 
@@ -689,8 +689,8 @@ void RA3DrawableExtension::calcPhysicsXformWheelsOld( const RA3Locomotor *locomo
 
 	dot = normal.x * perp.x + normal.y * perp.y;
 	Real groundRoll = dot * (PI/2.0f);
-	// OpenCNC (E194 12-07, the playtest package: PT7-1) UseTerrainSmoothing: the four corners, the water's surface under a corner over
-	// the water (ra3TerrainSmoothGround; hheight, the suspension's and airborne's, as before). GGC_RA3_WATER_WHEELS_OLD=1: as before
+	// CustomSageEngine (E194 12-07, the playtest package: PT7-1) UseTerrainSmoothing: the four corners, the water's surface under a corner over
+	// the water (ra3TerrainSmoothGround; hheight, the suspension's and airborne's, as before). CSE_RA3_WATER_WHEELS_OLD=1: as before
 	ra3TerrainSmoothGround( obj, locomotor, pos, dir, groundPitch, groundRoll, loco->m_pitch, loco->m_roll, "wheels" );
 
 	Bool airborne = obj->isSignificantlyAboveTerrain();
@@ -728,7 +728,7 @@ void RA3DrawableExtension::calcPhysicsXformWheelsOld( const RA3Locomotor *locomo
 	Real curSpeed = useMover ? ownAi->getRA3Mover()->getLoco().speed : physics->getVelocityMagnitude();
 #if 1
 	Real maxSpeed = ai->getCurLocomotorSpeed();
-	// (OpenCNC, rules 4, E92 11-30, AM-5) not with a top speed of 0 (an attribute modifier's SPEED 0: curSpeed / 0)
+	// (CustomSageEngine, rules 4, E92 11-30, AM-5) not with a top speed of 0 (an attribute modifier's SPEED 0: curSpeed / 0)
 	if (!airborne && curSpeed > maxSpeed/10 && !(maxSpeed <= 0.0f && SageAttributeModifierPool::zeroOn()))
 	{
 		Real factor = curSpeed/maxSpeed;

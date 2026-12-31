@@ -3,7 +3,7 @@
 # AllowOwnPlayerInsideOverride), they fire from its windows (the BONEGARRISON bones), it is neutral again when they
 # leave, and when it is destroyed they come out alive (KillPassengersOnDeath No). A Soviet bunker stays its player's.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay: anchor); without graphics:
-#   -headless -noFPSLimit; GGC_RA3_BONES=1 logs the fire points found.
+#   -headless -noFPSLimit; CSE_RA3_BONES=1 logs the fire points found.
 
 0: anchor at 1520 1980
 # (2026-11-04) nosolid: spawned structures are solid by default now; solid, one of the units sent in stops at its edge and
@@ -59,15 +59,15 @@ every 30: report h1 c1 c6 e1 e2 bk e3 b1
 151: b2 stance GUARD
 # (to a window and back: how far it went while it fired)
 151: measure c1
-300: ifenv GGC_RULES_ON!=physics,fsm expect c1 moved > 40
+300: ifenv CSE_RULES_ON!=physics,fsm expect c1 moved > 40
 # (rules 4: push E with r28, the user's 11-11: the men in in another order, c1 another window, 36.1 (45.5 before); STOP_DRIFT,
 # the user's 11-18: another again, 26.0, > 30 made > 20. Our own engine's measure, nothing of the original's: waits for a recording)
-300: ifenv GGC_RULES_ON=physics,fsm expect c1 moved > 20
+300: ifenv CSE_RULES_ON=physics,fsm expect c1 moved > 20
 # (R11.5 (2): their rifles' times in Red Alert 3's frames, 1/15 s, rounded up: a little slower, dead by frame 360, 270 before;
 # R11.5 (6): at 15 frames a second, no more a double first step to the windows: a shot later, by 390)
 # (2026-11-04) the map's objects made objects as in the original (7f0e36fa5) change nothing here but the order of one
-# frame's updates (the update heap's ties: with GGC_UPDATE_TIEBREAK_ID=1 the run is line for line the same as with
-# GGC_RA3_MAPOBJ_OLD=1): which of the garrison draws which random time, and so e2 dies by frame 195 or 210 by that order
+# frame's updates (the update heap's ties: with CSE_UPDATE_TIEBREAK_ID=1 the run is line for line the same as with
+# CSE_RA3_MAPOBJ_OLD=1): which of the garrison draws which random time, and so e2 dies by frame 195 or 210 by that order
 # alone (seven orders tried); the 390 was fitted to our engine, not the original: by 450
 450: expect e2 dead
 300: expect e3 health < 100

@@ -1,4 +1,4 @@
-# ai_fire14 (E251 12-14, the fourth cycle's no. 1 AI_FIRE14; diag/e251/dl/s_e251.py; GGC_RA3_AI_FIRE14_OLD; R51-08 = R51B-26,
+# ai_fire14 (E251 12-14, the fourth cycle's no. 1 AI_FIRE14; diag/e251/dl/s_e251.py; CSE_RA3_AI_FIRE14_OLD; R51-08 = R51B-26,
 # claude_docs/r51_result_B.md 4: IS_FIRING_WEAPON (14) is put on only by the weapon's PreFire enter (727740, a PreFire time) and its Fire
 # enter (7AD5FF), taken off by their exits (7424E3 / 75A4D6), E2; the Generals AI attack states that touch it never run for Red Alert 3's
 # units, E2 + t26 E3). Rules 4. Ours: a turret's FIRE is Generals' AIAttackFireWeaponState (TurretAI), whose enter put 14 on before the
@@ -10,7 +10,7 @@
 # The frames (calibration e251fk1 / e251fk2, a probe of 14 each frame 40-80): d 14 at t 44-46 and 74-76 (the two shots' Fire) only; o
 # (the HEAD's) at t 43 only (the FIRE's enter a frame before the first shot; its exit at the shot took it off, and the one ra3NoteFiring
 # put on with it: "not ours: left on").
-# Process (rule 11-3): GGC_RA3_FIRING_LOG=1 [ra3firing] (14 on / off by ra3NoteFiring), GGC_RA3_WEAPON_MC_LOG=1. Logic frames = t + 2.
+# Process (rule 11-3): CSE_RA3_FIRING_LOG=1 [ra3firing] (14 on / off by ra3NoteFiring), CSE_RA3_WEAPON_MC_LOG=1. Logic frames = t + 2.
 # Map: -ra3skirmish map_mp_2_feasel1 (the flat grass north of the first start position's bay); without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
@@ -23,12 +23,12 @@ every 1: within 38 80 report gt
 39: expect gt nostatus IS_FIRING_WEAPON
 40: gt attack tg
 47: expect gt shots = 1   # (its first shot at logic 46 = t 44, c + 2 after the order (logic 42 = t 40), its counter needs the measure at t 10: e251fk1 / fk4)
-43: ifr4new GGC_RA3_AI_FIRE14_OLD expect gt nostatus IS_FIRING_WEAPON   # (before its shot: the weapon's Fire not yet entered)
-43: ifr4old GGC_RA3_AI_FIRE14_OLD expect gt status IS_FIRING_WEAPON   # (the HEAD's: the turret's FIRE entered, a frame before the shot)
-45: ifr4new GGC_RA3_AI_FIRE14_OLD expect gt status IS_FIRING_WEAPON   # (its Fire: ra3NoteFiring, logic 46-48 = t 44-46)
-45: ifr4old GGC_RA3_AI_FIRE14_OLD expect gt nostatus IS_FIRING_WEAPON   # (the HEAD's: the FIRE's exit took it off at the shot)
+43: ifr4new CSE_RA3_AI_FIRE14_OLD expect gt nostatus IS_FIRING_WEAPON   # (before its shot: the weapon's Fire not yet entered)
+43: ifr4old CSE_RA3_AI_FIRE14_OLD expect gt status IS_FIRING_WEAPON   # (the HEAD's: the turret's FIRE entered, a frame before the shot)
+45: ifr4new CSE_RA3_AI_FIRE14_OLD expect gt status IS_FIRING_WEAPON   # (its Fire: ra3NoteFiring, logic 46-48 = t 44-46)
+45: ifr4old CSE_RA3_AI_FIRE14_OLD expect gt nostatus IS_FIRING_WEAPON   # (the HEAD's: the FIRE's exit took it off at the shot)
 47: expect gt nostatus IS_FIRING_WEAPON   # (its Fire over: reloading)
 60: expect gt nostatus IS_FIRING_WEAPON
-75: ifr4new GGC_RA3_AI_FIRE14_OLD expect gt status IS_FIRING_WEAPON   # (its second shot's Fire, logic 76-78 = t 74-76)
-75: ifr4old GGC_RA3_AI_FIRE14_OLD expect gt nostatus IS_FIRING_WEAPON
+75: ifr4new CSE_RA3_AI_FIRE14_OLD expect gt status IS_FIRING_WEAPON   # (its second shot's Fire, logic 76-78 = t 74-76)
+75: ifr4old CSE_RA3_AI_FIRE14_OLD expect gt nostatus IS_FIRING_WEAPON
 90: quit

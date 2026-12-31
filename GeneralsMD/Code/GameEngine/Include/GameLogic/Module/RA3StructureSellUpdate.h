@@ -46,7 +46,7 @@ public:
 	Bool begin();
 	Bool isSelling() const { return m_doneFrame != 0; }
 	static UnsignedInt refundOf(const Object *obj);	///< (544D10) what its sale would bring now
-	static Bool diesAtOrder();	///< the sale is a death as it is ordered (GGC_RA3_SELL_STEPS_OLD=1: at its end)
+	static Bool diesAtOrder();	///< the sale is a death as it is ordered (CSE_RA3_SELL_STEPS_OLD=1: at its end)
 
 	virtual UpdateSleepTime update() override;
 	virtual DisabledMaskType getDisabledTypesToProcess() const override { return DISABLEDMASK_ALL; }

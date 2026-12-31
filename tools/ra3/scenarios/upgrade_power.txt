@@ -1,19 +1,19 @@
-# upgrade_power (rules 4, the upgrade package, E83 11-29; GGC_RA3_UPGRADE_POWER_OLD; claude_docs/upgpkg_1129.md): UG-2. As the
+# upgrade_power (rules 4, the upgrade package, E83 11-29; CSE_RA3_UPGRADE_POWER_OLD; claude_docs/upgpkg_1129.md): UG-2. As the
 # original (547090 -> 83B0C0, E1 + E2): an upgrade's frames = trunc(BuildTime / the player's power rate x 15), asked again every
 # update; rate = 1 - (1 - produced / consumed) x LowEnergyPenaltyModifier, at least MinLowEnergyProductionSpeed (0.3), at most
 # MaxLowEnergyProductionSpeed (0.5) while short. A: no power plant, three Tesla coils: 150 made, 275 used (0.545 -> 0.5):
 # Advanced Clearance (15 s) takes 450 frames (with the float sum, UG-3: 451 updates), not 225. B: power plants then (enough):
-# Top Secret (60 s) 900, as before. GGC_RA3_UPGRADE_POWER_OLD=1 (as before: power not looked at): A in 225. The miner killed.
+# Top Secret (60 s) 900, as before. CSE_RA3_UPGRADE_POWER_OLD=1 (as before: power not looked at): A in 225. The miner killed.
 # The numbers: E83's calibration (cal_power / cal_power2, 11-29).
 # (E169 12-06, pwr47; the coordinator's choice A of 12-06) under rules 4 the start's yard makes 50 (the original's), not 100: a second
-# yard ay2 (its 50, put down only then: ifr4new GGC_RA3_START_YARD_POWER_OLD) keeps A's power at 150 made / 275 used, the low-power
+# yard ay2 (its 50, put down only then: ifr4new CSE_RA3_START_YARD_POWER_OLD) keeps A's power at 150 made / 275 used, the low-power
 # rate clamped to 0.5, the way this scenario tests (with 100 made the rate 0.364 would not reach the clamp). =1: not put down.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15
 0: anchor at 1520 1980
 0: money 20000
 0: spawn ay me AlliedConstructionYard near start -150 450 facing 270
-0: ifr4new GGC_RA3_START_YARD_POWER_OLD spawn ay2 me AlliedConstructionYard at 1215 2234 facing 270
+0: ifr4new CSE_RA3_START_YARD_POWER_OLD spawn ay2 me AlliedConstructionYard at 1215 2234 facing 270
 0: spawn rf me AlliedRefinery near start 700 -100 facing 270
 0: spawn c1 me SovietBaseDefenseAdvanced near start -500 600 facing 0
 0: spawn c2 me SovietBaseDefenseAdvanced near start -500 750 facing 0
@@ -26,11 +26,11 @@ timebase: 15
 # A: low power
 10: ay research RA3_Upgrade_AlliedTech2
 11: expect ay queue = 1
-100: ifr4new GGC_RA3_UPGRADE_POWER_OLD expect ay making RA3_Upgrade_AlliedTech2 < 20.1
-100: ifr4old GGC_RA3_UPGRADE_POWER_OLD expect ay making RA3_Upgrade_AlliedTech2 > 39.9
-235: ifr4new GGC_RA3_UPGRADE_POWER_OLD expect ay notupgraded RA3_Upgrade_AlliedTech2
-236: ifr4old GGC_RA3_UPGRADE_POWER_OLD expect ay upgraded RA3_Upgrade_AlliedTech2
-460: ifr4new GGC_RA3_UPGRADE_POWER_OLD expect ay notupgraded RA3_Upgrade_AlliedTech2
+100: ifr4new CSE_RA3_UPGRADE_POWER_OLD expect ay making RA3_Upgrade_AlliedTech2 < 20.1
+100: ifr4old CSE_RA3_UPGRADE_POWER_OLD expect ay making RA3_Upgrade_AlliedTech2 > 39.9
+235: ifr4new CSE_RA3_UPGRADE_POWER_OLD expect ay notupgraded RA3_Upgrade_AlliedTech2
+236: ifr4old CSE_RA3_UPGRADE_POWER_OLD expect ay upgraded RA3_Upgrade_AlliedTech2
+460: ifr4new CSE_RA3_UPGRADE_POWER_OLD expect ay notupgraded RA3_Upgrade_AlliedTech2
 461: expect ay upgraded RA3_Upgrade_AlliedTech2
 # B: enough power: 60 s in 900 updates
 470: spawn pp1 me AlliedPowerPlant near start 950 -450 facing 270

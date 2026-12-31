@@ -176,17 +176,17 @@ bool ready();
 double clientSeconds();
 unsigned clientMilliseconds();
 /// (effectTime) the effects' Time (the one Time every effect reads: the clouds' offset, the waves and the foam, scrolling and
-/// spinning textures): clientSeconds() (GGC_RA3_LOGIC_CLOCK=1: the logic's, 1 + frame / logic frames a second) times
+/// spinning textures): clientSeconds() (CSE_RA3_LOGIC_CLOCK=1: the logic's, 1 + frame / logic frames a second) times
 /// effectTimeRate(), 2: in the original's videos the clouds' shadows go twice CloudOffsetPerSecond (test2, the camera still
 /// at the start: 47 and 18 pixels a second, ours 23.7 and 8.9, the same direction) and the sea changes 2-2.5 times as fast.
-/// GGC_RA3_EFFECT_TIME_RATE=<rate> to compare. (The particles keep their own clock.)
+/// CSE_RA3_EFFECT_TIME_RATE=<rate> to compare. (The particles keep their own clock.)
 float effectTime();
 float effectTimeRate();
 /// (test3, 2026-10-28) the sea's Time (Ocean.fx, OceanDisplacement.fx, the wave particles' creation times): the same clock times
 /// waterTimeRate(), 1. Measured on the original's test3 video (optical flow over its sea, the camera still, frames 450..480):
 /// 0.22 px a frame, the pattern's correlation 0.91 / 0.45 / 0.24 after 1 / 5 / 10 frames; ours at rate 1 on the fine grid 0.22
 /// px and 0.91 / 0.51 / 0.28, at rate 2 0.39 px and 0.80 / 0.26 / 0.09 (the sea twice as fast). Why the clouds' shadows want
-/// 2 and the sea 1 when the original's effects read one Time is not known (IDA round 8). GGC_RA3_WATER_TIME_RATE=<rate>
+/// 2 and the sea 1 when the original's effects read one Time is not known (IDA round 8). CSE_RA3_WATER_TIME_RATE=<rate>
 float waterTime();
 float waterTimeRate();
 /// a model by W3DContainer instance id or name; loaded once, nullptr when it cannot be drawn
@@ -324,7 +324,7 @@ struct PointLight
 };
 /// this frame's point lights (RA3Particles: the ones of its LightSource systems); each model and piece of ground drawn
 /// takes those that reach it, the strongest first, as many as its effect has (Sas.PointLight[*]: 8, the terrain's 6).
-/// GGC_RA3_POINTLIGHTS=0: none taken
+/// CSE_RA3_POINTLIGHTS=0: none taken
 void setPointLights(const std::vector<PointLight> &lights);
 
 class EffectDraw

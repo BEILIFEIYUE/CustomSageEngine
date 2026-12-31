@@ -66,7 +66,7 @@ protected:
 	NetCommandMsg *m_msg;
 	NetCommandRef *m_next;
 	NetCommandRef *m_prev;
-	SlotMask m_relay; ///< OpenCNC: 16 bits. Need this in the command reference since the relay value will be different depending on where this particular reference is being sent.
+	SlotMask m_relay; ///< CustomSageEngine: 16 bits. Need this in the command reference since the relay value will be different depending on where this particular reference is being sent.
 	time_t m_timeLastSent;
 
 #ifdef DEBUG_NETCOMMANDREF

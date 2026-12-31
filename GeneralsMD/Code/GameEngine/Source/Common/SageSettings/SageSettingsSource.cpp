@@ -56,7 +56,7 @@ SageSettingsSource::SageSettingsSource(SageAssetManager *mgr, const char *type, 
 
 Bool SageSettingsSource::testValue(const char *field, Real &out) const
 {
-	const char *test = GGC_LOGIC_ENV("GGC_RA3_SETTING_TEST");
+	const char *test = CSE_LOGIC_ENV("CSE_RA3_SETTING_TEST");
 	if (test == nullptr || *test == 0)
 		return FALSE;
 	const std::string key = std::string(",") + m_type + "." + field + "=";

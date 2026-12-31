@@ -107,9 +107,9 @@ public:
 	NameKeyType getModuleTagNameKey() const { return m_moduleTagNameKey; }
 
 	virtual Bool isAiModuleData() const { return false; }
-	/// OpenCNC (rules 4, E168 12-06, FIRSTMODULE) an AI module's data marked RA3FirstAIModule (AIUpdateModuleData)
+	/// CustomSageEngine (rules 4, E168 12-06, FIRSTMODULE) an AI module's data marked RA3FirstAIModule (AIUpdateModuleData)
 	virtual Bool isAdditionalAiModuleData() const { return false; }
-	/// OpenCNC (SAGE 2.0 binary direct bind): populate RA3ModelDrawModuleData across the GameEngine/GameEngineDevice boundary
+	/// CustomSageEngine (SAGE 2.0 binary direct bind): populate RA3ModelDrawModuleData across the GameEngine/GameEngineDevice boundary
 	virtual void initFromSageDraw(const AsciiString & /*gameObject*/, Int /*drawModule*/, const AsciiString & /*model*/,
 		const AsciiString & /*turretBone*/, const AsciiString & /*turretPitchBone*/,
 		const Int * /*weaponSlotIds*/, const Int * /*weaponOrderings*/, Int /*weaponSlotCount*/) {}
@@ -151,7 +151,7 @@ protected: \
 // ------------------------------------------------------------------------------------------------
 // For the creation of abstract module classes
 // ------------------------------------------------------------------------------------------------
-// OpenCNC (Command & Conquer 3, Kane's Wrath) a module of those games made from Red Alert 3's (CC3*): its module name key
+// CustomSageEngine (Command & Conquer 3, Kane's Wrath) a module of those games made from Red Alert 3's (CC3*): its module name key
 // stays the class's it comes from (getModuleNameKey), so what looks a module up by that name finds the game's own
 #define MAKE_CC3_MODULE_MACRO( cls ) \
 public: \

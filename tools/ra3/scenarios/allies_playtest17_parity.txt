@@ -1,16 +1,16 @@
 # allies_playtest17_parity: Allied Playtest-17 retail parity verification (rules 4, map_mp_2_feasel1).
-# Covers all 17 Allied gameplay/UI/audio/rendering fixes and their 11 GGC_RA3_*_OLD switches in d and o modes:
-#  1. GGC_RA3_INSTANT_BUILD_PLACE_OLD (0x723F50 + commandbar.lua): 1-click BuildTime=0 placement cursor entry.
-#  2. GGC_RA3_FOOTPRINT_EXIT_GRID_OLD (0x4D9430 + 0x4E0720 + 0x4F6940): 1x1 AlliedBaseDefense/AlliedWallPiece snap & factory exit-space cells.
-#  3. GGC_RA3_DEFENSE_STOP_CLEAR_OLD (0x787500 -> 0x717480): AlliedBaseDefense Stop clears WeaponSlotTurret assigned targets.
-#  4. GGC_RA3_WALL_BUILDER_CONNECT_OLD (0x793400 -> 0x71DAF0 + 0x77DA30): WallBuilderBehavior hub auto-connection & WL preview cells.
-#  5/6/12. GGC_RA3_OVERLAY_PIPS_TYPEICON_OLD (0x51EDC0 + 0x51F1C0 + 0xAAAF20): ShowPips, UnitTypeIcon, and untinted square-segment defense range ring.
-#  7. GGC_RA3_EJECT_SURFACE_FIFO_OLD (0x7D3E80 -> 0x6EAD20 -> 0x696FC0): Century Bomber water FIFO gate & no-building paradrop gate.
-#  8. GGC_RA3_SP_MIN_RANGE_CURSOR_OLD (0x7385D0 -> 0x558D20): Aircraft Carrier EMP 200 min-range ground GenericInvalid cursor & cast rejection.
-#  9/14/15/16/17. GGC_RA3_MODEL_RECOIL_TREAD_FX_OLD: Cryocopter out-of-range laser gate, FXLineBoneName FX_TechStream, EXMagneticShield sphereRadius, WeaponRecoilBone 0x90B7C0, TruckDraw tread rotation 0x910230.
-# 10. GGC_RA3_LOCO_STOP_SPEED_ZERO_OLD (0x7D8120 -> 0x778800): Stopped movers zero m_loco.speed so Engineer-IFV & Jammer-Hydrofoil do not hug targets dead ahead.
-# 11. GGC_RA3_RECALL_PARKABLE_ONLY_OLD (0x755010): Airfield RecallAllAircraft only recalls parkable jets, leaving Cryocopters unaffected.
-# 13. GGC_RA3_REPLACESELF_WATER_VOICE_OLD (0x7D8FA0): Water ConstructionYard packing into MCV spawns on water surface (OVER_WATER) + plays VoiceCreated.
+# Covers all 17 Allied gameplay/UI/audio/rendering fixes and their 11 CSE_RA3_*_OLD switches in d and o modes:
+#  1. CSE_RA3_INSTANT_BUILD_PLACE_OLD (0x723F50 + commandbar.lua): 1-click BuildTime=0 placement cursor entry.
+#  2. CSE_RA3_FOOTPRINT_EXIT_GRID_OLD (0x4D9430 + 0x4E0720 + 0x4F6940): 1x1 AlliedBaseDefense/AlliedWallPiece snap & factory exit-space cells.
+#  3. CSE_RA3_DEFENSE_STOP_CLEAR_OLD (0x787500 -> 0x717480): AlliedBaseDefense Stop clears WeaponSlotTurret assigned targets.
+#  4. CSE_RA3_WALL_BUILDER_CONNECT_OLD (0x793400 -> 0x71DAF0 + 0x77DA30): WallBuilderBehavior hub auto-connection & WL preview cells.
+#  5/6/12. CSE_RA3_OVERLAY_PIPS_TYPEICON_OLD (0x51EDC0 + 0x51F1C0 + 0xAAAF20): ShowPips, UnitTypeIcon, and untinted square-segment defense range ring.
+#  7. CSE_RA3_EJECT_SURFACE_FIFO_OLD (0x7D3E80 -> 0x6EAD20 -> 0x696FC0): Century Bomber water FIFO gate & no-building paradrop gate.
+#  8. CSE_RA3_SP_MIN_RANGE_CURSOR_OLD (0x7385D0 -> 0x558D20): Aircraft Carrier EMP 200 min-range ground GenericInvalid cursor & cast rejection.
+#  9/14/15/16/17. CSE_RA3_MODEL_RECOIL_TREAD_FX_OLD: Cryocopter out-of-range laser gate, FXLineBoneName FX_TechStream, EXMagneticShield sphereRadius, WeaponRecoilBone 0x90B7C0, TruckDraw tread rotation 0x910230.
+# 10. CSE_RA3_LOCO_STOP_SPEED_ZERO_OLD (0x7D8120 -> 0x778800): Stopped movers zero m_loco.speed so Engineer-IFV & Jammer-Hydrofoil do not hug targets dead ahead.
+# 11. CSE_RA3_RECALL_PARKABLE_ONLY_OLD (0x755010): Airfield RecallAllAircraft only recalls parkable jets, leaving Cryocopters unaffected.
+# 13. CSE_RA3_REPLACESELF_WATER_VOICE_OLD (0x7D8FA0): Water ConstructionYard packing into MCV spawns on water surface (OVER_WATER) + plays VoiceCreated.
 # Map: -ra3skirmish map_mp_2_feasel1; -headless -noFPSLimit.
 
 timebase: 15
@@ -18,7 +18,7 @@ messages: on
 faction: Allies Soviet
 0: anchor at 1520 1980
 0: money 100000
-0: ifr4new GGC_RA3_INSTANT_CLIP_OLD loadclips
+0: ifr4new CSE_RA3_INSTANT_CLIP_OLD loadclips
 
 # --- #1, #2, #4, #14: Land ConstructionYard + TechUpgradeReceiver AlliedBarracks on flat grass ---
 0: spawn cy_land me AlliedConstructionYard at 1520 1980 facing -45
@@ -90,13 +90,13 @@ faction: Allies Soviet
 # --- Verify #2: 1x1 AlliedBaseDefense & AlliedWallPiece, plus exit cells on AlliedBarracks (10 vs 9) & AlliedWarFactory (18 vs 16) ---
 10: placegrid cy_land AlliedBaseDefense 1420 2080 -135 foot 1
 10: placegrid cy_land AlliedWallPiece 1420 2080 -135 foot 1
-10: ifr4new GGC_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedBarracks 1420 2080 -135 foot 10
-10: ifr4old GGC_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedBarracks 1420 2080 -135 foot 9
-10: ifr4new GGC_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedWarFactory 1520 2220 -135 foot 18
-10: ifr4old GGC_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedWarFactory 1520 2220 -135 foot 16
+10: ifr4new CSE_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedBarracks 1420 2080 -135 foot 10
+10: ifr4old CSE_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedBarracks 1420 2080 -135 foot 9
+10: ifr4new CSE_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedWarFactory 1520 2220 -135 foot 18
+10: ifr4old CSE_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedWarFactory 1520 2220 -135 foot 16
 # Live AlliedBarracks bar_tech at (1583.64, 2243.64, facing -135) reserves its front exit cell (1562.43, 2180.00) in d mode (free in o mode)!
-11: ifr4new GGC_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedBaseDefense 1562.43 2180.00 -135 place no
-11: ifr4old GGC_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedBaseDefense 1562.43 2180.00 -135 place yes
+11: ifr4new CSE_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedBaseDefense 1562.43 2180.00 -135 place no
+11: ifr4old CSE_RA3_FOOTPRINT_EXIT_GRID_OLD placegrid cy_land AlliedBaseDefense 1562.43 2180.00 -135 place yes
 
 # Drive UI selections for Lua HUD verification steps (#1 at t=13, #3/#5/#6/#12 at t=36, #8 at t=52)
 13: select cy_land
@@ -124,8 +124,8 @@ faction: Allies Soviet
 69: cryo_fa forceattack cryo_ally
 
 # --- Verify #3: AlliedBaseDefense ceased fire after Stop in d mode (kept shooting in o mode because TurretAI kept target) ---
-90: ifr4new GGC_RA3_DEFENSE_STOP_CLEAR_OLD expect tur_tgt health = 480
-90: ifr4old GGC_RA3_DEFENSE_STOP_CLEAR_OLD expect tur_tgt health < 460
+90: ifr4new CSE_RA3_DEFENSE_STOP_CLEAR_OLD expect tur_tgt health = 480
+90: ifr4old CSE_RA3_DEFENSE_STOP_CLEAR_OLD expect tur_tgt health < 460
 91: tur_tgt kill
 
 # --- Load Century Bombers in exact FIFO order once parked on af_drop ---
@@ -135,9 +135,9 @@ faction: Allies Soviet
 72: pk_w1 enter cb_w_block
 73: tn_ok1 enter cb_w_ok
 74: tn_bldg enter cb_bldg
-148: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb_w_block passengers = 1
-148: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb_w_ok passengers = 1
-148: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb_bldg passengers = 1
+148: ifr4new CSE_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb_w_block passengers = 1
+148: ifr4new CSE_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb_w_ok passengers = 1
+148: ifr4new CSE_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb_bldg passengers = 1
 150: tn_w2 enter cb_w_block
 151: pk_ok2 enter cb_w_ok
 
@@ -146,46 +146,46 @@ faction: Allies Soviet
 102: cy_wat ability RA3_SpecialPower_PackReplaceSelf
 108: expect cy_wat gone
 108: find mcv_wat AlliedMCV near start 3660 -920
-108: ifr4new GGC_RA3_REPLACESELF_WATER_VOICE_OLD expect mcv_wat condition OVER_WATER
-108: ifr4old GGC_RA3_REPLACESELF_WATER_VOICE_OLD expect mcv_wat nocondition OVER_WATER
+108: ifr4new CSE_RA3_REPLACESELF_WATER_VOICE_OLD expect mcv_wat condition OVER_WATER
+108: ifr4old CSE_RA3_REPLACESELF_WATER_VOICE_OLD expect mcv_wat nocondition OVER_WATER
 
 # --- Verify #10A & #10B: Engineer-IFV & Jammer-Hydrofoil stop at max weapon range instead of hugging stopped targets ---
-155: ifr4new GGC_RA3_FRIEND_WEAPON_TARGET_OLD expect ifv_ally health > 280
-155: ifr4new GGC_RA3_LOCO_STOP_SPEED_ZERO_OLD expect ifv_rep distance ifv_ally > 38
+155: ifr4new CSE_RA3_FRIEND_WEAPON_TARGET_OLD expect ifv_ally health > 280
+155: ifr4new CSE_RA3_LOCO_STOP_SPEED_ZERO_OLD expect ifv_rep distance ifv_ally > 38
 155: expect hf_tgt modified AttributeMod_WeaponScrambler
-155: ifr4new GGC_RA3_LOCO_STOP_SPEED_ZERO_OLD expect hf1 distance hf_tgt > 220
-155: ifr4old GGC_RA3_LOCO_STOP_SPEED_ZERO_OLD expect hf1 distance hf_tgt < 180
+155: ifr4new CSE_RA3_LOCO_STOP_SPEED_ZERO_OLD expect hf1 distance hf_tgt > 220
+155: ifr4old CSE_RA3_LOCO_STOP_SPEED_ZERO_OLD expect hf1 distance hf_tgt < 180
 
 # --- Place Wall Hub #1 after Lua step #1 finishes, wait 5s (80 frames) for unpack, then place Hub #2 4 cells away ---
 140: cy_land build AlliedWallPiece
 142: cy_land place wh1 AlliedWallPiece at 1418.38 2081.80 facing -135
 226: expect wh1 nostatus UNDER_CONSTRUCTION
 228: cy_land build AlliedWallPiece
-230: ifr4new GGC_RA3_WALL_BUILDER_CONNECT_OLD placegrid cy_land AlliedWallPiece 1503.23 2166.65 -135 count WL 3
+230: ifr4new CSE_RA3_WALL_BUILDER_CONNECT_OLD placegrid cy_land AlliedWallPiece 1503.23 2166.65 -135 count WL 3
 232: cy_land place wh2 AlliedWallPiece at 1503.23 2166.65 facing -135
-236: ifr4new GGC_RA3_WALL_BUILDER_CONNECT_OLD expect objects AlliedWallPiece = 5
-236: ifr4old GGC_RA3_WALL_BUILDER_CONNECT_OLD expect objects AlliedWallPiece = 2
+236: ifr4new CSE_RA3_WALL_BUILDER_CONNECT_OLD expect objects AlliedWallPiece = 5
+236: ifr4old CSE_RA3_WALL_BUILDER_CONNECT_OLD expect objects AlliedWallPiece = 2
 
 # --- Fly loaded Century Bombers over 240x240 bldg_drop1..4 block (2040, 2340) and over bay water (~1450, 800) for #7 ---
-256: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb_w_block passengers = 2
-256: ifr4new GGC_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb_w_ok passengers = 2
+256: ifr4new CSE_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb_w_block passengers = 2
+256: ifr4new CSE_RA3_ENTER_AIRFIELD_ROUTE_OLD expect cb_w_ok passengers = 2
 258: cb_bldg move at 2500 2340
 259: cb_w_block move at 1420 700
 260: cb_w_ok move at 1580 700
 # cb_bldg crosses the 240x240 solid structure block (x=1920..2160, y=2220..2460) around t=366:
 366: cb_bldg ability RA3_SpecialPower_EjectPassengersUntargeted
-374: ifr4new GGC_RA3_EJECT_SURFACE_FIFO_OLD expect cb_bldg passengers = 1
-374: ifr4old GGC_RA3_EJECT_SURFACE_FIFO_OLD expect cb_bldg passengers = 0
+374: ifr4new CSE_RA3_EJECT_SURFACE_FIFO_OLD expect cb_bldg passengers = 1
+374: ifr4old CSE_RA3_EJECT_SURFACE_FIFO_OLD expect cb_bldg passengers = 0
 # cb_w_block & cb_w_ok reach deep bay water (y < 1000) around t=400:
 400: cb_w_block ability RA3_SpecialPower_EjectPassengersUntargeted
 401: cb_w_ok ability RA3_SpecialPower_EjectPassengersUntargeted
 # Over bay water:
 # - cb_w_block has Peacekeeper (#1) then Tanya (#2) -> drops 0 in d mode (passengers = 2)!
 # - cb_w_ok has Tanya (#1, amphibious!) then Peacekeeper (#2) -> drops Tanya and stops at Peacekeeper in d mode (passengers = 1)!
-410: ifr4new GGC_RA3_EJECT_SURFACE_FIFO_OLD expect cb_w_block passengers = 2
-410: ifr4old GGC_RA3_EJECT_SURFACE_FIFO_OLD expect cb_w_block passengers < 2
-410: ifr4new GGC_RA3_EJECT_SURFACE_FIFO_OLD expect cb_w_ok passengers = 1
-410: ifr4old GGC_RA3_EJECT_SURFACE_FIFO_OLD expect cb_w_ok passengers = 0
+410: ifr4new CSE_RA3_EJECT_SURFACE_FIFO_OLD expect cb_w_block passengers = 2
+410: ifr4old CSE_RA3_EJECT_SURFACE_FIFO_OLD expect cb_w_block passengers < 2
+410: ifr4new CSE_RA3_EJECT_SURFACE_FIFO_OLD expect cb_w_ok passengers = 1
+410: ifr4old CSE_RA3_EJECT_SURFACE_FIFO_OLD expect cb_w_ok passengers = 0
 412: cb_w_block move at 1420 600
 413: cb_w_ok move at 1580 600
 
@@ -197,8 +197,8 @@ faction: Allies Soviet
 535: expect vi_rec distance at 1280 2160 < 120
 535: expect cr_rec distance at 1180 2160 < 40
 540: af_rec ability RA3_SpecialPower_RecallAllAircraft
-600: ifr4new GGC_RA3_RECALL_PARKABLE_ONLY_OLD expect cr_rec distance at 1180 2160 < 40
-600: ifr4old GGC_RA3_RECALL_PARKABLE_ONLY_OLD expect cr_rec distance at 1180 2160 > 120
+600: ifr4new CSE_RA3_RECALL_PARKABLE_ONLY_OLD expect cr_rec distance at 1180 2160 < 40
+600: ifr4old CSE_RA3_RECALL_PARKABLE_ONLY_OLD expect cr_rec distance at 1180 2160 > 120
 660: expect vi_rec status PARKED_AT_AIRFIELD
 
 670: quit

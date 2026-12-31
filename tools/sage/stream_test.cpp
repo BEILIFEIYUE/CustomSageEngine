@@ -527,7 +527,7 @@ int main(int argc, char **argv)
 		printf("audio events: %u written, %u without sounds\n", ok, empty);
 	}
 	if (getenv("GAMEDATA"))   // GAMEDATA=1: the factions, protocols, ranks, mouse and camera of the INI files as the engine gets
-	{                         // them (the settings assets and Red Alert 3's factions: the engine's GGC_RA3_SETTINGS_LOG=1)
+	{                         // them (the settings assets and Red Alert 3's factions: the engine's CSE_RA3_SETTINGS_LOG=1)
 		Sage::GameDataIni gd;
 		std::string ptIni, gdIni;
 		const bool iniFactions = Sage::currentGame() == Sage::Game::TiberiumWars || Sage::currentGame() == Sage::Game::KanesWrath;

@@ -48,7 +48,7 @@ public:
 	void doFX(const RA3FXPlayContext &ctx) const override;
 
 protected:
-	void doFXOld(const RA3FXPlayContext &ctx) const;	///< GGC_RA3_FX_PLACE_OLD=1
+	void doFXOld(const RA3FXPlayContext &ctx) const;	///< CSE_RA3_FX_PLACE_OLD=1
 	uint32_t m_particleTemplateId = 0;
 	int m_count = 1;
 	std::string m_createBone;

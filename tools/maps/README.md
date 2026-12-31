@@ -1,4 +1,4 @@
-# Map tools (OpenCNC)
+# Map tools (CustomSageEngine)
 
 - `mapfile.py` — reads and writes Generals / Zero Hour (and Red Alert 3) `.map` files (data chunk files,
   compressed with RefPack "EAR" or zlib "ZLn" in the .big archives; Red Alert 3's once more with RefPack).  Parses the objects (and so the

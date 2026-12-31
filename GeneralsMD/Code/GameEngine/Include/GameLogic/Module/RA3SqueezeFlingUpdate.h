@@ -37,7 +37,7 @@ public:
 	Real m_gatherAcceleration = 0.01f;
 	Real m_heightOffGround = 50.0f;
 	WeaponObjectFilter m_filter;
-	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL: R49-08; 4716C0's fields, r49_result_A-cont 7-3) read under rules 4 only
+	// CustomSageEngine (rules 4, E224 12-11, L1 SQUEEZE_KILL: R49-08; 4716C0's fields, r49_result_A-cont 7-3) read under rules 4 only
 	// (RA3SqueezeFlingUpdate::ra3SqueezeOn)
 	Real m_ra3ScanTime = 0.2f;              ///< RA3ScanTime: ScanTime, seconds (+8; the scan every trunc(trunc(it) x 15) frames, 7DAA10: E238 SQUEEZE_SCAN; =1 trunc(15 x it))
 	Real m_ra3DelayTime = 0.3f;             ///< RA3DelayTime: DelayBetweenVictimsTime, seconds (+0xC; Rand(1, trunc(15 x it)), 7DE8E0)
@@ -64,10 +64,10 @@ public:
 	virtual UpdateSleepTime update() override;
 	virtual void onDelete() override;
 
-	/// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL) the arm objects its modules name (RA3ArmTemplate): RA3Game::prepareMap imports
+	/// CustomSageEngine (rules 4, E224 12-11, L1 SQUEEZE_KILL) the arm objects its modules name (RA3ArmTemplate): RA3Game::prepareMap imports
 	/// those the engine has not got, last (the others' template numbers stay), in a rules-4 game with the switch unset only
 	static std::vector<AsciiString> armObjectsOf(const ThingTemplate *t);
-	/// a Red Alert 3 game of rules 4 (RA3Pathfinder::ra3Rules4Game) and GGC_RA3_SQUEEZE_KILL_OLD not 1: the original's way (ra3Update)
+	/// a Red Alert 3 game of rules 4 (RA3Pathfinder::ra3Rules4Game) and CSE_RA3_SQUEEZE_KILL_OLD not 1: the original's way (ra3Update)
 	static Bool ra3SqueezeOn();
 
 private:
@@ -79,7 +79,7 @@ private:
 	std::vector<Victim> m_victims;
 	UnsignedInt m_nextVictim;
 
-	// OpenCNC (rules 4, E224 12-11, L1 SQUEEZE_KILL: R49-08; the original's record 7DDB60, 68 bytes, E1) one victim
+	// CustomSageEngine (rules 4, E224 12-11, L1 SQUEEZE_KILL: R49-08; the original's record 7DDB60, 68 bytes, E1) one victim
 	struct Ra3Record
 	{
 		ObjectID victim = INVALID_ID;   ///< +44 (cleared when it is killed: "not found" from the next frame, mode 1)

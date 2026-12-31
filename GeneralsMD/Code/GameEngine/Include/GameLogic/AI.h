@@ -33,7 +33,7 @@
 #include "Common/GameMemory.h"
 #include "Common/GameType.h"
 #include "GameLogic/Damage.h"
-#include "GameLogic/WeaponEffect.h"	// OpenCNC (base package 2a M-32) WeaponObjectFilter
+#include "GameLogic/WeaponEffect.h"	// CustomSageEngine (base package 2a M-32) WeaponObjectFilter
 #include "Common/STLTypedefs.h"
 
 class AIGroup;
@@ -412,7 +412,7 @@ enum AICommandType CPP_11(: Int)	// Stored in save file, do not reorder/renumber
 	AICMD_EVACUATE_INSTANTLY,
 	AICMD_EXIT_INSTANTLY,
 	AICMD_GUARD_RETALIATE,
-	AICMD_ATTACKMOVE_FOLLOW_PATH,	// OpenCNC: Red Alert 3's 36 alone (RA3AIUpdateInterface): as AICMD_FOLLOW_PATH, fighting on the way
+	AICMD_ATTACKMOVE_FOLLOW_PATH,	// CustomSageEngine: Red Alert 3's 36 alone (RA3AIUpdateInterface): as AICMD_FOLLOW_PATH, fighting on the way
 };
 
 struct AICommandParms
@@ -456,7 +456,7 @@ public:
 	void reconstitute(AICommandParms& parms) const;
 	void doXfer(Xfer *xfer);
 	AICommandType getCommandType() const { return m_cmd; }
-	ObjectID getCommandObjectID() const { return m_obj; }	///< OpenCNC (rules 4, E148 12-05, 4B SWITCH_CMD): the command's object
+	ObjectID getCommandObjectID() const { return m_obj; }	///< CustomSageEngine (rules 4, E148 12-05, 4B SWITCH_CMD): the command's object
 };
 
 /**

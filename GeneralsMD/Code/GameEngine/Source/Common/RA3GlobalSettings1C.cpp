@@ -278,19 +278,19 @@ void removeFromPlayerSets(ObjectID id)
 
 Bool registeredObjSetOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_REGISTERED_OBJSET_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_REGISTERED_OBJSET_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool globalSettings1COn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_GLOBAL_SETTINGS_1C_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_GLOBAL_SETTINGS_1C_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
 Bool emotionTrackerOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_EMOTION_TRACKER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_EMOTION_TRACKER_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(old != nullptr && old[0] == '1');
 }
 
@@ -644,10 +644,10 @@ const AsciiString &randomCrateSpawnerTemplateName()
 
 /// (79DCC0, 7DF870: +328 of the GameLogic is 1, 4 or 2; 4DBCF0 names them: MLAN, MONL and SKRM, its CMPN are 5 to 8; E1 + E2) a handicap counts in a
 /// skirmish, on a LAN and online, not in a campaign or a tutorial. A replay has the mode of the game it is of (61C4C0).
-/// GGC_RA3_HANDICAP_MODES_OLD=1: in any game
+/// CSE_RA3_HANDICAP_MODES_OLD=1: in any game
 static Bool handicapCounts()
 {
-	if (!Sage::isRedAlert3Family() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_HANDICAP_MODES_OLD")))
+	if (!Sage::isRedAlert3Family() || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_HANDICAP_MODES_OLD")))
 		return TRUE;
 	const GameMode now = TheGameLogic->getGameMode();
 	const GameMode mode = now == GAME_REPLAY && TheRecorder != nullptr ? TheRecorder->getGameMode() : now;

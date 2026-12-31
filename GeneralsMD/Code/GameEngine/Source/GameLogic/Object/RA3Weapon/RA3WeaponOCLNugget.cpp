@@ -21,7 +21,7 @@
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/LogicSwitch.h"
-#include "Common/OpenCNCRules.h"
+#include "Common/CustomSageRules.h"
 #include "GameLogic/RA3Weapon/RA3WeaponOCLNugget.h"
 
 #include "Common/GlobalData.h"
@@ -146,8 +146,8 @@ void RA3WeaponOCLNugget::executeOnImpact(const RA3WeaponHitContext &hit) const
 		if (RA3AttachUpdate *attach = RA3AttachUpdate::of(made))
 			attach->attachTo(primary);
 	// (714930, 7C0650, E1: nothing here. A tracker's sink, its +60, is set for a launched projectile alone, 7AF7F0 and 7BB870; whose kill it is follows
-	// PASS_EXPERIENCE_TO_PRODUCER, 75D230: RA3ObjectExtension::whoScores.) GGC_RA3_OCL_SINK_OLD=1: whatever is made earns its maker the experience
-	if (!Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_OCL_SINK_OLD")))
+	// PASS_EXPERIENCE_TO_PRODUCER, 75D230: RA3ObjectExtension::whoScores.) CSE_RA3_OCL_SINK_OLD=1: whatever is made earns its maker the experience
+	if (!Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_OCL_SINK_OLD")))
 		;
 	else if (RA3ExperienceTracker *ra3Xp = RA3ObjectExtension::experienceTracker(made))
 		ra3Xp->setExperienceSink(credit);

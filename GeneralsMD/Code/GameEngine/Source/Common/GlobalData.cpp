@@ -642,10 +642,10 @@ GlobalData::GlobalData()
 	m_ra3LuaTest = FALSE;
 	m_ra3AIDump.clear();
 	m_ra3Only = FALSE;
-	m_ra3Steering = FALSE; // OpenCNC nav redesign P1
-	m_ra3Navmesh = FALSE; // OpenCNC nav redesign P2
-	m_ra3NavQuery = FALSE; // OpenCNC nav redesign P2-3
-	m_ra3FlowField = FALSE; // OpenCNC nav redesign P3
+	m_ra3Steering = FALSE; // CustomSageEngine nav redesign P1
+	m_ra3Navmesh = FALSE; // CustomSageEngine nav redesign P2
+	m_ra3NavQuery = FALSE; // CustomSageEngine nav redesign P2-3
+	m_ra3FlowField = FALSE; // CustomSageEngine nav redesign P3
 	m_testSkirmishAI = 1;
 	m_testSkirmishTeams = 0;
 	m_testSkirmishObservers = 0;
@@ -1231,7 +1231,7 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 	OptionPreferences optionPref;
 	TheWritableGlobalData->m_useAlternateMouse = optionPref.getAlternateMouseModeEnabled();
 	TheWritableGlobalData->m_useRightMouseScrollWithAlternateMouse = optionPref.getRightMouseScrollWithAlternateMouseEnabled();
-	// OpenCNC (Red Alert 3, R7.6): Red Alert 3's controls: the left button selects, the right one gives orders, and dragging
+	// CustomSageEngine (Red Alert 3, R7.6): Red Alert 3's controls: the left button selects, the right one gives orders, and dragging
 	// with it moves the view; (R7.7) its options screen's "alternate mouse setup" (Options.ini RA3ClassicMouse = yes):
 	// the left button gives orders, as Zero Hour's does
 	if (TheWritableGlobalData->m_ra3Only)
@@ -1239,7 +1239,7 @@ void GlobalData::parseGameDataDefinition( INI* ini )
 		TheWritableGlobalData->m_useAlternateMouse = optionPref["RA3ClassicMouse"].compareNoCase("yes") != 0;
 		TheWritableGlobalData->m_useRightMouseScrollWithAlternateMouse = TRUE;
 	}
-	// OpenCNC (R7.7): Options.ini VSync = no (Red Alert 3's options screen): the device presents without waiting for the
+	// CustomSageEngine (R7.7): Options.ini VSync = no (Red Alert 3's options screen): the device presents without waiting for the
 	// display (it reads VK8_PRESENT_MODE when it makes its swap chain), unless the environment says how
 	if (optionPref["VSync"].compareNoCase("no") == 0 && !getenv("VK8_PRESENT_MODE"))
 		_putenv("VK8_PRESENT_MODE=mailbox");
@@ -1299,7 +1299,7 @@ void GlobalData::parseCustomDefinition()
 		m_viewportHeightScale = 1.0f;
 	}
 
-	// OpenCNC E261: Options.ini CameraHeightScale (Zero Hour mode only; Red Alert 3's camera is its game data's). Once, after
+	// CustomSageEngine E261: Options.ini CameraHeightScale (Zero Hour mode only; Red Alert 3's camera is its game data's). Once, after
 	// GameData.ini; the default 1 changes nothing.
 	if (!m_ra3Only)
 	{
@@ -1390,7 +1390,7 @@ AsciiString GlobalData::BuildUserDataPathFromRegistry()
 {
 	// TheSuperHackers @feature Allow a portable run to keep saves, logs and replays
 	// beside its checkout without changing the user's installed game settings.
-	const char *userDataOverride = getenv("GGC_USER_DATA_DIR");
+	const char *userDataOverride = getenv("CSE_USER_DATA_DIR");
 	if (userDataOverride && *userDataOverride)
 	{
 		char fullPath[MAX_PATH];

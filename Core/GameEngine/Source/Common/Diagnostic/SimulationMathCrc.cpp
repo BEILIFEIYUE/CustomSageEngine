@@ -25,7 +25,7 @@
 #include "GameLogic/FPUControl.h"
 
 #include <math.h>
-#include "WWMath/DetMath.h"	// OpenCNC (M1): the logic's transcendental functions
+#include "WWMath/DetMath.h"	// CustomSageEngine (M1): the logic's transcendental functions
 
 static void appendSimulationMathCrc(XferCRC &xfer)
 {

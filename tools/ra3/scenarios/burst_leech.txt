@@ -1,11 +1,11 @@
 # burst_leech (E214 12-08, the 12-07 order's 9-2a: R48B-2 att48 3 / 4, 7980F0 / 765410 / 7D2310 / 79EA10 / 78E360, E1; the data E2;
-# diag/e214/dl/s_attach.py; GGC_RA3_ATTACH_ABSORB_OLD): a burst drone bd (JapanScoutInfantry: 100, CANNON 200 %; AttachUpdate
+# diag/e214/dl/s_attach.py; CSE_RA3_ATTACH_ABSORB_OLD): a burst drone bd (JapanScoutInfantry: 100, CANNON 200 %; AttachUpdate
 # LEECH_DAMAGE_FROM_PARENT, no ABSORB_ALL_DAMAGE) on an enemy Guardian tank g3 with its ability (as attach.txt). A hit on g3 is not shared:
 # g3 takes it all, at once, as before; the drone gets the same hit as it came (before g3's armor) two frames later, through its own armor
 # (the original's delayed record: 78E360 two onFrames, STAND-IN: at the drone's RA3WeaponStatuses update of frame f + 2):
 #  T: g3 20 CANNON: g3 hurt at T (both ways); bd 100 at T + 1, 60 from T + 2 (20 x 200 %); the HEAD: bd 100;
 #  T2: g3 10 CRUSH: leeched too (the burst drone has no DamageTypesToNotLeech): bd 50 two frames after (CRUSH 100 %).
-# The process: GGC_RA3_ATTACH_LOG=1's [ra3leech] lines (diag/e214/tools/chkleech.py: each queued hit delivered at its due frame, the same
+# The process: CSE_RA3_ATTACH_LOG=1's [ra3leech] lines (diag/e214/tools/chkleech.py: each queued hit delivered at its due frame, the same
 # amount and type). e214ac1: the hit at 100 is logic frame 102, the copy taken at frame 104 (= 102 here).
 # Map: -ra3skirmish map_mp_2_feasel1 (anchor as attach.txt); without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -24,10 +24,10 @@ every 5: report bd g3
 100: g3 damage 20 CANNON
 101: expect g3 health < 480
 101: expect bd health = 100
-102: ifr4new GGC_RA3_ATTACH_ABSORB_OLD expect bd health = 60
-102: ifr4old GGC_RA3_ATTACH_ABSORB_OLD expect bd health = 100
+102: ifr4new CSE_RA3_ATTACH_ABSORB_OLD expect bd health = 60
+102: ifr4old CSE_RA3_ATTACH_ABSORB_OLD expect bd health = 100
 110: g3 damage 10 CRUSH
-111: ifr4new GGC_RA3_ATTACH_ABSORB_OLD expect bd health = 60
-112: ifr4new GGC_RA3_ATTACH_ABSORB_OLD expect bd health = 50
+111: ifr4new CSE_RA3_ATTACH_ABSORB_OLD expect bd health = 60
+112: ifr4new CSE_RA3_ATTACH_ABSORB_OLD expect bd health = 50
 120: expect bd status ATTACHED
 125: quit

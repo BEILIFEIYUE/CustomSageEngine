@@ -1,5 +1,5 @@
 # Rules 4, the repair drones package (M-36 / V-03, E60 11-28; claude_docs/drone_1128.md): the idle wander,
-# GGC_RA3_DRONE_WANDER_OLD. A war factory's three repair drones (SlavedUpdate LeashRange / GuardMaxRange 200,
+# CSE_RA3_DRONE_WANDER_OLD. A war factory's three repair drones (SlavedUpdate LeashRange / GuardMaxRange 200,
 # GuardWanderRange 50; locomotor 75 over the ground) with nothing to do.
 # The original (IDA round 39 B R39B-18 / R39B-33 / R39B-34, E1: 7D6C00 / 73F160; E3: the t22b-1 / t22b-3 traces): its look
 # every 3 frames; idle and more than 15 from G (its factory's position, 3D: it flies 75 over it) a point on the circle of
@@ -21,8 +21,8 @@ timebase: 15
 every 50: report dr
 # by their factory either way
 # (12-26: one point at a look, not two; slave_once)
-250: ifr4new GGC_RA3_SLAVE_TWICE_OLD expect dr#1 distance near wf 0 0 < 120
-250: ifr4old GGC_RA3_SLAVE_TWICE_OLD expect dr#1 distance near wf 0 0 < 140
+250: ifr4new CSE_RA3_SLAVE_TWICE_OLD expect dr#1 distance near wf 0 0 < 120
+250: ifr4old CSE_RA3_SLAVE_TWICE_OLD expect dr#1 distance near wf 0 0 < 140
 250: expect dr#2 distance near wf 0 0 < 120
 250: expect dr#3 distance near wf 0 0 < 120
 325: expect dr#1 distance near wf 0 0 < 120
@@ -32,12 +32,12 @@ every 50: report dr
 400: expect dr#2 distance near wf 0 0 < 120
 400: expect dr#3 distance near wf 0 0 < 120
 # the new way: they wander (some 1060-1090 in 200 frames); the old one: still
-400: ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#1 moved > 600
-400: ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#2 moved > 600
-400: ifr4new GGC_RA3_DRONE_WANDER_OLD expect dr#3 moved > 600
-400: ifr4old GGC_RA3_DRONE_WANDER_OLD expect dr#1 moved < 1
-400: ifr4old GGC_RA3_DRONE_WANDER_OLD expect dr#2 moved < 1
-400: ifr4old GGC_RA3_DRONE_WANDER_OLD expect dr#3 moved < 1
+400: ifr4new CSE_RA3_DRONE_WANDER_OLD expect dr#1 moved > 600
+400: ifr4new CSE_RA3_DRONE_WANDER_OLD expect dr#2 moved > 600
+400: ifr4new CSE_RA3_DRONE_WANDER_OLD expect dr#3 moved > 600
+400: ifr4old CSE_RA3_DRONE_WANDER_OLD expect dr#1 moved < 1
+400: ifr4old CSE_RA3_DRONE_WANDER_OLD expect dr#2 moved < 1
+400: ifr4old CSE_RA3_DRONE_WANDER_OLD expect dr#3 moved < 1
 # at their height (the original's 75)
 400: expect dr#1 height > 55
 400: expect dr#1 height < 85

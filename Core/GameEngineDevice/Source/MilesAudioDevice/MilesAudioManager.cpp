@@ -2508,9 +2508,9 @@ void MilesAudioManager::processPlayingList()
 		}
 	}
 
-	// OpenCNC (R10.11): GGC_AUDIO_LOG=1: each world sound stopped here and why; every 2 s the world sounds playing
+	// CustomSageEngine (R10.11): CSE_AUDIO_LOG=1: each world sound stopped here and why; every 2 s the world sounds playing
 	// (their distance from the microphone and volume)
-	static const Bool audioLog = getenv("GGC_AUDIO_LOG") != nullptr;
+	static const Bool audioLog = getenv("CSE_AUDIO_LOG") != nullptr;
 	static UnsignedInt audioLogCount = 0;
 	const Bool audioLogNow = audioLog && (++audioLogCount % 60) == 0;
 	auto audioLogLine = [&](PlayingAudio *pa, const char *what, const Coord3D *at) {
@@ -3057,7 +3057,7 @@ void MilesAudioManager::playStream( AudioEventRTS *event, HSTREAM stream )
 }
 
 //-------------------------------------------------------------------------------------------------
-/// OpenCNC: how long before its end a sound is told of: one that goes on for ever has its next loop ready after a slow frame too
+/// CustomSageEngine: how long before its end a sound is told of: one that goes on for ever has its next loop ready after a slow frame too
 static S32 endNotice( const AudioEventRTS *event )
 {
 	const AudioEventInfo *info = event->getAudioEventInfo();

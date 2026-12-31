@@ -140,7 +140,7 @@ protected:
 	Bool shouldRetaliateAgainstAggressor(Object *obj, Object *damager);
 
 	virtual void internalAddSubdualDamage( Real delta );								///< change health
-	/// (OpenCNC, multi-game 1.3.15) of `amount` (after the armor) what is left for its health: a shield takes it first
+	/// (CustomSageEngine, multi-game 1.3.15) of `amount` (after the armor) what is left for its health: a shield takes it first
 	/// (CC3ShieldBody); here all of it
 	virtual Real absorbDamage( const DamageInfo * /*damageInfo*/, Real amount ) { return amount; }
 

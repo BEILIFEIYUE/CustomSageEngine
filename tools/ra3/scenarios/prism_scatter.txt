@@ -1,4 +1,4 @@
-# prism_scatter (E212 12-08, the 12-07 order's 9-5 SCATTER_PICK; diag/e212/dl/s_strafe.py; GGC_RA3_SCATTER_PICK_OLD): a Prism tank's
+# prism_scatter (E212 12-08, the 12-07 order's 9-5 SCATTER_PICK; diag/e212/dl/s_strafe.py; CSE_RA3_SCATTER_PICK_OLD): a Prism tank's
 # shot (RA3_AlliedAntiVehicleVehicleTech3PrismCannon) leaves its node (CannonNodeRegular: Amount 5, the node weapon's AttackRange 125)
 # on what it hit, which scatters as the original's 7BCD70 (claude_docs r48_result_B (the continued part) R48B-5 sct48, E1; no recording):
 #  - group A: the main target a1 (a tank) with an enemy tank a2, an enemy infantryman a3 and a neutral tank an within 120 of it:
@@ -8,7 +8,7 @@
 #    only how many is checked), no point;
 #  - group C: the main target a structure (c1, a power plant) with an enemy tank c2 next to it: nothing scattered (KindOf STRUCTURE);
 #    the HEAD scatters at c2.
-# The process: GGC_RA3_SCATTER=1's [ra3scatter] lines, checked by diag/e212/tools/chkscatter.py (d): the passes in order, at most
+# The process: CSE_RA3_SCATTER=1's [ra3scatter] lines, checked by diag/e212/tools/chkscatter.py (d): the passes in order, at most
 # Amount, objects within the reach (SPHERE), points within twice it (findPositionAround's ring), none of the node's table, none the
 # main target.
 # The Prism tanks 100 from their targets (the cannon reaches 125: a direct fire from farther did nothing in e212ca1).
@@ -45,19 +45,19 @@ every 15: report a1 a2 a3 an b1 c1 c2
 30: expect a1 healthpct < 100
 30: expect a2 healthpct < 100
 30: expect a3 healthpct < 100
-30: ifr4new GGC_RA3_SCATTER_PICK_OLD expect an healthpct < 100
-30: ifr4old GGC_RA3_SCATTER_PICK_OLD expect an healthpct = 100
+30: ifr4new CSE_RA3_SCATTER_PICK_OLD expect an healthpct < 100
+30: ifr4old CSE_RA3_SCATTER_PICK_OLD expect an healthpct = 100
 30: expect a2 health = 525   # (e212ca2: d = o, the node's 25)
-30: ifr4new GGC_RA3_SCATTER_PICK_OLD expect an health > 523.70   # (pass 2: the neutral, 25 less its armour)
-30: ifr4new GGC_RA3_SCATTER_PICK_OLD ifr4old GGC_RA3_SCATTER_BORN_OLD expect an health < 523.90
-30: ifr4new GGC_RA3_SCATTER_PICK_OLD ifr4new GGC_RA3_SCATTER_BORN_OLD expect an health = 525   # (164, 12-26: its node is gone in the frame it scatters (7BCD70; r52 pr-1 to 4, E3), the harm
+30: ifr4new CSE_RA3_SCATTER_PICK_OLD expect an health > 523.70   # (pass 2: the neutral, 25 less its armour)
+30: ifr4new CSE_RA3_SCATTER_PICK_OLD ifr4old CSE_RA3_SCATTER_BORN_OLD expect an health < 523.90
+30: ifr4new CSE_RA3_SCATTER_PICK_OLD ifr4new CSE_RA3_SCATTER_BORN_OLD expect an health = 525   # (164, 12-26: its node is gone in the frame it scatters (7BCD70; r52 pr-1 to 4, E3), the harm
 # comes 0.1 s later (DelayTimeSeconds) and finds nobody to be flanked by: no 105 % for the side)
-30: ifr4old GGC_RA3_SCATTER_PICK_OLD expect an health = 550
+30: ifr4old CSE_RA3_SCATTER_PICK_OLD expect an health = 550
 40: p2 fire RA3_AlliedAntiVehicleVehicleTech3PrismCannon b1
 50: expect b1 healthpct < 100
 50: expect objects SovietAntiInfantryInfantry = 9   # (e212ca2: none killed, d = o)
 60: p3 fire RA3_AlliedAntiVehicleVehicleTech3PrismCannon c1
 70: expect c1 healthpct < 100
-70: ifr4new GGC_RA3_SCATTER_PICK_OLD expect c2 healthpct = 100
-70: ifr4old GGC_RA3_SCATTER_PICK_OLD expect c2 healthpct < 100
+70: ifr4new CSE_RA3_SCATTER_PICK_OLD expect c2 healthpct = 100
+70: ifr4old CSE_RA3_SCATTER_PICK_OLD expect c2 healthpct < 100
 80: quit

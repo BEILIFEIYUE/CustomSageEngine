@@ -3,7 +3,7 @@
 # engineer, 950 and 520 away (they do not see it), and the real mouse (ui.input.win32): over the post the tank's cursor is not
 # an attack one (it still looks neutral), the engineer's the one for a neutral building; a left click does not select it;
 # game.object(id).ghost has its player, health, construction then. After the map is revealed the tank's cursor over it
-# is an attack one. Data/Lua/tests/game/foginfo.lua checks it. GGC_RA3_SEEN_OLD=1: the orders weighed on it as it is
+# is an attack one. Data/Lua/tests/game/foginfo.lua checks it. CSE_RA3_SEEN_OLD=1: the orders weighed on it as it is
 # now, as before (the cursor check fails). Windowed: -win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1.
 
 faction: Allies Soviet

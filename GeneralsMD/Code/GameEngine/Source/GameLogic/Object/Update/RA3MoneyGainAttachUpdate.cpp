@@ -69,8 +69,8 @@ void RA3MoneyGainAttachUpdate::onParentDiedPayout( Object *parent )
 	Object *obj = getObject();
 	Bool pays = TRUE;
 	// (73D810, E1) nothing for one that killed itself or was taken back from its factory (18, SLAUGHTERED, is in no data and not one of ours); nor without the hit
-	// it died of. GGC_RA3_KICKBACK_DEATH_OLD=1: for any
-	if (RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_KICKBACK_DEATH_OLD")))
+	// it died of. CSE_RA3_KICKBACK_DEATH_OLD=1: for any
+	if (RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_KICKBACK_DEATH_OLD")))
 	{
 		const BodyModuleInterface *body = parent->getBodyModule();
 		const DamageInfo *last = body != nullptr ? body->getLastDamageInfo() : nullptr;

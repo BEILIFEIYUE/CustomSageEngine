@@ -1,4 +1,4 @@
-# bridge_names (rules 4; GGC_RA3_BRIDGE_NAMES_OLD=1, the ifr4old lines: the parts have no names, as before): the names of a bridge's parts.
+# bridge_names (rules 4; CSE_RA3_BRIDGE_NAMES_OLD=1, the ifr4old lines: the parts have no names, as before): the names of a bridge's parts.
 # 1.12 (72B800, E1): with a name for the shell and at least four parts, part 0 is <name>_GateHouse1, part 1 <name>_GateHouse2, centre piece k (from 0)
 # <name>_SpanSegment<k+1>; the end caps none. It is done twice: when the map's bridges are built, after the shell has the map's properties (616AF0:
 # 78EC20, then 72B800), and at the end of a repair (7A04C0). A centre piece that breaks loses its name (7D1030: 7D1156 to 7D117B).
@@ -23,20 +23,20 @@ messages: on
 8: eng enter b2g0
 170: expect eng gone
 170: expect b2s nostatus BRIDGE_IMPASSABLE
-170: ifr4new GGC_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_GateHouse1 3 100 = 1
-170: ifr4new GGC_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_GateHouse2 3 100 = 1
-170: ifr4new GGC_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_SpanSegment1 3 100 = 1
-170: ifr4new GGC_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_SpanSegment2 3 100 = 1
-170: ifr4new GGC_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_SpanSegment5 3 100 = 1
+170: ifr4new CSE_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_GateHouse1 3 100 = 1
+170: ifr4new CSE_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_GateHouse2 3 100 = 1
+170: ifr4new CSE_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_SpanSegment1 3 100 = 1
+170: ifr4new CSE_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_SpanSegment2 3 100 = 1
+170: ifr4new CSE_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_SpanSegment5 3 100 = 1
 170: expect campaign5 cond UNIT_HEALTH MyBridge_SpanSegment6 3 100 = 0
-170: ifr4new GGC_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_GateHouse1 3 100 = 1
-170: ifr4old GGC_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_GateHouse1 3 100 = 0
-170: ifr4old GGC_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_SpanSegment1 3 100 = 0
+170: ifr4new CSE_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_GateHouse1 3 100 = 1
+170: ifr4old CSE_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_GateHouse1 3 100 = 0
+170: ifr4old CSE_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_SpanSegment1 3 100 = 0
 171: expect campaign5 cond NAMED_DESTROYED MyBridge_SpanSegment1 = 0
 172: campaign5 act NAMED_KILL MyBridge_GateHouse2
-175: ifr4new GGC_RA3_BRIDGE_NAMES_OLD expect b2s status BRIDGE_IMPASSABLE
-175: ifr4new GGC_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_GateHouse1 1 1 = 1
-175: ifr4new GGC_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_SpanSegment1 3 100 = 0
-175: ifr4new GGC_RA3_BRIDGE_NAMES_OLD expect campaign5 cond NAMED_DESTROYED MyBridge_SpanSegment1 = 1
-175: ifr4old GGC_RA3_BRIDGE_NAMES_OLD expect b2s nostatus BRIDGE_IMPASSABLE
+175: ifr4new CSE_RA3_BRIDGE_NAMES_OLD expect b2s status BRIDGE_IMPASSABLE
+175: ifr4new CSE_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_GateHouse1 1 1 = 1
+175: ifr4new CSE_RA3_BRIDGE_NAMES_OLD expect campaign5 cond UNIT_HEALTH MyBridge_SpanSegment1 3 100 = 0
+175: ifr4new CSE_RA3_BRIDGE_NAMES_OLD expect campaign5 cond NAMED_DESTROYED MyBridge_SpanSegment1 = 1
+175: ifr4old CSE_RA3_BRIDGE_NAMES_OLD expect b2s nostatus BRIDGE_IMPASSABLE
 180: quit

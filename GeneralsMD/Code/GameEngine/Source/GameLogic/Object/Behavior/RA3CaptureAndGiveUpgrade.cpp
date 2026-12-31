@@ -77,11 +77,11 @@ RA3CaptureAndGiveUpgrade::~RA3CaptureAndGiveUpgrade()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// Red Alert 3's own steps (72ED70, 7B2080, 74B9D0). GGC_RA3_UNIFY_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath:
+/// Red Alert 3's own steps (72ED70, 7B2080, 74B9D0). CSE_RA3_UNIFY_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath:
 /// RA3CaptureAndGiveUpgradeOld.inl
 static Bool ownStepsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_UNIFY_STEPS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_UNIFY_STEPS_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 
@@ -187,5 +187,5 @@ void RA3CaptureAndGiveUpgrade::loadPostProcess()
 }
 
 //-------------------------------------------------------------------------------------------------
-// GGC_RA3_UNIFY_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
+// CSE_RA3_UNIFY_STEPS_OLD=1, Command & Conquer 3 and Kane's Wrath
 #include "RA3CaptureAndGiveUpgradeOld.inl"

@@ -2,7 +2,7 @@
 # comes down for an engineer who wants to get in, waits DelayAFterLoadingOrUnloading (2 s), goes up again; told to put him
 # down at a place it flies there, lands, lets him out, goes up and stays (no FlyOffMapOnUnload). The V-35 for vehicles
 # takes a Pitbull (its PassengerFilter; not an engineer), puts it down and leaves the map (FlyOffMapOnUnload).
-# GGC_CC3_TRANSPORTAI_OLD=1: neither comes down, as before.
+# CSE_CC3_TRANSPORTAI_OLD=1: neither comes down, as before.
 timebase: 15
 0: anchor at 1200 1000
 0: reveal
@@ -11,28 +11,28 @@ timebase: 15
 0: spawn e me GDIEngineer at 1100 1000 facing 180
 0: spawn v me GDIV35Ox_SummonedForVehicle at 1000 1500 facing 0
 0: spawn p me GDIPitbull at 1150 1500 facing 180
-60: ifr4new GGC_CC3_TRANSPORTAI_OLD expect ox height > 100
-60: ifr4new GGC_CC3_TRANSPORTAI_OLD expect p canenter v
+60: ifr4new CSE_CC3_TRANSPORTAI_OLD expect ox height > 100
+60: ifr4new CSE_CC3_TRANSPORTAI_OLD expect p canenter v
 60: expect e cannotenter v
 70: e enter ox
 70: p enter v
 every 15: report ox e v p
-300: ifr4new GGC_CC3_TRANSPORTAI_OLD expect e inside ox
-300: ifr4new GGC_CC3_TRANSPORTAI_OLD expect p inside v
-340: ifr4new GGC_CC3_TRANSPORTAI_OLD expect ox height > 100
-340: ifr4new GGC_CC3_TRANSPORTAI_OLD expect v height > 100
-340: ifr4old GGC_CC3_TRANSPORTAI_OLD expect e outside
-340: ifr4old GGC_CC3_TRANSPORTAI_OLD expect p outside
+300: ifr4new CSE_CC3_TRANSPORTAI_OLD expect e inside ox
+300: ifr4new CSE_CC3_TRANSPORTAI_OLD expect p inside v
+340: ifr4new CSE_CC3_TRANSPORTAI_OLD expect ox height > 100
+340: ifr4new CSE_CC3_TRANSPORTAI_OLD expect v height > 100
+340: ifr4old CSE_CC3_TRANSPORTAI_OLD expect e outside
+340: ifr4old CSE_CC3_TRANSPORTAI_OLD expect p outside
 350: ox ability CC3_SpecialPowerMoveToPositionAndEvacuate at 1800 1000
 350: v ability CC3_SpecialPowerMoveToPositionAndEvacuate at 1800 1500
-700: ifr4new GGC_CC3_TRANSPORTAI_OLD expect e outside
-700: ifr4new GGC_CC3_TRANSPORTAI_OLD expect e distance at 1800 1000 < 150
-700: ifr4new GGC_CC3_TRANSPORTAI_OLD expect ox distance at 1800 1000 < 150
-700: ifr4new GGC_CC3_TRANSPORTAI_OLD expect ox height > 100
-700: ifr4new GGC_CC3_TRANSPORTAI_OLD expect p outside
-700: ifr4new GGC_CC3_TRANSPORTAI_OLD expect p distance at 1800 1500 < 150
-710: ifr4new GGC_CC3_TRANSPORTAI_OLD ox move at 1200 1000
+700: ifr4new CSE_CC3_TRANSPORTAI_OLD expect e outside
+700: ifr4new CSE_CC3_TRANSPORTAI_OLD expect e distance at 1800 1000 < 150
+700: ifr4new CSE_CC3_TRANSPORTAI_OLD expect ox distance at 1800 1000 < 150
+700: ifr4new CSE_CC3_TRANSPORTAI_OLD expect ox height > 100
+700: ifr4new CSE_CC3_TRANSPORTAI_OLD expect p outside
+700: ifr4new CSE_CC3_TRANSPORTAI_OLD expect p distance at 1800 1500 < 150
+710: ifr4new CSE_CC3_TRANSPORTAI_OLD ox move at 1200 1000
 1100: expect ox alive
-1100: ifr4new GGC_CC3_TRANSPORTAI_OLD expect ox distance at 1200 1000 < 60
-1100: ifr4new GGC_CC3_TRANSPORTAI_OLD expect v gone
+1100: ifr4new CSE_CC3_TRANSPORTAI_OLD expect ox distance at 1200 1000 < 60
+1100: ifr4new CSE_CC3_TRANSPORTAI_OLD expect v gone
 1100: quit

@@ -1,4 +1,4 @@
-# los_cache (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 LOS_CACHE; diag/e242; GGC_RA3_LOS_CACHE_OLD; R49-19 / R50-36).
+# los_cache (rules 4, E242 12-13, the third cycle's group 2 no. 14 L8 LOS_CACHE; diag/e242; CSE_RA3_LOS_CACHE_OLD; R49-19 / R50-36).
 # The original: 6DD370 keeps a unit's view to a target in two cells on the unit (+0x23C, by target, not by weapon, never let go): the
 # fire request 759DF0 uses a cell computed within 4 frames ([CE5884]); 81C350 (the attack's "in range and in view") computes it once a
 # frame (maxAge 0), but 91's 81C520 asks it only while the weapon is not busy (6FED50: a FinishAttackOnceStarted weapon aiming, firing,
@@ -15,7 +15,7 @@
 # B. (the control) p1 (AlliedAntiInfantryInfantry, the peacekeeper: its shotgun with the flag, no FinishAttackOnceStarted: 81C520 asks
 #    81C350 each frame its weapon is not busy, the cell computed each frame, its requests read that) on HOLD_POSITION at the enemy Hammer
 #    h2 120 away; pieces between at 40, taken at 90: its shots alike in d and o (EXPECT_P1_*).
-# The process (rule 11-3): GGC_RA3_LOS_CACHE_LOG=1's [loscache] lines (d: kept / computed, the maxAge, the cell), GGC_RA3_UNIT_LOS_SHOT_LOG=1's
+# The process (rule 11-3): CSE_RA3_LOS_CACHE_LOG=1's [loscache] lines (d: kept / computed, the maxAge, the cell), CSE_RA3_UNIT_LOS_SHOT_LOG=1's
 # [losshot] lines (the first "view blocked" of j1 and p1 after 40).
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1; without graphics: -headless -noFPSLimit.
 timebase: 15

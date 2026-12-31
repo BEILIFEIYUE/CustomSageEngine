@@ -41,10 +41,10 @@ void RA3ScriptedModelDraw::crc( Xfer *xfer )
 	RA3ModelDraw::crc( xfer );
 }
 
-/// GGC_RA3_DRAW_SAVE_OLD=1, and the other games: a loaded game shows each thing's animation from its beginning, and its parts as they are at first
+/// CSE_RA3_DRAW_SAVE_OLD=1, and the other games: a loaded game shows each thing's animation from its beginning, and its parts as they are at first
 static Bool savesLook()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_DRAW_SAVE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_DRAW_SAVE_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
 }
 

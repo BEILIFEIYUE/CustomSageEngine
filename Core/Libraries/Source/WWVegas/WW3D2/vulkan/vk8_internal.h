@@ -529,7 +529,7 @@ void GpuTimerFrameEnd(VkCommandBuffer cmd);
 void GpuTimerDestroy();
 void PostOutlines(VkCommandBuffer cmd);     // (R10.4) scene rendering ended, before PostSceneEnded: the outlines (VK8_SetOutlines)
 void PostGrade(VkCommandBuffer cmd);        // (R10.5) after PostOutlines: the scene's grade (VK8_SetSceneGrade)
-// (OpenCNC) VK8_CopySceneDepth (vk8_post.cpp): whether it can copy into dst (a float target), then the copy (outside
+// (CustomSageEngine) VK8_CopySceneDepth (vk8_post.cpp): whether it can copy into dst (a float target), then the copy (outside
 // any rendering scope)
 bool PostDepthCopyReady(const Texture& dst);
 void PostCopyDepth(VkCommandBuffer cmd, const Texture& dst, int x, int y, unsigned width, unsigned height);

@@ -1,4 +1,4 @@
--- tests/game/uihelp2.lua -- OpenCNC (E225 12-11, the third round's UI-1 "the help box": diag/e225; the playtest 12-09 issues 5,
+-- tests/game/uihelp2.lua -- CustomSageEngine (E225 12-11, the third round's UI-1 "the help box": diag/e225; the playtest 12-09 issues 5,
 -- 7, 9, 12, 16, 37, 38): the help box (hud/helpbox.lua) as the scenario tools/ra3/scenarios/ui_help2.txt sets it up (without
 -- graphics; the window 1280 x 720; the mouse moved by ui.input.move as the player's would):
 --   the production tab (selected: disabled) -> a panel box: CommandHelpTitle, CommandHelpDescription, NAME:ProductionStructureTab,
@@ -13,7 +13,7 @@
 --   experience panel's helpSite, bottom left);
 --   with points to spend: the store button flashing (flashyThingy at "_on"), its arrows going round (38);
 --   the store open: its own box (helpbox.dialog), a protocol's box at its row's helpSite (top left, Q37); closed: the HUD's again.
--- With GGC_RA3_APT_HOVER_DISABLED_OLD=1 (o: tests/game/uihelp2old.lua sets UIHELP2_OLD) a disabled thing gets no mouse, as before:
+-- With CSE_RA3_APT_HOVER_DISABLED_OLD=1 (o: tests/game/uihelp2old.lua sets UIHELP2_OLD) a disabled thing gets no mouse, as before:
 -- the steps on disabled things expect no box from the mouse, then hand the hover to the box (helpbox.enter) and check its blocks.
 
 local ui = require("ui")

@@ -42,7 +42,7 @@ public:
 	const RA3ObjectCreationList *m_ocl = nullptr;
 	AsciiString m_targetMarker;       ///< TargetMarkerObjectRef
 	const SageFXList *m_initiateFX = nullptr;
-	// Legacy rules-3 rift fallback fields when GGC_RA3_PP_RIFT_TELEPORT_OLD=1
+	// Legacy rules-3 rift fallback fields when CSE_RA3_PP_RIFT_TELEPORT_OLD=1
 	UnsignedInt m_riftDelay = 0;
 	UnsignedInt m_riftDuration = 0;
 	AsciiString m_legacyRiftBeaconOCL;
@@ -76,11 +76,11 @@ public:
 	/// (6EBD40) given up, a power is ready at once
 	static void readyAgain( const Object *owner, RA3SpecialPowerModule *module );
 
-	/// 1.12's steps for both chrono powers. GGC_RA3_CHRONO_POWERS_OLD=1: the bodies ...Old
+	/// 1.12's steps for both chrono powers. CSE_RA3_CHRONO_POWERS_OLD=1: the bodies ...Old
 	static Bool ownSteps();
 	static Bool ra3TimeOn();
 	static Bool ra3MarkerOn();
-	static Bool markerRides();		///< by its AttachUpdate. GGC_RA3_CHRONO_MARKER_ATTACH_OLD=1: moved by ra3TendMarkers
+	static Bool markerRides();		///< by its AttachUpdate. CSE_RA3_CHRONO_MARKER_ATTACH_OLD=1: moved by ra3TendMarkers
 	static Bool ra3MarkerDieOn();
 	static Bool ra3RestoreOn();
 	static Bool ra3RiftTeleportOn();

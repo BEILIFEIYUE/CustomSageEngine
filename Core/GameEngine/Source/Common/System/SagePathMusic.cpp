@@ -47,7 +47,7 @@ enum
 
 bool PathMusicMap::pathMusicDecodeNewOn()
 {
-	const char *env = std::getenv("GGC_RA3_PATHMUSIC_DECODE_OLD");
+	const char *env = std::getenv("CSE_RA3_PATHMUSIC_DECODE_OLD");
 	return !(env && env[0] == '1');
 }
 

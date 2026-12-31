@@ -5,7 +5,7 @@ Uprising expansion) only**: a 64-bit (x64) engine built on the GPL source releas
 of *Command & Conquer: Generals — Zero Hour*, with a rebuilt SAGE 2.0 gameplay
 layer that runs Red Alert 3 natively.
 
-It is a continuation of [RA3-Expedition/OpenCNC](https://github.com/RA3-Expedition/OpenCNC),
+It is a continuation of [RA3-Expedition/CustomSageEngine](https://github.com/RA3-Expedition/CustomSageEngine),
 which in turn forks the community continuation
 [TheSuperHackers/GeneralsGameCode](https://github.com/TheSuperHackers/GeneralsGameCode),
 built on the source code that Electronic Arts released under the GNU GPL v3. All
@@ -13,7 +13,7 @@ upstream license obligations are preserved; this repository remains GPL-3.0-only
 
 ## Scope: Red Alert 3 only
 
-CustomSageEngine keeps only the RA3 direction of the OpenCNC work:
+CustomSageEngine keeps only the RA3 direction of the CustomSageEngine work:
 
 - **Supported:** Red Alert 3 and Uprising data (skirmish, campaigns, saves,
   replays, the Lua UI, the RA3Base base data).
@@ -33,7 +33,7 @@ CustomSageEngine keeps only the RA3 direction of the OpenCNC work:
 - `Dependencies/` — third-party code: FFmpeg (cutscenes), miniaudio (Miles
   emulation), Lua, Recast/RVO2, GameSpy, Vulkan headers, ATL/MFC toolchain, etc.
 
-Other notable choices carried over from OpenCNC: DirectX 8/9 replaced by a
+Other notable choices carried over from CustomSageEngine: DirectX 8/9 replaced by a
 Vulkan backend; C++ memory pools (`GgcMemory.cpp`); xmake instead of CMake; all
 in-line x86 assembly replaced with portable C++; the archived Rust memory
 allocator in `rust/` is not built.

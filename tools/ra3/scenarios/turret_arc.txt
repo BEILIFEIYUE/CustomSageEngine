@@ -1,4 +1,4 @@
-# turret_arc (rules 4, E235 12-12, the third cycle's P2 "the playtest logic package", GGC_RA3_TURRET_ARC_AIM_OLD; the playtest of 12-09 item
+# turret_arc (rules 4, E235 12-12, the third cycle's P2 "the playtest logic package", CSE_RA3_TURRET_ARC_AIM_OLD; the playtest of 12-09 item
 # 46; diag/e235). The original (R50-58 = R50C-14; 7F4650 -> 80E2B0 -> 7F2940, tu28.c E1; MaxDeflectionClockwise / AntiClockwise +0x44 /
 # +0x48, NaturalTurretAngle +0x4C, E2): a turret takes the aim only while the target's angle from the body's facing less its natural angle,
 # folded to (-180, 180], is strictly inside (-MaxDeflectionClockwise, MaxDeflectionAntiClockwise); else the body turns (7F4780), and as
@@ -17,7 +17,7 @@
 # Calibration e235pk4 (logic frames; [ra3arc] frames are the scenario's t + 2): the Athena turns at 41 / 42 / 43 (-156, -132, -108; [ra3arc]
 # "in its arc again" at 44), its turret then 24 a frame to 108 (47), its first shot 38 frames after the order; the HEAD's: facing and
 # turret never move, no shot. The Sickle / Shogun shown the same way in the calibration's diag_sickle (not here: E235-IDA-1).
-# GGC_RA3_TURRET_ARC_AIM_OLD=1 (as before): the hulls do not turn: the ifr4old lines.
+# CSE_RA3_TURRET_ARC_AIM_OLD=1 (as before): the hulls do not turn: the ifr4old lines.
 # Logic frames (timebase 15). Map: -ra3skirmish map_mp_2_feasel1 (the sea west of the first start position, as locostatus.txt / sub.txt;
 # the grass north of its bay for the Athena, as lookathena.txt); without graphics: -headless -noFPSLimit.
 timebase: 15
@@ -64,13 +64,13 @@ every 3: report rw rc rs at a1 a3 sh pp
 40: expect at facing = 180
 # (172, 12-26: 7E3170, 6FD230, 7F4780, 7DB200, 78D1D0, E1) its facing is kept as +180, the turn asked for +180: the point 1000 off at 360 degrees lies a ten thousandth
 # to the left, so the way there is a hair less than half a turn the other way about: clockwise
-41: ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = 156
-42: ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = 132
-43: ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = 108
-every 1: within 44 120 ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = 108
-200: ifr4new GGC_RA3_TURRET_ARC_AIM_OLD expect at shots > 0
-every 1: within 41 200 ifr4old GGC_RA3_TURRET_ARC_AIM_OLD expect at facing = 180
-200: ifr4old GGC_RA3_TURRET_ARC_AIM_OLD expect at shots = 0
+41: ifr4new CSE_RA3_TURRET_ARC_AIM_OLD expect at facing = 156
+42: ifr4new CSE_RA3_TURRET_ARC_AIM_OLD expect at facing = 132
+43: ifr4new CSE_RA3_TURRET_ARC_AIM_OLD expect at facing = 108
+every 1: within 44 120 ifr4new CSE_RA3_TURRET_ARC_AIM_OLD expect at facing = 108
+200: ifr4new CSE_RA3_TURRET_ARC_AIM_OLD expect at shots > 0
+every 1: within 41 200 ifr4old CSE_RA3_TURRET_ARC_AIM_OLD expect at facing = 180
+200: ifr4old CSE_RA3_TURRET_ARC_AIM_OLD expect at shots = 0
 200: measure rw report
 200: measure rc report
 200: measure rs report

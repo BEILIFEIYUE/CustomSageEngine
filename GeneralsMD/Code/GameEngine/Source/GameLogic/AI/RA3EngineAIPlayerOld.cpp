@@ -17,7 +17,7 @@
 */
 
 // RA3EngineAIPlayerOld.cpp ///////////////////////////////////////////////////////////////////////
-// OpenCNC: see RA3EngineAIPlayerOld.h
+// CustomSageEngine: see RA3EngineAIPlayerOld.h
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 #include "PreRTS.h"
@@ -43,10 +43,10 @@ Bool isSet( const char *v )
 	return v != nullptr && v[0] == '1';
 }
 
-/// GGC_RA3_ENGINE_AI_OLD=1
+/// CSE_RA3_ENGINE_AI_OLD=1
 Bool old()
 {
-	return isSet(GGC_LOGIC_ENV("GGC_RA3_ENGINE_AI_OLD"));
+	return isSet(CSE_LOGIC_ENV("CSE_RA3_ENGINE_AI_OLD"));
 }
 
 }
@@ -61,7 +61,7 @@ Bool RA3EngineAIOld<Base>::idle() const
 template <class Base>
 Bool RA3EngineAIOld<Base>::hasWork() const
 {
-	if (old() || isSet(GGC_LOGIC_ENV("GGC_RA3_ENGINE_AI_IDLE_OLD")))
+	if (old() || isSet(CSE_LOGIC_ENV("CSE_RA3_ENGINE_AI_IDLE_OLD")))
 		return TRUE;
 	if (this->m_player->getBuildList() != nullptr || this->m_structuresInQueue > 0
 		|| this->getFirstItemIn_TeamBuildQueue() != nullptr || this->getFirstItemIn_TeamReadyQueue() != nullptr)
@@ -259,7 +259,7 @@ RA3EngineAIPlayerOld::~RA3EngineAIPlayerOld()
 
 Bool RA3EngineAIPlayerOld::wanted()
 {
-	return old() || isSet(GGC_LOGIC_ENV("GGC_RA3_TEAM_BUILD_OLD"));
+	return old() || isSet(CSE_LOGIC_ENV("CSE_RA3_TEAM_BUILD_OLD"));
 }
 
 AIPlayer *RA3EngineAIPlayerOld::createLegacy( Player *p, Bool skirmish )

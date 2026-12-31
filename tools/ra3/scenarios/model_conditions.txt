@@ -19,11 +19,11 @@ timebase: 15
 10: b produce SovietAntiInfantryInfantry 1
 11: w1 disable PARALYZED 20
 # (174) PARALYZED is the original's type 4 now; the look goes with USER_PARALYZED (type 1: ours is SUBDUED; 7AE860, 745A50, E1)
-12: ifr4new GGC_RA3_PARALYZED_SPLIT_OLD expect w1 nodrawcondition PARALYZED
-12: ifr4old GGC_RA3_PARALYZED_SPLIT_OLD expect w1 drawcondition PARALYZED
+12: ifr4new CSE_RA3_PARALYZED_SPLIT_OLD expect w1 nodrawcondition PARALYZED
+12: ifr4old CSE_RA3_PARALYZED_SPLIT_OLD expect w1 drawcondition PARALYZED
 12: expect w2 nodrawcondition PARALYZED
-13: ifr4new GGC_RA3_PARALYZED_SPLIT_OLD w2 disable SUBDUED 10
-15: ifr4new GGC_RA3_PARALYZED_SPLIT_OLD expect w2 drawcondition PARALYZED
+13: ifr4new CSE_RA3_PARALYZED_SPLIT_OLD w2 disable SUBDUED 10
+15: ifr4new CSE_RA3_PARALYZED_SPLIT_OLD expect w2 drawcondition PARALYZED
 32: expect w1 nodrawcondition PARALYZED
 32: expect w2 nodrawcondition PARALYZED
 35: w1 move near start 400 300

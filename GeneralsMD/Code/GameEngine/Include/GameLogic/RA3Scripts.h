@@ -94,7 +94,7 @@ void remakeRadar();		///< the radar of what is played in now, at once
 void updateRadarWaits();	///< (each of the client's frames)
 Int activeMapBorderIndex();
 Bool activeMapBorderWorldRegion(Region3D &out);
-/// the map's borders are areas anywhere on it, and MAP_SWITCH_BORDER changes the one that is played in (GGC_RA3_MAP_BORDER_OLD)
+/// the map's borders are areas anywhere on it, and MAP_SWITCH_BORDER changes the one that is played in (CSE_RA3_MAP_BORDER_OLD)
 Bool mapBordersOn();
 Bool placeMapArea(Region3D &extent, Bool all);
 /// a border by its number; FALSE: there is none
@@ -147,7 +147,7 @@ void noteWaypointOrder(const Player *player);
 /// he has made a control group (0x598E40 from 0x845810): the script event 2, until the pass ends
 void noteControlGroupMade(const Player *player);
 
-/// What only Uprising has of the map scripts, for its maps (GGC_RAU_SCRIPTS_OLD=1: not)
+/// What only Uprising has of the map scripts, for its maps (CSE_RAU_SCRIPTS_OLD=1: not)
 Bool uprisingRules();
 /// (0x57C2A0) a script's flag, if one of that name has been set (value is left as it is otherwise)
 Bool getFlag( const char *name, Bool &value );
@@ -206,7 +206,7 @@ void transferObjectName(const AsciiString &name, Object *to);
 /// the scripts' part of a saved game
 Snapshot *stateSnapshot();
 
-/// Whether Phase 5 campaign script extensions are active (!GGC_RA3_CAMPAIGN_SCRIPTS_P5_OLD under RA3 rules 4)
+/// Whether Phase 5 campaign script extensions are active (!CSE_RA3_CAMPAIGN_SCRIPTS_P5_OLD under RA3 rules 4)
 Bool campaignScriptsP5On();
 
 /// Lookup helpers shared with RA3AIPlayer (H_SCRIPTED_FLAG, T_NAMED_OBJECT)
@@ -244,13 +244,13 @@ Bool evalDifficultyScriptForTest(Bool easy, Bool normal, Bool hard);
 /// Audit summary of loaded scripts (sides, groups, scripts, conditions, actions, libraries, triggers, cameras)
 void reportLoadedScripts();
 
-/// Whether the scripts go by what was checked against the original (GGC_RA3_SCRIPT_OPS_OLD=1: not)
+/// Whether the scripts go by what was checked against the original (CSE_RA3_SCRIPT_OPS_OLD=1: not)
 Bool checkedOpsOn();
-/// GGC_RA3_SCRIPT_RECHECK_OLD=1: a few actions as they were before the second look at them
+/// CSE_RA3_SCRIPT_RECHECK_OLD=1: a few actions as they were before the second look at them
 Bool recheckedOn();
-/// GGC_RA3_SCRIPT_MOSTUSED_OLD=1: the most used of the actions and conditions as before they were looked at again
+/// CSE_RA3_SCRIPT_MOSTUSED_OLD=1: the most used of the actions and conditions as before they were looked at again
 Bool mostUsedOn();
-/// GGC_RA3_SCRIPT_SIDES_OLD=1: whom the scripts take for a player's allies and enemies, whose sound a team's is, and no TEAM_STOP_AND_DISBAND: as before
+/// CSE_RA3_SCRIPT_SIDES_OLD=1: whom the scripts take for a player's allies and enemies, whose sound a team's is, and no TEAM_STOP_AND_DISBAND: as before
 Bool sidesOn();
 /// UNIT_ENABLE_HOUSE_COLOR (0x585950)
 Bool showsHouseColor(const Object *obj);
@@ -267,7 +267,7 @@ Bool terrainHidden();
 void makeAskedSave();						///< between two frames: the saved game a script asked for
 Int counterOf(const std::string &key);		///< the scripts' counter (a timer's: its frames left), by the key they keep it under
 
-// Guarded Kane's Wrath 1.02 Global Conquest strategic script helpers (GGC_KW_METAGAME_AI_SCRIPT_OLD)
+// Guarded Kane's Wrath 1.02 Global Conquest strategic script helpers (CSE_KW_METAGAME_AI_SCRIPT_OLD)
 std::string startMetagameTurnTimer(const AsciiString &rawName, Int turns);
 void decrementTimerByKey(const std::string &key);
 void setScopedCounterValue(const AsciiString &rawName, Int value);

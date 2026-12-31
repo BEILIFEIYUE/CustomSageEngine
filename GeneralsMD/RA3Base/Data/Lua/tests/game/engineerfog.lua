@@ -1,4 +1,4 @@
--- tests/game/engineerfog.lua -- OpenCNC (R10.11): an engineer sent to a tech building in the fog with the real mouse
+-- tests/game/engineerfog.lua -- CustomSageEngine (R10.11): an engineer sent to a tech building in the fog with the real mouse
 -- (ui.input.win32, as tests/game/mouse.lua clicks), as the scenario tools/ra3/scenarios/engineerfog.txt sets it up
 -- (windowed, the frame rate limited): an engineer 460 from the map's observation post, which nobody has seen.
 --   1. a left click on the engineer selects him;

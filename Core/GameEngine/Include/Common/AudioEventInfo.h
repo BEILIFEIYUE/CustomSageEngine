@@ -164,9 +164,9 @@ public:
 	std::vector<AsciiString> m_attackSounds;
 	std::vector<AsciiString> m_decaySounds;
 
-	std::vector<AsciiString> m_subsounds;	// OpenCNC: other events played together with this one (Red Alert 3 "Multisound")
+	std::vector<AsciiString> m_subsounds;	// CustomSageEngine: other events played together with this one (Red Alert 3 "Multisound")
 
-	// OpenCNC (AssetTypeAudio.xsd): full Red Alert 3 / Uprising BaseSingleSound, AudioFileRefWithWeight & Multisound fields
+	// CustomSageEngine (AssetTypeAudio.xsd): full Red Alert 3 / Uprising BaseSingleSound, AudioFileRefWithWeight & Multisound fields
 	std::vector<UnsignedInt> m_soundsWeights;
 	std::vector<Real> m_soundsVolumes;
 	std::vector<UnsignedInt> m_attackWeights;

@@ -76,7 +76,7 @@ public:
 	};
 
 	// Constructors
-#ifdef GGC_WWMATH_NAN_INIT
+#ifdef CSE_WWMATH_NAN_INIT
 	WWINLINE Vector2() { X = Y = WWMATH_NAN_INIT_VALUE; }
 #else
 	WWINLINE Vector2() {};

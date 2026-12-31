@@ -68,7 +68,7 @@ void FramePacer::update()
 
 		if (TheGameLogic->hasUpdated())
 		{
-			// OpenCNC E261: when the accumulator steps the logic (the render rate above the logic rate), the next draw is as far
+			// CustomSageEngine E261: when the accumulator steps the logic (the render rate above the logic rate), the next draw is as far
 			// into the new logic frame as the accumulator kept: the phase then advances evenly at render rates that are not a
 			// multiple of the logic rate (144 Hz: it restarted at one render step and jumped at every logic frame).
 			const Int logicFps = getActualLogicTimeScaleFps();

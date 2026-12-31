@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// RA3Profile.cpp -- OpenCNC (Red Alert 3): see RA3Profile.h.
+// RA3Profile.cpp -- CustomSageEngine (Red Alert 3): see RA3Profile.h.
 
 #include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
 #include "Common/SageTextCase.h"
@@ -1662,7 +1662,7 @@ bool isPureCc3Active()
 
 bool cc3CampaignUiOld()
 {
-	const char *v = getenv("GGC_CC3_CAMPAIGN_UI_OLD");
+	const char *v = getenv("CSE_CC3_CAMPAIGN_UI_OLD");
 	return v != nullptr && v[0] == '1';
 }
 
@@ -1674,7 +1674,7 @@ bool isPureKwActive()
 
 bool kwCampaignUiOld()
 {
-	const char *v = getenv("GGC_CC3_KW_CAMPAIGN_UI_OLD");
+	const char *v = getenv("CSE_CC3_KW_CAMPAIGN_UI_OLD");
 	return v != nullptr && v[0] == '1';
 }
 

@@ -84,23 +84,23 @@ Real rauBlockerRayDist(const Coord3D &origin, const Coord3D &dir, Real maxLen, R
 
 Bool ra3WaterSweepShoreStopOn()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_WATER_ANTIMASK_SWEEP_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_WATER_ANTIMASK_SWEEP_OLD");
 	return (TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() &&
 	        !(v != nullptr && v[0] == '1')) ? TRUE : FALSE;
 }
 
-/// GGC_RA3_SWEEP_STEPS_OLD=1: a band that grows along the line, as before. Red Alert 3 alone (Uprising's own fields need the band)
+/// CSE_RA3_SWEEP_STEPS_OLD=1: a band that grows along the line, as before. Red Alert 3 alone (Uprising's own fields need the band)
 Bool ra3SweepStepsOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SWEEP_STEPS_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SWEEP_STEPS_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !Sage::tiberiumGame() &&
 		Sage::currentGame() != Sage::Game::Uprising && !(old != nullptr && old[0] == '1');
 }
 
-/// (6F3570, E1 + E2) the time takes Speed as the data hold it, a Velocity's fifth of a second's part, for a frame's. GGC_RA3_SONAR_SPAN_OLD=1: a frame's
+/// (6F3570, E1 + E2) the time takes Speed as the data hold it, a Velocity's fifth of a second's part, for a frame's. CSE_RA3_SONAR_SPAN_OLD=1: a frame's
 Real spanSpeed(Real aFrame)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SONAR_SPAN_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SONAR_SPAN_OLD");
 	return !Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1') ? aFrame : aFrame * (Real)LOGICFRAMES_PER_SECOND / 5.0f;
 }
 
@@ -119,11 +119,11 @@ struct SweepPlan
 	}
 };
 
-/// GGC_RA3_SONAR_SHORE_OLD=1: the stepped sweep stops at the shore, when GGC_RA3_WATER_ANTIMASK_SWEEP_OLD does not say otherwise, as before.
+/// CSE_RA3_SONAR_SHORE_OLD=1: the stepped sweep stops at the shore, when CSE_RA3_WATER_ANTIMASK_SWEEP_OLD does not say otherwise, as before.
 /// 1.12 has no such stop anywhere on its way (7B9A90, 70EA00, 7AB180, 7B98E0, 79F9F0, 790D80, 75A5D0 and the damage nugget, E1)
 Bool ra3StepsStopAtShore()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SONAR_SHORE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SONAR_SHORE_OLD");
 	return old != nullptr && old[0] == '1' && ra3WaterSweepShoreStopOn();
 }
 
@@ -143,8 +143,8 @@ Real shoreAhead(const Object *caster, const Coord3D &from, const Coord3D &dir, R
 
 Bool rauLinearFilterOn()
 {
-	const char *compatOld = GGC_LOGIC_ENV("GGC_RAU_COMPAT_OLD");
-	const char *linOld = GGC_LOGIC_ENV("GGC_RAU_LINEAR_FILTER_OLD");
+	const char *compatOld = CSE_LOGIC_ENV("CSE_RAU_COMPAT_OLD");
+	const char *linOld = CSE_LOGIC_ENV("CSE_RAU_LINEAR_FILTER_OLD");
 	return !(compatOld && compatOld[0] == '1') && !(linOld && linOld[0] == '1');
 }
 } // namespace
@@ -188,10 +188,10 @@ RA3LinearDamageUpdate::~RA3LinearDamageUpdate()
 }
 
 //-------------------------------------------------------------------------------------------------
-/// (C33C90: 7062C0, E2) under all: once begun it goes on whatever its ship has. GGC_RA3_SHOT_MASKS_OLD=1: under none
+/// (C33C90: 7062C0, E2) under all: once begun it goes on whatever its ship has. CSE_RA3_SHOT_MASKS_OLD=1: under none
 DisabledMaskType RA3LinearDamageUpdate::getDisabledTypesToProcess() const
 {
-	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SHOT_MASKS_OLD")) ? DISABLEDMASK_ALL : UpdateModule::getDisabledTypesToProcess();
+	return !Sage::isUprisingData() && RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SHOT_MASKS_OLD")) ? DISABLEDMASK_ALL : UpdateModule::getDisabledTypesToProcess();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -290,8 +290,8 @@ void RA3LinearDamageUpdate::strikePoint(Real along)
 /** (7B98E0 E1) as many points as the time gone by is worth, the last one at the end of the span */
 UpdateSleepTime RA3LinearDamageUpdate::updateSteps()
 {
-	// (711730, E2) no weapon any more where the one was that fired it. GGC_RA3_SONAR_WEAPON_OLD=1: it goes on
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_SONAR_WEAPON_OLD");
+	// (711730, E2) no weapon any more where the one was that fired it. CSE_RA3_SONAR_WEAPON_OLD=1: it goes on
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_SONAR_WEAPON_OLD");
 	if (Sage::isRedAlert3Family() && m_weaponSlot >= 0 && getObject()->getWeaponInWeaponSlot((WeaponSlotType)m_weaponSlot) == nullptr && !(old != nullptr && old[0] == '1'))
 	{
 		m_active = FALSE;
@@ -433,7 +433,7 @@ void RA3LinearDamageUpdate::start(const Coord3D *at, UnsignedInt lifetime)
 void RA3LinearDamageUpdate::playFront(Real reach) const
 {
 	const RA3LinearDamageUpdateModuleData *d = getRA3LinearDamageUpdateModuleData();
-	const Bool old = GGC_LOGIC_ENV("GGC_RA3_LINE_FX_OLD") && GGC_LOGIC_ENV("GGC_RA3_LINE_FX_OLD")[0] == '1';
+	const Bool old = CSE_LOGIC_ENV("CSE_RA3_LINE_FX_OLD") && CSE_LOGIC_ENV("CSE_RA3_LINE_FX_OLD")[0] == '1';
 	if (!d->m_sweepFX || old || sweepFXOld())
 		return;
 	Coord3D at = m_origin;
@@ -455,7 +455,7 @@ void RA3LinearDamageUpdate::playFront(Real reach) const
 //-------------------------------------------------------------------------------------------------
 Bool RA3LinearDamageUpdate::sweepFXOld()
 {
-	return GGC_LOGIC_ENV("GGC_RA3_SWEEP_FX_OLD") && GGC_LOGIC_ENV("GGC_RA3_SWEEP_FX_OLD")[0] == '1';
+	return CSE_LOGIC_ENV("CSE_RA3_SWEEP_FX_OLD") && CSE_LOGIC_ENV("CSE_RA3_SWEEP_FX_OLD")[0] == '1';
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -464,8 +464,8 @@ void RA3LinearDamageUpdate::hit(Object *victim)
 	const RA3LinearDamageUpdateModuleData *d = getRA3LinearDamageUpdateModuleData();
 	m_hit.push_back(victim->getID());
 	// (7AB180 -> 79F9F0, 790D80, 75A5D0, 713950, E1) RequiredAntiMask is not asked: whoever the line touches is struck.
-	// GGC_RA3_SWEEP_ANTI_OLD=1: it is
-	const Bool asks = Sage::isUprisingData() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_SWEEP_ANTI_OLD"));
+	// CSE_RA3_SWEEP_ANTI_OLD=1: it is
+	const Bool asks = Sage::isUprisingData() || !RA3ObjectExtension::isNew(CSE_LOGIC_ENV("CSE_RA3_SWEEP_ANTI_OLD"));
 	if (d->m_sweepWeapon && (!asks || RA3WeaponSet::antiMaskTakes(d->m_sweepWeapon->getAntiMask(), victim, RA3WeaponTemplate::of(d->m_sweepWeapon).getForbiddenAntiMask())))
 		TheRA3WeaponStore->createAndForceFireTempWeapon(d->m_sweepWeapon, getObject(), victim);
 }

@@ -14,7 +14,7 @@ if [ -z "$SHOT_SHEETS_ONLY" ]; then
   QUOTED=$(for m in "$@"; do printf "'%s' " "$m"; done)
   cat > $JOB <<EOS
 REPO="\$(cd "\$(dirname "\$0")/.." && pwd)"
-EXE="\$REPO/build/xmake/GeneralsMD/generalszh.exe"
+EXE="\$REPO/build/xmake/GeneralsMD/customsageengine.exe"
 OUT="\$REPO/build/ra3shots"; mkdir -p "\$OUT"
 export MILES_EMU_MUTE=1
 for m in $QUOTED; do

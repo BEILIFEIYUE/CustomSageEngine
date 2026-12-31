@@ -75,17 +75,17 @@ UnsignedInt frameNow() { return TheGameLogic->getFrame(); }
 
 UnsignedInt framesOf( Real seconds ) { return (UnsignedInt)(seconds * LOGICFRAMES_PER_SECOND); }
 
-/// GGC_RA3_AI_LIST_POWER_OLD=1: one that waits is begun if there is power for it too, a power plant as well
+/// CSE_RA3_AI_LIST_POWER_OLD=1: one that waits is begun if there is power for it too, a power plant as well
 Bool listPowerOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_LIST_POWER_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_LIST_POWER_OLD");
 	return !( old != nullptr && old[0] == '1' );
 }
 
-/// GGC_RA3_AI_LIST_UPGRADE_OLD=1: the opening's upgrade waits for its price, and is ordered of a yard that is busy building
+/// CSE_RA3_AI_LIST_UPGRADE_OLD=1: the opening's upgrade waits for its price, and is ordered of a yard that is busy building
 Bool listUpgradeOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_LIST_UPGRADE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_LIST_UPGRADE_OLD");
 	return !( old != nullptr && old[0] == '1' );
 }
 
@@ -97,10 +97,10 @@ Bool isStopped( const Object *o, const RA3ProductionUpdate *pu )
 	return stopping.any();
 }
 
-/// GGC_RA3_AI_QUEUE_HEAD_OLD=1: what is on hold is passed over when asked what is being made, and not passed over in a yard
+/// CSE_RA3_AI_QUEUE_HEAD_OLD=1: what is on hold is passed over when asked what is being made, and not passed over in a yard
 Bool queueHeadOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_QUEUE_HEAD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_QUEUE_HEAD_OLD");
 	return !( old != nullptr && old[0] == '1' );
 }
 
@@ -121,10 +121,10 @@ RA3AIBuild::RA3AIBuild( RA3AIPlayer &ai ) : m_ai( ai )
 Player *RA3AIBuild::player() const { return m_ai.m_player; }
 const RA3AI::Personality &RA3AIBuild::personality() const { return *m_ai.m_personality; }
 
-/// GGC_RA3_AI_BUILD_OLD=1, and the other games: not
+/// CSE_RA3_AI_BUILD_OLD=1, and the other games: not
 Bool RA3AIBuild::on()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_BUILD_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_BUILD_OLD");
 	return Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1') && registeredObjSetOn();
 }
 
@@ -179,7 +179,7 @@ void RA3AIBuild::restartOpening()
 	* building alone, or else the unit and the defense */
 void RA3AIBuild::update( Bool building )
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_UNSTARTED_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_UNSTARTED_OLD");
 	const Bool unstartedOld = old != nullptr && old[0] == '1';
 	updateMoney();
 	const UnsignedInt now = frameNow();
@@ -837,7 +837,7 @@ void RA3AIBuild::updateItems()
 			if (yard != nullptr && yard->stateOf( item->what ) == RA3ConstructionQueue::NONE && RA3Orders::aiPendingAt( at, item->what ) == 0)
 				item->state = ITEM_CANCELLED;
 		}
-		else if (item->state < ITEM_BUILT && item->what != nullptr)		// (GGC_RA3_QUEUE_LEAVE_OLD=1: nobody tells it)
+		else if (item->state < ITEM_BUILT && item->what != nullptr)		// (CSE_RA3_QUEUE_LEAVE_OLD=1: nobody tells it)
 		{
 			if (RA3ProjectedBuildabilityInfo::of( item->what ) != nullptr)
 			{
@@ -933,10 +933,10 @@ Bool RA3AIBuild::powerToBegin( const ThingTemplate *t ) const
 
 /// (89FAE0) the construction yard for it that no other order has and that is not busy; (881FF0) of several the nearest to where it goes, which is
 /// not known yet: to 0, 0. A crane gets nothing of OTHER_STRUCTURE, and one on its way to its rally point nothing at all (8D8230 asks for none such).
-/// GGC_RA3_AI_YARD_CHOICE_OLD=1: they do
+/// CSE_RA3_AI_YARD_CHOICE_OLD=1: they do
 Object *RA3AIBuild::yardFor( const ThingTemplate *t, Int queue ) const
 {
-	const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_YARD_CHOICE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_YARD_CHOICE_OLD");
 	const Bool choosy = !(old != nullptr && old[0] == '1') && !Sage::tiberiumGame();
 	Object *best = nullptr;
 	Real nearest = 0.0f;
@@ -1417,8 +1417,8 @@ void RA3AIBuild::raiseMoney( Int amount )
 		{
 			amount -= (Int)RA3StructureSellUpdate::refundOf( o );		// (544D10; 83AFE0: counted, be it sold or not)
 			// (8C0FB0, E1) the first three groups at once, by 54E400's own rule alone; only the later ones are asked whether they can be sold (83AFE0).
-			// GGC_RA3_AI_RAISE_DIRECT_OLD=1: all of them are
-			const char *old = GGC_LOGIC_ENV("GGC_RA3_AI_RAISE_DIRECT_OLD");
+			// CSE_RA3_AI_RAISE_DIRECT_OLD=1: all of them are
+			const char *old = CSE_LOGIC_ENV("CSE_RA3_AI_RAISE_DIRECT_OLD");
 			const Bool atOnce = !(old != nullptr && old[0] == '1') && !Sage::tiberiumGame() && (group == &refineries || group == &power || group == &spare);
 			if (atOnce || TheBuildAssistant->isSellable( o ))
 				TheBuildAssistant->sellObject( o );

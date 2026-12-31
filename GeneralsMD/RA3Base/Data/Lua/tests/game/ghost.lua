@@ -1,4 +1,4 @@
--- tests/game/ghost.lua -- OpenCNC (R7.8): what is being placed, drawn under the mouse (hud/commandbar.lua, game.ghost),
+-- tests/game/ghost.lua -- CustomSageEngine (R7.8): what is being placed, drawn under the mouse (hud/commandbar.lua, game.ghost),
 -- as the scenario tools/ra3/scenarios/hud_ghost.txt sets it up (windowed, 30 frames a second: the window's snapshots
 -- are taken by the time):
 --   the yard builds a power plant (its button on the build bar); once it is READY its button picks it up;

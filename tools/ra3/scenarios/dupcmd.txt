@@ -1,4 +1,4 @@
-# S-B step 2 = SM-04 W-3a (the coordinator 11-19; rules 4: GGC_RA3_DUPCMD_ALL_OLD, GGC_RA3_DUPCMD_OLD): the original's
+# S-B step 2 = SM-04 W-3a (the coordinator 11-19; rules 4: CSE_RA3_DUPCMD_ALL_OLD, CSE_RA3_DUPCMD_OLD): the original's
 # repeated-command filter (787500 -> 6EFC50; r28 C 28.3, r29 C 29.4.2, r30 C 30.4.4, E1) on its entries' orders: here a
 # player's order messages (S-B step 2, the allow-list, the coordinator 11-20).
 # A command of the same type as the last one passed, at the same object or at a point within 20 of that one's (3D; within
@@ -8,13 +8,13 @@
 # Bounty Hunters, each told to move twice, the two points 19.5 apart (rules 4 stops a unit up to 10 off a point, at a
 # place of its own: calibrated by sb2diag 11-20):
 # A. d1: to +450, 2 frames later 19.5 beyond it (still > 100 away: the 20 limit): dropped, it stops at the first point
-#    (GGC_RA3_DUPCMD_ALL_OLD=1: it goes on to the second).
+#    (CSE_RA3_DUPCMD_ALL_OLD=1: it goes on to the second).
 # B. d2: to +450, 2 frames later 40 beyond it (over 20): taken, at the second point.
 # C. d3: to +450, 80 frames later (over 75; still > 100 away) 19.5 beyond it: taken, at the second point.
 # D. d4 (nearer): to +30, 2 frames later 19.5 beyond it (the point within 100 of it: the human limit 2.0): taken, at
 #    the second.
 # The places are checked under rules 4 only (rules 3 stops a unit up to 13 short of its point: its run checks the
-# set-up and that each stopped); A's two ways by GGC_RA3_DUPCMD_ALL_OLD (GGC_RA3_DUPCMD_OLD=1: no place line).
+# set-up and that each stopped); A's two ways by CSE_RA3_DUPCMD_ALL_OLD (CSE_RA3_DUPCMD_OLD=1: no place line).
 # Map: -ra3skirmish map_mp_2_feasel1 (the grass north of the first start position's bay, as togglegive's).
 timebase: 15
 messages: on
@@ -37,11 +37,11 @@ every 10: report d1 d2 d3 d4
 22: d4 move near start 49.5 -450
 99: expect d3 distance at 1569.5 1680 > 100
 100: d3 move near start 49.5 -300
-250: ifr4new GGC_RA3_DUPCMD_OLD ifr4new GGC_RA3_DUPCMD_ALL_OLD expect d1 distance at 1550 1980 < 14
-250: ifr4new GGC_RA3_DUPCMD_OLD ifr4old GGC_RA3_DUPCMD_ALL_OLD expect d1 distance at 1550 1980 > 16
-250: ifr4new GGC_RA3_DUPCMD_OLD expect d2 distance at 1590 1830 < 14
-250: ifr4new GGC_RA3_DUPCMD_OLD expect d3 distance at 1550 1680 > 16
-250: ifr4new GGC_RA3_DUPCMD_OLD expect d4 distance at 1550 1530 > 16
+250: ifr4new CSE_RA3_DUPCMD_OLD ifr4new CSE_RA3_DUPCMD_ALL_OLD expect d1 distance at 1550 1980 < 14
+250: ifr4new CSE_RA3_DUPCMD_OLD ifr4old CSE_RA3_DUPCMD_ALL_OLD expect d1 distance at 1550 1980 > 16
+250: ifr4new CSE_RA3_DUPCMD_OLD expect d2 distance at 1590 1830 < 14
+250: ifr4new CSE_RA3_DUPCMD_OLD expect d3 distance at 1550 1680 > 16
+250: ifr4new CSE_RA3_DUPCMD_OLD expect d4 distance at 1550 1530 > 16
 250: expect d1 still
 250: expect d2 still
 250: expect d3 still

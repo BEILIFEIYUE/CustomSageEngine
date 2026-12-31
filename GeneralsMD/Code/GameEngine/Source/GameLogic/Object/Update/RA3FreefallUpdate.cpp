@@ -101,7 +101,7 @@ const RA3FreefallUpdateModuleData *RA3FreefallUpdate::dataOf( const ThingTemplat
 //-------------------------------------------------------------------------------------------------
 Bool RA3FreefallUpdate::fallsItself()
 {
-	return RA3PhysicsBehavior::ra3Own( GGC_LOGIC_ENV("GGC_RA3_FREEFALL_MODULE_OLD") );
+	return RA3PhysicsBehavior::ra3Own( CSE_LOGIC_ENV("CSE_RA3_FREEFALL_MODULE_OLD") );
 }
 
 //-------------------------------------------------------------------------------------------------

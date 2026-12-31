@@ -200,7 +200,7 @@ Bool RAMFile::open( File *file )
 //============================================================================
 // RAMFile::openFromMemory
 //============================================================================
-/** OpenCNC: a RAM file holding a copy of data, e.g. a file changed after reading it. */
+/** CustomSageEngine: a RAM file holding a copy of data, e.g. a file changed after reading it. */
 Bool RAMFile::openFromMemory( const Char *filename, const char *data, Int size )
 {
 	if ( data == nullptr || size < 0 )

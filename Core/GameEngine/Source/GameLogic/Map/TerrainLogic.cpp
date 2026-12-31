@@ -1437,7 +1437,7 @@ Bool TerrainLogic::isCliffCell( Real x, Real y) const
 }
 
 //-------------------------------------------------------------------------------------------------
-/** OpenCNC (rules 4, terrain package R40C-3) default isNoBuildCell for terrain logic */
+/** CustomSageEngine (rules 4, terrain package R40C-3) default isNoBuildCell for terrain logic */
 //-------------------------------------------------------------------------------------------------
 Bool TerrainLogic::isNoBuildCell( Real x, Real y ) const
 {
@@ -2145,7 +2145,7 @@ Coord3D TerrainLogic::findFarthestEdgePoint( const Coord3D *farthestFrom ) const
 //-------------------------------------------------------------------------------------------------
 /** See if a location is underwater, and what the water height is. */
 //-------------------------------------------------------------------------------------------------
-// OpenCNC (rules 4, P-E PF-11 (c)): > 0 while isUnderwater reads the ground: BaseHeightMap's fine heights gives the
+// CustomSageEngine (rules 4, P-E PF-11 (c)): > 0 while isUnderwater reads the ground: BaseHeightMap's fine heights gives the
 // map's samples as read then (R33-10, the original's 85A780 / 85A7E0), the rounded ones otherwise
 Int g_fineHeightScope = 0;
 
@@ -2173,7 +2173,7 @@ Bool TerrainLogic::isUnderwater( Real x, Real y, Real *waterZ, Real *terrainZ )
     // but we have to return the terrain Z if requested!
     if (terrainZ)
     {
-      ++g_fineHeightScope;	// OpenCNC (rules 4, P-E PF-11 (c))
+      ++g_fineHeightScope;	// CustomSageEngine (rules 4, P-E PF-11 (c))
       *terrainZ=getGroundHeight(x,y);
       --g_fineHeightScope;
     }
@@ -2195,8 +2195,8 @@ Bool TerrainLogic::isUnderwater( Real x, Real y, Real *waterZ, Real *terrainZ )
 		*waterZ = wZ;
 
 	// see if the terrain height here is below the water
-	// OpenCNC (rules 4, P-E PF-11 (c)): the ground here as the original's 85A780 / 85A7E0 read it, 8ED070 at full precision
-	// (BaseHeightMap's fine heights while g_fineHeightScope > 0; rules 4 and GGC_RA3_HEIGHT_FINE_OLD decided there)
+	// CustomSageEngine (rules 4, P-E PF-11 (c)): the ground here as the original's 85A780 / 85A7E0 read it, 8ED070 at full precision
+	// (BaseHeightMap's fine heights while g_fineHeightScope > 0; rules 4 and CSE_RA3_HEIGHT_FINE_OLD decided there)
 	++g_fineHeightScope;
 	Real terrainHeight = getGroundHeight( x, y );
 	--g_fineHeightScope;

@@ -17,20 +17,20 @@
 */
 
 // RA3PhysicsBehaviorOld.inl -- RA3PhysicsBehavior's old update and its collisions: forces, velocity, frictions (RA3PhysicsOldSteps). For
-// GGC_RA3_PHYS_UPDATE_OLD=1 and Command & Conquer 3's dead in the air (ra3FallsAsBefore); the collisions for Command & Conquer 3's games and
-// GGC_RA3_COLLIDE_OLD=1. Red Alert 3's own come here with neither. Included by RA3PhysicsBehavior.cpp
+// CSE_RA3_PHYS_UPDATE_OLD=1 and Command & Conquer 3's dead in the air (ra3FallsAsBefore); the collisions for Command & Conquer 3's games and
+// CSE_RA3_COLLIDE_OLD=1. Red Alert 3's own come here with neither. Included by RA3PhysicsBehavior.cpp
 
 static const Real RA3_STUN_RELIEF_EPSILON = 0.5f;
 
 static Bool ra3StopDriftOld()
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_STOP_DRIFT_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_STOP_DRIFT_OLD");
 	return v != nullptr && v[0] == '1';
 }
 
 static Bool ra3TimedHeldMoves(const Object *obj)
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_JUSTBUILT_HELD_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_JUSTBUILT_HELD_OLD");
 	return RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1') && obj->getDisabledUntil(DISABLED_HELD) != FOREVER &&
 		   obj->getContainedBy() == nullptr && obj->getDrawable() != nullptr &&
 		   obj->getDrawable()->getModelConditionFlags().test(MODELCONDITION_JUST_BUILT);
@@ -38,7 +38,7 @@ static Bool ra3TimedHeldMoves(const Object *obj)
 
 static Bool ra3StopKeepOn(Object *obj)
 {
-	const char *v = GGC_LOGIC_ENV("GGC_RA3_STOP_KEEP_OLD");
+	const char *v = CSE_LOGIC_ENV("CSE_RA3_STOP_KEEP_OLD");
 	if (v != nullptr && v[0] == '1')
 		return FALSE;
 	if (!RA3Pathfinder::ra3Rules4Game())
@@ -87,7 +87,7 @@ UpdateSleepTime RA3PhysicsBehavior::ra3OldUpdate()
 	Coord3D prevPos = *obj->getPosition();
 	m_prevAccel = m_accel;
 	m_motiveAccel.zero();
-	static const Bool projLog = getenv("GGC_RA3_PROJLOG") != nullptr;
+	static const Bool projLog = getenv("CSE_RA3_PROJLOG") != nullptr;
 	if (projLog && obj->isKindOf(KINDOF_PROJECTILE))
 		fprintf(stderr, "[ra3proj] frame %u %u %s at %.1f %.1f %.1f vel %.2f %.2f %.2f\n", TheGameLogic->getFrame(),
 			(unsigned)obj->getID(), obj->getTemplate()->getName().str(), prevPos.x, prevPos.y, prevPos.z, m_vel.x, m_vel.y, m_vel.z);
@@ -186,7 +186,7 @@ UpdateSleepTime RA3PhysicsBehavior::ra3OldUpdate()
 			mtx.Set_Z_Translation(groundZ);
 
 			if (d->m_killWhenRestingOnGround && RA3Pathfinder::ra3Rules4Game() &&
-			    !(GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD")[0] == '1'))
+			    !(CSE_LOGIC_ENV("CSE_RA3_FALLING_WRECK_WATER_OLD") && CSE_LOGIC_ENV("CSE_RA3_FALLING_WRECK_WATER_OLD")[0] == '1'))
 			{
 				Real seaZ = 0.0f;
 				if (TheTerrainLogic->isUnderwater(mtx.Get_X_Translation(), mtx.Get_Y_Translation(), &seaZ) && groundZ >= seaZ - 0.1f)
@@ -222,7 +222,7 @@ UpdateSleepTime RA3PhysicsBehavior::ra3OldUpdate()
 			{
 				mtx.Set_Z_Translation(groundZ);
 				if (d->m_killWhenRestingOnGround && RA3Pathfinder::ra3Rules4Game() &&
-				    !(GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLING_WRECK_WATER_OLD")[0] == '1'))
+				    !(CSE_LOGIC_ENV("CSE_RA3_FALLING_WRECK_WATER_OLD") && CSE_LOGIC_ENV("CSE_RA3_FALLING_WRECK_WATER_OLD")[0] == '1'))
 				{
 					Real seaZ = 0.0f;
 					if (TheTerrainLogic->isUnderwater(mtx.Get_X_Translation(), mtx.Get_Y_Translation(), &seaZ) && groundZ >= seaZ - 0.1f)
@@ -250,7 +250,7 @@ UpdateSleepTime RA3PhysicsBehavior::ra3OldUpdate()
 		}
 	}
 	else if (RA3Pathfinder::ra3Rules4Game() &&
-	         !(GGC_LOGIC_ENV("GGC_RA3_STASIS_VEL_SCRUB_OLD") && GGC_LOGIC_ENV("GGC_RA3_STASIS_VEL_SCRUB_OLD")[0] == '1') &&
+	         !(CSE_LOGIC_ENV("CSE_RA3_STASIS_VEL_SCRUB_OLD") && CSE_LOGIC_ENV("CSE_RA3_STASIS_VEL_SCRUB_OLD")[0] == '1') &&
 	         !RA3Mover::wingSpeedCarry(obj))
 	{
 		m_vel.x = 0.0f;
@@ -277,7 +277,7 @@ UpdateSleepTime RA3PhysicsBehavior::ra3OldUpdate()
 
 		Real netSpeed = -activeVelZ - d->m_old.m_minFallSpeedForDamage;
 		const Bool ra3NoFallDamage = RA3Pathfinder::ra3Rules4Game() &&
-			!(GGC_LOGIC_ENV("GGC_RA3_FALLDAMAGE_OLD") && GGC_LOGIC_ENV("GGC_RA3_FALLDAMAGE_OLD")[0] == '1');
+			!(CSE_LOGIC_ENV("CSE_RA3_FALLDAMAGE_OLD") && CSE_LOGIC_ENV("CSE_RA3_FALLDAMAGE_OLD")[0] == '1');
 		if (netSpeed > 0.0f && m_pui == nullptr && !ra3NoFallDamage)
 		{
 			const Real MIN_ANGLE_TAN = 3.0f;
@@ -324,7 +324,7 @@ UpdateSleepTime RA3PhysicsBehavior::ra3OldUpdate()
 /// HORDE) and does nothing then: a member never holds up its own squad, nor anyone else. Not done: its status word's bit 6 (+0x80)
 static Bool cc3MemberCollides(const Object *obj, const Object *other)
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_MEMBER_COLLIDE_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_MEMBER_COLLIDE_OLD");
 	if (!Sage::tiberiumGame() || (old != nullptr && old[0] == '1'))
 		return FALSE;
 	return RA3HordeMemberUpdate::squadOf(obj) != nullptr || RA3HordeMemberUpdate::squadOf(other) != nullptr;
@@ -385,7 +385,7 @@ void RA3PhysicsBehavior::ra3OldCollide(Object *other, const Coord3D *loc, const 
 		return;
 
 	if (!immobile && !otherImmobile && RA3Pathfinder::ra3Rules4Game() &&
-	    !(GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD") && GGC_LOGIC_ENV("GGC_RA3_SUBMARINE_MOVE_PATH_OLD")[0] == '1'))
+	    !(CSE_LOGIC_ENV("CSE_RA3_SUBMARINE_MOVE_PATH_OLD") && CSE_LOGIC_ENV("CSE_RA3_SUBMARINE_MOVE_PATH_OLD")[0] == '1'))
 	{
 		const Bool mySub = RA3WeaponStatuses::isOn(obj, "SUBMERGED") && !RA3WeaponStatuses::isOn(obj, "SURFACED");
 		const Bool hisSub = RA3WeaponStatuses::isOn(other, "SUBMERGED") && !RA3WeaponStatuses::isOn(other, "SURFACED");
@@ -394,7 +394,7 @@ void RA3PhysicsBehavior::ra3OldCollide(Object *other, const Coord3D *loc, const 
 	}
 
 	if (RA3Pathfinder::ra3Rules4Game() &&
-	    !(GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD") && GGC_LOGIC_ENV("GGC_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD")[0] == '1'))
+	    !(CSE_LOGIC_ENV("CSE_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD") && CSE_LOGIC_ENV("CSE_RA3_AIRBORNE_TRANSFORM_COLLIDE_OLD")[0] == '1'))
 	{
 		auto isAirMode = [](const Object *u) -> Bool
 		{
@@ -469,8 +469,8 @@ Bool RA3PhysicsBehavior::checkForRA3OverlapCollision(Object *other)
 
 	Bool selfCrushingOther = RA3Crush::mayCrush(crusherMe, crusheeOther, crusherMe->canCrushOrSquish(crusheeOther, TEST_CRUSH_ONLY));
 	Bool selfBeingCrushed = RA3Crush::mayCrush(crusheeOther, crusherMe, crusheeOther->canCrushOrSquish(crusherMe, TEST_CRUSH_ONLY));
-	// GGC_RA3_CRUSH_STATUS_OLD=1: a grappler crushes nothing and a dragged one is crushed by nobody, as before
-	const char *statusOld = GGC_LOGIC_ENV("GGC_RA3_CRUSH_STATUS_OLD");
+	// CSE_RA3_CRUSH_STATUS_OLD=1: a grappler crushes nothing and a dragged one is crushed by nobody, as before
+	const char *statusOld = CSE_LOGIC_ENV("CSE_RA3_CRUSH_STATUS_OLD");
 	if (statusOld != nullptr && statusOld[0] == '1')
 	{
 		if (RA3WeaponStatuses::isOn(crusherMe, "GRAPPLE_UPDATE_ACTIVE") || RA3WeaponStatuses::isOn(crusheeOther, "IS_BEING_DRAGGED"))

@@ -1,4 +1,4 @@
--- tests/game/lookguardian.lua -- OpenCNC (R10.16, the user's issue 20): the Guardian tanks of
+-- tests/game/lookguardian.lua -- CustomSageEngine (R10.16, the user's issue 20): the Guardian tanks of
 -- tools/ra3/scenarios/lookguardian.txt as they fire: the weapon each uses and its turret's angle to the hull, against
 -- the angle to its target (the turret turned to it, the hull not); and whether g1's turret is turned to h1 while it
 -- paints it.

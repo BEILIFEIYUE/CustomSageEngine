@@ -29,7 +29,7 @@
 | 提交 | 内容 | 文件 |
 |---|---|---|
 | `a2bc28ac7` | C1（CC3）。这次改动被主线会话随「R7.6（五）：雷达」一起提交了，提交信息里没写 | `tools/sage/apt.py`（指令 `0x96 push`、`0xA7 pushssm`；`.tac` 的 `keyPress` 键码；新命令 `apt.py loose`）、`Core/GameEngine/Source/Common/System/SageApt.cpp`（`g_arguments`）、`tools/sage/README.md` |
-| `6bd690d2e` | C2 | `Core/GameEngine/Include/Common/SageApt.h`、`Core/GameEngine/Source/Common/System/SageApt.cpp`（`Screen::loadFolder`、`Screen::readDat`、`tgaToDDS`、`Library::addFolder`、`Library::folderScreens`）、`GeneralsMD/Code/GameEngine/Source/GameClient/RA3Apt.cpp`（环境变量 `OPENCNC_APT_FOLDER`）、`tools/sage/stream_test.cpp`（`APTDIR=`）、`tools/sage/README.md` |
+| `6bd690d2e` | C2 | `Core/GameEngine/Include/Common/SageApt.h`、`Core/GameEngine/Source/Common/System/SageApt.cpp`（`Screen::loadFolder`、`Screen::readDat`、`tgaToDDS`、`Library::addFolder`、`Library::folderScreens`）、`GeneralsMD/Code/GameEngine/Source/GameClient/RA3Apt.cpp`（环境变量 `CSE_APT_FOLDER`）、`tools/sage/stream_test.cpp`（`APTDIR=`）、`tools/sage/README.md` |
 | `fbff71f84` | C1（凯恩之怒） | `tools/sage/sagefiles.py`（第 5 版清单）、`tools/sage/apt.py`、`SageApt.cpp`（指令 `0x58`）、`tools/sage/README.md` |
 | `34a700494` | C2b | `Core/GameEngine/Source/Common/System/SageAssetStream.cpp`（第 5 版清单：条目 44 字节）、`SageApt.h` / `SageApt.cpp`（`GeometryPart::wrap`，解析 `s tw:`）、`tools/sage/apt.py`（`tw`；`check` 遇到文字里的换行按引擎文件分行比较）、`tools/sage/aptplay.py`、`tools/sage/stream_test.cpp`（`--big <归档>`）、`tools/sage/README.md` |
 
@@ -52,7 +52,7 @@
 按建议的顺序：
 
 1. **在游戏窗口里看 CC3 界面**：
-   - 命令：`OPENCNC_APT_FOLDER=C:/personal/GeneralsGameCode/build/cc3ui`，加 `-ra3game C:/personal/56134 -ra3apt MainMenu`（或 `TacticalHUDMainCommandBar` 等）；
+   - 命令：`CSE_APT_FOLDER=C:/personal/GeneralsGameCode/build/cc3ui`，加 `-ra3game C:/personal/56134 -ra3apt MainMenu`（或 `TacticalHUDMainCommandBar` 等）；
    - 加上 `RA3_APT_DUMP=30 RA3_APT_STEP=1` 后，用 `apt.py layout <APTOUT 目录> <界面> 30 1024 768 <stderr>` 逐项对照；
    - 要用编译窗口，先和主线约好时间。
 2. **在游戏窗口里看凯恩之怒界面**：游戏运行时还**没有入口**挂载凯恩之怒的 `Apt.big`。`RA3AptPlayer` 只用红警 3 的文件（`TheSageAssetManager->files()`），要先加一个开关，比如额外挂载一个归档。

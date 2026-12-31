@@ -55,7 +55,7 @@ namespace
 
 static Bool cc3GettingBuiltRuntimeOn()
 {
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_GETTINGBUILT_OLD");
+	const char *old = CSE_LOGIC_ENV("CSE_CC3_GETTINGBUILT_OLD");
 	return Sage::tiberiumGame() && !(old != nullptr && old[0] == '1');
 }
 

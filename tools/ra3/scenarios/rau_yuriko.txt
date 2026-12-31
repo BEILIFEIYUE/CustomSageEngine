@@ -1,6 +1,6 @@
 # rau_yuriko (Uprising, ra3ep1_1.0.game): Yuriko's own modules: her lure (0x7FA760, 0x7FA460, 0x7FA1C0 and the guard of an object
 # 0x846120), her slam (0x7D9010, 0x7D5FC0, then the throw 0x7F3F60), her shield (0x7CAC80, 0x7BD6A0, 0x7BD930)
-#   generalszh.exe ... -raugame <Uprising dir> -headless -noFPSLimit -ra3skirmish map_mp_2_feasel1_ep1 -ra3scenario <this file>
+#   customsageengine.exe ... -raugame <Uprising dir> -headless -noFPSLimit -ra3skirmish map_mp_2_feasel1_ep1 -ra3scenario <this file>
 timebase: 15
 faction: Japan Soviet
 
@@ -21,54 +21,54 @@ faction: Japan Soviet
 4: protocol PlayerTech_Yuriko_Slam_Rank1
 # the lure: three places, four in the circle: the first taken is let go for the fourth; vehicles none
 10: yu ability SpecialPower_ActivateYurikoLureRank1 near yu 110 0
-# (12-26, number 200; GGC_RAU_YURIKO_STORE_OLD) her power takes the nearest first (769E38: 1, 995E80; ra3ep1, E2): i1 (10 off the middle), i4 (15), then i2 and i3 (20). The first taken is let go for the
+# (12-26, number 200; CSE_RAU_YURIKO_STORE_OLD) her power takes the nearest first (769E38: 1, 995E80; ra3ep1, E2): i1 (10 off the middle), i4 (15), then i2 and i3 (20). The first taken is let go for the
 # fourth (7FA601-7FA62B): i1. =1: in the order of the search's cells, as below
-15: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i1 owner enemy
-15: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i2 owner me
-15: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i3 owner me
-15: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i4 owner me
-15: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i4 status TEMPORARILY_DEFECTED
-15: ifr4old GGC_RAU_YURIKO_STORE_OLD expect i1 owner me
-# (12-24) which of the four is let go is the first found: 1.12's own order of a search (994A20 on, E1) finds i3 first; GGC_RA3_PART_QUERY_OLD=1: Generals' order, by
-# its cells: i2, as before, when the yard at the start stands where it did (GGC_RA3_START_YARD_OLD=1); where it stands now all is 9 farther south, and it is i4
-15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i3 owner enemy
-15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD ifr4old GGC_RA3_START_YARD_OLD expect i2 owner enemy
-15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD ifr4old GGC_RA3_START_YARD_OLD expect i4 owner me
-15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD ifr4new GGC_RA3_START_YARD_OLD expect i4 owner enemy
-15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD ifr4new GGC_RA3_START_YARD_OLD expect i2 owner me
-15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i2 owner me
-15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD expect i3 owner me
-15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i4 owner me
+15: ifr4new CSE_RAU_YURIKO_STORE_OLD expect i1 owner enemy
+15: ifr4new CSE_RAU_YURIKO_STORE_OLD expect i2 owner me
+15: ifr4new CSE_RAU_YURIKO_STORE_OLD expect i3 owner me
+15: ifr4new CSE_RAU_YURIKO_STORE_OLD expect i4 owner me
+15: ifr4new CSE_RAU_YURIKO_STORE_OLD expect i4 status TEMPORARILY_DEFECTED
+15: ifr4old CSE_RAU_YURIKO_STORE_OLD expect i1 owner me
+# (12-24) which of the four is let go is the first found: 1.12's own order of a search (994A20 on, E1) finds i3 first; CSE_RA3_PART_QUERY_OLD=1: Generals' order, by
+# its cells: i2, as before, when the yard at the start stands where it did (CSE_RA3_START_YARD_OLD=1); where it stands now all is 9 farther south, and it is i4
+15: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4new CSE_RA3_PART_QUERY_OLD expect i3 owner enemy
+15: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4old CSE_RA3_PART_QUERY_OLD ifr4old CSE_RA3_START_YARD_OLD expect i2 owner enemy
+15: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4old CSE_RA3_PART_QUERY_OLD ifr4old CSE_RA3_START_YARD_OLD expect i4 owner me
+15: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4old CSE_RA3_PART_QUERY_OLD ifr4new CSE_RA3_START_YARD_OLD expect i4 owner enemy
+15: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4old CSE_RA3_PART_QUERY_OLD ifr4new CSE_RA3_START_YARD_OLD expect i2 owner me
+15: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4new CSE_RA3_PART_QUERY_OLD expect i2 owner me
+15: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4old CSE_RA3_PART_QUERY_OLD expect i3 owner me
+15: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4new CSE_RA3_PART_QUERY_OLD expect i4 owner me
 15: expect v1 owner enemy
-15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i2 status TEMPORARILY_DEFECTED
-15: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD expect i3 status TEMPORARILY_DEFECTED
+15: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4new CSE_RA3_PART_QUERY_OLD expect i2 status TEMPORARILY_DEFECTED
+15: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4old CSE_RA3_PART_QUERY_OLD expect i3 status TEMPORARILY_DEFECTED
 15: expect objects YurikoLureMarker = 3
 # to their places round her (60 0, 45 45, 45 -45), and along with her
-60: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i2 distance near yu 0 0 < 80
-60: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i3 distance near yu 0 0 < 80
-60: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i4 distance near yu 0 0 < 80
-60: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i2 distance near yu 0 0 < 80
-60: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD expect i3 distance near yu 0 0 < 80
-60: ifr4old GGC_RAU_YURIKO_STORE_OLD expect i1 distance near yu 0 0 < 80
+60: ifr4new CSE_RAU_YURIKO_STORE_OLD expect i2 distance near yu 0 0 < 80
+60: ifr4new CSE_RAU_YURIKO_STORE_OLD expect i3 distance near yu 0 0 < 80
+60: ifr4new CSE_RAU_YURIKO_STORE_OLD expect i4 distance near yu 0 0 < 80
+60: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4new CSE_RA3_PART_QUERY_OLD expect i2 distance near yu 0 0 < 80
+60: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4old CSE_RA3_PART_QUERY_OLD expect i3 distance near yu 0 0 < 80
+60: ifr4old CSE_RAU_YURIKO_STORE_OLD expect i1 distance near yu 0 0 < 80
 61: yu move near start 150 -200
 200: expect yu distance near start 150 0 > 50
-200: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i2 distance near yu 0 0 < 80
-200: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i3 distance near yu 0 0 < 80
-200: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i4 distance near yu 0 0 < 80
-200: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i4 distance near yu 0 0 > 40
-200: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i2 distance near yu 0 0 < 80
-200: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD expect i3 distance near yu 0 0 < 80
-200: ifr4old GGC_RAU_YURIKO_STORE_OLD expect i1 distance near yu 0 0 < 80
-200: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i2 distance near yu 0 0 > 40
-200: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD expect i3 distance near yu 0 0 > 40
+200: ifr4new CSE_RAU_YURIKO_STORE_OLD expect i2 distance near yu 0 0 < 80
+200: ifr4new CSE_RAU_YURIKO_STORE_OLD expect i3 distance near yu 0 0 < 80
+200: ifr4new CSE_RAU_YURIKO_STORE_OLD expect i4 distance near yu 0 0 < 80
+200: ifr4new CSE_RAU_YURIKO_STORE_OLD expect i4 distance near yu 0 0 > 40
+200: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4new CSE_RA3_PART_QUERY_OLD expect i2 distance near yu 0 0 < 80
+200: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4old CSE_RA3_PART_QUERY_OLD expect i3 distance near yu 0 0 < 80
+200: ifr4old CSE_RAU_YURIKO_STORE_OLD expect i1 distance near yu 0 0 < 80
+200: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4new CSE_RA3_PART_QUERY_OLD expect i2 distance near yu 0 0 > 40
+200: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4old CSE_RA3_PART_QUERY_OLD expect i3 distance near yu 0 0 > 40
 # her gone, they are the enemy's again and their markers gone
 201: remove JapanYurikoTech1
-205: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i2 owner enemy
-205: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i3 owner enemy
-205: ifr4new GGC_RAU_YURIKO_STORE_OLD expect i4 owner enemy
-205: ifr4old GGC_RAU_YURIKO_STORE_OLD expect i1 owner enemy
-205: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4new GGC_RA3_PART_QUERY_OLD expect i2 owner enemy
-205: ifr4old GGC_RAU_YURIKO_STORE_OLD ifr4old GGC_RA3_PART_QUERY_OLD expect i3 owner enemy
+205: ifr4new CSE_RAU_YURIKO_STORE_OLD expect i2 owner enemy
+205: ifr4new CSE_RAU_YURIKO_STORE_OLD expect i3 owner enemy
+205: ifr4new CSE_RAU_YURIKO_STORE_OLD expect i4 owner enemy
+205: ifr4old CSE_RAU_YURIKO_STORE_OLD expect i1 owner enemy
+205: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4new CSE_RA3_PART_QUERY_OLD expect i2 owner enemy
+205: ifr4old CSE_RAU_YURIKO_STORE_OLD ifr4old CSE_RA3_PART_QUERY_OLD expect i3 owner enemy
 205: expect objects YurikoLureMarker = 0
 206: remove SovietAntiInfantryInfantry
 206: remove SovietAntiVehicleVehicleTech1
