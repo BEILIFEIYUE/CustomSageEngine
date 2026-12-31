@@ -29,6 +29,36 @@
 - **没有合并的分支**：`feature/main-loop-runtime-p1`、`610/render-perf-tracy`、`PathFinderOpt`、`rau-1`，和 `jing` 都有冲突。
 - 已知问题和待办见文末「待办」。
 
+## 2026-12-31：更名 CustomSageEngine，退役将军模式，GeneralsMD 并入 EngineCore，仓库与文档整理
+
+- **现象**：项目定位调整为 RA3-Expedition/OpenCNC 的个人支线（上游禁 fork，公开仓库 `BEILIFEIYUE/CustomSageEngine`），只支持红警 3 / 起义时刻数据；原将军（Zero Hour）模式与凯恩之怒残留、死脚本与历史遗留物混杂在树里，目录名 `Core` 与内容（将军+RA3 混合）不符。
+- **原因**：上游 OpenCNC 面向 CC3/KW/RA3 三线，个人支线聚焦 RA3 数据；将军模式的数据依赖与凯恩之怒全球征服子系统在 RA3-only 范围内已无入口。
+- **修改**：检测到将军 `INIZH.big` 直接拒绝启动（`c9e6d577c`），退役将军模式入口并更名 CustomSageEngine（`865b34bea`），README 按 RA3-only 重写、文档重组为 `docs/ra3` + `docs/archive`（`a62d34d63`），删除凯恩之怒全球征服子系统、KW/CC4 特效数据与布局、cnc3 Lua 前端与 KW 测试场景（`f6f2bd168`），移除归档的 Rust 内存分配器（保留 C 接口头）、死脚本/未接线测试树/杂物与误跟踪产物、无用 GeneralsReplays 子模块（`a1c413d5c`、`d955d9fbd`、`ad096f4e6`），GeneralsMD 并入 Core 并改名 EngineCore（`52e49b391`），CI 改为 CustomSageEngine-dev 分支推送触发（`406704683`）。数值兼容值（`CSE_MAGIC_NUMBER 0x0CC1`、`RULES_CSE_*`、`GameMemoryPools` 不变量、replay 扩展名）一律未动。
+- **提交**：`406704683`、`a62d34d63`、`f6f2bd168`、`c9e6d577c`、`865b34bea`、`a1c413d5c`、`d955d9fbd`、`ad096f4e6`、`52e49b391`。
+- **验证**：全量构建与 Vulkan 冒烟自检通过（详见交接文档 `docs/HANDOFF-2026-12-31.md`）；将军回放不再作为验收条件（见本文件头部 2026-12-23 注）。
+
+## 2026-12-31：RA3 图标与便携单文件 exe、数据驱动切换、Vulkan Pipeline Cache、设置修复
+
+- **现象**：游戏 exe 图标仍是将军的；分发要靠整套目录；RA3 模式仍读将军 INI 路径（日志里 `[ra3only] no INI files` 55 条）；Vulkan 管线缓存在交换链重建后丢失；亮度/ToolTipDelay/VSync 提示等设置项不生效或不合理。
+- **原因**：图标资源与分发形态沿用将军时代的；RA3 模式的数据驱动切换此前只做了一部分，将军 INI 路径未被顶部门挡住；管线缓存只在设备创建时加载、没有持久化回写；亮度走的 `GfxDevice::SetGammaRamp` 是空桩（窗口模式还 early-return），ToolTipDelay 没有读回与即时应用。
+- **修改**：`EngineCore/Main/RTS.RC` 图标改 `RedAlert3.ico`（`552a05f9f`）；便携单文件 exe 全套（`tools/portable/` stub + `pack_payload.py`，内置引擎/FFmpeg/VC 运行库/`RA3Base\Data`，多 SkuDef 弹窗选择，新增 `-ra3skudef <文件>` 参数，按构建号解压到 `%LOCALAPPDATA%\CustomSageEngine\portable\`）；数据驱动切换顶部门 `EngineExtension::keepsEngineINIDirectory()` + `INI::loadFileDirectory`——RA3 模式只读 RA3Base 六个基础 INI，其余将军路径全部跳过（`[ra3only] no INI files` 55 条 → 0 条，遭遇战逐位一致）；持久化 Pipeline Cache（`vk8::State::pipelineCache`，设备创建即加载、draw/program/post 三处 `vkCreateGraphicsPipelines` 全走缓存、关机原子写回，路径 `%LOCALAPPDATA%\CustomSageEngine\PipelineCache\`）；program 路径描述符集复用 + 管线绑定去重；亮度改走场景 grade（`RA3Render::setUserGamma`，中灰匹配的曝光系数）、ToolTipDelay 读回 + 即时应用、options.lua 的 VSync 下拉加"（重启后生效）"（`19ebb7fb2`）；交接文档（`b7c28c8d3`）。
+- **提交**：`552a05f9f`、`19ebb7fb2`、`b7c28c8d3`。
+- **验证**：`scripts/win64/build-all.sh` + `smoketest.sh` ALL CHECKS PASSED；`-headless -ra3luatest` 66 passed / 0 failed；细节见 `docs/audits/RA3-DRIVEN-VULKAN-OPTIONS-2026-12-31.md` 与交接文档第三、四节。
+
+## 2026-12-31：Vulkan 渲染性能优化：帧槽在飞、上传批处理、drawPart 预解析缓存、快照阴影裁剪（43-50 → 70+ fps）
+
+- **现象**：遭遇战窗口 1280x720 只有 43-50 fps，CPU 帧约 20 ms，其中阴影步 10-13 ms、gpu_wait 2.9-5.1 ms；抓帧统计显示瓶颈在 CPU 侧而非 GPU（GPU 仅 3-5 ms）。
+- **原因**：单帧在飞（CPU 等 GPU）；纹理上传逐次等待；`drawPart` 每帧对每个 part 重复解析效果参数/顶点布局/寄存器（1051 次/帧 ≈5.1 ms，热路径未缓存的 `getenv` 每次 6.9 µs × 330 次 ≈2.2 ms）；雾中快照（RA3GhostSnapshot）的阴影只按阴影视锥 4 侧面剔除，而阴影正交盒覆盖整个相机地面区域，导致全图 463 piece/帧都在投从未被看见的影子（普通模型因 `doDrawModule`/`m_visibleFrame` 相机可见才投影，无此问题）。
+- **修改**（全文与逐项实测见 `docs/audits/VULKAN-OPT-2026-12-31.md`）：
+  - **上传批处理 + 延迟程序释放 + 状态去重**（`1e807fcf3`）：批量上传只提交不等（`FlushUploads`/`WaitUploads` 分离）、`VK8_DestroyProgram` 改 retireSerial 延迟释放、`InvalidateDrawState()` 绘制状态去重。
+  - **2 帧在飞**（`66e953e72`）：帧槽化（acquire 信号量、per-slot 描述符池/命令缓冲/上传环分半/时间线槽序号），每帧命令缓冲开头一条 `ALL_COMMANDS/MEMORY_READ|WRITE` 全量内存屏障把本帧排在同队列前序提交之后，共享目标无需复制；`VK8_FRAMES_IN_FLIGHT` 可覆盖。gpu_wait 2.9-5.1 → 0.02-0.05 ms。
+  - **阴影步插桩 + getenv 缓存**（`9dbeeb61a`）：新增 `RA3DrawStats`（`CSE_RA3_DRAWSTATS=1`，每 150 帧输出 `[ra3ds]` 三行），细分 shadow/pose/drawPart 各段；缓存 `poseNow` 等热路径未缓存的 `getenv`。fps 61-64 → 70-72。
+  - **drawPart 预解析缓存**（`fb66ba963`）：`findParam` 按 effect 建 name/bind/semantic 哈希表、`applyEnvironment` 约 25 个参数指针按 effect 一次解析、顶点布局+程序按 (effect, vs, ps) 缓存、sampler 的绑定与 fallback 一次解析、寄存器缓冲复用。drawPart 准备 5.09 → 2.95 ms/帧（-42%）。
+  - **快照阴影相机视锥裁剪**（`3f5dfed41`）：与普通模型行为对齐——场景 pass 记录相机 view（至多落后一帧，剔除裕量吸收），阴影 pass 的快照 piece 先做完整 6 面剔除。shadow.ghost 1.70(463 piece) → 0.06(0-1 piece)，阴影步 4.13 → 2.3 ms。
+  - **回归修复与勘误**（`462c1de8b`、`a2fb1117c`、`bda345cb6`）：sampler 表惰性构建在被挪出循环时丢失导致队伍色异常（构建循环并回 `samplerTable`，教训：纹理/绑定类改动收尾必须抓帧目视）；`ui_scripts` 实测 0.03 ms/帧（旧值 2.3 ms 是 vsync 等待误计，该项撤销）；纹理表改哈希。最终画像：client_avg 7.3-7.6 ms（fps 117-123 未锁 60），gpu_frame 1.29 ms。
+- **提交**：`1e807fcf3`、`66e953e72`、`9dbeeb61a`、`fb66ba963`、`3f5dfed41`、`462c1de8b`、`a2fb1117c`、`bda345cb6`。
+- **验证**：每轮 `build-all.sh` + `smoketest.sh` ALL CHECKS PASSED、`-headless -ra3luatest` 66 passed / 0 failed、窗口与无头运行正常、`VK8_DUMP_FRAMES` 抓帧目视正常（地形/水面/队伍色/雷达/HUD）；全部改动 CRLF、纯 ASCII；标签 `stable-2026-12-31-r2`。
+
 ## 2026-12-30：凯恩之怒（1.02）全球征服模式（MetaGame）全系统 1:1 解耦接入（分支 jing）
 
 - **现象**：凯恩之怒（1.02）主菜单的全球征服入口（`MetaGameNav`）此前处于灰化禁用状态；4 张官方战略世界地图（自由全球征服 `metagameworld`、第一幕教程 `metagameworldact1`、第二幕战略战役 `metagameworldact2`、第三幕战略战役 `metagameworldact3`）依赖 `data\metagame.manifest` 独立二进制资产流、`data\metagamemisc\strikeforces.dat` 的 `ALAE2STR` 特遣队模板库、9 类战略专属对象模块、五阶段回合战略模拟、93 种 `MetaGameOperations`、自动战斗与实时战术竞技场（`bamap_*`）跨地图往返状态迁移、战略 AI 以及 15 项 `METAGAME_*` / `MGOP_*` 脚本条件与 19 项战略脚本动作，引擎与前端界面均未接入。
