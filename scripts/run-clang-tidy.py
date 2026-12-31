@@ -397,7 +397,7 @@ Examples:
   python scripts/run-clang-tidy.py
 
   # Analyze specific directory
-  python scripts/run-clang-tidy.py --include Core/Libraries/
+  python scripts/run-clang-tidy.py --include EngineCore/Libraries/
 
   # Analyze with specific checks
   python scripts/run-clang-tidy.py --include GameClient/ -- -checks="-*,modernize-use-nullptr"
@@ -409,7 +409,7 @@ Examples:
   python scripts/run-clang-tidy.py --jobs 4 -- -checks="-*,modernize-use-nullptr"
 
   # Show verbose output (default: only warnings/errors)
-  python scripts/run-clang-tidy.py --verbose --include Core/Libraries/
+  python scripts/run-clang-tidy.py --verbose --include EngineCore/Libraries/
 
   # Use different build directory
   python scripts/run-clang-tidy.py --build-dir build/win32-debug

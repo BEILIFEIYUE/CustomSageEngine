@@ -1,8 +1,8 @@
 // Standalone check of the engine's RA3 loading code (SageAssetStream.cpp, SageAssetDatabase.cpp),
 // without the engine. Build (any C++17 compiler):
-//   g++ -std=c++17 -O2 -I Core/GameEngine/Include tools/sage/stream_test.cpp
-//       Core/GameEngine/Source/Common/System/SageAssetStream.cpp
-//       Core/GameEngine/Source/Common/System/SageAssetDatabase.cpp (and the other Sage*.cpp) -o stream_test
+//   g++ -std=c++17 -O2 -I EngineCore/GameEngine/Include tools/sage/stream_test.cpp
+//       EngineCore/GameEngine/Source/Common/System/SageAssetStream.cpp
+//       EngineCore/GameEngine/Source/Common/System/SageAssetDatabase.cpp (and the other Sage*.cpp) -o stream_test
 //   EALayer3 sounds (AUDIO, AUDIOALL) also need -DSTREAM_TEST_MP3 -I Dependencies/x64-deps/miniaudio -lpthread -ldl -lm
 // Run:
 //   stream_test <file.manifest>                          one stream from loose files

@@ -2,9 +2,9 @@
 // "global" stream (loose files: <dir>/data/global[.N].manifest, .bin, .relo, .imp) written as the engine's
 // -ra3aidump writes them, for tools/ra3/aicheck.py check.
 // Build (any C++17 compiler):
-//   g++ -std=c++17 -O2 -I Core/GameEngine/Include -I . tools/ra3/aiview_test.cpp
-//       Core/GameEngine/Source/Common/System/SageAssetStream.cpp Core/GameEngine/Source/Common/System/SageAssetDatabase.cpp
-//       Core/GameEngine/Source/Common/System/SageXmlView.cpp -o aiview_test
+//   g++ -std=c++17 -O2 -I EngineCore/GameEngine/Include -I . tools/ra3/aiview_test.cpp
+//       EngineCore/GameEngine/Source/Common/System/SageAssetStream.cpp EngineCore/GameEngine/Source/Common/System/SageAssetDatabase.cpp
+//       EngineCore/GameEngine/Source/Common/System/SageXmlView.cpp -o aiview_test
 // Run:
 //   aiview_test <dir> <out.xml> [global.N]     (default: the newest global.N.manifest there)
 #include "Common/SageAssetDatabase.h"
@@ -17,7 +17,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "GeneralsMD/Code/GameEngine/Source/GameLogic/AI/RA3AILayout.inl"
+#include "EngineCore/GameEngine/Source/GameLogic/AI/RA3AILayout.inl"
 
 namespace
 {

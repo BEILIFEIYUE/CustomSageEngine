@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """查看或生成零点行动要用的注册表项（32 位视图，WOW6432Node）。
 
-64 位的 customsageengine.exe 和原版一样，从 32 位注册表视图读安装路径（GeneralsMD/.../System/registry.cpp）：
+64 位的 customsageengine.exe 和原版一样，从 32 位注册表视图读安装路径（EngineCore/.../System/registry.cpp）：
 
   HKLM\\SOFTWARE\\Electronic Arts\\EA Games\\Generals
       InstallPath：原版将军的目录。零点行动启动时还要加载这里的 .big（BIGFileSystem），没有就缺数据

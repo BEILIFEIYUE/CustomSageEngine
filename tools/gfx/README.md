@@ -1,6 +1,6 @@
 # tools/gfx — 渲染设备的名字与类型
 
-引擎的渲染设备在 `Core/Libraries/Source/WWVegas/WW3D2/gfx/`（`gfx.h`、`gfxx.h`、`gfxtypes.h`）。
+引擎的渲染设备在 `EngineCore/Libraries/Source/WWVegas/WW3D2/gfx/`（`gfx.h`、`gfxx.h`、`gfxtypes.h`）。
 它沿用 Direct3D 8 的状态模型，但不再依赖任何 D3D8 头文件、COM 接口或 d3d8.dll。
 
 | 脚本 | 作用 |
@@ -13,8 +13,8 @@
 
 ```
 python3 tools/gfx/gen_gfxtypes.py --sdk Dependencies/x64-deps/min-dx8-sdk/d3d8-reference \
-        --out Core/Libraries/Source/WWVegas/WW3D2/gfx/gfxtypes.h Core GeneralsMD
+        --out EngineCore/Libraries/Source/WWVegas/WW3D2/gfx/gfxtypes.h EngineCore
 python3 tools/gfx/check_gfxtypes.py
 x86_64-w64-mingw32-g++ -std=c++20 -fsyntax-only -Wno-invalid-offsetof \
-        -I Dependencies/x64-deps/min-dx8-sdk/d3d8-reference -I Core/Libraries/Source/WWVegas/WW3D2/gfx /tmp/gfxcheck.cpp
+        -I Dependencies/x64-deps/min-dx8-sdk/d3d8-reference -I EngineCore/Libraries/Source/WWVegas/WW3D2/gfx /tmp/gfxcheck.cpp
 ```

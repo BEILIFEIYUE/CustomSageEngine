@@ -4,7 +4,7 @@
 
 ## 一、做法
 
-后来的游戏加进 ZH 枚举的条目全部移到一个中性文件 `Core/GameEngine/Include/Common/SageEngineEnums.h`。每个枚举一份名单，枚举条目和名字表都由它展开，两边不会再对不上。ZH 的头文件里只剩一行 `SAGE_…(…)`。
+后来的游戏加进 ZH 枚举的条目全部移到一个中性文件 `EngineCore/GameEngine/Include/Common/SageEngineEnums.h`。每个枚举一份名单，枚举条目和名字表都由它展开，两边不会再对不上。ZH 的头文件里只剩一行 `SAGE_…(…)`。
 
 | 项 | 枚举 | 名单 | 说明 |
 | :-- | :-- | :-- | :-- |

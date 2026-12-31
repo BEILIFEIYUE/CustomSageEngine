@@ -4,7 +4,7 @@ The compiler stores W3DAnimation as the XSD's W3DAnimationRuntime: every channel
   * Timecoded: key frames (u16 frame number, bit 15 = binary move) with VectorLen floats each;
     frames between keys are interpolated, or
   * Delta: adaptive delta compression (the W3D "adaptive delta" scheme also used by Generals,
-    see GeneralsMD/.../WW3D2/motchan.cpp): initial values, then for every 16 frames and every
+    see EngineCore/.../WW3D2/motchan.cpp): initial values, then for every 16 frames and every
     vector component a packet of one filter-table index byte followed by 16 deltas of NumBits
     bits (4: signed nibbles, 8: signed bytes); delta = factor * filtertable[index] * Scale.
 Compression is lossy (error limits in CompressionSettings), so values match the source only

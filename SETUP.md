@@ -2,7 +2,7 @@
 
 从 GitHub 克隆 CustomSageEngine 以后，照这份说明在自己的 Windows 机器上编译、运行，并用红警 3 的回放 CRC 和测试场景确认改动没有改变游戏逻辑。
 
-本引擎**只支持红警 3（含起义时刻）数据**：不读零点行动的 `INIZH.big`，工作目录里检测到它时会直接拒绝启动并给出提示。游戏数据一律用 `-ra3game <红警 3 目录>` 读，基础数据与界面脚本来自仓库的 `GeneralsMD\RA3Base`。
+本引擎**只支持红警 3（含起义时刻）数据**：不读零点行动的 `INIZH.big`，工作目录里检测到它时会直接拒绝启动并给出提示。游戏数据一律用 `-ra3game <红警 3 目录>` 读，基础数据与界面脚本来自仓库的 `EngineCore\RA3Base`。
 
 ## 一、准备
 
@@ -38,7 +38,7 @@ python scripts/win64/fetch-upscalers.py    # 可选：DLSS、FSR 的运行库，
 ```
 
 - 只用 xmake 也可以：`xmake`、`xmake -r`、`xmake build z_customsageengine`。不需要开发者命令行，xmake 自己找 MSVC 和 Windows SDK。
-- 产物在 `build/xmake/GeneralsMD/`（`customsageengine.exe`、`WorldBuilder.exe`、`W3DView.exe` 等）和 `build/xmake/Core/`。
+- 产物在 `build/xmake/EngineCore/`（`customsageengine.exe`、`WorldBuilder.exe`、`W3DView.exe` 等）。
 - IDE：
   - **VS Code**：运行 `scripts\win64\install-vscode-config.bat`，装推荐的扩展（xmake、C/C++）；把环境变量 `RA3_DIR` 设成红警 3 安装目录，重开 VS Code。`Ctrl+Shift+B` 编译。
   - **Visual Studio**：`xmake project -k vsxmake build/xmake/vs`，打开生成的解决方案。
@@ -55,11 +55,11 @@ python scripts/win64/fetch-upscalers.py    # 可选：DLSS、FSR 的运行库，
 
 ### 启动
 
-工作目录用 `-setCwd` 指向仓库里的 `GeneralsMD\RA3Base`。那里是 CustomSageEngine 自己写的基础数据（全局常量、音频设置等）和界面的 Lua 脚本，不含 EA 的文件：
+工作目录用 `-setCwd` 指向仓库里的 `EngineCore\RA3Base`。那里是 CustomSageEngine 自己写的基础数据（全局常量、音频设置等）和界面的 Lua 脚本，不含 EA 的文件：
 
 ```bat
-set GAME=<仓库>\build\xmake\GeneralsMD\customsageengine.exe
-set BASE=<仓库>\GeneralsMD\RA3Base
+set GAME=<仓库>\build\xmake\EngineCore\customsageengine.exe
+set BASE=<仓库>\EngineCore\RA3Base
 
 rem 从主菜单开始
 %GAME% -setCwd %BASE% -ra3game "C:\Games\Red Alert 3" -win -xres 1280 -yres 720
@@ -97,7 +97,7 @@ rem 跑一个测试场景（不开窗口、全速）
 - 开头几行是注释，写了要用的地图（`-ra3skirmish map_...`，没写就是 `map_mp_2_feasel1`）和要不要开窗口。
 - 之后每行一条：`<帧>: <命令>`（帧号默认按每秒 30 帧数，引擎换算成红警 3 每秒 15 个的逻辑帧；场景里写 `timebase: <n>` 可以改），例如 `0: spawn h1 me SovietAntiVehicleVehicleTech1 near start -420 -140`、`70: expect c1 dead`、`75: quit`。
 - 跑完在标准错误里写 `[ra3scn] expectations: N passed, M failed`；开 `CSE_CRC_LOG=1` 时标准输出每 100 帧一行 `logic crc frame <帧> <CRC>`。
-- 命令的完整写法见 `GeneralsMD/Code/GameEngine/Source/Common/RA3Game.cpp`；电脑 AI、局域网、消息模式这些场景的说明见 `tools/ra3/README.md`。
+- 命令的完整写法见 `EngineCore/GameEngine/Source/Common/RA3Game.cpp`；电脑 AI、局域网、消息模式这些场景的说明见 `tools/ra3/README.md`。
 
 ## 五、测试
 
@@ -216,9 +216,9 @@ SDK 指 EA 发布的 [CnC_Modding_Support](https://github.com/electronicarts/CnC
 | `FFmpeg not found ...` | `python scripts/win64/fetch-ffmpeg.py` |
 | `cannot open file 'mfc140.lib'` | 没取 ATL/MFC 或取得不完整：`python scripts/win64/fetch-atlmfc-x64.py` |
 | VS 升级后找不到编译器 | `xmake global --clean` |
-| 启动报 `INIZH.big is not a game mode any more` | 本引擎只支持红警 3：按第四节用 `-setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录>` 启动 |
+| 启动报 `INIZH.big is not a game mode any more` | 本引擎只支持红警 3：按第四节用 `-setCwd <仓库>\EngineCore\RA3Base -ra3game <红警 3 目录>` 启动 |
 | 日志里有 `skudef: no complete RA3 ... installation` 或 `skudef: missing` | `-ra3game` 不是红警 3 的安装目录，或者补丁不全；只有别的语言时加 `-ra3lang <语言>` |
-| 没有声音、没有界面 | 工作目录不是 `GeneralsMD\RA3Base`（音频设置和界面脚本在那里） |
+| 没有声音、没有界面 | 工作目录不是 `EngineCore\RA3Base`（音频设置和界面脚本在那里） |
 | 冒烟测试失败 | 显卡或驱动不支持 Vulkan 1.3；设 `VK8_TRACE_STDERR=1` 看后端日志 |
 | CRC 检查、场景报"没有检查点"或"没有结果" | 录像、地图没放对，或者游戏没起来：看 `build/crccheck_local/<名字>.err`、`build/ra3test_local/<标签>/<场景>.err` |
 | 游戏崩溃 | 崩溃信息在用户数据目录的 `ReleaseCrashInfo.txt`，转储在 `CrashDumps\`；没有转储时设 `CSE_CRASH_TRACE=1`（运行中）或 `CSE_EXIT_TRACE=1`（退出时），调用栈写到标准错误 |

@@ -27,7 +27,7 @@
 # 异常退出时，返回非零。
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-EXE="$REPO/build/xmake/GeneralsMD/customsageengine.exe"
+EXE="$REPO/build/xmake/EngineCore/customsageengine.exe"
 OUT="$REPO/build/crccheck_local"
 BASE_DIR="${CRC_BASE_DIR:-$REPO/build}"
 T="${CRCCHECK_TIMEOUT:-300}"
@@ -73,7 +73,7 @@ run_one() {
   if [ $n = ra3 ] || [ $n = ra3m3 ] || [ $n = ra3m4 ]; then
     [ -n "$RA3_DIR" ] || die "测 ra3 要设置 RA3_DIR（红警 3 安装目录）"
     env $CRCCHECK_ENV MILES_EMU_MUTE=1 CSE_CRC_LOG=1 timeout -k 5 $((T * 5 / 2)) "$EXE" \
-      -setCwd "$(win "$REPO/GeneralsMD/RA3Base")" -quickstart -nologo -noshellmap -headless \
+      -setCwd "$(win "$REPO/EngineCore/RA3Base")" -quickstart -nologo -noshellmap -headless \
       -ra3game "$(mixed "$(unix "$RA3_DIR")")" -ra3lang "${RA3_LANG:-english}" -replay "$rep" \
       > "$OUT/$n.txt" 2> "$OUT/$n.err"
   else

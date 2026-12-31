@@ -1,7 +1,7 @@
 import re,sys,subprocess
 sys.path.insert(0,'tools/gfx')
 import rename_d3d, gen_gfxtypes as g
-txt=open('Core/Libraries/Source/WWVegas/WW3D2/gfx/gfxtypes.h').read()
+txt=open('EngineCore/Libraries/Source/WWVegas/WW3D2/gfx/gfxtypes.h').read()
 pp=subprocess.run(['x86_64-w64-mingw32-g++','-x','c++','-E','-dD','-P','-I','Dependencies/x64-deps/min-dx8-sdk/d3d8-reference','-'],input='#include <windows.h>\n#include <d3d8.h>\n',capture_output=True,text=True).stdout
 d=g.Defs(); d.parse(pp)
 back={}

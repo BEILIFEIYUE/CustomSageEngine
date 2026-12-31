@@ -13,7 +13,7 @@
             "name": "Zero Hour x64 (windowed)",
             "type": "cppvsdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/build/xmake/GeneralsMD/customsageengine.exe",
+            "program": "${workspaceFolder}/build/xmake/EngineCore/customsageengine.exe",
             "preLaunchTask": "xmake: build",
             "args": ["-useCwd", "-win", "-xres", "1280", "-yres", "720"],
             "cwd": "${env:GENERALS_ZH_DIR}",

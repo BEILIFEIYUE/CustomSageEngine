@@ -1,6 +1,6 @@
 """Rename the remaining DX8 / D3D wording in engine identifiers to Gfx.
 
-  python tools/gfx/rename_dx8.py [--check] [--report]   (operates on Core/ and GeneralsMD/)
+  python tools/gfx/rename_dx8.py [--check] [--report]   (operates on EngineCore/)
 
 After rename_d3d.py replaced the Direct3D 8 API names, the engine's own names
 still said DX8 or D3D (DX8Wrapper, DX8VertexBufferClass, Set_DX8_Render_State,
@@ -17,7 +17,7 @@ anything to do with DirectX, so:
 Names already starting with GFX (gfxtypes.h, generated) and the bare words DX8,
 D3D, D3D8, D3D9, D3DX are left alone.  Also renames the dx8*.cpp/.h files and the
 #includes that name them (FILES), and the class names in the memory pool table
-(Core/GameEngine/Include/Common/GgcPoolTable.inl), which must match the C++ class names.  Run it on upstream code before merging it.
+(EngineCore/GameEngine/Include/Common/GgcPoolTable.inl), which must match the C++ class names.  Run it on upstream code before merging it.
 """
 import os
 import re
@@ -48,7 +48,7 @@ KEEP = {'DX8', 'D3D', 'D3D8', 'D3D9', 'D3DX',
 # Files speaking about RA3's Direct3D 9 data keep their wording.
 SKIP_DIRS = ('/RA3/',)
 
-FILES = {  # Core/Libraries/Source/WWVegas/WW3D2/<old> -> <new>
+FILES = {  # EngineCore/Libraries/Source/WWVegas/WW3D2/<old> -> <new>
     'dx8caps': 'gfxcaps',
     'dx8fvf': 'gfxfvf',
     'dx8indexbuffer': 'gfxindexbuffer',
@@ -61,7 +61,7 @@ FILES = {  # Core/Libraries/Source/WWVegas/WW3D2/<old> -> <new>
     'dx8webbrowser': 'gfxwebbrowser',
     'dx8wrapper': 'gfxwrapper',
 }
-FILE_DIR = 'Core/Libraries/Source/WWVegas/WW3D2'
+FILE_DIR = 'EngineCore/Libraries/Source/WWVegas/WW3D2'
 
 TOKEN = re.compile(r'\b[A-Za-z_][A-Za-z0-9_]*\b')
 # D3D starting a word part: at the start, after '_', after a lower-case letter or digit.
@@ -99,7 +99,7 @@ def convert(text):
 
 
 def sources():
-    for root in ('Core', 'GeneralsMD'):
+    for root in ('EngineCore',):
         for d, _, fs in os.walk(root):
             for f in fs:
                 p = os.path.join(d, f)
@@ -139,7 +139,7 @@ def main():
                 open(p, 'wb').write(new.encode(enc))
     print('%d file(s) %s' % (changed, 'would change' if check else 'changed'), file=sys.stderr)
     # The memory pool table names pooled classes by string.
-    table = 'Core/GameEngine/Include/Common/GgcPoolTable.inl'
+    table = 'EngineCore/GameEngine/Include/Common/GgcPoolTable.inl'
     if os.path.exists(table):
         text, enc = read(table)
         new = re.sub(r'"(\w+)"', lambda m: '"%s"' % rename(m.group(1)), text)

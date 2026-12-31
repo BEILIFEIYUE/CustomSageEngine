@@ -2,7 +2,7 @@
 
   python gen_layout.py --schemas <RA3 SDK Schemas dir> --uprising-schemas <Uprising Schemas dir> \\
                        --cc3-schemas <Tiberium Wars Schemas> --kw-schemas <Kanes Wrath Schemas> \\
-                       --cc4-schemas <Tiberian Twilight Schemas> --out Core/GameEngine/Include/Common/SageLayout.h
+                       --cc4-schemas <Tiberian Twilight Schemas> --out EngineCore/GameEngine/Include/Common/SageLayout.h
 
 These types are plain structures (layout.py prints them), so the engine reads them at fixed offsets.
 Uprising lays some of them out differently (a field inserted or removed: AttributeModifier,

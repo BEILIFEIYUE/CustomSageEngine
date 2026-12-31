@@ -12,7 +12,7 @@ RA3 的着色器是 D3D9 Effect 文件（`.fx`）：Shader Model 2/3 的 HLSL，
 SH=".../CnC_Modding_Support/Red Alert 3/Shaders"
 python tools/ra3shaders/fx2spirv.py "$SH/ObjectsAllied.fx" ... --include "$SH" --out build/ra3fx --dxc dxc.exe
 python tools/ra3shaders/pack_effects.py build/ra3fx ObjectsAllied ... --techniques Default \
-       --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/RA3EffectData.cpp
+       --out EngineCore/GameEngineDevice/Source/W3DDevice/GameClient/RA3/RA3EffectData.cpp
 ```
 
 `Effect:TechA,TechB` 表示这个 Effect 只保留列出的 technique，不用 `--techniques`。
@@ -39,7 +39,7 @@ E="ObjectsAllied ObjectsAlliedTread ObjectsSoviet ObjectsJapan ObjectsGeneric In
    FXLightning Lightning MuzzleFlash:Additive,Multiply InfantryRadiation ObjectsFrozen ObjectsFactionFrozen InfantryFrozen \
    BuildingsGenericFrozen BuildingsFactionFrozen ObjectsIronCurtain ObjectsChronoRift InfantryChronoRift ObjectsTesla"
 python tools/ra3shaders/pack_effects.py build/ra3fx $E --techniques Default TerrainTile Cliff Road Scorch Alpha Add Multiply Tint Caustics _CreateShadowMap \
-       --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/RA3EffectData.cpp
+       --out EngineCore/GameEngineDevice/Source/W3DDevice/GameClient/RA3/RA3EffectData.cpp
 ```
 
 在 Linux 上可以用 Windows 版 DXC 加 wine（路径参数映射成 `Z:`）；生成时用的是 DXC 1.8.2403。
@@ -59,7 +59,7 @@ python tools/ra3shaders/pack_effects.py build/ra3fx FXProtonCollider Trail GPUPa
        UnderwaterDeferred:Tint,Caustics,Caustics_U PostFX_LinearDepth:LinearDepth \
        LineRenderers:Alpha,Additive,AdditiveAlphaTest,AlphaTest,Multiplicative,AdditiveNoDepthTest,AlphaNoDepthTest \
        SwarmParticle:Default BuildingsJapanBuildup:Default,_CreateShadowMap BasicW3DHolographic:Default --table More \
-       --game "the Red Alert 3 (more: after R10.15)" --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/RA3EffectDataMore.cpp
+       --game "the Red Alert 3 (more: after R10.15)" --out EngineCore/GameEngineDevice/Source/W3DDevice/GameClient/RA3/RA3EffectDataMore.cpp
 ```
 
 - FXProtonCollider：质子对撞机的光柱模型（模型粒子 `FXAlliedProtonColliderHit01`–`06`）。
@@ -133,7 +133,7 @@ DXC 可以用 Linux 版（GitHub 发布的 `linux_dxc_2024_03_07.x86_64.tar.gz`�
 
 ### 打包进引擎（多游戏接入 0.6）
 
-CC3、凯恩之怒、CC4 各打包一份：`Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/Sage{CC3,KW,CC4}EffectData.cpp`，表名是 `effectsCC3` / `effectCountCC3` 这样。网格的 Effect 由 `RA3Render` 按当前游戏取（起义时刻用红警 3 的）；引擎自己画的地形、水面、粒子、光束（`EffectDraw`）在每个游戏里都用红警 3 的 Effect，它们设的是红警 3 的参数。
+CC3、凯恩之怒、CC4 各打包一份：`EngineCore/GameEngineDevice/Source/W3DDevice/GameClient/RA3/Sage{CC3,KW,CC4}EffectData.cpp`，表名是 `effectsCC3` / `effectCountCC3` 这样。网格的 Effect 由 `RA3Render` 按当前游戏取（起义时刻用红警 3 的）；引擎自己画的地形、水面、粒子、光束（`EffectDraw`）在每个游戏里都用红警 3 的 Effect，它们设的是红警 3 的参数。
 
 - 收哪些 Effect：这个游戏的网格用到的全部 Effect，CC3 24 个、凯恩之怒 25 个、CC4 31 个。清单用 `stream_test` 的 `MESHCHECK=1` 列（每个 Effect 有几个网格）；CC3 / 凯恩之怒要加上 `ALSO=data\static_l.manifest,data\worldbuilder.manifest`，地图物体（`NormalMapped`、`Tree` 这类）的网格在 worldbuilder 流里。CC4 地图自带的网格（`CNC4_Tree`、`CNC4_Terrain_Object`、`ObjectsTerrain`）是截图时日志里 "is not converted" 查出来的。
 - 收哪些 technique：网格写明的（`MuzzleFlash` 的 `Additive_M`、`Tiberium` 的 `Default_U`），加上 `Default` 和 `_CreateShadowMap`。网格写的低画质 `_Default_L` 这类按 `Default` 画。
@@ -141,13 +141,13 @@ CC3、凯恩之怒、CC4 各打包一份：`Core/GameEngineDevice/Source/W3DDevi
 
 ```
 python tools/ra3shaders/pack_effects.py <CC3 的转换输出> --table CC3 --game "the Command & Conquer 3" \
-    --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/SageCC3EffectData.cpp \
+    --out EngineCore/GameEngineDevice/Source/W3DDevice/GameClient/RA3/SageCC3EffectData.cpp \
     AlienShield:Default_M BasicW3D:Default,_CreateShadowMap DefaultW3D:Default,_CreateShadowMap DefaultW3DNoFogNoCloud:Default DistortingObject:Default_M Infantry:Default,_CreateShadowMap MuzzleFlash:Additive_M,Multiply_M NormalMapped:Default,Default_U,_CreateShadowMap NormalMapped_spec:Default Normal_env2:Default ObjectsAlien:Default,_CreateShadowMap ObjectsAlienBuildup:Default,_CreateShadowMap ObjectsAlienIonHull:Default,_CreateShadowMap ObjectsGDI:Default,_CreateShadowMap ObjectsGeneric:Default,_CreateShadowMap ObjectsGenericEnvMap:Default,_CreateShadowMap ObjectsNOD:Default,_CreateShadowMap PhaseMask:Default Phong:Default ShieldDistortion:Default_M Simple:Default Tiberium:Default_U,_CreateShadowMap Tree:Default,_CreateShadowMap WaterShader:Default
 python tools/ra3shaders/pack_effects.py <凯恩之怒的转换输出> --table KW --game "the Kane's Wrath" \
-    --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/SageKWEffectData.cpp \
+    --out EngineCore/GameEngineDevice/Source/W3DDevice/GameClient/RA3/SageKWEffectData.cpp \
     AlienShield:Default_M BasicW3D:Default,_CreateShadowMap DefaultW3D:Default,_CreateShadowMap DefaultW3DNoFogNoCloud:Default DistortingObject:Default_M FXGlobe:Default Infantry:Default,_CreateShadowMap MuzzleFlash:Additive_M,Multiply_M,MultiplyAlpha_M NormalMapped:Default,Default_U,_CreateShadowMap NormalMapped_spec:Default ObjectsAlien:Default,_CreateShadowMap ObjectsAlienBuildup:Default,_CreateShadowMap ObjectsAlienIonHull:Default,_CreateShadowMap ObjectsGDI:Default,_CreateShadowMap ObjectsGDI2:Default,_CreateShadowMap ObjectsGeneric:Default,_CreateShadowMap ObjectsGenericEnvMap:Default,_CreateShadowMap ObjectsNOD:Default,_CreateShadowMap PhaseMask:Default Phong:Default ShieldDistortion:Default_M Simple:Default Tiberium:Default_U,_CreateShadowMap Tree:Default,_CreateShadowMap WaterShader:Default
 python tools/ra3shaders/pack_effects.py <CC4 的转换输出> --table CC4 --game "the Tiberian Twilight" \
-    --out Core/GameEngineDevice/Source/W3DDevice/GameClient/RA3/SageCC4EffectData.cpp \
+    --out EngineCore/GameEngineDevice/Source/W3DDevice/GameClient/RA3/SageCC4EffectData.cpp \
     BasicW3D:Default,_CreateShadowMap CNC4_Burrowing:Default,_CreateShadowMap CNC4_Debris_Fadeoff:Default CNC4_DeployZone:SpawnZoneEffect CNC4_Object:Default,_CreateShadowMap CNC4_Object_GDI:Default,_CreateShadowMap CNC4_Object_GDI_Infantry:Default,_CreateShadowMap CNC4_Object_GDI_MirrorPlating:Default,_CreateShadowMap CNC4_Object_GDI_ProceduralDamage:Default,_CreateShadowMap CNC4_Object_NOD:Default,_CreateShadowMap CNC4_Object_NOD_Infantry:Default,_CreateShadowMap CNC4_Object_NOD_ProceduralDamage:Default,_CreateShadowMap CNC4_Object_ProceduralDamage:Default,_CreateShadowMap CNC4_Object_Tread_GDI:Default,_CreateShadowMap CNC4_Object_Tread_NOD:Default,_CreateShadowMap CNC4_Terrain_Object:Default,_CreateShadowMap CNC4_Tree:Default,_CreateShadowMap CNC4_UpgradeCrate:Default,_CreateShadowMap CNC4_VFX:Default,_CreateShadowMap DefaultW3D:Default,_CreateShadowMap Defaultw3dNoFogNoCloud:Default DistortingObject:Default_M FXLightning:Default FXProtonCollider:Default infantryhuman:Default,_CreateShadowMap MuzzleFlash:Additive ObjectsAllied:Default,_CreateShadowMap ObjectsGeneric:Default,_CreateShadowMap ObjectsHuman:Default,_CreateShadowMap ObjectsTerrain:Default,_CreateShadowMap Ocean:Default
 ```
 

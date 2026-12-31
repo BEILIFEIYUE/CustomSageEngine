@@ -23,7 +23,7 @@ r"""audit.py -- CustomSageEngine R11.1: what Red Alert 3's data asks for, agains
 
     python audit.py commands --xml <SageXml> [--out <folder>]
         The LogicCommand types of the command sets the three factions' objects use: how many objects have each, and
-        whether CustomSageEngine's interface (GeneralsMD/RA3Base/Data/Lua/hud) has a button for it.
+        whether CustomSageEngine's interface (EngineCore/RA3Base/Data/Lua/hud) has a button for it.
 
 The SDK's XML is the source of the game's data (1.12; a few assets differ in patches, see R8.1). The report has
 Electronic Arts' names in it: it goes in build/ (not committed).
@@ -98,7 +98,7 @@ def source_names(src):
     of every field's name). A name built from pieces ("FirstHeight" + "Min") is not found: such a field shows as
     unread, check it by hand."""
     names = set()
-    roots = [os.path.join(src, "Core"), os.path.join(src, "GeneralsMD")]
+    roots = [os.path.join(src, "EngineCore")]
     for r in roots:
         for root, subdirs, files in os.walk(r):
             for f in files:
@@ -215,7 +215,7 @@ def source_index(src):
     """quoted identifier -> [(file, line)] in CustomSageEngine's code (as source_names): whether a field is read for an
     element is whether the code names the field near where it names the element"""
     index = collections.defaultdict(list)
-    for r in (os.path.join(src, "Core"), os.path.join(src, "GeneralsMD")):
+    for r in (os.path.join(src, "EngineCore"),):
         for root, subdirs, files in os.walk(r):
             for f in files:
                 low = f.lower()
@@ -259,7 +259,7 @@ def read_names(path):
 def engine_statuses(src):
     """The names of the engine's own statuses (ObjectStatusTypes.cpp): a Red Alert 3 status of the same name is the
     engine's where the check falls back to it (DieModule's ra3StatusOn) -- not where it asks RA3WeaponStatuses alone"""
-    path = os.path.join(src, "Core", "GameEngine", "Source", "Common", "System", "ObjectStatusTypes.cpp")
+    path = os.path.join(src, "EngineCore", "GameEngine", "Source", "Common", "System", "ObjectStatusTypes.cpp")
     text = open(path, encoding="utf-8", errors="replace").read()
     m = re.search(r's_bitNameList\[\]\s*=\s*\{(.*?)\};', text, re.S)
     return set(re.findall(r'"([A-Z0-9_]+)"', m.group(1))) if m else set()
@@ -275,7 +275,7 @@ def cmd_statuses(args):
     named = source_names(args.src)
     engine = engine_statuses(args.src)
     code_sets = collections.Counter()
-    for r in (os.path.join(args.src, "Core"), os.path.join(args.src, "GeneralsMD")):
+    for r in (os.path.join(args.src, "EngineCore"),):
         for root, subdirs, files in os.walk(r):
             for f in files:
                 if f.endswith(".cpp"):
@@ -515,7 +515,7 @@ def cmd_names(args):
 # --------------------------------------------------------------------------------------------------------------------
 # commands
 
-# The LogicCommand types the interface has a button for (keep in step with GeneralsMD/RA3Base/Data/Lua/hud:
+# The LogicCommand types the interface has a button for (keep in step with EngineCore/RA3Base/Data/Lua/hud:
 # commandbar.lua builds, trains, researches; selection.lua's ability button, its orders and stances)
 HUD_TYPES = {"UNIT_BUILD", "CONSTRUCTION_YARD_CONSTRUCT", "OBJECT_UPGRADE", "PLAYER_UPGRADE", "SPECIAL_POWER",
              "ATTACK_MOVE", "STOP", "SET_STANCE", "CANCEL_UNIT_BUILD", "CANCEL_UPGRADE", "EVACUATE"}

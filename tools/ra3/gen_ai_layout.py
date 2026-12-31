@@ -1,12 +1,12 @@
 """Generate RA3AILayout.inl: the compiled layout of Red Alert 3's skirmish AI assets (R8.1).
 
   python tools/ra3/gen_ai_layout.py --schemas <SDK Schemas dir> \
-      --out GeneralsMD/Code/GameEngine/Source/GameLogic/AI/RA3AILayout.inl
+      --out EngineCore/GameEngine/Source/GameLogic/AI/RA3AILayout.inl
 
 The AI assets are "Xml"-group types: plain structures laid out from the XSD (tools/sage/xmldecode.py has
 the rules). This writes, for every type the AI's root assets reach, where each of its fields is and how
 it is stored, and the names of the enumerations and bit flags they use, as tables for Sage::XmlView
-(Core/GameEngine/Include/Common/SageXmlView.h). Only the format: no data of the game.
+(EngineCore/GameEngine/Include/Common/SageXmlView.h). Only the format: no data of the game.
 """
 import argparse
 import os

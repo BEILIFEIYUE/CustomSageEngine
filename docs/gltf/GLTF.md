@@ -11,11 +11,11 @@ xmake build z_customsageengine
 xmake build gltf_viewer
 ```
 
-输出在 `build/xmake/GeneralsMD`。模型查看器使用游戏自身的 Vulkan 后端和同一套 glTF 绘制代码：
+输出在 `build/xmake/EngineCore`。模型查看器使用游戏自身的 Vulkan 后端和同一套 glTF 绘制代码：
 
 ```powershell
-.\build\xmake\GeneralsMD\gltf_viewer.exe C:\Models\unit.glb
-.\build\xmake\GeneralsMD\gltf_viewer.exe C:\Models\unit.gltf --clip Walk
+.\build\xmake\EngineCore\gltf_viewer.exe C:\Models\unit.glb
+.\build\xmake\EngineCore\gltf_viewer.exe C:\Models\unit.gltf --clip Walk
 ```
 
 关闭窗口或按 Esc 退出。`--time 0.5 --frames 3 --hidden --capture screenshot.bmp` 可用于固定姿态的显卡验证。
@@ -71,12 +71,12 @@ python tools/gltf/create_game_demo.py D:\Models\unit.glb build\gltf-demo --scale
 ```powershell
 python tools/gltf/generate_fixtures.py build/gltf-fixtures
 xmake build gltf_test
-.\build\xmake\GeneralsMD\gltf_test.exe build/gltf-fixtures
+.\build\xmake\EngineCore\gltf_test.exe build/gltf-fixtures
 xmake build ww3d_model_test
-.\build\xmake\GeneralsMD\ww3d_model_test.exe build/gltf-fixtures/skin.glb Core/Tools/W3DView/Res/Light.w3d
+.\build\xmake\EngineCore\ww3d_model_test.exe build/gltf-fixtures/skin.glb EngineCore/Tools/W3DView/Res/Light.w3d
 ```
 
-- `Core/Libraries/Source/WWVegas/WW3D2/gltf`：读取、动画、蒙皮、材质绘制与 WW3D 适配。
+- `EngineCore/Libraries/Source/WWVegas/WW3D2/gltf`：读取、动画、蒙皮、材质绘制与 WW3D 适配。
 - `RA3Render` / `RA3ModelDraw`：游戏内实例与模型预览入口。
 - `Dependencies/cgltf`：MIT 授权的 cgltf 1.15，保留上游源码、版本与许可。
 - `scripts/win64/gen_gltf_shaders.py`：重新生成已提交的 SPIR-V 头文件。普通构建不需要安装着色器编译器；重新生成时传 `--compiler <glslang.exe>`。

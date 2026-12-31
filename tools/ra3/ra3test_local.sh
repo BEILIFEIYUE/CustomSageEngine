@@ -26,7 +26,7 @@
 # 输出：build/ra3test_local/<标签>/<场景>.out|.err|.exit（游戏的标准输出、标准错误、退出码）
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-EXE="$REPO/build/xmake/GeneralsMD/customsageengine.exe"
+EXE="$REPO/build/xmake/EngineCore/customsageengine.exe"
 S="$REPO/tools/ra3/scenarios"
 OUT="$REPO/build/ra3test_local"
 QUICK="crush stances naval air sub production construction armor veterancy deaths wrecks c4 freeze"
@@ -43,7 +43,7 @@ need_game() {
   [ -n "$RA3_DIR" ] || die "要设置 RA3_DIR（红警 3 安装目录）"
   local d; d="$(unix "$RA3_DIR")"
   ( shopt -s nocaseglob; compgen -G "$d/*.skudef" > /dev/null ) || die "$d 里没有 .SkuDef 文件，不是红警 3 的安装目录"
-  GAME="$(mixed "$d")"; CWD="$(win "$REPO/GeneralsMD/RA3Base")"; LANGUAGE="${RA3_LANG:-english}"
+  GAME="$(mixed "$d")"; CWD="$(win "$REPO/EngineCore/RA3Base")"; LANGUAGE="${RA3_LANG:-english}"
 }
 
 # run_game <输出前缀> <秒> <参数...>：在红警 3 模式里跑一次游戏

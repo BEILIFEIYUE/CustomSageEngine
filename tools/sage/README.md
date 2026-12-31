@@ -67,12 +67,12 @@ python sage_dump.py compare out/data/mod.manifest --schemas ... --source "RA3 MO
 | `ra3map.py` | 地图文件（`.map`）：块树（`chunks`）、高度图、混合贴图（`blend`：各版本的平面，见下文"只装 CC3 也能启动"）、物体、水面；`scan2 <档案>...` 检查每张图的混合贴图都正好读到块尾 |
 | `decode_raw.py` | 把 `DUMPASSET` 存下的资源解码成 XML（原版游戏的资源不用解包档案就能看） |
 | `layout.py` | 打印"Xml"组类型的编译布局（每个字段的偏移），引擎按固定偏移读这类类型时用 |
-| `gen_enums.py` | 从各游戏的 XSD 生成 `Core/GameEngine/Include/Common/SageEnums.h`（KindOf、DamageType 等枚举名，每个游戏一套） |
-| `gen_layout.py` | 从各游戏的 XSD 生成 `Core/GameEngine/Include/Common/SageLayout.h`（引擎按固定偏移读的字段，每个游戏一栏） |
-| `gen_xml_layout.py` | 从一个游戏的 XSD 生成它全部"Xml"组类型的编译布局表 `Core/GameEngine/Source/Common/System/SageXmlLayout_<游戏>.inl`（`Sage::XmlView` 按字段名读，见下文"五个游戏的统一读取"） |
+| `gen_enums.py` | 从各游戏的 XSD 生成 `EngineCore/GameEngine/Include/Common/SageEnums.h`（KindOf、DamageType 等枚举名，每个游戏一套） |
+| `gen_layout.py` | 从各游戏的 XSD 生成 `EngineCore/GameEngine/Include/Common/SageLayout.h`（引擎按固定偏移读的字段，每个游戏一栏） |
+| `gen_xml_layout.py` | 从一个游戏的 XSD 生成它全部"Xml"组类型的编译布局表 `EngineCore/GameEngine/Source/Common/System/SageXmlLayout_<游戏>.inl`（`Sage::XmlView` 按字段名读，见下文"五个游戏的统一读取"） |
 | `xmlcheck.py` | 引擎按布局表读出的每个"Xml"组资源（`stream_test` 的 `XMLDUMP`）和 `xmldecode.py` 逐个对照 |
 | `unitcheck.py` | （多游戏接入 0.4）导入后的单位（`stream_test` 的 `IMPORTDUMP`）和 SDK 的原版 XML 对数值：血量、造价、建造时间、视野、速度、护甲、武器的射程 / 弹夹 / 伤害。`python unitcheck.py --xml "<SDK>/Tiberium Wars/Xml" --dump <IMPORTDUMP 的输出> --game cc3 [--cmp <离线测试的 cmp_cc3.txt>] [--known unitcheck_known.txt]`。对不上的分成"导入的问题"和"源数据说不清的"（数据是补丁后的版本、SDK 里有两份、值来自常量、`unitcheck_known.txt` 写明原因的）。引擎名字的前缀（0.5：红警 3 的物体不带、定义带 `RA3_`；CC3 / 凯恩之怒 / CC4 都带 `CC3_` / `KW_` / `CC4_`）按 `--game` 认 |
-| `drawcheck.py` | （多游戏接入 1.1）`lineup` 场景（`tools/ra3/scenarios/cc3_all_*.txt`）带 `CSE_RA3_DRAWREPORT=1` 跑出的日志：每个摆出的物体画的是什么模型、第几个模型状态和动画状态，没画出来的原因（没有绘制模块、没有模型、从没画过），缺的 Effect，引擎没有的模型条件。`python drawcheck.py <日志>`。小队（1.3.1）自己不画，引擎在日志里写 `[ra3horde] <小队>: <n> members: <成员> x<数量>`，成员都画出来就算小队画出来了。不开游戏时：`python drawcheck.py --offline <stream_test DRAWCHECK=all 的输出> --effects <Sage<游戏>EffectData.cpp> [--xml <XMLDUMP 的输出> --bitflags GeneralsMD/Code/GameEngine/Source/Common/BitFlags.cpp]`，汇总没有模型的物体（小队另算）、没打包的 Effect、数据里没有的贴图、数据里没有的动画、别的骨架做的动画，以及数据里有、引擎没有的模型条件 |
+| `drawcheck.py` | （多游戏接入 1.1）`lineup` 场景（`tools/ra3/scenarios/cc3_all_*.txt`）带 `CSE_RA3_DRAWREPORT=1` 跑出的日志：每个摆出的物体画的是什么模型、第几个模型状态和动画状态，没画出来的原因（没有绘制模块、没有模型、从没画过），缺的 Effect，引擎没有的模型条件。`python drawcheck.py <日志>`。小队（1.3.1）自己不画，引擎在日志里写 `[ra3horde] <小队>: <n> members: <成员> x<数量>`，成员都画出来就算小队画出来了。不开游戏时：`python drawcheck.py --offline <stream_test DRAWCHECK=all 的输出> --effects <Sage<游戏>EffectData.cpp> [--xml <XMLDUMP 的输出> --bitflags EngineCore/GameEngine/Source/Common/BitFlags.cpp]`，汇总没有模型的物体（小队另算）、没打包的 Effect、数据里没有的贴图、数据里没有的动画、别的骨架做的动画，以及数据里有、引擎没有的模型条件 |
 | `learn_enums.py` | 从对照差异推断枚举的起始值 |
 | `compare.py` | 与源 XML 对照 |
 | `sage_dump.py` | 命令行入口 |
@@ -309,8 +309,8 @@ W3D 类型（`xas:typeGroup="W3D"`）的布局规则和"Xml"组相同，另有�
 
 ```
 python gen_enums.py  --schemas "<RA3 SDK>/Schemas" --uprising-schemas "<Uprising>/Schemas" --cc3-schemas "<Tiberium Wars>/Schemas" \
-                     --kw-schemas "<Kanes Wrath>/Schemas" --cc4-schemas "<Tiberian Twilight>/Schemas" --out Core/GameEngine/Include/Common/SageEnums.h
-python gen_layout.py （参数同上） --out Core/GameEngine/Include/Common/SageLayout.h
+                     --kw-schemas "<Kanes Wrath>/Schemas" --cc4-schemas "<Tiberian Twilight>/Schemas" --out EngineCore/GameEngine/Include/Common/SageEnums.h
+python gen_layout.py （参数同上） --out EngineCore/GameEngine/Include/Common/SageLayout.h
 ```
 
 XSD 用 `C:\personal\ModBaseDataforClaude\CnC_Modding_Support-main` 里各游戏的 `Schemas`。用红警 3 的 XSD 生成的表和原来的 `SageEnums.h` 逐项相同；起义时刻的 XSD 解码起义时刻全部单位、武器、装甲，和源 XML 对照一致率 99.7%。

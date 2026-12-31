@@ -6,7 +6,7 @@
 A replay is a header (the game's settings) and then the network messages the logic carried out, each as
 Recorder::writeToFile writes it: the frame (u32), the type (i32), the player (i32), how many kinds of arguments (u8),
 for each kind its type (u8) and how many (u8), then the arguments. The header is not read: the messages start where a
-chain of well-formed messages runs to the end of the file. The names are those of Core/GameEngine/Include/Common/
+chain of well-formed messages runs to the end of the file. The names are those of EngineCore/GameEngine/Include/Common/
 MessageStream.h (the network messages are numbered from 1000).
 """
 import os
@@ -21,7 +21,7 @@ FORMATS = {0: '<i', 1: '<f', 2: '<B', 3: '<I', 4: '<I', 5: '<I', 6: '<3f', 7: '<
 
 def message_names():
     here = os.path.dirname(os.path.abspath(__file__))
-    header = os.path.join(here, '..', '..', 'Core', 'GameEngine', 'Include', 'Common', 'MessageStream.h')
+    header = os.path.join(here, '..', '..', 'EngineCore', 'GameEngine', 'Include', 'Common', 'MessageStream.h')
     s = open(header, encoding='latin-1').read()
     a = s.index('MSG_BEGIN_NETWORK_MESSAGES = 1000')
     b = s.index('MSG_BEGIN_DEBUG_NETWORK_MESSAGES = 1900')

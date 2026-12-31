@@ -1,6 +1,6 @@
 """RefPack (EA's LZ77 variant, "10 FB" header) decompression.
 
-The same format as Generals' Core/Libraries/Source/Compression/EAC/refdecode.cpp. RA3 compresses
+The same format as Generals' EngineCore/Libraries/Source/Compression/EAC/refdecode.cpp. RA3 compresses
 the large asset streams (static/global/audio .manifest/.bin/.relo/.imp) with it.
 """
 

@@ -6,16 +6,14 @@ This is **CustomSageEngine** - a SAGE-engine workbench focused on **Red Alert 3 
 
 ## Architecture
 
-### Layer Structure
-- **GeneralsMD/**: the game-side tree - the ZH-derived base classes, the parallel `RA3*` gameplay layer (selected at runtime by `GlobalData::m_ra3Only`), and `RA3Base/` (the engine's own RA3 base data)
-- **Core/**: the engine base - shared game engine, the SAGE 2.0 asset/services layer (`Sage*`), and the Vulkan render device behind the Direct3D 8 interface
-
-### Key Components
-- **Core/GameEngine/**: Base game engine with GameClient/GameLogic separation
-- **Core/Libraries/**: Internal libraries including WWVegas graphics framework
-- **Core/GameEngineDevice/**: Platform-specific rendering (Direct3D 8 interface, Vulkan backend)
-- **Core/Tools/**: Development tools (W3DView, texture compression, etc.)
-- **Dependencies/**: External dependencies (MaxSDK for VC6, utilities)
+- **EngineCore/**: the engine tree (the former `Core` and `GeneralsMD` merged):
+  - `GameEngine/`: shared game engine, the ZH-derived base classes, the parallel `RA3*` gameplay layer (selected at runtime by `GlobalData::m_ra3Only`), and the SAGE 2.0 asset/services layer (`Sage*`)
+  - `GameEngineDevice/`: platform-specific rendering (Direct3D 8 interface, Vulkan backend)
+  - `Libraries/`: internal libraries including the WWVegas framework
+  - `Tools/`: development tools (W3DView, WorldBuilder, GUIEdit, texture compression, etc.)
+  - `Main/`: the game entry point (`WinMain.cpp`, resources)
+  - `RA3Base/`: the engine's own RA3 base data (INI/Lua, written from scratch, no EA files)
+- **Dependencies/**: third-party code (FFmpeg, miniaudio, Lua, Recast/RVO2, GameSpy, Vulkan headers, ATL/MFC toolchain, etc.)
 
 ## Build System
 
@@ -31,7 +29,7 @@ python scripts/win64/fetch-ffmpeg.py   # once
 Targets live in `xmake/targets.lua`, shared settings in `xmake.lua`. Add new source
 files with `add_files(...)` in the matching target. The renderer talks to the
 Direct3D 8 interface, implemented by the Vulkan backend in
-`Core/Libraries/Source/WWVegas/WW3D2/vulkan/`.
+`EngineCore/Libraries/Source/WWVegas/WW3D2/vulkan/`. Outputs go to `build/xmake/EngineCore`.
 
 ## Development Workflow
 
@@ -55,19 +53,19 @@ Common keywords: `@bugfix`, `@feature`, `@performance`, `@refactor`, `@tweak`, `
 
 ## Testing
 
-### Replay Compatibility Testing
-Located in `GeneralsReplays/` - critical for ensuring retail compatibility:
+### Red Alert 3 compatibility
+The acceptance tests are the RA3 replay CRC checks and scenario tests (see `SETUP.md`):
 ```bash
-customsageengine.exe -jobs 4 -headless -replay subfolder/*.rep
+tools/crccheck_local.sh ra3
+tools/ra3/ra3test_local.sh quick before
 ```
-- Requires VC6 optimized build with RTS_BUILD_OPTION_DEBUG=OFF
-- Copies replays to `%USERPROFILE%/Documents/Command and Conquer Generals Zero Hour Data/Replays`
-- CI automatically tests GeneralsMD builds against known replays
+- The unit tests are `build/xmake/EngineCore/cse_memory_test.exe`, `ra3ballistic_test`,
+  `ra3mover_test`, `ra3push_test`, `wwmath_test` and `detmath_check`; the Vulkan smoke
+  test is `z_vk8_smoketest.exe`.
 
 ### Build Validation
-- CI tests multiple presets: vc6, vc6-profile, vc6-debug, win32 variants
-- Path-based change detection triggers relevant builds
-- Tools and extras are built with `+t+e` flags
+- CI builds on every push to `main` and `CustomSageEngine-dev` (`.github/workflows/ci.yml`)
+- Every produced binary is verified to be PE32+/AMD64
 
 ## Common Patterns
 
@@ -82,39 +80,26 @@ customsageengine.exe -jobs 4 -headless -replay subfolder/*.rep
 
 ### Module Structure
 ```
-Core/
+EngineCore/
 ├── GameEngine/Include/Common/     # Shared interfaces
 ├── GameEngine/Include/GameLogic/  # Game simulation
 ├── GameEngine/Include/GameClient/ # Rendering/UI
+├── GameEngineDevice/              # Render/audio/video devices
 └── Libraries/Source/WWVegas/      # Graphics framework
 ```
 
 ## External Dependencies
 
 ### Required for Building
-- **VC6 builds**: Requires MSVC 6.0 toolchain (automated in CI via itsmattkc/MSVC600)
-- **Modern builds**: Visual Studio 2022, Ninja generator
-- **vcpkg** (optional): zlib, ffmpeg for enhanced builds
+- **Modern builds**: Visual Studio 2022 (C++ workload), xmake, Python 3
+- FFmpeg and ATL/MFC are fetched once by `scripts/win64/fetch-*.py`
 
 ### Platform-Specific
-- **Windows**: DirectX 8, Miles Sound System, Bink Video
-- **Registry detection**: Automatic game install path detection from EA registry keys
-
-## Tools and Utilities
-
-### Development Scripts (`scripts/cpp/`)
-- `fixInludesCase.sh`: Fix include case sensitivity
-- `refactor_*.py`: Code refactoring utilities
-- `remove_trailing_whitespace.py`: Code cleanup
-
-### Build Tools
-- W3DView: 3D model viewer
-- TextureCompress: Asset optimization
-- MapCacheBuilder: Map preprocessing
+- **Windows**: DirectX 8 compatibility layer on Vulkan, Miles Sound System (miniaudio emulation), Bink Video (FFmpeg)
 
 ## Key Files to Understand
-- `CMakePresets.json`: All build configurations
-- `cmake/config-build.cmake`: Build options and feature flags
-- `Core/GameEngine/Include/`: Core engine interfaces
-- `**/Code/Main/WinMain.cpp`: Application entry points
-- `GeneralsReplays/`: Compatibility test data
+- `xmake.lua`, `xmake/targets.lua`, `xmake/gltf.lua`: all build targets
+- `EngineCore/GameEngine/Include/`: engine interfaces
+- `EngineCore/Main/WinMain.cpp`: application entry point
+- `EngineCore/RA3Base/`: the engine's RA3 base data and Lua UI scripts
+- `SETUP.md`: build, run and test instructions

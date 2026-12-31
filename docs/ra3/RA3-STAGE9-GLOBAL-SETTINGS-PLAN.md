@@ -62,7 +62,7 @@
 
 ### 3.1 新文件
 
-目录 `GeneralsMD/Code/GameEngine/{Include,Source}/Common/RA3Settings/`，共 7 对、14 个文件：
+目录 `EngineCore/GameEngine/{Include,Source}/Common/RA3Settings/`，共 7 对、14 个文件：
 
 | 类 | XSD | 子阶段 |
 | :-- | :-- | :-: |

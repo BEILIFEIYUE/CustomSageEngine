@@ -62,7 +62,7 @@ jobs:
 
       - name: Memory pool tests
         shell: bash
-        run: ./build/xmake/Core/cse_memory_test.exe
+        run: ./build/xmake/EngineCore/cse_memory_test.exe
 
       - name: Upload binaries
         if: github.event_name == 'workflow_dispatch' && inputs.upload_binaries
@@ -71,8 +71,8 @@ jobs:
         with:
           name: customsageengine-win64
           path: |
-            build/xmake/GeneralsMD/*.exe
-            build/xmake/GeneralsMD/*.dll
-            build/xmake/GeneralsMD/*.pdb
-            build/xmake/Core/*.dll
+            build/xmake/EngineCore/*.exe
+            build/xmake/EngineCore/*.dll
+            build/xmake/EngineCore/*.pdb
+            build/xmake/EngineCore/*.dll
           retention-days: 1

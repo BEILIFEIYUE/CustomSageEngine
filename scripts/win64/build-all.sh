@@ -7,7 +7,7 @@
 #   ./scripts/win64/build-all.sh -r       rebuild everything
 #   CSE_BUILD_JOBS=4 ./scripts/win64/build-all.sh   explicit job limit
 #
-# Outputs: build/xmake/GeneralsMD and build/xmake/Core. Exits non-zero if the
+# Outputs: build/xmake/EngineCore. Exits non-zero if the
 # build fails or any binary is not x64. Run scripts/win64/smoketest.sh after it
 # to exercise the Vulkan backend.
 # ---------------------------------------------------------------------------
@@ -84,7 +84,7 @@ fi
 
 echo
 echo "=== Verifying produced binaries are x64 ==="
-mapfile -t BINARIES < <(find build/xmake/GeneralsMD build/xmake/Core -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dll' \) | sort)
+mapfile -t BINARIES < <(find build/xmake/EngineCore -maxdepth 1 -type f \( -name '*.exe' -o -name '*.dll' \) | sort)
 if [ "${#BINARIES[@]}" -eq 0 ]; then
     echo "[verify] ERROR: the build produced no .exe/.dll artifacts." >&2
     exit 1

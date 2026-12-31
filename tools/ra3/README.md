@@ -12,8 +12,8 @@
   - `-lanTest` 的等待按毫秒计（R9.4）：加上 `-noFPSLimit` 时前端一帧不到一毫秒，按帧等会让加入、接受、开始被反复发送（大量数据包，加入的人被踢掉）。
   - 红警 3 模式的 `-lanTest`：地图可以写文件、名字（`map_mp_2_feasel1`）或人数；电脑困难、凶残轮流；槽位 i 的阵营按盟军、苏联、帝国轮流，`-skirmishTeams k` 时在第 i % k 队；种子用 `-skirmishSeed`（默认 1234）。
 - 遭遇战 AI 的数据（R8.1）：
-  - `gen_ai_layout.py --schemas <SDK 的 Schemas> --out GeneralsMD/Code/GameEngine/Source/GameLogic/AI/RA3AILayout.inl`：从 SDK 的 XSD 生成 AI 资产的编译布局表（`Sage::XmlView` 用）。只在 XSD 或要读的类型变了时重跑。
-  - `-ra3aidump <文件>`：引擎把全部 AI 资产（人格、战略、建造、预算状态，微操，目标启发式，开局，阵营定义，AIData）写成 XML，然后退出。例：`customsageengine.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -headless -ra3aidump C:/temp/ai.xml`。
+  - `gen_ai_layout.py --schemas <SDK 的 Schemas> --out EngineCore/GameEngine/Source/GameLogic/AI/RA3AILayout.inl`：从 SDK 的 XSD 生成 AI 资产的编译布局表（`Sage::XmlView` 用）。只在 XSD 或要读的类型变了时重跑。
+  - `-ra3aidump <文件>`：引擎把全部 AI 资产（人格、战略、建造、预算状态，微操，目标启发式，开局，阵营定义，AIData）写成 XML，然后退出。例：`customsageengine.exe -setCwd <仓库>\EngineCore\RA3Base -ra3game <红警 3 目录> -headless -ra3aidump C:/temp/ai.xml`。
   - `aicheck.py ref --data <目录> --schemas <Schemas> --out ref.xml [--names <SDK 的 SageXml/SkirmishAI>] [--sdk <同上>]`：用 tools/sage 解出参照。
     - `<目录>/data/` 下要有 global 资源流的各个版本：`global.manifest/.bin/.relo/.imp` 从 `GlobalStream.big` 取，`global.N.*` 从 `CoreN.big` 取。
     - 每个资产取最新的、有数据的版本。
@@ -46,7 +46,7 @@
   - 报告（`RA3_AI_REPORT`）只读，不改变逻辑：开着和不开的游戏 CRC 相同（R8.9 起）。
 - `replaycheck.sh` 放长录像（R8.9）：`REPLAYCHECK_TIMEOUT=<秒>` 是游戏的时限（默认 160）；等 `REPLAYCHECK_WAIT` 秒（默认 175）还没放完时打印 "(still running)"，作业继续，再用同一条命令加 `REPLAYCHECK_RESUME=1` 等它并比较。
   - `scenarios/ai12.txt`：`map_mp_12_feasel1` 上 12 个困难电脑，阵营轮流，本地玩家观战；R8.4 起是 6v6（出生点 1–3、7–9 一队，4–6、10–12 一队）。无界面运行：`-headless -noFPSLimit -ra3skirmish map_mp_12_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/ai12.txt`。
-- `scenarios/`：`-ra3scenario` 用的测试场景（格式见 `GeneralsMD/Code/GameEngine/Source/Common/RA3Game.cpp`）。
+- `scenarios/`：`-ra3scenario` 用的测试场景（格式见 `EngineCore/GameEngine/Source/Common/RA3Game.cpp`）。
   - 消息模式（R7.5）：场景开头写 `messages: on`，或者设环境变量 `RA3_SCN_MESSAGES=1`（`=0` 关掉）。
     - 本地玩家的命令改为发 GameMessage，和界面发的一样（`GameLogic/RA3Commands.h`），逻辑在下一帧执行。涉及的命令：`build`、`place`、`wall`、`cancel`、`hold`、`resume`、`produce`、`cancelproduce`、`research`、`cancelresearch`、`sell`、`repair`、`rally`、`stance`、`ability`、`protocol`，以及下令 `move`、`attackmove`、`attack`、`stop`、`enter`、`evacuate`。
     - `place` 和 `wall` 起的名字，等建筑出现后才对上。
@@ -68,14 +68,14 @@
   - `lua_allies.txt`（R7.5）：`game_allies` 整局由 `Data/Lua/tests/game/allies.lua` 来打，场景文件只布置敌方基地。
 - `replay.py <回放> [消息名前缀]`（R7.5）：列出回放里记下的命令，按种类和玩家计数；给了前缀时再逐条列出这些消息（帧、玩家、参数）。消息的名字和编号从 `MessageStream.h` 读出。
 - `-ra3luatest`（R7.1）：Lua 运行时和界面脚本的自测（`GameClient/RA3Lua.h`）。
-  - 运行：`customsageengine.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -headless -ra3luatest`。
+  - 运行：`customsageengine.exe -setCwd <仓库>\EngineCore\RA3Base -ra3game <红警 3 目录> -headless -ra3luatest`。
   - 内容：运行 `Data/Lua/tests/*.lua`，再做运行时自己的检查，完成后退出。
   - 结果：看 stderr 最后的 `[ra3lua] self-tests: n passed, m failed`。
 - `-ra3apt <界面>[@<帧号或帧标签>][,<界面>...]`（R7.3）：在窗口里显示红警 3 的界面影片（`GameClient/RA3Apt.h`）。
-  - 运行：`customsageengine.exe -setCwd <仓库>\GeneralsMD\RA3Base -ra3game <红警 3 目录> -win -xres 1280 -yres 720 -ra3apt feg_m_mainmenu3d`。
+  - 运行：`customsageengine.exe -setCwd <仓库>\EngineCore\RA3Base -ra3game <红警 3 目录> -win -xres 1280 -yres 720 -ra3apt feg_m_mainmenu3d`。
   - 环境变量 `RA3_APT_DUMP`、`RA3_APT_STEP`、`RA3_APT_HIDE`，以及和 `tools/sage/apt.py layout` 的对照方法，见 `tools/sage/README.md` 的"APT 的播放和绘制"。
 - `-ra3ui <脚本>`（R7.4）：在游戏的界面里运行 `Data/Lua/<脚本>.lua`（`GameClient/RA3UI.h`），在 `-ra3apt` 的界面显示之后。
-  - 界面脚本的接口是 `ui` 模块，说明写在 `GeneralsMD/RA3Base/Data/Lua/ui.lua` 开头；它建在引擎的原生模块 `apt` 上。
+  - 界面脚本的接口是 `ui` 模块，说明写在 `EngineCore/RA3Base/Data/Lua/ui.lua` 开头；它建在引擎的原生模块 `apt` 上。
   - `-ra3luatest` 的 `tests/ui.lua` 逐项测试这些接口。
   - 窗口里的冒烟测试：`-win -xres 1280 -yres 720 -ra3ui tests/window/smoke`。显示标准按钮，按钮上是游戏字符串"CREDITS"；2 秒后脚本自己点它一下，4 秒后退出。日志里有 `[ra3lua] smoke: ...`，正常退出时退出码是 0。
   - 游戏内界面（R7.6）：`-win -xres 1280 -yres 720 -ra3skirmish map_mp_2_feasel1 -ra3scenario <仓库>/tools/ra3/scenarios/hud.txt -ra3ui hud/show`，在一局遭遇战里显示战术界面（`Data/Lua/hud/tactical.lua`）。
@@ -466,7 +466,7 @@
 - 场景 `fx.txt`、`combat.txt`（R3.9）：前者每 1.5 秒在镜头旁播放坦克开火、坦克被毁、建筑被毁的 FXList（场景命令 `fx <FXList> <位置>`）；后者是两辆守护者对两辆锤子坦克。设置 `CSE_RA3_PARTICLES=1` 时，日志每 2 秒列出所有粒子系统。
 - 场景 `cc3_combat.txt`（多游戏接入 0.2.5）：命令与征服 3 的第一场战斗。`-cncgame <CC3 目录> -ra3skirmish map_mp_2_bass1 -headless -noFPSLimit`，地图中间两辆掠食者、一辆猛犸对两辆蝎子坦克（`NODRaiderTank`）、一辆火焰坦克，相距 200；另一辆掠食者往西开 300。GDI 赢，两次运行的 CRC 相同，它的 CRC 是 CC3 的基线（设备的 `~/tools/crc_base_cc3combat.txt`，1000 帧）。
 - 场景 `cc4_combat.txt`（多游戏接入 0.2.7）：CC4 的第一场战斗。`-cncgame <CC4 目录> -ra3skirmish map_mp_10_arctic_feasel_2 -headless -noFPSLimit`，地图中间（离两个爬行者远）两辆斗牛犬（`GDIVehicleA`）、一辆猛犸（`GDIVehicleD`）对两辆 `NODVehicleA`、一辆战斗机车（`NODVehicleB`），相距 200。两次运行的 CRC 相同，作为 CC4 的基线（设备的 `~/tools/crc_base_cc4combat.txt`，1000 帧）。凯恩之怒用 `cc3_combat.txt` 同一张图，基线 `~/tools/crc_base_kwcombat.txt`。
-- （多游戏接入 0.5）CC3、凯恩之怒、CC4 的引擎名字带游戏前缀（`CC3_GDIPredator`、`CC3_<武器>`、`CC3FX_`…，见 `Core/GameEngine/Include/Common/SageGame.h`），场景里照旧写游戏自己的名字（`spawn g1 me GDIPredator`），查找时自动加前缀；红警 3 的名字不变。三个游戏的场景 CRC 基线 0.5 重录过（武器的 CRC 含武器名）：`~/tools/crc_base_{cc3,kw,cc4}combat.txt`、`crc_base_cc3scrin.txt`。
+- （多游戏接入 0.5）CC3、凯恩之怒、CC4 的引擎名字带游戏前缀（`CC3_GDIPredator`、`CC3_<武器>`、`CC3FX_`…，见 `EngineCore/GameEngine/Include/Common/SageGame.h`），场景里照旧写游戏自己的名字（`spawn g1 me GDIPredator`），查找时自动加前缀；红警 3 的名字不变。三个游戏的场景 CRC 基线 0.5 重录过（武器的 CRC 含武器名）：`~/tools/crc_base_{cc3,kw,cc4}combat.txt`、`crc_base_cc3scrin.txt`。
 - 场景 `cc3_scrin.txt`（多游戏接入 0.4）：CC3 外星人的护盾单位能打死。同一张图，两辆猛犸对一台三脚机甲（`ShieldBody` 导入成 `ActiveBody`，满血 7500，护盾先不做）：三脚机甲掉血、被打死，一辆猛犸也被打死，5 项检查。
 - 场景 `kw_harvester.txt`（凯恩之怒）：和 `cc3_harvester.txt` 一样，精炼厂的采矿车自己去采矿、听命令走开、再回去采，开进泰矿不受伤。`-cncgame <KW>`，无窗口。
 - 场景 `crash_flight.txt`（红警 3）：飞着的飞机被打掉，残骸按原版飞行轨迹往前飞，落地时死亡。

@@ -1,7 +1,7 @@
 """Generate the compiled layout of a SAGE game's "Xml"-group asset types, as tables for Sage::XmlView.
 
   python gen_xml_layout.py --game cc3 --schemas <CC3 SDK Schemas> \\
-      --out Core/GameEngine/Source/Common/System/SageXmlLayout_CC3.inl
+      --out EngineCore/GameEngine/Source/Common/System/SageXmlLayout_CC3.inl
   (--game kw: SageXmlLayout_KW.inl; --game cc4: SageXmlLayout_CC4.inl)
 
 Command & Conquer 3 and Kane's Wrath (manifest version 5) compile every asset type -- GameObject, WeaponTemplate and
@@ -9,7 +9,7 @@ ArmorTemplate included -- as a plain structure laid out from the XSD (the rules:
 Tiberian Twilight (CC4) has Red Alert 3's Tokenized GameObject, WeaponTemplate and ArmorTemplate (Common/SageTokenized.h)
 and lays the other types out by its own rules (decode.RULES_CC4); those others are described.
 This writes, for every type the game's asset types reach, where each field is and how it is stored, and the names of
-the enumerations and bit flags they use (Core/GameEngine/Include/Common/SageXmlView.h), so the engine reads those
+the enumerations and bit flags they use (EngineCore/GameEngine/Include/Common/SageXmlView.h), so the engine reads those
 assets by field name. Only the format: no data of the game.
 
 Compared with tools/ra3/gen_ai_layout.py (Red Alert 3's AI assets) the version-5 rules are in the layout itself:

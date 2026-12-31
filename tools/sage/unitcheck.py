@@ -1,6 +1,6 @@
 """unitcheck.py -- the engine's definitions of a SAGE game's units against the SDK's source XML (CustomSageEngine 0.4).
 
-The importer (Core/GameEngine/Source/Common/System/SageObjectImport.cpp) turns each GameObject of a game's data into
+The importer (EngineCore/GameEngine/Source/Common/System/SageObjectImport.cpp) turns each GameObject of a game's data into
 engine INI. stream_test's IMPORTDUMP=1 writes all of it. This compares the numbers that make a unit with the game's
 own source XML (CnC_Modding_Support <game>/Xml), which knows nothing of our decoder or importer:
 

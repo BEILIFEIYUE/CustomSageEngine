@@ -12,7 +12,7 @@ model['nodes'].append(dict(name='DemoScale',scale=[a.scale]*3,children=scene['no
 js=json.dumps(model,separators=(',',':')).encode();js+=b' '*((-len(js))%4);rest=data[20+length:]
 out=a.output.resolve()
 if out==root.resolve() or out==a.model.parent.resolve():p.error('use a separate demo directory')
-shutil.copytree(root/'GeneralsMD/RA3Base',out,dirs_exist_ok=True)
+shutil.copytree(root/'EngineCore/RA3Base',out,dirs_exist_ok=True)
 target=out/'Art/Models/demo.glb';target.parent.mkdir(parents=True,exist_ok=True)
 target.write_bytes(struct.pack('<III',0x46546c67,2,20+len(js)+len(rest))+struct.pack('<II',len(js),kind)+js+rest)
 clip=model.get('animations',[{}])[0].get('name','animation_0')

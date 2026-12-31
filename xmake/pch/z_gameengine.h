@@ -2,5 +2,5 @@
 #pragma once
 #ifdef __cplusplus
 #include "Precompiled/BasePrecomp.h"
-#include "../../Core/GameEngine/Include/Precompiled/PreRTS.h"
+#include "../../EngineCore/GameEngine/Include/Precompiled/PreRTS.h"
 #endif

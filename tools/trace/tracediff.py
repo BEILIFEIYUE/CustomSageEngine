@@ -2,7 +2,7 @@
 """tracediff.py <trace A> <trace B> [--context N] [--obj ID] [--layer ai|path|loco|phys]
 
 CustomSageEngine (T1, claude/单位底层四线施工计划.md): lines two unit traces up (CSE_TRACE_OBJ / CSE_TRACE_FILE, see
-GeneralsMD/Code/GameEngine/Include/Common/UnitTrace.h) and reports the first place they differ: the frame, the object,
+EngineCore/GameEngine/Include/Common/UnitTrace.h) and reports the first place they differ: the frame, the object,
 the layer (ai -> path -> loco -> phys: the first layer that differs given the same input is where it comes from) and the
 fields that differ, the reals decoded. The traces are compared in the order the game wrote them; a line only in one run
 (an object that exists, moves or asks for a path in one run only) is a difference too.

@@ -5,7 +5,7 @@
       [--extra <IDA round 19 b1234 state_defs_r19.tsv>] [--extra <IDA round 20 b1234 state_defs_r20.tsv>] \
       [--extra tools/ra3/fsm_hand_rows.tsv] [--names <IDA round 20 b1234 dir>] [--skip <constructor>,...] \
       [--modes <round 11 factory_modes.tsv>] [--nested <round 11 nested_machines.tsv>] \
-      --out GeneralsMD/Code/GameEngine/Source/GameLogic/AI/RA3FsmTable.inl
+      --out EngineCore/GameEngine/Source/GameLogic/AI/RA3FsmTable.inl
 
 Reads state_defs_active.tsv (the original constructors' effective defineState calls: one machine per constructor and
 context, its states in registration order, each with its success / failure and its conditions) and writes them as

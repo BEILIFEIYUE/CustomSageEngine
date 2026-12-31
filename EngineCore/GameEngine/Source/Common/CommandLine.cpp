@@ -1,0 +1,2011 @@
+/*
+**	Command & Conquer Generals Zero Hour(tm)
+**	Copyright 2025 Electronic Arts Inc.
+**
+**	This program is free software: you can redistribute it and/or modify
+**	it under the terms of the GNU General Public License as published by
+**	the Free Software Foundation, either version 3 of the License, or
+**	(at your option) any later version.
+**
+**	This program is distributed in the hope that it will be useful,
+**	but WITHOUT ANY WARRANTY; without even the implied warranty of
+**	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+**	GNU General Public License for more details.
+**
+**	You should have received a copy of the GNU General Public License
+**	along with this program.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+////////////////////////////////////////////////////////////////////////////////
+//																																						//
+//  (c) 2001-2003 Electronic Arts Inc.																				//
+//																																						//
+////////////////////////////////////////////////////////////////////////////////
+
+
+#include "PreRTS.h"	// This must go first in EVERY cpp file in the GameEngine
+
+#include "Common/ArchiveFileSystem.h"
+#include "Common/CommandLine.h"
+#include "Common/CRCDebug.h"
+#include "Common/LocalFileSystem.h"
+#include "Common/version.h"
+#include "Common/WorkingDirectory.h"
+#include "GameClient/ClientInstance.h"
+#include "GameClient/DebugMode.h"
+#include "GameClient/TerrainVisual.h" // for TERRAIN_LOD_MIN definition
+#include "GameClient/GameText.h"
+#include "GameNetwork/NetworkDefs.h"
+
+
+
+
+Bool TheDebugIgnoreSyncErrors = FALSE;
+extern Int GfxWrapper_PreserveFPU;
+
+#ifdef DEBUG_CRC
+Int TheCRCFirstFrameToLog = -1;
+UnsignedInt TheCRCLastFrameToLog = 0xffffffff;
+Bool g_keepCRCSaves = FALSE;
+Bool g_saveDebugCRCPerFrame = FALSE;
+AsciiString g_saveDebugCRCPerFrameDir;
+Bool g_crcModuleDataFromLogic = FALSE;
+Bool g_crcModuleDataFromClient = FALSE;
+Bool g_verifyClientCRC = FALSE; // verify that GameLogic CRC doesn't change from client
+Bool g_clientDeepCRC = FALSE;
+Bool g_logObjectCRCs = FALSE;
+#endif
+
+#if defined(RTS_DEBUG)
+extern Bool g_useStringFile;
+#endif
+
+// Retval is number of cmd-line args eaten
+typedef Int (*FuncPtr)( char *args[], int num );
+
+static const UnsignedByte F_NOCASE = 1; // Case-insensitive
+
+struct CommandLineParam
+{
+	const char *name;
+	FuncPtr func;
+};
+
+static void ConvertShortMapPathToLongMapPath(AsciiString &mapName)
+{
+	AsciiString path = mapName;
+	AsciiString token;
+	AsciiString actualpath;
+
+	if ((path.find('\\') == nullptr) && (path.find('/') == nullptr))
+	{
+		DEBUG_CRASH(("Invalid map name %s", mapName.str()));
+		return;
+	}
+	path.nextToken(&token, "\\/");
+	while (!token.endsWithNoCase(".map") && (!token.isEmpty()))
+	{
+		actualpath.concat(token);
+		actualpath.concat('\\');
+		path.nextToken(&token, "\\/");
+	}
+
+	if (!token.endsWithNoCase(".map"))
+	{
+		DEBUG_CRASH(("Invalid map name %s", mapName.str()));
+		return;
+	}
+	// remove the .map from the end.
+	token.truncateBy(4);
+
+	actualpath.concat(token);
+	actualpath.concat('\\');
+	actualpath.concat(token);
+	actualpath.concat(".map");
+
+	mapName = actualpath;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseNoLogOrCrash(char *args[], int)
+{
+	DEBUG_CRASH(("-NoLogOrCrash not supported in this build"));
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseWin(char *args[], int)
+{
+	TheWritableGlobalData->m_windowed = true;
+
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseNoMusic(char *args[], int)
+{
+	TheWritableGlobalData->m_musicOn = false;
+
+	return 1;
+}
+
+
+//=============================================================================
+//=============================================================================
+Int parseNoVideo(char *args[], int)
+{
+	TheWritableGlobalData->m_videoOn = false;
+
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseFPUPreserve(char *args[], int argc)
+{
+	if (argc > 1)
+	{
+		GfxWrapper_PreserveFPU = atoi(args[1]);
+	}
+	return 2;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseUseWaveEditor(char *args[], int num)
+{
+	TheWritableGlobalData->m_usingWaterTrackEditor = TRUE;
+
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseFullViewport(char *args[], int num)
+{
+	TheWritableGlobalData->m_viewportHeightScale = 1.0f;
+
+	return 1;
+}
+
+#if defined(RTS_DEBUG)
+
+//=============================================================================
+//=============================================================================
+Int parseUseCSF(char *args[], int)
+{
+	g_useStringFile = FALSE;
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseNoInputDisable(char *args[], int)
+{
+	TheWritableGlobalData->m_disableScriptedInputDisabling = true;
+
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseNoFade(char *args[], int)
+{
+	TheWritableGlobalData->m_disableCameraFade = true;
+
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseNoMilCap(char *args[], int)
+{
+	TheWritableGlobalData->m_disableMilitaryCaption = true;
+
+	return 1;
+}
+#endif // RTS_DEBUG
+
+//=============================================================================
+//=============================================================================
+Int parseDebugCRCFromFrame(char *args[], int argc)
+{
+#ifdef DEBUG_CRC
+	if (argc > 1)
+	{
+		TheCRCFirstFrameToLog = atoi(args[1]);
+	}
+#endif
+	return 2;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseDebugCRCUntilFrame(char *args[], int argc)
+{
+#ifdef DEBUG_CRC
+	if (argc > 1)
+	{
+		TheCRCLastFrameToLog = atoi(args[1]);
+	}
+#endif
+	return 2;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseKeepCRCSave(char *args[], int argc)
+{
+#ifdef DEBUG_CRC
+	g_keepCRCSaves = TRUE;
+#endif
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseSaveDebugCRCPerFrame(char* args[], int argc)
+{
+#ifdef DEBUG_CRC
+	if (argc > 1)
+	{
+		g_saveDebugCRCPerFrame = TRUE;
+		g_saveDebugCRCPerFrameDir = args[1];
+		if (TheCRCFirstFrameToLog == -1)
+			TheCRCFirstFrameToLog = 0;
+	}
+#endif
+	return 2;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseCRCLogicModuleData(char *args[], int argc)
+{
+#ifdef DEBUG_CRC
+	g_crcModuleDataFromLogic = TRUE;
+#endif
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseCRCClientModuleData(char *args[], int argc)
+{
+#ifdef DEBUG_CRC
+	g_crcModuleDataFromClient = TRUE;
+#endif
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseClientDeepCRC(char *args[], int argc)
+{
+#ifdef DEBUG_CRC
+	g_clientDeepCRC = TRUE;
+#endif
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseVerifyClientCRC(char *args[], int argc)
+{
+#ifdef DEBUG_CRC
+	g_verifyClientCRC = TRUE;
+#endif
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseLogObjectCRCs(char *args[], int argc)
+{
+#ifdef DEBUG_CRC
+	g_logObjectCRCs = TRUE;
+#endif
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseNetCRCInterval(char *args[], int argc)
+{
+#if defined(DEBUG_CRC) && !RETAIL_COMPATIBLE_NETWORKING
+	if (argc > 1)
+	{
+		NET_CRC_INTERVAL = atoi(args[1]);
+	}
+#endif
+	return 2;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseReplayCRCInterval(char *args[], int argc)
+{
+#ifdef DEBUG_CRC
+	if (argc > 1)
+	{
+		REPLAY_CRC_INTERVAL = atoi(args[1]);
+	}
+#endif
+	return 2;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseNoDraw(char *args[], int argc)
+{
+#ifdef DEBUG_CRC
+	TheWritableGlobalData->m_noDraw = TRUE;
+#endif
+	return 1;
+}
+
+#if defined(RTS_DEBUG)
+
+//=============================================================================
+//=============================================================================
+Int parseLogToConsole(char *args[], int)
+{
+#ifdef ALLOW_DEBUG_UTILS
+	DebugSetFlags(DebugGetFlags() | DEBUG_FLAG_LOG_TO_CONSOLE);
+#endif
+	return 1;
+}
+
+#endif // RTS_DEBUG
+
+//=============================================================================
+//=============================================================================
+Int parseNoAudio(char *args[], int)
+{
+	TheWritableGlobalData->m_audioOn = false;
+	TheWritableGlobalData->m_speechOn = false;
+	TheWritableGlobalData->m_soundsOn = false;
+	TheWritableGlobalData->m_musicOn = false;
+
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseNoWin(char *args[], int)
+{
+	TheWritableGlobalData->m_windowed = false;
+
+	return 1;
+}
+
+Int parseFullVersion(char *args[], int num)
+{
+	if (TheVersion && num > 1)
+	{
+		TheVersion->setShowFullVersion(atoi(args[1]) != 0);
+	}
+	return 1;
+}
+
+Int parseNoShadows(char *args[], int)
+{
+	TheWritableGlobalData->m_useShadowVolumes = false;
+	TheWritableGlobalData->m_useShadowDecals = false;
+
+	return 1;
+}
+
+Int parseMapName(char *args[], int num)
+{
+	if (num == 2)
+	{
+		TheWritableGlobalData->m_mapName.set( args[ 1 ] );
+		ConvertShortMapPathToLongMapPath(TheWritableGlobalData->m_mapName);
+	}
+	return 1;
+}
+
+Int parseHeadless(char *args[], int num)
+{
+	TheWritableGlobalData->m_headless = TRUE;
+	TheWritableGlobalData->m_playIntro = FALSE;
+	TheWritableGlobalData->m_playSizzle = FALSE;
+
+	// TheSuperHackers @fix bobtista 03/02/2026 Set GfxWrapper_IsWindowed to false in headless
+	// mode so that ignoringAsserts() works correctly throughout the entire process lifetime,
+	// including during shutdown after TheGlobalData has been destroyed.
+	extern bool GfxWrapper_IsWindowed;
+	GfxWrapper_IsWindowed = false;
+
+	return 1;
+}
+
+Int parseReplay(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_simulateReplays.push_back(args[1]);
+
+		TheWritableGlobalData->m_playIntro = FALSE;
+		TheWritableGlobalData->m_playSizzle = FALSE;
+		TheWritableGlobalData->m_shellMapOn = FALSE;
+
+		// Make replay playback possible while other clients (possible retail) are running
+		rts::ClientInstance::setMultiInstance(TRUE);
+		rts::ClientInstance::skipPrimaryInstance();
+
+		return 2;
+	}
+	return 1;
+}
+
+Int parseJobs(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_simulateReplayJobs = atoi(args[1]);
+		if (TheGlobalData->m_simulateReplayJobs < SIMULATE_REPLAYS_SEQUENTIAL || TheGlobalData->m_simulateReplayJobs == 0)
+		{
+			printf("Invalid number of jobs: %d\n", TheGlobalData->m_simulateReplayJobs);
+			exit(1);
+		}
+		return 2;
+	}
+	return 1;
+}
+
+Int parseUseCwd(char *[], int)
+{
+	// -useCwd restores the startup working directory.
+	rts::WorkingDirectory::setStartupWorkingDirectory();
+	return 1;
+}
+
+Int parseSetCwd(char *args[], int num)
+{
+	// -setCwd <path> overrides the working directory.
+	if (num > 1)
+	{
+		rts::WorkingDirectory::setCustomWorkingDirectory(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseXRes(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_xResolution = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+// TheSuperHackers @feature CustomSageEngine: -renderFps N draws N frames a second while the logic keeps
+// its rate (render interpolation); 0 draws once per logic frame.
+Int parseRenderFps(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_renderFramesPerSecond = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+// CustomSageEngine: -renderScale <0.33 .. 1 | native | quality | balanced | performance | ultra> draws the 3D
+// scene at this fraction of the window's size; the upscaler (with -aa taa) brings it up to the window's
+// size (overrides RenderScale in Options.ini).
+Int parseRenderScale(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_renderScale = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// CustomSageEngine: -upscaler <taau | fsr | dlss>: the upscaler used with temporal AA (overrides Upscaler in
+// Options.ini); one this computer cannot use falls back to taau.
+Int parseUpscaler(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_upscaler = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// CustomSageEngine: -frameGen <off | fsr | dlss>: a frame made up between every two drawn, with temporal AA
+// (overrides FrameGeneration in Options.ini); one this computer cannot use is off.
+Int parseFrameGeneration(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_frameGeneration = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// CustomSageEngine: -lowLatency <off | on | boost>: NVIDIA Reflex or AMD Anti-Lag 2, whichever the GPU has
+// (overrides LowLatency in Options.ini); boost is Reflex's (on with Anti-Lag).
+Int parseLowLatency(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_lowLatency = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// CustomSageEngine: -aa <none|fxaa|smaa|taa|msaa2|msaa4|msaa8> selects the anti-aliasing of the 3D scene (overrides Options.ini).
+Int parseAntiAliasing(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_antiAliasing = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+Int parseYRes(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_yResolution = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+#if defined(RTS_DEBUG)
+//=============================================================================
+//=============================================================================
+Int parseLatencyAverage(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_latencyAverage = atoi(args[1]);
+	}
+	return 2;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseLatencyAmplitude(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_latencyAmplitude = atoi(args[1]);
+	}
+	return 2;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseLatencyPeriod(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_latencyPeriod = atoi(args[1]);
+	}
+	return 2;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseLatencyNoise(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_latencyNoise = atoi(args[1]);
+	}
+	return 2;
+}
+
+//=============================================================================
+//=============================================================================
+Int parsePacketLoss(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_packetLoss = atoi(args[1]);
+	}
+	return 2;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseLowDetail(char *args[], int num)
+{
+	TheWritableGlobalData->m_terrainLOD = TERRAIN_LOD_MIN;
+
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseNoDynamicLOD(char *args[], int num)
+{
+	TheWritableGlobalData->m_enableDynamicLOD = FALSE;
+
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseNoStaticLOD(char *args[], int num)
+{
+	TheWritableGlobalData->m_enableStaticLOD = FALSE;
+
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+Int parseFPSLimit(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_framesPerSecondLimit = atoi(args[1]);
+	}
+	return 2;
+}
+
+//=============================================================================
+Int parseNoViewLimit(char *args[], int)
+{
+	TheWritableGlobalData->m_useCameraConstraints = FALSE;
+
+	return 1;
+}
+
+Int parseWireframe(char *args[], int)
+{
+	TheWritableGlobalData->m_wireframe = TRUE;
+
+	return 1;
+}
+
+Int parseShowCollision(char *args[], int)
+{
+	TheWritableGlobalData->m_showCollisionExtents = TRUE;
+
+	return 1;
+}
+
+Int parseNoShowClientPhysics(char *args[], int)
+{
+	TheWritableGlobalData->m_showClientPhysics = FALSE;
+
+	return 1;
+}
+
+Int parseShowTerrainNormals(char *args[], int)
+{
+	TheWritableGlobalData->m_showTerrainNormals = TRUE;
+
+	return 1;
+}
+
+Int parseStateMachineDebug(char *args[], int)
+{
+	TheWritableGlobalData->m_stateMachineDebug = TRUE;
+
+	return 1;
+}
+
+Int parseJabber(char *args[], int)
+{
+	TheWritableGlobalData->m_jabberOn = TRUE;
+
+	return 1;
+}
+
+Int parseMunkee(char *args[], int)
+{
+	TheWritableGlobalData->m_munkeeOn = TRUE;
+
+	return 1;
+}
+#endif // defined(RTS_DEBUG)
+
+Int parseScriptDebug(char *args[], int)
+{
+	TheWritableGlobalData->m_scriptDebug = TRUE;
+	TheWritableGlobalData->m_winCursors = TRUE;
+
+	return 1;
+}
+
+Int parseParticleEdit(char *args[], int)
+{
+	TheWritableGlobalData->m_particleEdit = TRUE;
+	TheWritableGlobalData->m_winCursors = TRUE;
+	TheWritableGlobalData->m_windowed = TRUE;
+
+	return 1;
+}
+
+
+Int parseBuildMapCache(char *args[], int)
+{
+	TheWritableGlobalData->m_buildMapCache = true;
+
+	return 1;
+}
+
+
+#if defined(RTS_DEBUG) || defined(_ALLOW_DEBUG_CHEATS_IN_RELEASE)
+Int parsePreload( char *args[], int num )
+{
+	TheWritableGlobalData->m_preloadAssets = TRUE;
+
+	return 1;
+}
+#endif
+
+
+#if defined(RTS_DEBUG)
+Int parseDisplayDebug(char *args[], int)
+{
+	TheWritableGlobalData->m_displayDebug = TRUE;
+
+	return 1;
+}
+
+Int parseFile(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_initialFile = args[1];
+		ConvertShortMapPathToLongMapPath(TheWritableGlobalData->m_initialFile);
+	}
+	return 2;
+}
+
+
+Int parsePreloadEverything( char *args[], int num )
+{
+	TheWritableGlobalData->m_preloadAssets = TRUE;
+	TheWritableGlobalData->m_preloadEverything = TRUE;
+
+	return 1;
+}
+
+Int parseLogAssets( char *args[], int num )
+{
+	FILE *logfile=fopen("PreloadedAssets.txt","w");
+	if (logfile)	//clear the file
+		fclose(logfile);
+	TheWritableGlobalData->m_preloadReport = TRUE;
+
+	return 1;
+}
+
+/// begin stuff for VTUNE
+Int parseVTune ( char *args[], int num )
+{
+	TheWritableGlobalData->m_vTune = TRUE;
+
+	return 1;
+}
+/// end stuff for VTUNE
+
+#endif // defined(RTS_DEBUG)
+
+Int parseLoadSave(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_loadSaveGame = args[1];
+		TheWritableGlobalData->m_shellMapOn = FALSE;
+		TheWritableGlobalData->m_playIntro = FALSE;
+		TheWritableGlobalData->m_playSizzle = FALSE;
+
+		return 2;
+	}
+	return 1;
+}
+
+Int parseLoadReplay(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_loadReplayGame = args[1];
+		TheWritableGlobalData->m_shellMapOn = FALSE;
+		TheWritableGlobalData->m_playIntro = FALSE;
+		TheWritableGlobalData->m_playSizzle = FALSE;
+
+		return 2;
+	}
+	return 1;
+}
+
+//=============================================================================
+//=============================================================================
+
+Int parseNoFX(char *args[], int)
+{
+	TheWritableGlobalData->m_useFX = FALSE;
+
+	return 1;
+}
+
+#if defined(RTS_DEBUG) && ENABLE_CONFIGURABLE_SHROUD
+Int parseNoShroud(char *args[], int)
+{
+	TheWritableGlobalData->m_shroudOn = FALSE;
+
+	return 1;
+}
+#endif
+
+Int parseForceBenchmark(char *args[], int)
+{
+	TheWritableGlobalData->m_forceBenchmark = TRUE;
+
+	return 1;
+}
+
+Int parseNoMoveCamera(char *args[], int)
+{
+	TheWritableGlobalData->m_disableCameraMovement = true;
+
+	return 1;
+}
+
+#if defined(RTS_DEBUG)
+Int parseNoCinematic(char *args[], int)
+{
+	TheWritableGlobalData->m_disableCameraMovement = true;
+	TheWritableGlobalData->m_disableMilitaryCaption = true;
+	TheWritableGlobalData->m_disableCameraFade = true;
+	TheWritableGlobalData->m_disableScriptedInputDisabling = true;
+
+	return 1;
+}
+#endif
+
+Int parseSync(char *args[], int)
+{
+	TheDebugIgnoreSyncErrors = true;
+
+	return 1;
+}
+
+Int parseNoShellMap(char *args[], int)
+{
+	TheWritableGlobalData->m_shellMapOn = FALSE;
+
+	return 1;
+}
+
+Int parseNoShaders(char *args[], int)
+{
+	TheWritableGlobalData->m_chipSetType = 1;	//force to a voodoo card which uses least amount of features.
+
+	return 1;
+}
+
+Int parseNoLogo(char *args[], int)
+{
+	TheWritableGlobalData->m_playIntro = FALSE;
+	TheWritableGlobalData->m_playSizzle = FALSE;
+
+	return 1;
+}
+
+// -ra3steering, -ra3navmesh, -ra3navquery, -ra3flowfield: parts of the new pathfinding, for tests on one machine: they
+// turn the rules' FEATURE_NEW_PATHFINDING on with just the parts named (CustomSageRules::startGame); ignored in a network
+// game, and a replay needs the same switches to play back the same.
+// -ra3steering: CustomSageEngine nav redesign P1, the ORCA continuous steering layer takes over local
+// avoidance of ground units (default off: the exact retail behaviour)
+Int parseRA3Steering(char *args[], int)
+{
+	TheWritableGlobalData->m_ra3Steering = TRUE;
+	return 1;
+}
+
+// -ra3navmesh: CustomSageEngine nav redesign P2, the Detour tiled navmesh is built alongside the
+// grid pathfinder (default off; until P2-3 the queries still come from the grid)
+Int parseRA3Navmesh(char *args[], int)
+{
+	TheWritableGlobalData->m_ra3Navmesh = TRUE;
+	return 1;
+}
+
+// -ra3navquery: CustomSageEngine nav redesign P2-3, unit pathfinding queries go to the Detour
+// navmesh first (with -ra3navmesh), falling back to the grid pathfinder
+Int parseRA3NavQuery(char *args[], int)
+{
+	TheWritableGlobalData->m_ra3Navmesh = TRUE;
+	TheWritableGlobalData->m_ra3NavQuery = TRUE;
+	return 1;
+}
+
+// -ra3flowfield: CustomSageEngine nav redesign P3, one backward Dijkstra field steers every unit
+// of a large group to a shared goal (needs -ra3steering to take effect)
+Int parseRA3FlowField(char *args[], int)
+{
+	TheWritableGlobalData->m_ra3FlowField = TRUE;
+	return 1;
+}
+
+Int parseShellMap(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_shellMapName = args[1];
+	}
+	return 2;
+}
+
+Int parseNoWindowAnimation(char *args[], int num)
+{
+	TheWritableGlobalData->m_animateWindows = FALSE;
+
+	return 1;
+}
+
+Int parseWinCursors(char *args[], int num)
+{
+	TheWritableGlobalData->m_winCursors = TRUE;
+
+	return 1;
+}
+
+Int parseQuickStart( char *args[], int num )
+{
+	parseNoLogo( args, num );
+	parseNoShellMap( args, num );
+	parseNoWindowAnimation( args, num );
+	return 1;
+}
+
+Int parseConstantDebug( char *args[], int num )
+{
+	TheWritableGlobalData->m_constantDebugUpdate = TRUE;
+
+	return 1;
+}
+
+#if defined(RTS_DEBUG)
+Int parseExtraLogging( char *args[], int num )
+{
+	TheWritableGlobalData->m_extraLogging = TRUE;
+
+	return 1;
+}
+#endif
+
+//-allAdvice feature
+/*
+Int parseAllAdvice( char *args[], int num )
+{
+	TheWritableGlobalData->m_allAdvice = TRUE;
+
+	return 1;
+}
+*/
+
+Int parseShowTeamDot( char *args[], int num )
+{
+	TheWritableGlobalData->m_showTeamDot = TRUE;
+
+	return 1;
+}
+
+
+#if defined(RTS_DEBUG)
+Int parseSelectAll( char *args[], int num )
+{
+	TheWritableGlobalData->m_allowUnselectableSelection = TRUE;
+
+	return 1;
+}
+#endif
+
+
+Int parseSeed(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_fixedSeed = atoi(args[1]);
+	}
+	return 2;
+}
+
+Int parseIncrAGPBuf(char *args[], int num)
+{
+	TheWritableGlobalData->m_incrementalAGPBuf = TRUE;
+
+	return 1;
+}
+
+Int parseNetMinPlayers(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_netMinPlayers = atoi(args[1]);
+	}
+	return 2;
+}
+
+Int parsePlayStats(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_playStats  = atoi(args[1]);
+	}
+	return 2;
+}
+
+Int parseDemoLoadScreen(char *args[], int num)
+{
+	TheWritableGlobalData->m_loadScreenDemo = TRUE;
+
+	return 1;
+}
+
+#if defined(RTS_DEBUG)
+Int parseSaveStats(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_saveStats = TRUE;
+		TheWritableGlobalData->m_baseStatsDir = args[1];
+	}
+	return 2;
+}
+#endif
+
+#if defined(RTS_DEBUG)
+Int parseSaveAllStats(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_saveStats = TRUE;
+		TheWritableGlobalData->m_baseStatsDir = args[1];
+		TheWritableGlobalData->m_saveAllStats = TRUE;
+	}
+	return 2;
+}
+#endif
+
+#if defined(RTS_DEBUG)
+Int parseLocalMOTD(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_useLocalMOTD = TRUE;
+		TheWritableGlobalData->m_MOTDPath = args[1];
+	}
+	return 2;
+}
+#endif
+
+#if defined(RTS_DEBUG)
+Int parseCameraDebug(char *args[], int num)
+{
+	TheWritableGlobalData->m_debugCamera = TRUE;
+
+	return 1;
+}
+#endif
+
+#if defined(RTS_DEBUG)
+Int parseBenchmark(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_benchmarkTimer = atoi(args[1]);
+		TheWritableGlobalData->m_playStats  = atoi(args[1]);
+	}
+	return 2;
+}
+#endif
+
+#if defined(RTS_DEBUG)
+#ifdef DUMP_PERF_STATS
+Int parseStats(char *args[], int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_dumpStatsAtInterval = TRUE;
+		TheWritableGlobalData->m_statsInterval  = atoi(args[1]);
+	}
+	return 2;
+}
+#endif
+#endif
+
+#ifdef DEBUG_CRASHING
+Int parseIgnoreAsserts(char *args[], int num)
+{
+	if (num > 0)
+	{
+		TheWritableGlobalData->m_debugIgnoreAsserts = true;
+	}
+	return 1;
+}
+#endif
+
+#ifdef DEBUG_STACKTRACE
+Int parseIgnoreStackTrace(char *args[], int num)
+{
+	if (num > 0)
+	{
+		TheWritableGlobalData->m_debugIgnoreStackTrace = true;
+	}
+	return 1;
+}
+#endif
+
+Int parseNoFPSLimit(char *args[], int num)
+{
+	TheWritableGlobalData->m_useFpsLimit = false;
+	TheWritableGlobalData->m_framesPerSecondLimit = 30000;
+	TheWritableGlobalData->m_noFpsLimit = TRUE;
+
+	return 1;
+}
+
+Int parseDumpAssetUsage(char *args[], int num)
+{
+	TheWritableGlobalData->m_dumpAssetUsage = true;
+
+	return 1;
+}
+
+Int parseJumpToFrame(char *args[], int num)
+{
+	if (num > 1)
+	{
+		parseNoFPSLimit(args, num);
+		TheWritableGlobalData->m_noDraw = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseUpdateImages(char *args[], int num)
+{
+	TheWritableGlobalData->m_shouldUpdateTGAToDDS = TRUE;
+
+	return 1;
+}
+
+Int parseMod(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		AsciiString modPath = args[1];
+		if (strchr(modPath.str(), ':') || modPath.startsWith("/") || modPath.startsWith("\\"))
+		{
+			// full path passed in.  Don't append base path.
+		}
+		else
+		{
+			modPath.format("%s%s", TheGlobalData->getPath_UserData().str(), args[1]);
+		}
+		DEBUG_LOG(("Looking for mod '%s'", modPath.str()));
+
+		if (!TheLocalFileSystem->doesFileExist(modPath.str()))
+		{
+			DEBUG_LOG(("Mod does not exist."));
+			return 2; // no such file/dir.
+		}
+
+		// now check for dir-ness
+		struct _stat statBuf;
+		if (_stat(modPath.str(), &statBuf) != 0)
+		{
+			DEBUG_LOG(("Could not _stat() mod."));
+			return 2; // could not stat the file/dir.
+		}
+
+		if (statBuf.st_mode & _S_IFDIR)
+		{
+			if (!modPath.endsWith("\\") && !modPath.endsWith("/"))
+				modPath.concat('\\');
+			DEBUG_LOG(("Mod dir is '%s'.", modPath.str()));
+			TheWritableGlobalData->m_modDir = modPath;
+		}
+		else
+		{
+			DEBUG_LOG(("Mod file is '%s'.", modPath.str()));
+			TheWritableGlobalData->m_modBIG = modPath;
+		}
+
+		return 2;
+	}
+	return 1;
+}
+
+// Red Alert 3 data, loaded through SageAssetManager:
+//   -ra3game <folder>   the RA3 installation
+//   -cncgame <folder>   the same for any SAGE game: Red Alert 3, Uprising, Command & Conquer 3, Kane's Wrath, Tiberian
+//                       Twilight (its .skudef says which: Sage::findGameSkuDef)
+//   -ra3mod <.skudef>   a mod on top of it
+//   -ra3lang <name>     language of the RA3 .skudef files (english, chinese_t, ...)
+Int parseRA3Game(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3GameDir = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+Int parseRAUGame(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_rauGameDir = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+Int parseRA3AptDir(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3AptDir = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+Int parseRA3Mod(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3ModSkuDef = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// -ra3view <W3DContainer> [-ra3color RRGGBB]: draw one RA3 model (RA3ModelPreview)
+Int parseRA3View(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3View = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+Int parseRA3Color(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3Color = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+Int parseRA3Anim(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3Anim = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// -ra3spawn <GameObject>[,<GameObject>...]: import RA3 game objects as engine objects (SageObjectImport)
+// and give one of each to the local player when a game starts
+Int parseRA3Spawn(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3Spawn = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// (R10.13) -debugMode: the debug mode on from the start (GameClient/DebugMode.h: the units' pathfinding cells and paths
+// over the view, a window with the selected objects, pause and frame steps)
+Int parseDebugMode(char *args[], Int num)
+{
+	DebugMode::enableAtStart();
+	return 1;
+}
+
+// -ra3skirmish <maps\name\name.map>: start a skirmish on that map (local player and one idle AI)
+Int parseRA3Skirmish(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3Skirmish = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// -ra3scenario <file>: a test scenario -- units to place, orders, reports and expectations (RA3Game.h)
+Int parseRA3Scenario(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3Scenario = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// -ra3apt <screen>[@<frame or label>][,<screen>...]: shows Red Alert 3 interface screens (GameClient/RA3Apt.h)
+Int parseRA3Apt(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3Apt = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// -ra3ui <script>: runs Data\Lua\<script>.lua in Red Alert 3's interface (GameClient/RA3UI.h)
+Int parseRA3UI(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3UI = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// -ra3luatest: the self-tests of the Lua runtime and scripts of the Red Alert 3 user interface (GameClient/RA3Lua.h),
+// then quit
+Int parseRA3LuaTest(char *args[], Int num)
+{
+	TheWritableGlobalData->m_ra3LuaTest = TRUE;
+	return 1;
+}
+
+// -ra3aidump <file>: the skirmish AI's data (Red Alert 3's AI assets) written to a file as XML, then quit
+// (GameLogic/RA3AIData.h; tools/ra3/aicheck.py checks it)
+Int parseRA3AIDump(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3AIDump = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+// -dumpFsmTables [file]: CustomSageEngine (rules 4, F0) the SAGE games' state machine tables built in (GameLogic/SageFsm.h),
+// written to the file (stdout without one), then quit; tools/ra3/fsmtable_check.py compares them with the IDA tables
+namespace SageFsm { void dumpTables( const char *path ); }
+Int parseDumpFsmTables(char *args[], Int num)
+{
+	const Bool file = num > 1 && args[1][0] != '-';
+	SageFsm::dumpTables(file ? args[1] : nullptr);
+	exit(0);
+	return file ? 2 : 1;
+}
+
+// -ra3test: scripted test of the spawned units (they move, then attack a target), logged to stderr
+Int parseRA3Test(char *args[], Int num)
+{
+	TheWritableGlobalData->m_ra3Test = TRUE;
+	return 1;
+}
+
+// CustomSageEngine: -skirmish test launcher (GameEngine/Include/Common/TestSkirmish.h)
+Int parseTestSkirmish(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testSkirmishMap = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestSkirmishAI(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testSkirmishAI = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestSkirmishTeams(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testSkirmishTeams = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestSkirmishObservers(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testSkirmishObservers = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestSkirmishObserve(char *args[], Int num)
+{
+	TheWritableGlobalData->m_testSkirmishObserve = TRUE;
+	return 1;
+}
+
+Int parseTestSkirmishSeed(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testSkirmishSeed = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestSkirmishReport(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testSkirmishReport = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestSaveAtFrame(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testSaveAtFrame = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestResaveAfterLoad(char *args[], Int num)
+{
+	TheWritableGlobalData->m_testResaveAfterLoad = TRUE;
+	return 1;
+}
+
+Int parseTestScreen(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testScreen = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestClick(char *args[], Int num)
+{
+	if (num > 2)
+	{
+		TheWritableGlobalData->m_testClick = args[1];
+		TheWritableGlobalData->m_testClickFrame = atoi(args[2]);
+		return 3;
+	}
+	return 1;
+}
+
+Int parseTestAction(char *args[], Int num)
+{
+	if (num > 2)
+	{
+		TheWritableGlobalData->m_testAction = args[1];
+		TheWritableGlobalData->m_testActionFrame = atoi(args[2]);
+		return 3;
+	}
+	return 1;
+}
+
+Int parseLanTest(char *args[], Int num)
+{
+	// -lanTest host <players> <map>   or   -lanTest join
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_lanTestRole = args[1];
+		if (AsciiString(args[1]).compareNoCase("host") == 0 && num > 3)
+		{
+			TheWritableGlobalData->m_lanTestPlayers = atoi(args[2]);
+			TheWritableGlobalData->m_lanTestMap = args[3];
+			return 4;
+		}
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestHangAtFrame(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testHangAtFrame = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parsePerfReport(char *args[], Int num)
+{
+	// CustomSageEngine: performance statistics every n logic frames and for the whole game (PerfStats.h)
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_perfReport = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestLogicFps(char *args[], Int num)
+{
+	// CustomSageEngine: the game speed of a game started by -skirmish, in logic frames a second (30 = normal)
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testLogicFps = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseTestLogicFpsUntil(char *args[], Int num)
+{
+	// CustomSageEngine: -testLogicFps only until this logic frame, then the normal speed
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testLogicFpsUntil = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseLanTestAI(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_lanTestAI = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseMultiInstance(char *args[], Int num)
+{
+	// CustomSageEngine: several game instances on one machine (each with its own local address 127.0.0.<n>),
+	// for testing network games
+	rts::ClientInstance::setMultiInstance(TRUE);
+	return 1;
+}
+
+Int parseTestQuitAtFrame(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_testQuitAtFrame = atoi(args[1]);
+		return 2;
+	}
+	return 1;
+}
+
+Int parseRA3Lang(char *args[], Int num)
+{
+	if (num > 1)
+	{
+		TheWritableGlobalData->m_ra3Language = args[1];
+		return 2;
+	}
+	return 1;
+}
+
+#ifdef DEBUG_LOGGING
+Int parseSetDebugLevel(char *args[], int num)
+{
+	if (num > 1)
+	{
+		AsciiString val = args[1];
+		for (Int i=0; i<DEBUG_LEVEL_MAX; ++i)
+		{
+			if (val == TheDebugLevels[i])
+			{
+				DebugLevelMask |= 1<<i;
+				break;
+			}
+		}
+	}
+	return 2;
+}
+
+Int parseClearDebugLevel(char *args[], int num)
+{
+	if (num > 1)
+	{
+		AsciiString val = args[1];
+		for (Int i=0; i<DEBUG_LEVEL_MAX; ++i)
+		{
+			if (val == TheDebugLevels[i])
+			{
+				DebugLevelMask &= ~(1<<i);
+				break;
+			}
+		}
+	}
+	return 2;
+}
+#endif
+
+// Initial Params are parsed before Windows Creation.
+// Note that except for TheGlobalData, no other global objects exist yet when these are parsed.
+static CommandLineParam paramsForStartup[] =
+{
+	{ "-win", parseWin },
+	{ "-fullscreen", parseNoWin },
+
+	// TheSuperHackers @feature helmutbuhler 11/04/2025
+	// This runs the game without a window, graphics, input and audio. You can combine this with -replay
+	{ "-headless", parseHeadless },
+
+	// TheSuperHackers @feature helmutbuhler 13/04/2025
+	// Play back a replay. Pass the filename including .rep afterwards.
+	// You can pass this multiple times to play back multiple replays.
+	// You can also include wildcards. The file must be in the replay folder or in a subfolder.
+	{ "-replay", parseReplay },
+
+	// CustomSageEngine: run several game instances on one machine (network game tests)
+	{ "-multiInstance", parseMultiInstance },
+
+	// TheSuperHackers @feature helmutbuhler 23/05/2025
+	// Simulate each replay in a separate process and use 1..N processes at the same time.
+	// (If you have 4 cores, call it with -jobs 4)
+	// If you do not call this, all replays will be simulated in sequence in the same process.
+	{ "-jobs", parseJobs },
+
+	// TheSuperHackers @feature CryoTheRenegade 14/08/2026
+	// Use the current working directory as provided by the OS, or an explicit path.
+	// The last successful selection wins; otherwise use the executable directory.
+	{ "-setCwd", parseSetCwd },
+	{ "-useCwd", parseUseCwd },
+};
+
+// These Params are parsed during Engine Init before INI data is loaded
+static CommandLineParam paramsForEngineInit[] =
+{
+	{ "-nologo", parseNoLogo }, // TheSuperHackers @tweak Is now available in Release builds.
+	{ "-noshellmap", parseNoShellMap },
+	{ "-noShellAnim", parseNoWindowAnimation }, // TheSuperHackers @tweak Is now available in Release builds.
+	{ "-xres", parseXRes },
+	{ "-renderFps", parseRenderFps },
+	{ "-aa", parseAntiAliasing },
+	{ "-renderScale", parseRenderScale },
+	{ "-upscaler", parseUpscaler },
+	{ "-frameGen", parseFrameGeneration },
+	{ "-lowLatency", parseLowLatency },
+	{ "-yres", parseYRes },
+	{ "-fullVersion", parseFullVersion },
+	{ "-particleEdit", parseParticleEdit },
+	{ "-scriptDebug", parseScriptDebug },
+	{ "-playStats", parsePlayStats },
+	{ "-mod", parseMod },
+	{ "-ra3game", parseRA3Game },
+	{ "-raugame", parseRAUGame },
+	{ "-ra3aptdir", parseRA3AptDir },
+	{ "-cncgame", parseRA3Game },
+	{ "-ra3mod", parseRA3Mod },
+	{ "-ra3lang", parseRA3Lang },
+	{ "-ra3view", parseRA3View },
+	{ "-ra3color", parseRA3Color },
+	{ "-ra3anim", parseRA3Anim },
+	{ "-ra3spawn", parseRA3Spawn },
+	{ "-ra3skirmish", parseRA3Skirmish },
+	{ "-debugMode", parseDebugMode },
+	{ "-ra3test", parseRA3Test },
+	{ "-ra3scenario", parseRA3Scenario },
+	{ "-ra3luatest", parseRA3LuaTest },
+	{ "-ra3aidump", parseRA3AIDump },
+	{ "-dumpFsmTables", parseDumpFsmTables },
+	{ "-ra3apt", parseRA3Apt },
+	{ "-ra3ui", parseRA3UI },
+	{ "-skirmish", parseTestSkirmish },
+	{ "-skirmishAI", parseTestSkirmishAI },
+	{ "-skirmishTeams", parseTestSkirmishTeams },
+	{ "-skirmishObservers", parseTestSkirmishObservers },
+	{ "-skirmishObserve", parseTestSkirmishObserve },
+	{ "-skirmishSeed", parseTestSkirmishSeed },
+	{ "-skirmishReport", parseTestSkirmishReport },
+	{ "-testSaveAtFrame", parseTestSaveAtFrame },
+	{ "-testResaveAfterLoad", parseTestResaveAfterLoad },
+	{ "-testQuitAtFrame", parseTestQuitAtFrame },
+	{ "-testScreen", parseTestScreen },
+	{ "-testClick", parseTestClick },
+	{ "-testAction", parseTestAction },
+	{ "-lanTest", parseLanTest },
+	{ "-lanTestAI", parseLanTestAI },
+	{ "-testHangAtFrame", parseTestHangAtFrame },
+	{ "-perfReport", parsePerfReport },
+	{ "-testLogicFps", parseTestLogicFps },
+	{ "-testLogicFpsUntil", parseTestLogicFpsUntil },
+	// CustomSageEngine: also in release builds, for long test runs (-skirmish with AI players only, -headless):
+	// no frame rate limit, so the logic runs as fast as it can.  Network games keep the network's pace.
+	{ "-noFPSLimit", parseNoFPSLimit },
+	{ "-noshaders", parseNoShaders },
+	{ "-quickstart", parseQuickStart },
+	{ "-ra3steering", parseRA3Steering }, // CustomSageEngine nav redesign P1: ORCA steering layer
+	{ "-ra3navmesh", parseRA3Navmesh }, // CustomSageEngine nav redesign P2: Detour navmesh build
+	{ "-ra3navquery", parseRA3NavQuery }, // CustomSageEngine nav redesign P2-3: queries via Detour
+	{ "-ra3flowfield", parseRA3FlowField }, // CustomSageEngine nav redesign P3: flow fields
+	{ "-useWaveEditor", parseUseWaveEditor },
+
+	// TheSuperHackers @feature bobtista 22/07/2026 Load a save game file from the command line.
+	{ "-loadsave", parseLoadSave },
+
+	// TheSuperHackers @feature bobtista 08/08/2026 Play a replay file from the command line.
+	{ "-loadreplay", parseLoadReplay },
+
+	// TheSuperHackers @feature xezon 03/08/2025 Force full viewport for 'Control Bar Pro' Addons like GenTool did it.
+	{ "-forcefullviewport", parseFullViewport },
+
+#if defined(RTS_DEBUG)
+	{ "-noaudio", parseNoAudio },
+	{ "-map", parseMapName },
+	{ "-nomusic", parseNoMusic },
+	{ "-novideo", parseNoVideo },
+	{ "-noLogOrCrash", parseNoLogOrCrash },
+	{ "-FPUPreserve", parseFPUPreserve },
+	{ "-benchmark", parseBenchmark },
+#ifdef DUMP_PERF_STATS
+	{ "-stats", parseStats },
+#endif
+	{ "-saveStats", parseSaveStats },
+	{ "-localMOTD", parseLocalMOTD },
+	{ "-UseCSF", parseUseCSF },
+	{ "-NoInputDisable", parseNoInputDisable },
+#endif
+#ifdef DEBUG_CRC
+	// TheSuperHackers @info helmutbuhler 04/09/2025
+	// The following arguments are useful for CRC debugging.
+	// Note that you need to have a debug or internal configuration build in order to use this.
+	// Release configuration also works if RELEASE_DEBUG_LOGGING is defined in Debug.h
+	// Also note that all players need to play in the same configuration, otherwise mismatch will
+	// occur almost immediately.
+	// Try this if you want to play the game and have useful debug information in case mismatch occurs:
+	// -ignoreAsserts -DebugCRCFromFrame 0 -VerifyClientCRC -LogObjectCRCs -NetCRCInterval 1
+	// After mismatch occurs, you can examine the logfile and also reproduce the crc from the replay with this (and diff that with the log):
+	// -ignoreAsserts -DebugCRCFromFrame xxx -LogObjectCRCs -SaveDebugCRCPerFrame crc
+
+	// After which frame to log crc logging. Call with 0 to log all frames and with -1 to log none (default).
+	{ "-DebugCRCFromFrame", parseDebugCRCFromFrame },
+
+	// Last frame to log
+	{ "-DebugCRCUntilFrame", parseDebugCRCUntilFrame },
+
+	// Save data involving CRC calculation to a binary file. (This isn't that useful.)
+	{ "-KeepCRCSaves", parseKeepCRCSave },
+
+	// TheSuperHackers @feature helmutbuhler 04/09/2025
+	// Store CRC Debug Logging into a separate file for each frame.
+	// Pass the foldername after this where those files are to be stored.
+	// This is useful for replay analysis.
+	// Note that the passed folder is deleted if it already exists for every started game.
+	{ "-SaveDebugCRCPerFrame", parseSaveDebugCRCPerFrame },
+
+	{ "-CRCLogicModuleData", parseCRCLogicModuleData },
+	{ "-CRCClientModuleData", parseCRCClientModuleData },
+
+	// Verify that Game Logic CRC doesn't change during client update.
+	// Client update is only for visuals and not supposed to change the crc.
+	// (This is implemented using CRCVerification class in GameEngine::update)
+	{ "-VerifyClientCRC", parseVerifyClientCRC },
+
+	// Write out binary crc data pre and post client update to "clientPre.crc" and "clientPost.crc"
+	{ "-ClientDeepCRC", parseClientDeepCRC },
+
+	// Log CRC of Objects and Weapons (See Object::crc and Weapon::crc)
+	{ "-LogObjectCRCs", parseLogObjectCRCs },
+
+	// Number of frames between each CRC check between all players in multiplayer games
+	// (if not all crcs are equal, mismatch occurs).
+	{ "-NetCRCInterval", parseNetCRCInterval },
+
+	// Number of frames between each CRC that is written to replay files in singleplayer games.
+	{ "-ReplayCRCInterval", parseReplayCRCInterval },
+#endif
+#if defined(RTS_DEBUG)
+	{ "-saveAllStats", parseSaveAllStats },
+	{ "-noDraw", parseNoDraw },
+	{ "-nomilcap", parseNoMilCap },
+	{ "-nofade", parseNoFade },
+	{ "-nomovecamera", parseNoMoveCamera },
+	{ "-nocinematic", parseNoCinematic },
+	{ "-packetloss", parsePacketLoss },
+	{ "-latAvg", parseLatencyAverage },
+	{ "-latAmp", parseLatencyAmplitude },
+	{ "-latPeriod", parseLatencyPeriod },
+	{ "-latNoise", parseLatencyNoise },
+	{ "-noViewLimit", parseNoViewLimit },
+	{ "-lowDetail", parseLowDetail },
+	{ "-noDynamicLOD", parseNoDynamicLOD },
+	{ "-noStaticLOD", parseNoStaticLOD },
+	{ "-fps", parseFPSLimit },
+	{ "-wireframe", parseWireframe },
+	{ "-showCollision", parseShowCollision },
+	{ "-noShowClientPhysics", parseNoShowClientPhysics },
+	{ "-showTerrainNormals", parseShowTerrainNormals },
+	{ "-stateMachineDebug", parseStateMachineDebug },
+	{ "-jabber", parseJabber },
+	{ "-munkee", parseMunkee },
+	{ "-displayDebug", parseDisplayDebug },
+	{ "-file", parseFile },
+
+//	{ "-preload", parsePreload },
+
+	{ "-preloadEverything", parsePreloadEverything },
+	{ "-logAssets", parseLogAssets },
+	{ "-netMinPlayers", parseNetMinPlayers },
+	{ "-DemoLoadScreen", parseDemoLoadScreen },
+	{ "-cameraDebug", parseCameraDebug },
+	{ "-logToCon", parseLogToConsole },
+	{ "-vTune", parseVTune },
+	{ "-selectTheUnselectable", parseSelectAll },
+#if ENABLE_CONFIGURABLE_SHROUD
+	{ "-noshroud", parseNoShroud },
+#endif
+	{ "-forceBenchmark", parseForceBenchmark },
+	{ "-buildmapcache", parseBuildMapCache },
+	{ "-noshadowvolumes", parseNoShadows },
+	{ "-nofx", parseNoFX },
+	{ "-ignoresync", parseSync },
+	{ "-shellmap", parseShellMap },
+	{ "-winCursors", parseWinCursors },
+	{ "-constantDebug", parseConstantDebug },
+	{ "-seed", parseSeed },
+	{ "-noagpfix", parseIncrAGPBuf },
+	{ "-dumpAssetUsage", parseDumpAssetUsage },
+	{ "-jumpToFrame", parseJumpToFrame },
+	{ "-updateImages", parseUpdateImages },
+	{ "-showTeamDot", parseShowTeamDot },
+	{ "-extraLogging", parseExtraLogging },
+#endif
+
+#ifdef DEBUG_LOGGING
+	{ "-setDebugLevel", parseSetDebugLevel },
+	{ "-clearDebugLevel", parseClearDebugLevel },
+#endif
+
+#ifdef DEBUG_CRASHING
+	{ "-ignoreAsserts", parseIgnoreAsserts },
+#endif
+
+#ifdef DEBUG_STACKTRACE
+	{ "-ignoreStackTrace", parseIgnoreStackTrace },
+#endif
+
+	//-allAdvice feature
+	//{ "-allAdvice", parseAllAdvice },
+
+#if defined(RTS_DEBUG) || defined(_ALLOW_DEBUG_CHEATS_IN_RELEASE)
+	{ "-preload", parsePreload },
+#endif
+
+
+};
+
+static void parseCommandLine(const CommandLineParam* params, int numParams, BoolVector &parsedArguments)
+{
+	// Startup parsing can run from static constructors, before WinMain.
+	int argc = __argc;
+	char **argv = __argv;
+	if (argc > 0)
+	{
+		// Skip the first argument which is the executable file name.
+		argc -= 1;
+		argv += 1;
+	}
+	// Preserve arguments recorded by the earlier parsing phase.
+	parsedArguments.resize(argc, FALSE);
+
+#ifdef DEBUG_LOGGING
+	DEBUG_LOG(("Command-line args:"));
+	int debugFlags = DebugGetFlags();
+	DebugSetFlags(debugFlags & ~DEBUG_FLAG_PREPEND_TIME); // turn off timestamps
+	for (int debugArg = 0; debugArg < argc; ++debugArg)
+	{
+		DEBUG_LOG((" %s", argv[debugArg]));
+	}
+	DEBUG_LOG_RAW(("\n"));
+	DebugSetFlags(debugFlags); // turn timestamps back on iff they were on before
+#endif // DEBUG_LOGGING
+
+	// Match complete option names without case sensitivity. Each handler returns
+	// the number of arguments consumed, including the option itself.
+	for (int parsedArgCount, arg = 0; arg < argc; arg += parsedArgCount)
+	{
+		parsedArgCount = 1;
+		// Skip when already parsed by another pass.
+		if (parsedArguments[arg])
+			continue;
+
+		for (int param = 0; param < numParams; ++param)
+		{
+			if (stricmp(argv[arg], params[param].name) != 0)
+				continue;
+
+			parsedArgCount = params[param].func(argv + arg, argc - arg);
+			for (int i = 0; i < parsedArgCount && arg + i < argc; ++i)
+				parsedArguments[arg + i] = TRUE;
+			break;
+		}
+	}
+}
+
+bool CommandLine::wasCommandLineArgumentParsed(int argIndex)
+{
+	if (TheGlobalData == nullptr)
+		return false;
+
+	const BoolVector &parsedArguments = TheGlobalData->m_commandLineData.m_parsedArguments;
+	return argIndex >= 0 && argIndex < static_cast<int>(parsedArguments.size()) && parsedArguments[argIndex];
+}
+
+void createGlobalData()
+{
+	if (TheGlobalData == nullptr)
+		TheWritableGlobalData = NEW GlobalData;
+}
+
+void CommandLine::parseCommandLineForStartup()
+{
+	// We need the GlobalData initialized before parsing the command line.
+	// Note that this function is potentially called multiple times and only initializes the first time.
+	createGlobalData();
+
+	if (TheGlobalData->m_commandLineData.m_hasParsedCommandLineForStartup)
+		return;
+	TheWritableGlobalData->m_commandLineData.m_hasParsedCommandLineForStartup = true;
+
+	parseCommandLine(paramsForStartup, ARRAY_SIZE(paramsForStartup),
+		TheWritableGlobalData->m_commandLineData.m_parsedArguments);
+
+	if (!rts::WorkingDirectory::hasSetWorkingDirectory())
+		rts::WorkingDirectory::setExecutableWorkingDirectory();
+}
+
+void CommandLine::parseCommandLineForEngineInit()
+{
+	createGlobalData();
+
+	DEBUG_ASSERTCRASH(TheGlobalData->m_commandLineData.m_hasParsedCommandLineForStartup,
+		("parseCommandLineForStartup is expected to be called before parseCommandLineForEngineInit\n"));
+	DEBUG_ASSERTCRASH(!TheGlobalData->m_commandLineData.m_hasParsedCommandLineForEngineInit,
+		("parseCommandLineForEngineInit is expected to be called once only\n"));
+	TheWritableGlobalData->m_commandLineData.m_hasParsedCommandLineForEngineInit = true;
+
+	parseCommandLine(paramsForEngineInit, ARRAY_SIZE(paramsForEngineInit),
+		TheWritableGlobalData->m_commandLineData.m_parsedArguments);
+}

@@ -21,15 +21,18 @@ CustomSageEngine keeps only the RA3 direction of the CustomSageEngine work:
   remain as the engine skeleton, but ZH game data is no longer a supported
   mode), and the C&C 3 / Kane's Wrath / C&C 4 layers, which have been removed.
 
-## Architecture in three layers
+## Architecture
 
-- `Core/` — the engine base: shared game engine, the Vulkan render device
-  (behind the engine's Direct3D 8 interface), WWVegas libraries, and the SAGE 2.0
-  asset/services layer (`Sage*`: asset streams, APT UI, layouts, per-game enums).
-- `GeneralsMD/Code` — the game-side tree: the ZH-derived base classes the RA3
-  layer extends, the parallel `RA3*` gameplay classes selected at runtime
-  (`GlobalData::m_ra3Only`), and `RA3Base/` — the engine's own RA3 base data
-  (INI/Lua, written from scratch, no EA files).
+- `EngineCore/` — the engine tree, the former `Core` and `GeneralsMD` merged:
+  - `GameEngine/`, `GameEngineDevice/` — the shared engine plus the ZH-derived
+    game-side classes the RA3 layer extends, the parallel `RA3*` gameplay
+    classes selected at runtime (`GlobalData::m_ra3Only`), and the Vulkan render
+    device behind the engine's Direct3D 8 interface;
+  - `Libraries/` — WWVegas libraries and the other internal libraries;
+  - `Tools/` — development tools (W3DView, WorldBuilder, GUIEdit, etc.);
+  - `Main/` — the game entry point (`WinMain.cpp`, resources);
+  - `RA3Base/` — the engine's own RA3 base data (INI/Lua, written from scratch,
+    no EA files).
 - `Dependencies/` — third-party code: FFmpeg (cutscenes), miniaudio (Miles
   emulation), Lua, Recast/RVO2, GameSpy, Vulkan headers, ATL/MFC toolchain, etc.
 
@@ -57,7 +60,7 @@ python scripts/win64/fetch-atlmfc-x64.py  # once: ATL/MFC for the MFC tools
 ./scripts/win64/smoketest.sh           # Vulkan backend smoke test (needs a GPU)
 ```
 
-Or simply `xmake` in the repository root. Outputs go to `build/xmake/GeneralsMD`.
+Or simply `xmake` in the repository root. Outputs go to `build/xmake/EngineCore`.
 Details: [`xmake/README.md`](xmake/README.md) and
 [`scripts/win64/README.md`](scripts/win64/README.md).
 

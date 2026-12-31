@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CPU reference of the SMAA shaders (Core/.../vulkan/shaders/post_smaa_*.frag).
+"""CPU reference of the SMAA shaders (EngineCore/.../vulkan/shaders/post_smaa_*.frag).
 
 Runs the same three passes -- edge detection, blending weights, neighbourhood
 blending -- on a crop of an image, to check the shader logic against a frame

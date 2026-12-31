@@ -3,7 +3,7 @@
 
     python tools/perf/perf_summary.py <log> [<log> ...]
 
-The game writes the lines on stderr (see Core/GameEngine/Include/Common/PerfStats.h): one per
+The game writes the lines on stderr (see EngineCore/GameEngine/Include/Common/PerfStats.h): one per
 n logic frames, and a summary when the game ends.  This prints the per-period lines as a table
 (times in ms per logic frame) and the summary, and checks the targets of the 6v6 plan
 (logic frame average < 16 ms, worst < 33 ms).

@@ -1,6 +1,6 @@
 """Generals / Zero Hour (and Red Alert 3) .map files: decompression and the chunk structure.
 
-A map is a "data chunk" file (GeneralsMD DataChunk.cpp):
+A map is a "data chunk" file (EngineCore DataChunk.cpp):
 
     "CkMp", Int32 name count, then per name: length byte, name, UInt32 id
     chunks: UInt32 id (index into the names), UInt16 version, Int32 data size, data

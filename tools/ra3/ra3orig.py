@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns one player's commands in an original Red Alert 3 replay (.RA3Replay 1.12) into an orders file our engine plays
 (V1 of claude/红警3原版对照方案.md: the original's replay in our engine; the scenario line "original: <file>",
-GeneralsMD/Code/GameEngine/Source/Common/RA3OriginalReplay.cpp).
+EngineCore/GameEngine/Source/Common/RA3OriginalReplay.cpp).
 
   python ra3orig.py <file.RA3Replay> --ids <ids.txt> [--mapids <mapids.md>] [--player <name>] [-o <orders.txt>]
 

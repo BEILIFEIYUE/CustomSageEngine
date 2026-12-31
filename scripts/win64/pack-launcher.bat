@@ -41,7 +41,7 @@ pushd "%~dp0..\.."
 set "ROOT=%CD%"
 popd
 set "SRC=%ROOT%\tools\launcher"
-set "GAME=%ROOT%\build\xmake\GeneralsMD"
+set "GAME=%ROOT%\build\xmake\EngineCore"
 set "OUT=%ROOT%\build\launcher"
 set "OBJ=%OUT%\obj"
 rem Windows' own tar (bsdtar: reads drive paths, writes zip); a GNU tar earlier on PATH does neither
@@ -164,7 +164,7 @@ if defined CRT (
 )
 
 rem the base data exactly as committed (no screenshots or scratch files from the working tree)
-git -C "%ROOT%" archive --format=tar -o "%OBJ%\ra3base.tar" HEAD GeneralsMD/RA3Base
+git -C "%ROOT%" archive --format=tar -o "%OBJ%\ra3base.tar" HEAD EngineCore/RA3Base
 if errorlevel 1 exit /b 1
 "%TAR%" -xf "%OBJ%\ra3base.tar" -C "%STAGE%" --strip-components=1
 if errorlevel 1 exit /b 1

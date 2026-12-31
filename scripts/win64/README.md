@@ -27,8 +27,8 @@ ATL/MFC 由脚本从微软官方的 VS 安装包取到 `Dependencies/x64-toolcha
 
 | 文件 | 作用 |
 |---|---|
-| `build-all.sh` | `xmake f` + `xmake`，然后用 `verify-pe.py` 检查 `build/xmake/GeneralsMD` 和 `build/xmake/Core` 下所有 exe/dll 都是 PE32+/AMD64，任何一个不是就返回非零 |
-| `smoketest.sh` | 在 `build/xmake/GeneralsMD` 里运行 `z_vk8_smoketest.exe`，返回它的退出码 |
+| `build-all.sh` | `xmake f` + `xmake`，然后用 `verify-pe.py` 检查 `build/xmake/EngineCore` 下所有 exe/dll 都是 PE32+/AMD64，任何一个不是就返回非零 |
+| `smoketest.sh` | 在 `build/xmake/EngineCore` 里运行 `z_vk8_smoketest.exe`，返回它的退出码 |
 | `verify-pe.py` | 检查 PE 文件的位数和机器类型 |
 | `fetch-ffmpeg.py` | 下载预编译的 LGPL FFmpeg 到 `Dependencies/x64-deps/ffmpeg`（不进 git） |
 | `fetch-atlmfc-x64.py` | 从微软的 VS 安装包取 ATL/MFC 到 `Dependencies/x64-toolchain/atlmfc`（不进 git） |
@@ -46,10 +46,9 @@ ATL/MFC 由脚本从微软官方的 VS 安装包取到 `Dependencies/x64-toolcha
 
 | 目录 | 内容 |
 |---|---|
-| `build/xmake/GeneralsMD/` | `customsageengine.exe`、`WorldBuilder.exe`、`W3DView.exe`、`guiedit.exe`、`imagepacker.exe`、`mapcachebuilder.exe`、`wdump.exe`、`z_vk8_smoketest.exe`、FFmpeg DLL |
-| `build/xmake/Core/` | `DebugWindow.dll`、`ParticleEditor.dll` |
+| `build/xmake/EngineCore/` | `customsageengine.exe`、`WorldBuilder.exe`、`W3DView.exe`、`guiedit.exe`、`imagepacker.exe`、`mapcachebuilder.exe`、`wdump.exe`、`z_vk8_smoketest.exe`、FFmpeg DLL、`DebugWindow.dll`、`ParticleEditor.dll` |
 
-运行游戏：在 Zero Hour 安装目录里启动 `customsageengine.exe -useCwd -win`（游戏默认会切换到 exe 所在目录，那里没有 .big 文件）。
+运行游戏：`customsageengine.exe -setCwd <仓库>\EngineCore\RA3Base -ra3game <红警 3 目录> -win`（见 `SETUP.md` 第四节）。
 
 ## Vulkan 后端
 

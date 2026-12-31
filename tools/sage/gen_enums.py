@@ -2,7 +2,7 @@
 
   python gen_enums.py --schemas <RA3 SDK Schemas dir> --uprising-schemas <Uprising Schemas dir> \\
                       --cc3-schemas <Tiberium Wars Schemas> --kw-schemas <Kanes Wrath Schemas> \\
-                      --cc4-schemas <Tiberian Twilight Schemas> --out Core/GameEngine/Include/Common/SageEnums.h
+                      --cc4-schemas <Tiberian Twilight Schemas> --out EngineCore/GameEngine/Include/Common/SageEnums.h
 
 Compiled data stores enumerations as numbers and bit flags as bit numbers; the XSD only has
 the names. The numbering rules (and their exceptions) are the ones decode.py uses.

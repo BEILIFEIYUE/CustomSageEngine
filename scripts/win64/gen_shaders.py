@@ -2,7 +2,7 @@
 """Compile the Vulkan backend's GLSL shaders to SPIR-V and emit a C header.
 
 The build itself never runs this: the generated header
-(Core/Libraries/Source/WWVegas/WW3D2/vulkan/vk8_shaders_spv.h) is checked in,
+(EngineCore/Libraries/Source/WWVegas/WW3D2/vulkan/vk8_shaders_spv.h) is checked in,
 which keeps the build free of any Vulkan SDK or shader-compiler dependency.
 Re-run it after editing anything under .../WW3D2/vulkan/shaders/.
 
@@ -19,7 +19,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, os.pardir, os.pardir))
-VKDIR = os.path.join(REPO, "Core", "Libraries", "Source", "WWVegas", "WW3D2", "vulkan")
+VKDIR = os.path.join(REPO, "EngineCore", "Libraries", "Source", "WWVegas", "WW3D2", "vulkan")
 SRC = os.path.join(VKDIR, "shaders")
 OUT = os.path.join(VKDIR, "vk8_shaders_spv.h")
 

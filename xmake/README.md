@@ -23,8 +23,7 @@ ATL/MFC 用仓库自带的 `Dependencies/x64-toolchain/atlmfc`，不需要另外
 
 ## 产物
 
-- `build/xmake/GeneralsMD/`：`customsageengine.exe`、`d3d8.dll`、各工具 exe、`z_vk8_smoketest.exe`、FFmpeg DLL
-- `build/xmake/Core/`：`DebugWindow.dll`、`ParticleEditor.dll`
+- `build/xmake/EngineCore/`：`customsageengine.exe`、各工具 exe、`z_vk8_smoketest.exe`、FFmpeg DLL、`DebugWindow.dll`、`ParticleEditor.dll`
 
 ## 文件说明
 
