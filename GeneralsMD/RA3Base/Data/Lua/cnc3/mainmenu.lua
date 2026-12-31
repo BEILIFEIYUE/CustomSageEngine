@@ -714,51 +714,48 @@ local function buildMenuSchema()
         disabled = not (game.kwMeta and game.kwMeta.isAvailable and game.kwMeta.isAvailable()),
         items = {
           {
-            slot = "Sub0", -- y = 11.5 (New Global Conquest -> 0x00464AAA first-time tutorial warning)
-            label = { "APT:NewMetaGame", "APT:GlobalConquest", "APT:MetaGame" },
-            fallback = "New Conquest",
+            slot = "Sub0", -- y = 11.5 (MainMenu.apt char 166: $Tutorial -> Act 1 Global Conquest Tutorial)
+            label = { "APT:Tutorial", "APT:MetaGameTutorial" },
+            fallback = "Tutorial",
+            onClick = function()
+              if game.kwMeta and game.kwMeta.startActMap then
+                game.kwMeta.startActMap(1)
+              end
+            end,
+          },
+          {
+            slot = "Sub1", -- y = 63.8 (MainMenu.apt char 166: $APT:NewGlobalConquest -> 0x00464AAA tutorial warning)
+            label = { "APT:NewGlobalConquest", "APT:NewMetaGame", "APT:GlobalConquest" },
+            fallback = "New Global Conquest",
             onClick = function()
               if game.kwMeta and game.kwMeta.tutorialSeen and not game.kwMeta.tutorialSeen() then
                 game.kwMeta.setTutorialSeen(true)
-                dialogs.confirm(
-                  resolveStr({ "APT:MetagameTutorialWarningTitle" }, "Global Conquest Tutorial"),
-                  resolveStr({ "APT:MetagameTutorialWarning" }, "Would you like to play the Global Conquest Tutorial first?"),
-                  function()
-                    game.kwMeta.startActMap(1)
-                  end,
-                  function()
+                dialogs.confirm({
+                  title = resolveStr({ "APT:MetagameTutorialWarningTitle", "APT:Warning" }, "Warning"),
+                  message = resolveStr({ "APT:MetagameTutorialWarning" }, "You have not yet completed the Global Conquest Tutorial. Would you like to continue anyway?"),
+                  onYes = function()
                     shell.go("kw_metagame", { actMode = 0 })
-                  end
-                )
+                  end,
+                })
               else
                 shell.go("kw_metagame", { actMode = 0 })
               end
             end,
           },
           {
-            slot = "Sub1", -- y = 63.8 (Load Global Conquest)
-            label = { "APT:LoadMetaGame", "APT:LoadGame", "GUI:LoadGame" },
-            fallback = "Load Conquest",
+            slot = "Sub3", -- y = 110.6 (MainMenu.apt char 166: $APT:LoadMetagame)
+            label = { "APT:LoadMetagame", "APT:LoadMetaGame", "APT:LoadGame" },
+            fallback = "Load Global Conquest",
             onClick = function()
               shell.go("kw_metagame", { openLoad = true })
             end,
           },
           {
-            slot = "Sub3", -- y = 110.6 (Custom Strike Force Editor)
+            slot = "Sub2", -- y = 157.2 (MainMenu.apt char 166: $APT:StrikeForce)
             label = { "APT:StrikeForce", "APT:StrikeForceScreenTitle" },
             fallback = "Strike Forces",
             onClick = function()
               shell.go("kw_strikeforce")
-            end,
-          },
-          {
-            slot = "Sub2", -- y = 157.2 (Global Conquest Tutorial / Act 1)
-            label = { "APT:MetaGameTutorial", "APT:Tutorial" },
-            fallback = "Tutorial",
-            onClick = function()
-              if game.kwMeta and game.kwMeta.startActMap then
-                game.kwMeta.startActMap(1)
-              end
             end,
           },
         },

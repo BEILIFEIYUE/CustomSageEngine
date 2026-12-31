@@ -46,6 +46,7 @@ class RA3SwitchLocomotorsSpecialAbilityUpdate : public RA3SpecialAbilityUpdate
 
 public:
 	RA3SwitchLocomotorsSpecialAbilityUpdate(Thing *thing, const ModuleData *moduleData);
+	virtual Bool ra3CanUseAt(const Coord3D *at, Real angle) const override;
 
 protected:
 	virtual void onTriggered(Object *target, const Coord3D &at) override;

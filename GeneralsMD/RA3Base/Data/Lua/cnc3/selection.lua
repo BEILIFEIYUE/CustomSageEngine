@@ -308,10 +308,12 @@ end
 
 local function collectAbilities(leadObj, subgroupIds)
   local out = {}
-  if not leadObj or leadObj.owner ~= game.localPlayer() or leadObj.underConstruction or leadObj.selling or leadObj.unpacking then
+  if not leadObj or leadObj.underConstruction or leadObj.selling or leadObj.unpacking then
     return out
   end
+  local me = game.localPlayer()
   local id = leadObj.id
+  if leadObj.owner == me then
   local rawAbilities = game.abilities(id) or {}
   local cmds = game.commands(id) or {}
   local tactModes = (not game.tacticalCmdModes) or game.tacticalCmdModes()
@@ -409,6 +411,31 @@ local function collectAbilities(leadObj, subgroupIds)
       end
     end
   end
+  end
+
+  -- Pass 4: Single-container passenger ExitContainer buttons (KW 1.02 0x00811F0A: up to 4 total slots in abilities.0..3)
+  if #(subgroupIds or {}) == 1 and leadObj.passengers and game.exitContainer then
+    for _, p in ipairs(leadObj.passengers) do
+      if #out >= 4 then
+        break
+      end
+      if p and (me == nil or me < 0 or p.owner == me) then
+        local pt = p.template and game.template(p.template) or nil
+        out[#out + 1] = {
+          type = "EXIT_CONTAINER",
+          passengerId = p.id,
+          containerId = id,
+          template = p.template,
+          tmpl = pt,
+          image = (pt and (pt.image or pt.portrait)) or p.image,
+          health = p.health or 0,
+          maxHealth = p.maxHealth or 0,
+          ready = 1,
+          usable = not leadObj.onWater,
+        }
+      end
+    end
+  end
 
   return out
 end
@@ -457,6 +484,11 @@ local function activateAbility(entry, rightClick)
       game.research(entry.leadId, entry.upgrade)
     end
     return
+  elseif entry.type == "EXIT_CONTAINER" then
+    if game.exitContainer and entry.passengerId then
+      game.exitContainer(entry.passengerId, entry.containerId)
+    end
+    return
   end
 
   -- ABILITY:
@@ -482,7 +514,8 @@ local function activateAbility(entry, rightClick)
     return
   end
   local targetKind = tactModes and raw.target
-    or ((btn and btn.targetType == 2 and "object") or (btn and btn.targetType == 3 and "either") or "position")
+    or (not tactModes and ((btn and btn.targetType == 2 and "object") or (btn and btn.targetType == 3 and "either") or "position"))
+    or nil
   local hasTarget = tactModes
     and (targetKind == "position" or targetKind == "object" or targetKind == "either")
     or (((btn and btn.targets) or 0) > 0)
@@ -606,6 +639,17 @@ local function setupAbilitySlots(root)
             spec = helpbox.objectSpec(e.object, { build = true, cost = e.cmd and e.cmd.cost, producer = e.leadId, hotKeySlot = hk })
           elseif e.type == "UPGRADE" then
             spec = helpbox.upgradeSpec(e.cmd, hk)
+          elseif e.type == "EXIT_CONTAINER" then
+            local unitName = (e.tmpl and e.tmpl.displayName) or e.template or ""
+            local fmt = ui.string("NAME:ExitContainer") or "Evacuate %s"
+            local title = fmt:gsub("%%l?s", function() return unitName end, 1)
+            local desc = ui.string("DESC:ExitContainer") or ""
+            spec = {
+              kind = "command",
+              title = title,
+              description = desc,
+              hotKey = helpbox.hotKeyText(hk),
+            }
           else
             spec = helpbox.commandSpec(e.button, hk)
           end
@@ -704,6 +748,19 @@ local function refreshAbilitySlots(abilities)
           numClip.visible = (qCount ~= nil and qCount > 0)
           if qCount and qCount > 0 then
             setAllDescendantText(numClip, tostring(qCount))
+          end
+        end
+
+        local healthClip = b:child("healthBar")
+        if healthClip then
+          local showHealth = (e.type == "EXIT_CONTAINER")
+          healthClip.visible = showHealth
+          if showHealth then
+            local pct = (e.maxHealth or 0) > 0 and (e.health / e.maxHealth * 100) or 0
+            local f = math.max(1, math.min(101, math.floor(pct + 0.5) + 1))
+            if healthClip.frame ~= f then
+              healthClip:gotoAndStop(f)
+            end
           end
         end
       end

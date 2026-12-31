@@ -42,6 +42,7 @@
 #include "GameLogic/GameLogic.h"
 #include "GameLogic/Module/AIUpdate.h"
 #include "GameLogic/Module/RA3HordeContain.h"
+#include "GameLogic/Module/RA3HordeContainers.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Object.h"
@@ -590,7 +591,9 @@ static Bool orderSelection( GameMessage::Type type, GameMessage *msg, const std:
 static Bool letOneOut( const GameMessage &msg, const Player &player, const std::vector<ObjectID> &selected )
 {
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_EXIT_ONE_OLD");
-	if (!Sage::isRedAlert3Family() || (old != nullptr && old[0] == '1') || msg.getArgumentCount() < 1)
+	const Bool ra3On = Sage::isRedAlert3Family() && !(old != nullptr && old[0] == '1');
+	const Bool cc3On = Sage::cc3ExitContainerUIOn();
+	if ((!ra3On && !cc3On) || msg.getArgumentCount() < 1)
 		return FALSE;
 	const Bool named = msg.getArgumentCount() >= 2;
 	if (!named && selected.size() != 1)
@@ -603,8 +606,26 @@ static Bool letOneOut( const GameMessage &msg, const Player &player, const std::
 	Object *leaver = TheGameLogic->findObjectByID( msg.getArgument( 0 )->objectID );
 	const Bool gone = leaver == nullptr;
 	if (gone)
+	{
 		leaver = inside->front();
-	else if (leaver->getControllingPlayer() != &player || std::find( inside->begin(), inside->end(), leaver ) == inside->end())
+		if (cc3On)
+		{
+			leaver = nullptr;
+			for (Object *item : *inside)
+			{
+				if (item != nullptr && !RA3HordeTransportContain::isSquadMember(item))
+				{
+					leaver = item;
+					break;
+				}
+			}
+			if (leaver == nullptr)
+				return TRUE;
+		}
+	}
+	else if (leaver->getControllingPlayer() != &player ||
+	         (cc3On && RA3HordeTransportContain::isSquadMember(leaver)) ||
+	         std::find( inside->begin(), inside->end(), leaver ) == inside->end())
 		return TRUE;
 	if (AIUpdateInterface *ai = leaver->getAI())
 		ai->aiExit( holder, gone ? CMD_FROM_SCRIPT : CMD_FROM_PLAYER );

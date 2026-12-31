@@ -25,6 +25,7 @@
 
 #include "GameLogic/Module/AutoDepositUpdate.h"
 #include "GameLogic/Module/UpdateModule.h"
+#include "GameLogic/RA3ObjectFilter.h"
 
 class Player;
 class Thing;
@@ -43,11 +44,21 @@ public:
 	Bool m_giveNoXP;
 	Bool m_onlyWhenGarrisoned;
 	Bool m_activeWhenRepairing;
+	AsciiString m_cc3Upgrade;
+	Real m_cc3UpgradeBonusScalar;
+	Bool m_hasCC3ObjectFilter;
+	RA3ObjectFilter m_cc3ObjectFilter;
 
 	static void parseRA3DepositTimingR4(INI *ini, void *instance, void *store, const void *userData)
 	{
 		INI::parseDurationUnsignedInt(ini, instance, store, userData);
 		static_cast<RA3AutoDepositUpdateModuleData *>(instance)->m_hasDepositFrameR4 = TRUE;
+	}
+
+	static void parseCC3ObjectFilter(INI *ini, void *instance, void *store, const void * /*userData*/)
+	{
+		static_cast<RA3ObjectFilter *>(store)->parse(ini);
+		static_cast<RA3AutoDepositUpdateModuleData *>(instance)->m_hasCC3ObjectFilter = TRUE;
 	}
 
 	RA3AutoDepositUpdateModuleData()
@@ -62,6 +73,10 @@ public:
 		m_giveNoXP = FALSE;
 		m_onlyWhenGarrisoned = FALSE;
 		m_activeWhenRepairing = FALSE;
+		m_cc3Upgrade.clear();
+		m_cc3UpgradeBonusScalar = 1.0f;
+		m_hasCC3ObjectFilter = FALSE;
+		m_cc3ObjectFilter.clear();
 	}
 
 	static void buildFieldParse(MultiIniFieldParse &p)
@@ -77,6 +92,9 @@ public:
 			{ "RA3GiveNoXP", INI::parseBool, nullptr, offsetof(RA3AutoDepositUpdateModuleData, m_giveNoXP) },
 			{ "RA3OnlyWhenGarrisoned", INI::parseBool, nullptr, offsetof(RA3AutoDepositUpdateModuleData, m_onlyWhenGarrisoned) },
 			{ "RA3ActiveWhenRepairing", INI::parseBool, nullptr, offsetof(RA3AutoDepositUpdateModuleData, m_activeWhenRepairing) },
+			{ "CC3Upgrade", INI::parseAsciiString, nullptr, offsetof(RA3AutoDepositUpdateModuleData, m_cc3Upgrade) },
+			{ "CC3UpgradeBonusScalar", INI::parseReal, nullptr, offsetof(RA3AutoDepositUpdateModuleData, m_cc3UpgradeBonusScalar) },
+			{ "CC3ObjectFilter", parseCC3ObjectFilter, nullptr, offsetof(RA3AutoDepositUpdateModuleData, m_cc3ObjectFilter) },
 			{ "UpgradedBoost", parseUpgradePair, nullptr, offsetof(RA3AutoDepositUpdateModuleData, m_upgradeBoost) },
 			{ nullptr, nullptr, nullptr, 0 }
 		};

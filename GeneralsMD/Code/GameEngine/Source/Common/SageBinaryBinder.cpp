@@ -3737,6 +3737,7 @@ bool bindCC3Sage2Power(const Sage::BinaryCC3ModuleSpec &src, ModuleData *md)
 	{
 		RA3SpecialPowerDispatchSpecialPowerModuleData *d = static_cast<RA3SpecialPowerDispatchSpecialPowerModuleData *>(md);
 		bindRA3SpecialPowerBaseData(src.spBase, d);
+		d->m_requireAllPowersToFunction = src.requireAllPowersToFunction ? TRUE : FALSE;
 		for (const auto &dp : src.dispatchPowers)
 			if (const RA3SpecialPowerTemplate *p = findRA3SpecialPowerForBind(dp.powerName))
 				d->m_powers.push_back(p);
@@ -5858,6 +5859,14 @@ void SageBinaryBinder::bindObjectList(const std::vector<Sage::BinaryObjectItem> 
 					ad->m_giveNoXP = src.ra3GiveNoXP ? TRUE : FALSE;
 					ad->m_onlyWhenGarrisoned = src.ra3OnlyWhenGarrisoned ? TRUE : FALSE;
 					ad->m_activeWhenRepairing = src.ra3ActiveWhenRepairing ? TRUE : FALSE;
+					if (!src.cc3Upgrade.empty())
+						ad->m_cc3Upgrade = src.cc3Upgrade.c_str();
+					ad->m_cc3UpgradeBonusScalar = src.cc3UpgradeBonusScalar;
+					if (!src.cc3ObjectFilter.empty())
+					{
+						ad->m_hasCC3ObjectFilter = TRUE;
+						ad->m_cc3ObjectFilter.parseString(src.cc3ObjectFilter.c_str());
+					}
 				}
 				break;
 			}

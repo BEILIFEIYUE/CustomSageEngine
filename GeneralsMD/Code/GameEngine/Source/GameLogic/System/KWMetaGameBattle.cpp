@@ -573,6 +573,7 @@ bool Logic::beginTacticalArenaBattle(int battleUid)
 		side.strategicSlot = c.ownerSlot;
 		side.subfaction = c.subfaction;
 		side.isHuman = ps->isHuman;
+		side.aiDifficulty = ps->aiDifficulty;
 		if (c.isBase)
 		{
 			if (const MetaBaseState *b = findBase(c.strategicObjectID))
@@ -615,7 +616,18 @@ bool Logic::beginTacticalArenaBattle(int battleUid)
 	for (int i = 0; i < slotCount; ++i)
 	{
 		const auto &side = m_transition.arenaSides[static_cast<size_t>(i)];
-		skSlots[i].state = (i == 0) ? SLOT_PLAYER : SLOT_MED_AI;
+		if (i == 0 && side.isHuman)
+		{
+			skSlots[i].state = SLOT_PLAYER;
+			std::strncpy(skSlots[i].difficulty, "medium", sizeof(skSlots[i].difficulty) - 1);
+		}
+		else
+		{
+			const int diff = std::max(0, std::min(3, side.aiDifficulty));
+			skSlots[i].state = (diff == 0) ? SLOT_EASY_AI : ((diff == 1) ? SLOT_MED_AI : SLOT_BRUTAL_AI);
+			const char *diffName = (diff == 0) ? "easy" : ((diff == 1) ? "medium" : ((diff == 2) ? "hard" : "brutal"));
+			std::strncpy(skSlots[i].difficulty, diffName, sizeof(skSlots[i].difficulty) - 1);
+		}
 		int ptIdx = -1;
 		if (ThePlayerTemplateStore)
 		{
@@ -630,7 +642,6 @@ bool Logic::beginTacticalArenaBattle(int battleUid)
 		skSlots[i].color = i;
 		skSlots[i].team = -1;
 		skSlots[i].position = i;
-		std::strncpy(skSlots[i].difficulty, "medium", sizeof(skSlots[i].difficulty) - 1);
 	}
 
 	if (TheGameLogic && TheGameLogic->isInGame())

@@ -11445,9 +11445,15 @@ __declspec(noinline)
 #endif
 void Importer::ra3AutoDepositBlock(std::string &behaviors, const TokenObject &m, int deposit, int bonus, std::vector<std::string> &skipped)
 {
+	const bool cc3On = structuredGame(currentGame()) && cc3AutoDepositOn();
+	if (cc3On)
+	{
+		deposit = m.getInt("DepositAmount", deposit);
+		bonus = m.getInt("InitialCaptureBonus", bonus);
+	}
 	const bool onlyGarrisoned = m.getBool("OnlyWhenGarrisoned", false);
 	const bool parityOld = GGC_LOGIC_ENV("GGC_RA3_AUTODEPOSIT_PARITY_OLD") && GGC_LOGIC_ENV("GGC_RA3_AUTODEPOSIT_PARITY_OLD")[0] == '1';
-	if (onlyGarrisoned && (!ra3OrRauFields() || parityOld))
+	if (onlyGarrisoned && !cc3On && (!ra3OrRauFields() || parityOld))
 	{
 		skipped.push_back("Behaviors/AutoDepositUpdate (only when garrisoned)");
 		return;
@@ -11455,7 +11461,7 @@ void Importer::ra3AutoDepositBlock(std::string &behaviors, const TokenObject &m,
 	behaviors += std::string("  Behavior = ") + ("RA3AutoDepositUpdate") + " ModuleTag_RA3AutoDeposit\n";
 	const float interval = m.getFloat("DepositInterval", 0.0f);
 	behaviors += "    DepositTiming = " + num(roundf(interval * 1000)) + "\n";
-	if (ra3OrRauFields())
+	if (ra3OrRauFields() || cc3On)
 	{
 		if (interval > 0.0f)
 			behaviors += "    RA3DepositTimingR4 = " + ra3TruncatedMs(interval) + "\n";
@@ -11465,6 +11471,17 @@ void Importer::ra3AutoDepositBlock(std::string &behaviors, const TokenObject &m,
 			behaviors += "    RA3OnlyWhenGarrisoned = Yes\n";
 		if (flagSet(m.getFlags("Flags", 1), 1))
 			behaviors += "    RA3ActiveWhenRepairing = Yes\n";
+	}
+	if (cc3On)
+	{
+		if (const uint32_t upgId = refId(m, "Upgrade", "UpgradeTemplate"))
+			behaviors += "    CC3Upgrade = " + upgrade(upgId) + "\n";
+		const float scalar = m.getFloat("UpgradeBonusScalar", 1.0f);
+		if (scalar != 1.0f)
+			behaviors += "    CC3UpgradeBonusScalar = " + num(scalar) + "\n";
+		const TokenObject f = m.object("ObjectFilter");
+		if (f.valid())
+			behaviors += "    CC3ObjectFilter = " + objectFilter(f) + "\n";
 	}
 	behaviors += "    DepositAmount = " + std::to_string(deposit) + "\n";
 	behaviors += "    InitialCaptureBonus = " + std::to_string(bonus) + "\n";
@@ -16012,6 +16029,8 @@ std::string Importer::object(const Asset &go, BinaryObjectItem *binOut)
 					behaviors += "    StartsReady = Yes\n";
 				if (horde)
 					kwEmitHordeDispatchMaxLine(behaviors, m);
+				else if (cc3UnitAbilityGateOn() && m.getBool("RequireAllPowersToFunction", false))
+					behaviors += "    RequireAllPowersToFunction = Yes\n";
 				behaviors += powers;
 				behaviors += "  End\n";
 			}
@@ -19468,6 +19487,9 @@ static bool tryConvertStructureAndEconomyModuleSpec(BinaryModuleSpec &ms, const 
 			else if (k == "RA3GiveNoXP") sp->ra3GiveNoXP = parseYesNoBool(toks[2]);
 			else if (k == "RA3OnlyWhenGarrisoned") sp->ra3OnlyWhenGarrisoned = parseYesNoBool(toks[2]);
 			else if (k == "RA3ActiveWhenRepairing") sp->ra3ActiveWhenRepairing = parseYesNoBool(toks[2]);
+			else if (k == "CC3Upgrade") sp->cc3Upgrade = toks[2];
+			else if (k == "CC3UpgradeBonusScalar") sp->cc3UpgradeBonusScalar = (float)atof(toks[2].c_str());
+			else if (k == "CC3ObjectFilter") sp->cc3ObjectFilter = joinRestTokens(toks, 2);
 			else return false;
 		}
 		ms.kind = BinaryModuleSpec::MOD_AUTO_DEPOSIT;
@@ -21653,6 +21675,11 @@ static bool tryConvertCC3ModuleSpec(BinaryModuleSpec &ms, const std::vector<std:
 			continue;
 		}
 		const std::string &k = toks[0];
+		if (subKind == BinaryCC3ModuleSpec::CC3_DISPATCH && k == "RequireAllPowersToFunction")
+		{
+			sp->requireAllPowersToFunction = parseYesNoBool(toks[2]);
+			continue;
+		}
 		bool matched = true;
 		if (k == "GrantMoney") sp->grantMoney = (uint32_t)strtoul(toks[2].c_str(), nullptr, 10);
 		else if (k == "GrantMoneyOneTime") sp->grantMoneyOneTime = parseYesNoBool(toks[2]);

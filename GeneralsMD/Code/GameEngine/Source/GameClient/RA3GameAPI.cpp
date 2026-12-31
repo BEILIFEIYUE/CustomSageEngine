@@ -121,6 +121,7 @@
 #include "GameLogic/Module/BehaviorModule.h"
 #include "GameLogic/Module/BodyModule.h"
 #include "GameLogic/Module/RA3HordeContain.h"
+#include "GameLogic/Module/RA3HordeContainers.h"
 #include "GameLogic/Module/ContainModule.h"
 #include "GameLogic/Module/ProductionUpdate.h"
 #include "GameLogic/Module/QueueProductionExitUpdate.h"
@@ -849,6 +850,47 @@ Bool isRepairable(const Object *o)
 		(RA3Commands::repairsAllies() && o->getTeam() && me->getRelationship(o->getTeam()) == ALLIES));
 }
 
+void objectHealthForUI(const Object *o, Real &outCur, Real &outMax)
+{
+	outCur = outMax = 0.0f;
+	if (!o)
+		return;
+	if (Sage::cc3ExitContainerUIOn())
+	{
+		if (const RA3HordeContain *hc = RA3HordeContain::of(o))
+		{
+			Real memberMax = 0.0f;
+			for (Int i = 0; i < hc->getMemberCount(); ++i)
+			{
+				if (const Object *m = TheGameLogic ? TheGameLogic->findObjectByID(hc->getMember(i)) : nullptr)
+				{
+					if (const BodyModuleInterface *mb = m->getBodyModule())
+					{
+						outCur += mb->getHealth();
+						if (mb->getMaxHealth() > memberMax)
+							memberMax = mb->getMaxHealth();
+						outMax += mb->getMaxHealth();
+					}
+				}
+			}
+			if (const RA3HordeContainModuleData *md = hc->getCC3HordeContainModuleData())
+			{
+				Int fullSlots = 0;
+				for (const RA3HordeContainModuleData::Member &ms : md->m_members)
+					fullSlots += ms.count;
+				if (hc->isBannerCarrierGranted())
+					fullSlots += 1;
+				if (fullSlots > hc->getMemberCount() && memberMax > 0.0f)
+					outMax += static_cast<Real>(fullSlots - hc->getMemberCount()) * memberMax;
+			}
+			return;
+		}
+	}
+	BodyModuleInterface *body = o->getBodyModule();
+	outCur = body ? body->getHealth() : 0.0f;
+	outMax = body ? body->getMaxHealth() : 0.0f;
+}
+
 int gObject(lua_State *L)
 {
 	Object *o = objectArg(L, 1);
@@ -857,7 +899,7 @@ int gObject(lua_State *L)
 		lua_pushnil(L);
 		return 1;
 	}
-	lua_createtable(L, 0, 24);
+	lua_createtable(L, 0, 25);
 	setInteger(L, "id", static_cast<lua_Integer>(o->getID()));
 	setString(L, "template", o->getTemplate()->getName().str());
 	if (o->getName().isNotEmpty())
@@ -869,9 +911,10 @@ int gObject(lua_State *L)
 	setNumber(L, "y", at->y);
 	setNumber(L, "z", at->z);
 	setNumber(L, "angle", o->getOrientation() * DEGREES);
-	BodyModuleInterface *body = o->getBodyModule();
-	setNumber(L, "health", body ? body->getHealth() : 0);
-	setNumber(L, "maxHealth", body ? body->getMaxHealth() : 0);
+	Real curHealth = 0.0f, maxHealth = 0.0f;
+	objectHealthForUI(o, curHealth, maxHealth);
+	setNumber(L, "health", curHealth);
+	setNumber(L, "maxHealth", maxHealth);
 	setBool(L, "structure", o->isKindOf(KINDOF_STRUCTURE) != FALSE);
 	setBool(L, "infantry", o->isKindOf(KINDOF_INFANTRY) != FALSE);
 	setBool(L, "vehicle", o->isKindOf(KINDOF_VEHICLE) != FALSE);
@@ -937,6 +980,35 @@ int gObject(lua_State *L)
 	setBool(L, "onWater", o->getDrawable() && o->getDrawable()->getModelConditionFlags().test(MODELCONDITION_OVER_WATER));
 	setInteger(L, "veterancy", static_cast<lua_Integer>(o->getVeterancyLevel()));
 	setInteger(L, "contained", o->getContain() ? o->getContain()->getContainCount() : 0);
+	if (Sage::cc3ExitContainerUIOn())
+	{
+		ContainModuleInterface *contain = o->getContain();
+		const ContainedItemsList *inside = (contain && RA3HordeContain::of(o) == nullptr) ? contain->getContainedItemsList() : nullptr;
+		if (inside && !inside->empty())
+		{
+			const Player *me = localPlayer();
+			const bool filterOwn = (me != nullptr && me->isPlayableSide() && !me->isPlayerObserver());
+			lua_newtable(L);
+			lua_Integer pIdx = 0;
+			for (const Object *rider : *inside)
+			{
+				if (!rider || rider->isEffectivelyDead() || !rider->getTemplate() || RA3HordeTransportContain::isSquadMember(rider))
+					continue;
+				if (filterOwn && rider->getControllingPlayer() != me)
+					continue;
+				Real rCur = 0.0f, rMax = 0.0f;
+				objectHealthForUI(rider, rCur, rMax);
+				lua_createtable(L, 0, 5);
+				setInteger(L, "id", static_cast<lua_Integer>(rider->getID()));
+				setString(L, "template", rider->getTemplate()->getName().str());
+				setInteger(L, "owner", rider->getControllingPlayer() ? rider->getControllingPlayer()->getPlayerIndex() : -1);
+				setNumber(L, "health", rCur);
+				setNumber(L, "maxHealth", rMax);
+				lua_rawseti(L, -2, ++pIdx);
+			}
+			lua_setfield(L, -2, "passengers");
+		}
+	}
 	// OpenCNC (E121 11-30, the interface package) what made it (Object::getProducerID: what it unpacked or packed from too,
 	// RA3SpecialAbilityUpdate::replaceSelf; 8-4, the build bar's sub-pages: a yard and its MCV keep their number); in a garrison
 	// (INSIDE_GARRISON; 8-1, BTN-1: the original's AD4500 does not place for one)
@@ -4406,7 +4478,9 @@ int gAbilities(lua_State *L)
 				setBool(L, "running", isRunning);
 				const UnsignedInt ready = spm->getReadyFrame();
 				setInteger(L, "readyIn", ready > now ? static_cast<lua_Integer>(ready - now) : 0);
-				setBool(L, "usable", scriptAvail == RA3Scripts::POWER_AVAIL_AVAILABLE && TheRA3SpecialPowerStore->canUseSpecialPower(o, sp) != FALSE);
+				const bool canUse = TheRA3SpecialPowerStore->canUseSpecialPower(o, sp) != FALSE &&
+					(!Sage::cc3UnitAbilityGateOn() || (spm->ra3CanUse(nullptr) != FALSE && spm->ra3UpdateAllows(nullptr, INVALID_ANGLE) != FALSE));
+				setBool(L, "usable", scriptAvail == RA3Scripts::POWER_AVAIL_AVAILABLE && canUse);
 				// OpenCNC (E227 12-11, UI-2: the playtest 12-09 issue 45) the object throws its passengers out by its power
 				// (RA3EjectPassengersUpdate: Red Alert 3's EjectPassengersSpecialAbilityUpdate, the Century bomber's paratroopers,
 				// the Bullfrog's man-cannon): hud/selection.lua greys its button while none of the selected ones carries anyone.
@@ -6670,6 +6744,14 @@ int cEnter(lua_State *L)
 int cEvacuate(lua_State *L)
 {
 	RA3Commands::postEvacuate();
+	return posted(L);
+}
+
+int cExitContainer(lua_State *L)
+{
+	const ObjectID passengerId = static_cast<ObjectID>(luaL_checkinteger(L, 1));
+	const ObjectID containerId = lua_isnoneornil(L, 2) ? INVALID_ID : static_cast<ObjectID>(luaL_checkinteger(L, 2));
+	RA3Commands::postExit(passengerId, containerId);
 	return posted(L);
 }
 
@@ -9352,6 +9434,7 @@ const luaL_Reg GAME_FUNCTIONS[] = {
 	{"showSubtitles", gShowSubtitles},
 	{"enter", cEnter},
 	{"evacuate", cEvacuate},
+	{"exitContainer", cExitContainer},
 	{"tutorials", gTutorials},
 	{"setTutorialCompleted", gSetTutorialCompleted},
 	{"startTutorial", gStartTutorial},

@@ -446,12 +446,12 @@ void applyLobbyTableFromLua(lua_State *L, int idx)
 
 			lua_getfield(L, -1, "aiDifficulty");
 			if (!lua_isnil(L, -1))
-				sl.aiDifficulty = std::max(0, std::min(2, static_cast<int>(lua_tointeger(L, -1))));
+				sl.aiDifficulty = std::max(0, std::min(3, static_cast<int>(lua_tointeger(L, -1))));
 			lua_pop(L, 1);
 
 			lua_getfield(L, -1, "aiPersonality");
 			if (!lua_isnil(L, -1))
-				sl.aiPersonality = std::max(0, std::min(3, static_cast<int>(lua_tointeger(L, -1))));
+				sl.aiPersonality = std::max(-1, std::min(7, static_cast<int>(lua_tointeger(L, -1))));
 			lua_pop(L, 1);
 
 			lua_pop(L, 1);

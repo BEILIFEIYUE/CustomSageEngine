@@ -494,7 +494,11 @@ function sfEditor.deleteSelected(askConfirm)
     renderEditor()
   end
   if askConfirm and dialogs.confirm then
-    dialogs.confirm("$APT:StrikeForceDeleteTitle", "$APT:StrikeForceDeleteDesc", doDelete)
+    dialogs.confirm({
+      title = "$APT:StrikeForceDeleteTitle",
+      message = "$APT:StrikeForceDeleteDesc",
+      onYes = doDelete,
+    })
     return true
   end
   doDelete()

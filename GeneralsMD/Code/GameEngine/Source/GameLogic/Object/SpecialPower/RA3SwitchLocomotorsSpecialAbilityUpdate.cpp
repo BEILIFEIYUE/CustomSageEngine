@@ -23,8 +23,10 @@
 #include "PreRTS.h"
 
 #include "Common/INI.h"
+#include "Common/SageGame.h"
 #include "Common/Xfer.h"
 #include "GameLogic/Module/AIUpdate.h"
+#include "GameLogic/Module/RA3AIUpdateInterface.h"
 #include "GameLogic/Module/RA3SwitchLocomotorsSpecialAbilityUpdate.h"
 #include "GameLogic/Object.h"
 
@@ -51,6 +53,26 @@ RA3SwitchLocomotorsSpecialAbilityUpdate::RA3SwitchLocomotorsSpecialAbilityUpdate
 //-------------------------------------------------------------------------------------------------
 RA3SwitchLocomotorsSpecialAbilityUpdate::~RA3SwitchLocomotorsSpecialAbilityUpdate()
 {
+}
+
+//-------------------------------------------------------------------------------------------------
+// KW 1.02 0x00613D40 / CC3 1.9 0x631D60: block when locomotor upgrade state already matches
+// UseUpgradedLocomotor, or TriggersLanding while grounded, or TriggersFlight while airborne.
+Bool RA3SwitchLocomotorsSpecialAbilityUpdate::ra3CanUseAt(const Coord3D *at, Real angle) const
+{
+	if (Sage::cc3UnitAbilityGateOn())
+	{
+		const RA3SwitchLocomotorsSpecialAbilityUpdateModuleData *d = getRA3SwitchLocomotorsSpecialAbilityUpdateModuleData();
+		const Object *obj = getObject();
+		const RA3AIUpdateInterface *ai = obj != nullptr ? RA3AIUpdateInterface::fromAI(obj->getAIUpdateInterface()) : nullptr;
+		if ((ai != nullptr && (ai->hasLocomotorUpgrade() != FALSE) == (d->m_useUpgradedLocomotor != FALSE)) ||
+		    (d->m_triggersLanding && (obj == nullptr || !obj->testStatus(OBJECT_STATUS_AIRBORNE_TARGET))) ||
+		    (d->m_triggersFlight && obj != nullptr && obj->testStatus(OBJECT_STATUS_AIRBORNE_TARGET)))
+		{
+			return FALSE;
+		}
+	}
+	return RA3SpecialAbilityUpdate::ra3CanUseAt(at, angle);
 }
 
 //-------------------------------------------------------------------------------------------------

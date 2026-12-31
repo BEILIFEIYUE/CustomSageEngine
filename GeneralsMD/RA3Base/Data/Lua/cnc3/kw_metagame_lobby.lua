@@ -1,12 +1,17 @@
--- cnc3/kw_metagame_lobby.lua -- Isolated Kane's Wrath 1.02 Global Conquest Setup Lobby (`metagamelobby`).
+-- cnc3/kw_metagame_lobby.lua -- Retail Kane's Wrath 1.02 Global Conquest Setup Lobby
+-- (`metagamelobby` + `options_mc:loadMovie("metagamelobbyoptions")`).
 --
--- Supports all 4 retail strategic world theaters:
---   0: Global Conquest Freeplay (`data\maps\official\metagameworld\metagameworld.map`)
---   1: Global Conquest Tutorial (`data\maps\official\metagameworldact1\metagameworldact1.map`)
---   2: Act II Strategic Campaign (`data\maps\official\metagameworldact2\metagameworldact2.map`)
---   3: Act III Strategic Campaign (`data\maps\official\metagameworldact3\metagameworldact3.map`)
--- Plus 9-subfaction player/AI slot setup, AI difficulty/personality, victory condition mode,
--- starting Tiberium, Custom StrikeForce Editor shortcut, and Load Global Conquest dialog.
+-- Retail KW 1.02 IDA & APT contracts:
+--   - `metagamelobby` settles at frame 10 (0-based f9 `_open` stop), keeping `ShellContent_ShellBackground`,
+--     `SkirmishTitle.Header` (`$METAGAME`), `options_mc`, and `lobby.Nav` (`MainMenu` & `StartGame` `ShellButtons Small`).
+--   - `options_mc` loads `"metagamelobbyoptions"` and settles at frame 6 (0-based f5 `_open` stop, alpha = 1):
+--       * `main.<d25>` (`mg player pane`): 4 localized column headers (`$APT:Player`, `$APT:Faction`,
+--         `$GUI:MetaGameID`, `$APT:AiPersonality`) and 3 commander rows `~0` (Human profile label + Faction),
+--         `~1` & `~2` (AI Difficulty `Easy..Brutal`, Faction, AI Personality `Random` + faction SkirmishAI personalities).
+--       * `0x0044022A` & `0x00458A2E`: 3 Global Conquest superpowers (`0 = GDI`, `1 = NOD`, `2 = Alien`) with automatic
+--         1-to-1 faction swap when picking a faction held by another slot.
+--       * `0x00458751`: live updates `main.cbImages.factionIcon0..2`, `main.cbImages.factionColor0..2`, and
+--         `main.objectives_pane_mc.objItem0..2` (`_FactionIcon`, `_Name`, `_Objective1`, `_Objective2`).
 
 local ui = require("ui")
 local widgets = require("cnc3.widgets")
@@ -18,73 +23,486 @@ local lobby = {}
 local s = nil
 
 local THEATERS = {
+  [0] = "data\\maps\\official\\metagameworld\\metagameworld.map",
+  [1] = "data\\maps\\official\\metagameworldact1\\metagameworldact1.map",
+  [2] = "data\\maps\\official\\metagameworldact2\\metagameworldact2.map",
+  [3] = "data\\maps\\official\\metagameworldact3\\metagameworldact3.map",
+}
+
+-- Retail KW 1.02 Global Conquest 3 superpowers (0x0044022A, 0x00458751)
+local MG_FACTIONS = {
   {
-    actMode = 0,
-    title = "Global Conquest (Freeplay World)",
-    mapPath = "data\\maps\\official\\metagameworld\\metagameworld.map",
-    desc = "Command any of the 9 Kane's Wrath subfactions across 33 world cities, Tiberium fields, and 22 battle zones.",
+    subfaction = 0,
+    key = "GDI",
+    side = "GDI",
+    nameKey = "INI:FactionGDI",
+    fallback = "GDI",
+    obj1Key = "MGOBJECTIVE:GDI1",
+    obj1Fallback = "Maintain 33% of global territory under GDI control.",
+    obj2Key = "MGOBJECTIVE:GDI3",
+    obj2Fallback = "Eliminate all rival superpowers from the globe.",
   },
   {
-    actMode = 1,
-    title = "Global Conquest Tutorial (Act I)",
-    mapPath = "data\\maps\\official\\metagameworldact1\\metagameworldact1.map",
-    desc = "Guided GDI strategic operations training covering base upgrades, Strike Forces, movement, and battle resolution.",
+    subfaction = 1,
+    key = "NOD",
+    side = "NOD",
+    nameKey = "INI:FactionNOD",
+    fallback = "Nod",
+    obj1Key = "MGOBJECTIVE:NOD1",
+    obj1Fallback = "Raise civil unrest to maximum in 24 cities worldwide.",
+    obj2Key = "MGOBJECTIVE:NOD3",
+    obj2Fallback = "Eliminate all rival superpowers from the globe.",
   },
   {
-    actMode = 2,
-    title = "Act II Strategic Theater (Nod vs GDI/ZOCOM)",
-    mapPath = "data\\maps\\official\\metagameworldact2\\metagameworldact2.map",
-    desc = "Scripted Act II global theater featuring Nod insurrection operations against GDI and ZOCOM MARV deployments.",
-  },
-  {
-    actMode = 3,
-    title = "Act III Strategic Theater (Marked of Kane)",
-    mapPath = "data\\maps\\official\\metagameworldact3\\metagameworldact3.map",
-    desc = "Scripted Act III global theater commanding the Marked of Kane to secure Threshold Towers across the globe.",
+    subfaction = 2,
+    key = "Alien",
+    side = "Alien",
+    nameKey = "INI:FactionAlien",
+    fallback = "Scrin",
+    obj1Key = "MGOBJECTIVE:Alien1",
+    obj1Fallback = "Construct 9 Threshold Towers across the globe.",
+    obj2Key = "MGOBJECTIVE:Alien3",
+    obj2Fallback = "Eliminate all rival superpowers from the globe.",
   },
 }
 
-local VICTORY_MODES = {
-  { id = 0, label = "Alternate + Military Conquest" },
-  { id = 1, label = "Factional Alternate Victory Only" },
-  { id = 2, label = "Military Annihilation Only" },
-}
-
-local START_TIBERIUM_OPTIONS = { 4000, 6000, 10000, 15000, 30000 }
+-- Retail KW 1.02 AI difficulties (0x00459888)
 local AI_DIFFS = {
-  { id = 0, label = "Easy AI" },
-  { id = 1, label = "Medium AI" },
-  { id = 2, label = "Hard AI" },
-}
-local AI_PERSONALITIES = {
-  { id = 0, label = "Balanced" },
-  { id = 1, label = "Offensive" },
-  { id = 2, label = "Defensive" },
-  { id = 3, label = "Guerilla" },
+  { value = 0, key = "GUI:EasyAI",   fallback = "Easy AI" },
+  { value = 1, key = "GUI:MediumAI", fallback = "Medium AI" },
+  { value = 2, key = "GUI:HardAI",   fallback = "Hard AI" },
+  { value = 3, key = "GUI:BrutalAI", fallback = "Brutal AI" },
 }
 
-local function makePanelButton(parent, x, y, w, h, text, onClick, opts)
+-- --- APT hierarchy & unscaled coordinate helpers ---------------------------------------------------
+
+local function childAtDepth(parent, depth)
+  if not parent or not parent.alive then
+    return nil
+  end
+  for _, ch in ipairs(parent:children()) do
+    if ch.depth == depth then
+      return ch
+    end
+  end
+  return nil
+end
+
+local function findChild(parent, name, fallbackDepth)
+  if not parent or not parent.alive then
+    return nil
+  end
+  if name and name ~= "" then
+    local c = parent:child(name)
+    if c then
+      return c
+    end
+  end
+  if fallbackDepth ~= nil then
+    return childAtDepth(parent, fallbackDepth)
+  end
+  return nil
+end
+
+local function hideClip(clip)
+  if clip and clip.alive then
+    clip.visible = false
+    clip.enabled = false
+  end
+end
+
+local function hideZombies(root)
+  if not root or not root.alive then
+    return
+  end
+  for _, ch in ipairs(root:children()) do
+    if ch.kind == "movieclip" then
+      local tf = widgets.findText(ch, 2)
+      if tf and tf.text and tf.text:find("AptZombieClass", 1, true) then
+        hideClip(ch)
+      end
+    end
+  end
+end
+
+-- Measure `holder` in 1024x768 stage pixels relative to unscaled `targetParent`
+local function gadgetRectIn(holder, targetParent, defaultW, defaultH)
+  if not holder or not holder.alive then
+    return nil
+  end
+  local hp = holder.parent
+  if not hp or not hp.alive then
+    return nil
+  end
+  local parent = (targetParent and targetParent.alive) and targetParent or hp
+  local lx0, ly0, lx1, ly1 = holder:localBounds()
+  local sx0, sy0, sx1, sy1
+  if lx0 and lx1 and math.abs(lx1 - lx0) > 2 and math.abs(ly1 - ly0) > 2 then
+    sx0, sy0 = widgets.toStage(hp, lx0, ly0)
+    sx1, sy1 = widgets.toStage(hp, lx1, ly1)
+  else
+    sx0, sy0 = widgets.toStage(holder, 0, 0)
+    sx1, sy1 = widgets.toStage(holder, defaultW or 167, defaultH or 27)
+  end
+  local px0, py0 = widgets.toStage(parent, 0, 0)
+  holder.visible = false
+  holder.enabled = false
+  return {
+    parent = parent,
+    x = math.min(sx0, sx1) - px0,
+    y = math.min(sy0, sy1) - py0,
+    w = math.max(8, math.abs(sx1 - sx0)),
+    h = math.max(8, math.abs(sy1 - sy0)),
+    screenName = holder.screen,
+  }
+end
+
+local function parentSuperpowerOf(subfaction)
+  local sf = tonumber(subfaction) or 0
+  if sf == 1 or sf == 5 or sf == 6 then
+    return 1 -- NOD
+  elseif sf == 2 or sf == 7 or sf == 8 then
+    return 2 -- Alien
+  end
+  return 0 -- GDI
+end
+
+local function factionMetaForSubfaction(subfaction)
+  local p = parentSuperpowerOf(subfaction)
+  return MG_FACTIONS[p + 1] or MG_FACTIONS[1]
+end
+
+local function personalitiesForSuperpower(parentFaction)
+  local fMeta = MG_FACTIONS[(parentFaction or 0) + 1] or MG_FACTIONS[1]
+  local wantSide = string.lower(fMeta.side)
+  local out = {
+    { label = widgets.str("GUI:RandomSide", "Random"), value = -1 },
+  }
+  local seen = {}
+  local idx = 0
+  for _, p in ipairs((s and s.personalities) or {}) do
+    local sides = p.sides or {}
+    local match = false
+    for _, ps in ipairs(sides) do
+      local clean = string.lower(tostring(ps)):gsub("^faction", "")
+      if clean == wantSide then
+        match = true
+        break
+      end
+    end
+    if match then
+      local lbl = (p.label and p.label ~= "" and widgets.str(p.label, p.name)) or p.name or ("AI " .. tostring(idx + 1))
+      if not seen[lbl] then
+        seen[lbl] = true
+        out[#out + 1] = { label = lbl, value = idx }
+        idx = idx + 1
+      end
+    end
+  end
+  if #out == 1 then
+    local fallbacks = {
+      { key = "AIPersonality:Balanced",    fb = "Balanced",    value = 0 },
+      { key = "AIPersonality:Rusher",      fb = "Rusher",      value = 1 },
+      { key = "AIPersonality:Turtle",      fb = "Turtle",      value = 2 },
+      { key = "AIPersonality:Guerilla",    fb = "Guerilla",    value = 3 },
+      { key = "AIPersonality:Steamroller", fb = "Steamroller", value = 4 },
+    }
+    for _, f in ipairs(fallbacks) do
+      out[#out + 1] = { label = widgets.str(f.key, f.fb), value = f.value }
+    end
+  end
+  return out
+end
+
+local function ensureThreeWaySlots()
+  if not s or not s.slots then
+    return
+  end
+  for i = 1, 3 do
+    if not s.slots[i] then
+      s.slots[i] = {
+        occupied = true,
+        isHuman = (i == 1),
+        subfaction = i - 1,
+        aiDifficulty = 1,
+        aiPersonality = -1,
+      }
+    end
+    s.slots[i].occupied = true
+    s.slots[i].isHuman = (i == 1)
+    s.slots[i].aiDifficulty = math.max(0, math.min(3, tonumber(s.slots[i].aiDifficulty) or 1))
+    if s.slots[i].aiPersonality == nil then
+      s.slots[i].aiPersonality = -1
+    end
+  end
+  if not s.slots[4] then
+    s.slots[4] = { occupied = false, isHuman = false, subfaction = 3, aiDifficulty = 1, aiPersonality = -1 }
+  elseif (s.actMode or 0) == 0 then
+    s.slots[4].occupied = false
+  end
+
+  if (s.actMode or 0) == 0 then
+    local used = {}
+    for i = 1, 3 do
+      local p = parentSuperpowerOf(s.slots[i].subfaction)
+      if used[p] then
+        for cand = 0, 2 do
+          if not used[cand] then
+            s.slots[i].subfaction = cand
+            p = cand
+            break
+          end
+        end
+      end
+      used[p] = true
+    end
+  end
+end
+
+local function syncBackendLobby()
+  if not s or not game.kwMeta or not game.kwMeta.configureLobby then
+    return
+  end
+  local act = math.max(0, math.min(3, tonumber(s.actMode) or 0))
+  game.kwMeta.configureLobby({
+    actMode = act,
+    mapPath = THEATERS[act] or THEATERS[0],
+    victoryConditionMode = s.victoryMode or 0,
+    startingTiberium = s.startingTiberium or 6000,
+    slots = s.slots,
+  })
+end
+
+-- --- Native APT Refresh (`mg player pane` + `cbImages` + `objectives_pane_mc`) ---------------------
+
+local function refreshNativeLobby()
+  if not s or not s.screen or not s.screen.alive then
+    return
+  end
+  ensureThreeWaySlots()
+
+  local isFreeplay = ((s.actMode or 0) == 0)
+  local facItems = {}
+  for idx, fm in ipairs(MG_FACTIONS) do
+    facItems[idx] = {
+      label = widgets.str(fm.nameKey, fm.fallback),
+      value = fm.subfaction,
+    }
+  end
+
+  local diffItems = {}
+  for idx, d in ipairs(AI_DIFFS) do
+    diffItems[idx] = {
+      label = widgets.str(d.key, d.fallback),
+      value = d.value,
+    }
+  end
+
+  for i = 1, 3 do
+    local row = s.rows and s.rows[i]
+    local sl = s.slots[i]
+    local parentFac = parentSuperpowerOf(sl.subfaction)
+    local fMeta = factionMetaForSubfaction(sl.subfaction)
+
+    if row then
+      if row.playerText then
+        widgets.setText(row.playerText, s.playerName)
+      end
+      if row.status then
+        local diffSel = 2
+        for di, d in ipairs(diffItems) do
+          if d.value == sl.aiDifficulty then
+            diffSel = di
+            break
+          end
+        end
+        row.status:setItems(diffItems, diffSel)
+        row.status:setEnabled(isFreeplay)
+      end
+      if row.faction then
+        row.faction:setItems(facItems, parentFac + 1)
+        row.faction:setEnabled(isFreeplay)
+      end
+      if row.personality then
+        local pItems = personalitiesForSuperpower(parentFac)
+        local pSel = 1
+        for pi, p in ipairs(pItems) do
+          if p.value == sl.aiPersonality then
+            pSel = pi
+            break
+          end
+        end
+        sl.aiPersonality = pItems[pSel] and pItems[pSel].value or -1
+        row.personality:setItems(pItems, pSel)
+        row.personality:setEnabled(isFreeplay)
+      end
+    end
+
+    -- KW 1.02 0x00458751: sync ID icons, color swatches, and victory objectives pane
+    if s.cbImages and s.cbImages.alive then
+      local iconClip = s.cbImages:child("factionIcon" .. tostring(i - 1))
+      if iconClip and iconClip.alive then
+        iconClip:gotoAndStop(fMeta.key)
+      end
+      local colorClip = s.cbImages:child("factionColor" .. tostring(i - 1))
+      if colorClip and colorClip.alive then
+        colorClip:gotoAndStop(fMeta.key)
+      end
+    end
+
+    if s.objPane and s.objPane.alive then
+      local objItem = s.objPane:child("objItem" .. tostring(i - 1))
+      if objItem and objItem.alive then
+        local objIcon = objItem:child("_FactionIcon")
+        if objIcon and objIcon.alive then
+          objIcon:gotoAndStop(fMeta.key)
+        end
+        widgets.setText(objItem:child("_Name"), widgets.str(fMeta.nameKey, fMeta.fallback))
+        widgets.setText(objItem:child("_Objective1"), widgets.str(fMeta.obj1Key, fMeta.obj1Fallback))
+        widgets.setText(objItem:child("_Objective2"), widgets.str(fMeta.obj2Key, fMeta.obj2Fallback))
+      end
+    end
+  end
+end
+
+-- KW 1.02 0x00458A2E: selecting a faction held by another slot swaps the two slots' factions
+local function onSelectSlotFaction(slotIdx, newSubfaction)
+  if not s or not s.slots or not s.slots[slotIdx] then
+    return
+  end
+  local newParent = parentSuperpowerOf(newSubfaction)
+  local oldParent = parentSuperpowerOf(s.slots[slotIdx].subfaction)
+  if newParent == oldParent then
+    return
+  end
+  for j = 1, 3 do
+    if j ~= slotIdx and parentSuperpowerOf(s.slots[j].subfaction) == newParent then
+      s.slots[j].subfaction = oldParent
+    end
+  end
+  s.slots[slotIdx].subfaction = newParent
+  syncBackendLobby()
+  refreshNativeLobby()
+end
+
+local function buildNativeOptions(main)
+  if not main or not main.alive then
+    return
+  end
+  hideZombies(main)
+  -- Hide authoring/MP rules subclip at depth 105 (`MpGameSetup_MetaGame`, hidden by clipaction in retail)
+  hideClip(childAtDepth(main, 105))
+
+  s.objPane = main:child("objectives_pane_mc")
+  s.cbImages = main:child("cbImages")
+
+  local pane = childAtDepth(main, 25)
+  if not pane or not pane.alive then
+    return
+  end
+  hideZombies(pane)
+
+  -- Localize 4 column headers (`Player`, `Faction`, `ID`, `AiPersonality`)
+  local hdr = childAtDepth(pane, 42)
+  if hdr and hdr.alive then
+    widgets.setText(hdr:child("Player"), widgets.str("APT:Player", "Player"))
+    widgets.setText(hdr:child("Faction"), widgets.str("APT:Faction", "Faction"))
+    widgets.setText(hdr:child("ID"), widgets.str("GUI:MetaGameID", "ID"))
+    widgets.setText(hdr:child("AiPersonality"), widgets.str("APT:AiPersonality", "AI Personality"))
+  end
+
+  local rowsClip = findChild(pane, "rows", 12)
+  s.rows = {}
+  if not rowsClip or not rowsClip.alive then
+    return
+  end
+
+  -- Allocate higher depths on `main` for top rows so open dropdown popups layer cleanly over lower rows & `cbImages`
+  local rowBaseDepths = { 18600, 18400, 18200 }
+
+  for i = 1, 3 do
+    local rowClip = rowsClip:child("~" .. tostring(i - 1))
+    if rowClip and rowClip.alive then
+      local row = { holder = rowClip }
+      local pHolder = rowClip:child("Player")
+      local fHolder = rowClip:child("PlayerTemplate")
+      local aHolder = rowClip:child("AiPersonality")
+      local pLabel = rowClip:child("playerLabel")
+      local baseDepth = rowBaseDepths[i]
+
+      if i == 1 then
+        -- Human Commander slot (`~0`): show profile name in `playerLabel`, hide AI ComboBox placeholders
+        hideClip(pHolder)
+        hideClip(aHolder)
+        if pLabel and pLabel.alive then
+          pLabel.visible = true
+          row.playerText = pLabel:child("playerText") or pLabel
+          widgets.setText(row.playerText, s.playerName)
+        end
+      else
+        -- AI Competitor slots (`~1`, `~2`): hide `playerLabel`, bind AI Difficulty & AI Personality ComboBoxes
+        hideClip(pLabel)
+        if pHolder then
+          row.status = widgets.combobox(nil, {}, 2, function(_, val)
+            s.slots[i].aiDifficulty = tonumber(val) or 1
+            syncBackendLobby()
+            refreshNativeLobby()
+          end, {
+            rect = gadgetRectIn(pHolder, main, 233, 27),
+            depth = baseDepth + 10,
+            maxVisible = 4,
+          })
+        end
+        if aHolder then
+          row.personality = widgets.combobox(nil, {}, 1, function(_, val)
+            s.slots[i].aiPersonality = tonumber(val) or -1
+            syncBackendLobby()
+            refreshNativeLobby()
+          end, {
+            rect = gadgetRectIn(aHolder, main, 196, 27),
+            depth = baseDepth + 30,
+            maxVisible = 6,
+          })
+        end
+      end
+
+      if fHolder then
+        row.faction = widgets.combobox(nil, {}, i, function(_, val)
+          onSelectSlotFaction(i, val)
+        end, {
+          rect = gadgetRectIn(fHolder, main, 182, 27),
+          depth = baseDepth + 20,
+          maxVisible = 3,
+        })
+      end
+
+      s.rows[i] = row
+    end
+  end
+end
+
+-- --- Load Global Conquest Modal (`Load Global Conquest` from MainMenu) -----------------------------
+
+local function makeModalButton(parent, x, y, w, h, text, onClick, opts)
   opts = opts or {}
   local th = widgets.theme()
-  local d = opts.depth or widgets.allocDepth(parent, 18200)
+  local d = opts.depth or widgets.allocDepth(parent, 19500)
   local root = widgets.container(parent, opts.name, x, y, d)
   if not root then
     return nil
   end
-  local bg = widgets.rect(root, 0, 0, w, h, opts.accent and th.bgSelected or th.bgAlt, 0.94, 1)
+  local bg = widgets.rect(root, 0, 0, w, h, opts.accent and th.bgSelected or th.bgAlt, 0.95, 1)
   local fsz = opts.fontSize or 13
   local lbl = widgets.label(root, text, 10, math.max(2, math.floor((h - fsz - 4) * 0.5)), {
     size = fsz,
     color = opts.accent and th.gold or th.textBright,
     width = w - 16,
-    maxChars = opts.maxChars,
     depth = 2,
   })
   local hit = widgets.rect(root, 0, 0, w, h, 0x000000, 0.001, 5)
   local handle = {
     clip = root,
     enabled = opts.enabled ~= false,
-    active = opts.active == true,
     over = false,
   }
   local function render()
@@ -92,17 +510,15 @@ local function makePanelButton(parent, x, y, w, h, text, onClick, opts)
       return
     end
     root:clearLines()
-    local bcol = not handle.enabled and th.borderDim
-      or (handle.active and th.gold or (handle.over and th.borderFocus or th.border))
-    widgets.drawBorder(root, 0, 0, w, h, bcol, (handle.active or handle.over) and 1.5 or 1)
+    local bcol = not handle.enabled and th.borderDim or (handle.over and th.borderFocus or th.border)
+    widgets.drawBorder(root, 0, 0, w, h, bcol, handle.over and 1.5 or 1)
     if bg and bg.alive then
-      local c = not handle.enabled and th.bg
-        or (handle.active and th.bgSelected or (handle.over and th.bgHover or (opts.accent and th.bgSelected or th.bgAlt)))
+      local c = not handle.enabled and th.bg or (handle.over and th.bgHover or (opts.accent and th.bgSelected or th.bgAlt))
       bg.image = string.format("color:%06x", c)
       bg.alpha = handle.enabled and 0.95 or 0.45
     end
     if lbl then
-      lbl.setColor(not handle.enabled and th.textDim or (handle.active and th.gold or (opts.accent and th.gold or th.textBright)))
+      lbl.setColor(not handle.enabled and th.textDim or (opts.accent and th.gold or th.textBright))
     end
   end
   if hit then
@@ -124,47 +540,8 @@ local function makePanelButton(parent, x, y, w, h, text, onClick, opts)
       end
     end)
   end
-  function handle.setText(t)
-    if lbl then
-      lbl.setText(t)
-    end
-  end
-  function handle.setEnabled(on)
-    handle.enabled = on and true or false
-    render()
-  end
-  function handle.setActive(on)
-    handle.active = on and true or false
-    render()
-  end
   render()
   return handle
-end
-
-local function subfactionLabel(id)
-  if not s or not s.subfactions then
-    return "GDI"
-  end
-  for _, sf in ipairs(s.subfactions) do
-    if sf.id == id then
-      return sf.label or sf.side or "GDI"
-    end
-  end
-  return "GDI"
-end
-
-local function syncBackendLobby()
-  if not s or not game.kwMeta or not game.kwMeta.configureLobby then
-    return
-  end
-  local theater = THEATERS[(s.actMode or 0) + 1] or THEATERS[1]
-  game.kwMeta.configureLobby({
-    actMode = theater.actMode,
-    mapPath = theater.mapPath,
-    victoryConditionMode = s.victoryMode,
-    startingTiberium = s.startingTiberium,
-    slots = s.slots,
-  })
 end
 
 local function rebuildLoadModal()
@@ -192,7 +569,11 @@ local function rebuildLoadModal()
   local bx, by, bw, bh = 182, 130, 660, 480
   widgets.rect(ov, bx, by, bw, bh, th.popupBg, 0.97, 2)
   widgets.drawBorder(ov, bx, by, bw, bh, th.borderFocus, 1.5)
-  widgets.label(ov, "LOAD GLOBAL CONQUEST", bx + 22, by + 16, { size = 18, color = th.gold, depth = 3 })
+  widgets.label(ov, widgets.str("APT:LoadMetagame", "LOAD GLOBAL CONQUEST"), bx + 22, by + 16, {
+    size = 18,
+    color = th.gold,
+    depth = 3,
+  })
 
   local saves = (game.kwMeta and game.kwMeta.listSaves and game.kwMeta.listSaves()) or {}
   s.savedList = saves
@@ -202,12 +583,12 @@ local function rebuildLoadModal()
   for i, sv in ipairs(saves) do
     local stamp = ((sv.date and sv.date ~= "") and (sv.date .. " " .. (sv.time or "")) or "")
     rows[i] = {
-      cols = { sv.name or sv.file or "Save", sv.mapName or "Global Conquest", stamp },
+      cols = { sv.name or sv.file or "Save", sv.mapName or widgets.str("APT:MetaGame", "Global Conquest"), stamp },
       raw = sv,
     }
   end
   if #rows == 0 then
-    rows[1] = { cols = { "(No Global Conquest saves found)", "", "" }, disabled = true }
+    rows[1] = { cols = { widgets.str("APT:NoSaveGames", "(No Global Conquest saves found)"), "", "" }, disabled = true }
   end
 
   local lb = widgets.listbox(nil, {
@@ -234,11 +615,11 @@ local function rebuildLoadModal()
   end
   s.loadListBox = lb
 
-  makePanelButton(ov, bx + 22, by + bh - 56, 150, 36, "Load Selected", function()
+  makeModalButton(ov, bx + 22, by + bh - 56, 150, 36, widgets.str("APT:Load", "Load"), function()
     lobby.loadSelectedSave()
   end, { accent = true, enabled = s.selectedSaveIdx ~= nil, depth = 40 })
 
-  makePanelButton(ov, bx + 186, by + bh - 56, 140, 36, "Delete Save", function()
+  makeModalButton(ov, bx + 186, by + bh - 56, 140, 36, widgets.str("APT:Delete", "Delete"), function()
     if not s.selectedSaveIdx or not s.savedList[s.selectedSaveIdx] then
       return
     end
@@ -249,143 +630,9 @@ local function rebuildLoadModal()
     rebuildLoadModal()
   end, { enabled = s.selectedSaveIdx ~= nil, depth = 45 })
 
-  makePanelButton(ov, bx + bw - 162, by + bh - 56, 140, 36, "Close", function()
+  makeModalButton(ov, bx + bw - 162, by + bh - 56, 140, 36, widgets.str("APT:Cancel", "Close"), function()
     lobby.closeLoadModal()
   end, { depth = 50 })
-end
-
-local function renderLobbyPanel()
-  if not s or not s.screen or not s.screen.alive then
-    return
-  end
-  if s.panel and s.panel.alive then
-    s.panel:remove()
-  end
-
-  local th = widgets.theme()
-  local root = widgets.container(s.screen, "kw_mg_lobby_root", 0, 0, 18100)
-  s.panel = root
-
-  -- Main frame
-  widgets.rect(root, 48, 78, 928, 594, th.bg, 0.86, 1)
-  widgets.drawBorder(root, 48, 78, 928, 594, th.border, 1.5)
-
-  -- Section 1: Strategic World Theater Selector (all 4 retail strategic maps)
-  widgets.label(root, "STRATEGIC THEATER", 68, 94, { size = 15, color = th.gold, depth = 5 })
-  for i, t in ipairs(THEATERS) do
-    local bx = 68 + ((i - 1) % 2) * 448
-    local by = 120 + math.floor((i - 1) / 2) * 42
-    makePanelButton(root, bx, by, 436, 36, t.title, function()
-      lobby.setActMode(t.actMode)
-    end, {
-      active = (s.actMode == t.actMode),
-      depth = 10 + i * 2,
-    })
-  end
-
-  local curTheater = THEATERS[(s.actMode or 0) + 1] or THEATERS[1]
-  widgets.rect(root, 68, 208, 888, 34, th.bgAlt, 0.9, 25)
-  widgets.label(root, curTheater.desc, 80, 216, { size = 12, color = th.text, width = 860, depth = 26 })
-
-  -- Section 2: Match Rules (Victory Condition & Starting Tiberium)
-  widgets.label(root, "CONQUEST RULES", 68, 254, { size = 15, color = th.gold, depth = 30 })
-  local isFreeplay = (s.actMode == 0)
-  local vmText = "Victory: " .. (VICTORY_MODES[(s.victoryMode or 0) + 1] or VICTORY_MODES[1]).label
-  makePanelButton(root, 68, 278, 360, 34, vmText, function()
-    s.victoryMode = ((s.victoryMode or 0) + 1) % #VICTORY_MODES
-    syncBackendLobby()
-    renderLobbyPanel()
-  end, { enabled = isFreeplay, depth = 35 })
-
-  local tibText = string.format("Starting Tiberium: %d", s.startingTiberium or 6000)
-  makePanelButton(root, 444, 278, 250, 34, tibText, function()
-    local idx = 1
-    for i, v in ipairs(START_TIBERIUM_OPTIONS) do
-      if v == s.startingTiberium then
-        idx = (i % #START_TIBERIUM_OPTIONS) + 1
-        break
-      end
-    end
-    s.startingTiberium = START_TIBERIUM_OPTIONS[idx]
-    syncBackendLobby()
-    renderLobbyPanel()
-  end, { enabled = isFreeplay, depth = 38 })
-
-  makePanelButton(root, 710, 278, 246, 34, "Custom Strike Forces...", function()
-    shell.go("kw_strikeforce")
-  end, { accent = true, depth = 40 })
-
-  -- Section 3: Commander / Faction Slots (up to 4 slots across 9 KW subfactions)
-  widgets.label(root, "COMMANDERS & SUBFACTIONS", 68, 328, { size = 15, color = th.gold, depth = 45 })
-  widgets.label(root, "Slot", 76, 354, { size = 12, color = th.textDim, depth = 46 })
-  widgets.label(root, "Role / Controller", 148, 354, { size = 12, color = th.textDim, depth = 47 })
-  widgets.label(root, "Subfaction (9 KW Factions)", 356, 354, { size = 12, color = th.textDim, depth = 48 })
-  widgets.label(root, "AI Stance", 680, 354, { size = 12, color = th.textDim, depth = 49 })
-
-  for idx = 1, 4 do
-    local sl = s.slots[idx]
-    local ry = 378 + (idx - 1) * 48
-    widgets.rect(root, 68, ry, 888, 42, th.bgAlt, 0.85, 50 + idx * 10)
-    widgets.drawBorder(root, 68, ry, 888, 42, th.borderDim, 1)
-    widgets.label(root, string.format("#%d", idx), 80, ry + 12, { size = 14, color = th.gold, depth = 51 + idx * 10 })
-
-    local roleText = not sl.occupied and "Closed"
-      or (sl.isHuman and "Human Commander" or (AI_DIFFS[(sl.aiDifficulty or 1) + 1] or AI_DIFFS[2]).label)
-    makePanelButton(root, 144, ry + 4, 196, 34, roleText, function()
-      if idx == 1 then
-        -- Slot 1 stays Human Commander
-        sl.occupied = true
-        sl.isHuman = true
-      else
-        if not sl.occupied then
-          sl.occupied = true
-          sl.isHuman = false
-          sl.aiDifficulty = 0
-        elseif sl.aiDifficulty < 2 then
-          sl.aiDifficulty = sl.aiDifficulty + 1
-        elseif idx >= 3 then
-          sl.occupied = false
-        else
-          sl.aiDifficulty = 0
-        end
-      end
-      syncBackendLobby()
-      renderLobbyPanel()
-    end, { enabled = isFreeplay and idx > 1, active = sl.occupied and sl.isHuman, depth = 52 + idx * 10 })
-
-    local facText = sl.occupied and subfactionLabel(sl.subfaction) or "---"
-    makePanelButton(root, 352, ry + 4, 312, 34, facText, function()
-      sl.subfaction = ((sl.subfaction or 0) + 1) % 9
-      syncBackendLobby()
-      renderLobbyPanel()
-    end, { enabled = isFreeplay and sl.occupied, depth = 54 + idx * 10 })
-
-    local persText = (not sl.occupied or sl.isHuman) and "---"
-      or (AI_PERSONALITIES[(sl.aiPersonality or 0) + 1] or AI_PERSONALITIES[1]).label
-    makePanelButton(root, 676, ry + 4, 268, 34, persText, function()
-      sl.aiPersonality = ((sl.aiPersonality or 0) + 1) % #AI_PERSONALITIES
-      syncBackendLobby()
-      renderLobbyPanel()
-    end, { enabled = isFreeplay and sl.occupied and not sl.isHuman, depth = 56 + idx * 10 })
-  end
-
-  -- Section 4: Bottom Action Bar
-  makePanelButton(root, 68, 616, 170, 40, "Back to Menu", function()
-    shell.back("main")
-  end, { depth = 120 })
-
-  makePanelButton(root, 254, 616, 210, 40, "Load Saved Conquest...", function()
-    lobby.openLoadModal()
-  end, { depth = 122 })
-
-  makePanelButton(root, 480, 616, 210, 40, "Play Tutorial (Act I)", function()
-    lobby.setActMode(1)
-    lobby.startGame()
-  end, { depth = 124 })
-
-  makePanelButton(root, 706, 616, 250, 40, "LAUNCH CONQUEST", function()
-    lobby.startGame()
-  end, { accent = true, fontSize = 15, depth = 126 })
 end
 
 -- --- Public & Test Helpers -------------------------------------------------------------------------
@@ -399,34 +646,17 @@ function lobby.setActMode(actMode)
     return false
   end
   local act = math.max(0, math.min(3, tonumber(actMode) or 0))
+  s.actMode = act
   if game.kwMeta and game.kwMeta.configureLobby then
-    game.kwMeta.configureLobby({ actMode = act })
+    game.kwMeta.configureLobby({ actMode = act, mapPath = THEATERS[act] or THEATERS[0] })
     local st = game.kwMeta.lobbyState and game.kwMeta.lobbyState()
-    if st then
-      s.actMode = st.actMode or act
-      s.slots = st.slots or s.slots
-    else
-      s.actMode = act
-    end
-  else
-    s.actMode = act
-  end
-  if act == 0 then
-    local anyOcc = false
-    for _, sl in ipairs(s.slots or {}) do
-      if sl.occupied then anyOcc = true break end
-    end
-    if not anyOcc then
-      s.slots = {
-        { occupied = true, isHuman = true, subfaction = 0, aiDifficulty = 1, aiPersonality = 0 },
-        { occupied = true, isHuman = false, subfaction = 1, aiDifficulty = 1, aiPersonality = 0 },
-        { occupied = true, isHuman = false, subfaction = 2, aiDifficulty = 1, aiPersonality = 0 },
-        { occupied = false, isHuman = false, subfaction = 3, aiDifficulty = 1, aiPersonality = 0 },
-      }
+    if st and st.slots then
+      s.slots = st.slots
     end
   end
+  ensureThreeWaySlots()
   syncBackendLobby()
-  renderLobbyPanel()
+  refreshNativeLobby()
   return true
 end
 
@@ -437,11 +667,22 @@ function lobby.setSlot(slotIdx, spec)
   local dst = s.slots[slotIdx]
   if spec.occupied ~= nil then dst.occupied = spec.occupied and true or false end
   if spec.isHuman ~= nil then dst.isHuman = spec.isHuman and true or false end
-  if spec.subfaction ~= nil then dst.subfaction = tonumber(spec.subfaction) or dst.subfaction end
-  if spec.aiDifficulty ~= nil then dst.aiDifficulty = tonumber(spec.aiDifficulty) or dst.aiDifficulty end
+  if spec.subfaction ~= nil then
+    local newSf = tonumber(spec.subfaction) or dst.subfaction
+    if (s.actMode or 0) == 0 and slotIdx >= 1 and slotIdx <= 3 and newSf >= 0 and newSf <= 2 then
+      local oldParent = parentSuperpowerOf(dst.subfaction)
+      for j = 1, 3 do
+        if j ~= slotIdx and parentSuperpowerOf(s.slots[j].subfaction) == newSf then
+          s.slots[j].subfaction = oldParent
+        end
+      end
+    end
+    dst.subfaction = newSf
+  end
+  if spec.aiDifficulty ~= nil then dst.aiDifficulty = math.max(0, math.min(3, tonumber(spec.aiDifficulty) or dst.aiDifficulty)) end
   if spec.aiPersonality ~= nil then dst.aiPersonality = tonumber(spec.aiPersonality) or dst.aiPersonality end
   syncBackendLobby()
-  renderLobbyPanel()
+  refreshNativeLobby()
   return true
 end
 
@@ -467,7 +708,7 @@ function lobby.loadSelectedSave()
   if game.kwMeta and game.kwMeta.loadSave then
     local ok, why = game.kwMeta.loadSave(sv.file)
     if not ok then
-      dialogs.alert("Load Failed", tostring(why or "Unable to load Global Conquest save."))
+      dialogs.alert("$Warning", tostring(why or "Unable to load Global Conquest save."))
       return false
     end
     return true
@@ -482,8 +723,11 @@ function lobby.startGame()
   syncBackendLobby()
   local ok, why = game.kwMeta.startGlobalConquest()
   if not ok then
-    dialogs.alert("Global Conquest", tostring(why or "Failed to launch strategic map."))
+    dialogs.alert("$Warning", tostring(why or "Failed to launch Global Conquest."))
     return false
+  end
+  if s and s.playBtn then
+    s.playBtn.setEnabled(false)
   end
   return true
 end
@@ -492,58 +736,104 @@ end
 
 function lobby.onShow(screen, args)
   args = args or {}
-  screen:gotoAndStop(screen.frames or 17)
-  shell.title(screen, "$MetaGameTitle")
-
-  -- Keep native ShellEarth2 background (first child) & SkirmishTitle; hide placeholder clips
-  local children = screen:children()
-  for idx, ch in ipairs(children) do
-    local nm = ch.name or ""
-    if idx > 1 and nm ~= "SkirmishTitle" then
-      ch.visible = false
-      ch.enabled = false
-    end
-  end
-
   local subfactions = (game.kwMeta and game.kwMeta.subfactions and game.kwMeta.subfactions()) or {}
+  local personalities = (game.personalities and game.personalities()) or {}
   local st = (game.kwMeta and game.kwMeta.lobbyState and game.kwMeta.lobbyState()) or {}
   local slots = st.slots
   if not slots or #slots == 0 then
     slots = {
-      { occupied = true, isHuman = true, subfaction = 0, aiDifficulty = 1, aiPersonality = 0 },
-      { occupied = true, isHuman = false, subfaction = 1, aiDifficulty = 1, aiPersonality = 0 },
-      { occupied = true, isHuman = false, subfaction = 2, aiDifficulty = 1, aiPersonality = 0 },
-      { occupied = false, isHuman = false, subfaction = 3, aiDifficulty = 1, aiPersonality = 0 },
+      { occupied = true,  isHuman = true,  subfaction = 0, aiDifficulty = 1, aiPersonality = -1 },
+      { occupied = true,  isHuman = false, subfaction = 1, aiDifficulty = 1, aiPersonality = -1 },
+      { occupied = true,  isHuman = false, subfaction = 2, aiDifficulty = 1, aiPersonality = -1 },
+      { occupied = false, isHuman = false, subfaction = 3, aiDifficulty = 1, aiPersonality = -1 },
     }
   end
 
   s = {
     screen = screen,
     subfactions = subfactions,
+    personalities = personalities,
+    playerName = (game.currentProfile and game.currentProfile()) or widgets.str("APT:Player", "Player"),
     actMode = (args.actMode ~= nil) and args.actMode or (st.actMode or 0),
     victoryMode = st.victoryConditionMode or 0,
     startingTiberium = st.startingTiberium or 6000,
     slots = slots,
+    rows = {},
     loadModalOpen = (args.openLoad == true),
   }
+
+  -- Settle `metagamelobby` root timeline at `_open` stop frame (0-based f9 -> Lua frame 10)
+  screen:gotoAndStop(10)
+  hideZombies(screen)
+  hideClip(screen:child("Difficulty"))
+
+  -- Clear ShellBackground's unused 'TITLE\r' and set SkirmishTitle.Header to $METAGAME
+  shell.title(screen, "")
+  local titleClip = screen:child("SkirmishTitle")
+  if titleClip and titleClip.alive then
+    titleClip.alpha = 1
+    widgets.setText(
+      titleClip:child("Header") or titleClip,
+      widgets.str("APT:MetaGame", widgets.str("$METAGAME", "Global Conquest"))
+    )
+  end
+
+  -- Load `metagamelobbyoptions` into `options_mc` and settle at `_open` stop frame (0-based f5 -> Lua frame 6)
+  local optClip = screen:child("options_mc")
+  if optClip and optClip.alive then
+    optClip.visible = true
+    optClip.enabled = true
+    if #optClip:children() == 0 then
+      optClip:loadMovie("metagamelobbyoptions")
+    end
+    optClip:gotoAndStop(6)
+    hideZombies(optClip)
+    local main = optClip:child("main") or childAtDepth(optClip, 1)
+    if main and main.alive then
+      main.visible = true
+      main.alpha = 1
+      buildNativeOptions(main)
+    end
+  end
+
+  -- Wire native bottom `ShellButtons Small` (`lobby.Nav.MainMenu` & `lobby.Nav.StartGame`)
+  local nav = screen:find("lobby.Nav")
+  if nav and nav.alive then
+    nav.visible = true
+    s.backBtn = widgets.button(nav:child("MainMenu"), "$MainMenu", function()
+      syncBackendLobby()
+      shell.back("main")
+    end)
+    s.playBtn = widgets.button(nav:child("StartGame"), "$APT:StartGame", function()
+      lobby.startGame()
+    end)
+  end
 
   if args.actMode ~= nil then
     lobby.setActMode(args.actMode)
   else
+    ensureThreeWaySlots()
     syncBackendLobby()
-    renderLobbyPanel()
+    refreshNativeLobby()
   end
+
   if s.loadModalOpen then
     rebuildLoadModal()
   end
 end
 
 function lobby.onHide()
-  widgets.resetScreenState("metagamelobby")
   if s then
-    if s.loadModal and s.loadModal.alive then s.loadModal:remove() end
-    if s.panel and s.panel.alive then s.panel:remove() end
+    for _, row in pairs(s.rows or {}) do
+      if row.status and row.status.close then row.status:close(true) end
+      if row.faction and row.faction.close then row.faction:close(true) end
+      if row.personality and row.personality.close then row.personality:close(true) end
+    end
+    if s.loadModal and s.loadModal.alive then
+      s.loadModal:remove()
+    end
   end
+  widgets.resetScreenState("metagamelobby")
   s = nil
 end
 
@@ -556,6 +846,7 @@ function lobby.onKey(screen, key, down, repeated, shift, caps)
       lobby.closeLoadModal()
       return true
     end
+    syncBackendLobby()
     shell.back("main")
     return true
   end

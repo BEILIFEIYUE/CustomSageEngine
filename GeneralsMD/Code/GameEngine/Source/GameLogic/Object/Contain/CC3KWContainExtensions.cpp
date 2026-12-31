@@ -1097,7 +1097,11 @@ Bool CC3KWContainExtensions::placeFollowTheLeaderWithWiggleImpl(
 				}
 			}
 			if (mai->isAttacking())
+			{
+				if (Sage::cc3HordeMoveAnimOn() && !mai->isMoving())
+					member->clearModelConditionState( MODELCONDITION_MOVING );
 				continue;
+			}
 			if (busyMode && !mai->isBusy() && (squadMoves || mai->isIdle()))
 				RA3Orders::aiBusy( mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI );
 

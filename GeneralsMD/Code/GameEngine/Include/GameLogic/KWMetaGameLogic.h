@@ -74,8 +74,8 @@ struct LobbySetupConfig
 		bool occupied = false;
 		bool isHuman = false;
 		int subfaction = SUBFACTION_GDI; // 0..8
-		int aiDifficulty = 1; // 0=Easy, 1=Medium, 2=Hard
-		int aiPersonality = 0; // 0=Balanced, 1=Offensive, 2=Defensive, 3=Guerilla
+		int aiDifficulty = 1; // 0=Easy, 1=Medium, 2=Hard, 3=Brutal
+		int aiPersonality = -1; // -1=Random, 0..N=SkirmishAIData personality index
 		int handicapPct = 0;
 	};
 	SlotSetup slots[MAX_MG_PLAYERS];
@@ -93,8 +93,8 @@ struct MetaGamePlayerState
 	AsciiString playerName; // e.g. "Player_1", "PlyrGDI", "HumanPlayerNod"
 	int subfaction = SUBFACTION_GDI; // 0..8
 	ParentFaction parentFaction = PARENT_FACTION_GDI; // 0..2
-	int aiDifficulty = 1; // 0=Easy, 1=Medium, 2=Hard
-	int aiPersonality = 0;
+	int aiDifficulty = 1; // 0=Easy, 1=Medium, 2=Hard, 3=Brutal
+	int aiPersonality = -1;
 
 	int tiberium = 6000;
 	int maxTiberium = 30000;
@@ -303,6 +303,7 @@ struct BattleTransitionState
 		AsciiString tacticalPlayerName;
 		int subfaction = SUBFACTION_GDI;
 		bool isHuman = false;
+		int aiDifficulty = 1;
 		bool hasBase = false;
 		ObjectID strategicBaseID = INVALID_ID;
 		int baseTier = 1;

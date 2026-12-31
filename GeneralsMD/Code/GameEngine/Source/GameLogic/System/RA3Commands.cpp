@@ -832,6 +832,18 @@ void RA3Commands::postEvacuate()
 	post(GameMessage::MSG_EVACUATE);
 }
 
+void RA3Commands::postExit(ObjectID passengerID, ObjectID containerID)
+{
+	if (passengerID == INVALID_ID)
+		return;
+	if (GameMessage *m = post(GameMessage::MSG_EXIT))
+	{
+		m->appendObjectIDArgument(passengerID);
+		if (containerID != INVALID_ID)
+			m->appendObjectIDArgument(containerID);
+	}
+}
+
 void RA3Commands::postEnter(const Object *into)
 {
 	if (GameMessage *m = post(GameMessage::MSG_ENTER))

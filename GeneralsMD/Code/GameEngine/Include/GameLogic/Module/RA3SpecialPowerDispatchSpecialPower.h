@@ -30,6 +30,7 @@ class RA3SpecialPowerDispatchSpecialPowerModuleData : public RA3SpecialPowerModu
 {
 public:
 	std::vector<const RA3SpecialPowerTemplate *> m_powers;	///< SpecialPower list, in order
+	Bool m_requireAllPowersToFunction = FALSE;
 
 	static void buildFieldParse( MultiIniFieldParse &p );
 	static void parsePower( INI *ini, void *instance, void *store, const void *userData );
@@ -51,4 +52,5 @@ public:
 	virtual void doSpecialPowerAtLocation( const Coord3D *loc, Real angle, UnsignedInt commandOptions ) override;
 	virtual Bool isReady() const override;
 	virtual Real getPercentReady() const override;
+	virtual Bool ra3CanUse( const Coord3D *at ) const override;
 };

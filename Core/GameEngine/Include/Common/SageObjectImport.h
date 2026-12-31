@@ -1594,6 +1594,9 @@ struct BinaryAutoDepositSpec
 	bool ra3GiveNoXP = false;
 	bool ra3OnlyWhenGarrisoned = false;
 	bool ra3ActiveWhenRepairing = false;
+	std::string cc3Upgrade;
+	float cc3UpgradeBonusScalar = 1.0f;
+	std::string cc3ObjectFilter;
 };
 
 struct BinaryAttrModPoolSpec
@@ -3406,6 +3409,7 @@ struct BinaryCC3ModuleSpec
 		std::string filter;
 	};
 	std::vector<DispatchPowerSpec> dispatchPowers;
+	bool requireAllPowersToFunction = false;
 
 	// CC3TiberiumField & CC3DistributedMoney
 	std::string crystal;

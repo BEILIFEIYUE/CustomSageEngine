@@ -128,6 +128,7 @@ void postOrderMode(Int mode);
 /// Uprising's red alert in a Commander's Challenge, with the money it brings (MSG_RA3_RED_ALERT)
 void postRedAlert(UnsignedInt money);
 void postEvacuate();
+void postExit(ObjectID passengerID, ObjectID containerID = INVALID_ID);
 void postEnter(const Object *into);
 void postPurchaseProtocol(const RA3PlayerTech *tech);
 

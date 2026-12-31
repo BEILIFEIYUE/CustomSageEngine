@@ -603,6 +603,7 @@ void RA3HordeContain::driveMember( Object *member, const Coord3D &place, Real an
 	AIUpdateInterface *squadAI = getObject()->getAI();
 	if (ai == nullptr || squadAI == nullptr || !ai->hasCurLocomotor())
 		return;
+	const Bool cc3MoveAnim = Sage::cc3HordeMoveAnimOn() ? TRUE : FALSE;
 	const Bool squadMoves = squadAI->isMoving();
 	const Coord3D pos = *member->getPosition();
 	const Real dist = distance2D(place, pos);
@@ -610,8 +611,10 @@ void RA3HordeContain::driveMember( Object *member, const Coord3D &place, Real an
 	const Real off = angleBetween(angle, member->getOrientation());
 	if (dist <= STANDS)
 	{
-		// there: round to its angle, as fast as it turns
+		// there: round to its angle, as fast as it turns (KW 1.02 0x00665E9F clears bit 61 MODELCONDITION_MOVING)
 		const Real turn = ai->getRA3CurLocomotor()->getMaxTurnRate(condition);
+		if (cc3MoveAnim)
+			member->clearModelConditionState(MODELCONDITION_MOVING);
 		ai->setLocomotorGoalNone();
 		if (off != 0.0f)
 			member->setOrientation(normalizeAngle(member->getOrientation() + std::max(-turn, std::min(turn, off))));
@@ -620,6 +623,8 @@ void RA3HordeContain::driveMember( Object *member, const Coord3D &place, Real an
 	const Real step = std::min(ai->getRA3CurLocomotor()->getMaxAcceleration(condition), ai->getRA3CurLocomotor()->getMaxSpeedForCondition(condition) * STEP_OF_SPEED);
 	if (step > dist)
 	{
+		if (cc3MoveAnim)
+			member->clearModelConditionState(MODELCONDITION_MOVING);
 		if (fabs(off) > TURNS_FIRST)
 		{
 			ai->setLocomotorGoalOrientation(angle);
@@ -639,6 +644,9 @@ void RA3HordeContain::driveMember( Object *member, const Coord3D &place, Real an
 	}
 	ai->setExplicitGoalDistance(dist + ( squadMoves ? squadAI->getLocomotorDistanceToGoal() : 0.0f ));
 	ai->setLocomotorGoalPositionExplicit(place);
+	// KW 1.02 0x00680E4A -> 0x00665E9F: explicit formation goal drives gait only in RA3Mover::showGait, so set bit 61 MODELCONDITION_MOVING here
+	if (cc3MoveAnim)
+		member->setModelConditionState(MODELCONDITION_MOVING);
 	// (its AI sleeps while it is idle: not an order, so nothing else wakes it)
 	ai->wakeAIUpNow();
 }
@@ -655,6 +663,7 @@ void RA3HordeContain::placeMembers()
 	AIUpdateInterface *ai = squad->getAI();
 	if (ai == nullptr)
 		return;
+	const Bool cc3MoveAnim = Sage::cc3HordeMoveAnimOn() ? TRUE : FALSE;
 	const Bool squadMoves = ai->isMoving();
 	const Real heading = squad->getOrientation();
 	const Real c = Cos(heading), s = Sin(heading);
@@ -681,13 +690,19 @@ void RA3HordeContain::placeMembers()
 			}
 		}
 		if (mai->isAttacking())
+		{
+			if (cc3MoveAnim && !mai->isMoving())
+				member->clearModelConditionState(MODELCONDITION_MOVING);
 			continue;
+		}
 		// (63EC5F) in formation it is the squad that looks for targets
 		if (busy && !mai->isBusy() && ( squadMoves || mai->isIdle() ))
 			RA3Orders::aiBusy(mai, RA3Orders::ORIGIN_SQUAD, CMD_FROM_AI);
-		// one ahead of its place waits for the squad
+		// one ahead of its place waits for the squad (KW 1.02 0x00681159 clears bit 61 MODELCONDITION_MOVING)
 		if (squadMoves && d->m_slowHordeMovement && ( place.x - pos.x ) * c + ( place.y - pos.y ) * s < 0.0f)
 		{
+			if (cc3MoveAnim)
+				member->clearModelConditionState(MODELCONDITION_MOVING);
 			mai->setLocomotorGoalNone();
 			continue;
 		}

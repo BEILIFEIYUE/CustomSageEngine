@@ -645,6 +645,7 @@ public:
 	virtual void friend_setGoalObject( Object *obj ) override;
 	virtual void setPathFromWaypoint( const Waypoint *way, const Coord2D *offset ) override;
 	virtual void setLocomotorUpgrade( Bool set ) override;
+	Bool hasLocomotorUpgrade() const { return m_upgradedLocomotors; }
 	virtual void setQueueForPathTime( Int frames ) override;
 protected:
 	virtual void setGoalPositionClipped( const Coord3D *in, CommandSourceType cmdSource ) override;
