@@ -1,6 +1,6 @@
 #!/bin/bash
 # ra3test_local.sh: 红警 3 模式的测试，在自己的 Windows 机器上用 Git Bash 运行（见 SETUP.md 第五、六节）。
-# 同目录的 scnall.sh、ra3crc.sh 和 tools/switchmatrix.sh 是维护者开发机专用的（路径写死，经 tools/runwin.sh 排队），
+# ����ά����ר�õ� scnall.sh��ra3crc.sh �Ƚű����Ƴ���
 # 别的机器用这个。
 #
 # 用法：

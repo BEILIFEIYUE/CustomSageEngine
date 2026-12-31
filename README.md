@@ -74,7 +74,6 @@ Details: [`xmake/README.md`](xmake/README.md) and
 - `docs/navigation/` — [pathfinding redesign](docs/navigation/NAVIGATION-REDESIGN.md), [handoff](docs/navigation/NAVIGATION-HANDOFF.md), [collision audit](docs/navigation/PATHFINDING-COLLISION-AUDIT.md)
 - `docs/gltf/` — [glTF model support](docs/gltf/GLTF.md), [validation](docs/gltf/GLTF_VALIDATION.md)
 - `docs/archive/` — retired material ([upstream testing notes](docs/archive/TESTING-upstream.md), [CC3 handoff](docs/archive/CC3-HANDOFF.md))
-- `docs/` also holds [stlport.diff](docs/stlport.diff) (historical VC6 patch)
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — contribution guidelines
 
 ## License & Legal Disclaimer

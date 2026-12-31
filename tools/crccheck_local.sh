@@ -1,6 +1,6 @@
 #!/bin/bash
 # crccheck_local.sh: 回放 CRC 检查，在自己的 Windows 机器上用 Git Bash 运行（见 SETUP.md 第六节）。
-# tools/crccheck.sh 是维护者开发机专用的（路径写死，经 tools/runwin.sh 排队），别的机器用这个。
+# tools/crccheck.sh ��ά����ר�ýű����Ƴ���
 #
 # 用法：
 #   tools/crccheck_local.sh [test1|6v6|6v6m2|ra3|ra3m3|ra3m4|zh|all]...   放录像、比较 CRC（默认 zh = test1 6v6 6v6m2）

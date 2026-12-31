@@ -193,7 +193,7 @@ tools/ra3/ra3test_local.sh record             # 重录红警 3 的基线录像�
 
 ## 七、其他工具
 
-维护者开发机上的一批脚本路径写死、经 `tools/runwin.sh` 排队到 Windows 执行，别的机器不能直接用：`tools/crccheck.sh`、`tools/switchmatrix.sh`、`tools/ra3/scnall.sh`、`ra3crc.sh`、`replaycheck.sh`、`lan.sh`、`bench.sh`、`shots.sh`、`maps.sh`、`matrix.py`、`sweep.py`。前三个的功能由 `crccheck_local.sh`、`ra3test_local.sh` 代替；其余的看脚本开头的说明，把里面的游戏命令照第四节改成自己的路径就能手动跑。
+上游维护者私有的批处理脚本（`tools/crccheck.sh`、`tools/switchmatrix.sh`、`tools/runwin.sh` 及 `tools/ra3/` 下的 `scnall/ra3crc/replaycheck/lan/bench/shots/maps/matrix/sweep/runpar` 等，路径写死且依赖维护者的执行队列）已随本次整理移除；它们的功能由本机的 `tools/crccheck_local.sh` 与 `tools/ra3/ra3test_local.sh` 覆盖（见第五、六节）。
 
 不需要游戏、只用 Python 的离线工具：
 

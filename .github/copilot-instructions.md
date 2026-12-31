@@ -73,7 +73,7 @@ customsageengine.exe -jobs 4 -headless -replay subfolder/*.rep
 
 ### Memory Management
 - Manual memory management (delete/delete[]) - this is legacy C++98 code
-- STLPort for VC6 compatibility (see `cmake/stlport.cmake`)
+- Memory pools behind `Common/cse_memory.h`, implemented in `GgcMemory.cpp`
 
 ### Game Engine Separation
 - **GameLogic**: Game state, rules, simulation
