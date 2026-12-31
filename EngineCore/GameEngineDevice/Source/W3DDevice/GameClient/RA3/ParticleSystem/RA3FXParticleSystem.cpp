@@ -259,7 +259,8 @@ uint32_t RA3FXParticleSystemManager::createSystem(const RA3FXParticleSystemTempl
 	m_systems.push_back(std::move(s));
 	++m_totalSystemsCreated;
 
-	const char *hitLifeOldEnv = getenv("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
+	// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+	static const char *hitLifeOldEnv = getenv("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 	if (!(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1') && t->slaveId)
 	{
 		if (!t->slaveLooked)
@@ -295,7 +296,8 @@ void RA3FXParticleSystemManager::stopSystem(uint32_t id)
 	if (RA3FXParticleSystem *s = findSystem(id))
 	{
 		s->stopped = true;
-		const char *hitLifeOldEnv = getenv("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
+		// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+		static const char *hitLifeOldEnv = getenv("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 		if (!(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1') && s->slave)
 		{
 			if (RA3FXParticleSystem *sl = findSystem(s->slave))

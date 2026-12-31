@@ -443,7 +443,8 @@ void RA3Radar::ra3DrawObjects( const ICoord2D &ul, Int width, Int height )
 	};
 	const Int playerIndex = player->getPlayerIndex();
 	const Real perWorld = m_mapExtent.width() > 0 ? width / m_mapExtent.width() : 0.0f;
-	const Bool asOriginal = lookAsOriginal( "CSE_RA3_RADAR_DOTS_OLD" );	// (=1: twice as wide, and those never seen darker again)
+	// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+	static const Bool asOriginal = lookAsOriginal( "CSE_RA3_RADAR_DOTS_OLD" );	// (=1: twice as wide, and those never seen darker again)
 	// (UIRadarObjectsLayer: MinUnitDotSize 3, MinStructureDotSize 5)
 	enum { MIN_UNIT = 3, MIN_STRUCTURE = 5 };
 	const Color black = GameMakeColor( 0, 0, 0, 255 );
@@ -791,7 +792,9 @@ void RA3Radar::ra3DrawViewBox( const ICoord2D &ul, Int width, Int height )
 	if( !viewCorners( ul, width, height, pts ) )
 		return;
 	// CSE_RA3_RADAR_VIEWBOX_OLD=1: three lines, 6 wide at any resolution
-	if( lookAsOriginal( "CSE_RA3_RADAR_VIEWBOX_OLD" ) && drawViewBoxEdge( pts, TRUE ) )
+	// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+	static const Bool viewBoxOriginal = lookAsOriginal( "CSE_RA3_RADAR_VIEWBOX_OLD" );
+	if( viewBoxOriginal && drawViewBoxEdge( pts, TRUE ) )
 		return;
 	ICoord2D corner[ 4 ];
 	for( Int k = 0; k < 4; ++k )
@@ -828,7 +831,9 @@ void RA3Radar::ra3DrawEvents( const ICoord2D &ul, Int width, Int height )
 			TheAudio->addAudioEvent(&eventSound);
 		}
 		ev.soundPlayed = TRUE;
-		if (lookAsOriginal( "CSE_RA3_RADAR_PINGS_OLD" ))	// (the interface shows them: hud/radar.lua)
+		// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+		static const Bool pingsOriginal = lookAsOriginal( "CSE_RA3_RADAR_PINGS_OLD" );	// (the interface shows them: hud/radar.lua)
+		if (pingsOriginal)
 			continue;
 		Real cx = 0.0f, cy = 0.0f;
 		ra3PixelOf(&ev.worldLoc, ul, width, height, cx, cy);
@@ -914,8 +919,10 @@ Bool RA3Radar::drawOwnLook( const ICoord2D &ul, const ICoord2D &lr )
 	TheDisplay->drawImage( m_ra3ArtImage ? m_ra3ArtImage : m_terrainImage, ul.x, ul.y, lr.x, lr.y );
 	ra3DrawObjects( ul, scaledWidth, scaledHeight );
 	TheDisplay->drawImage( m_shroudImage, ul.x, ul.y, lr.x, lr.y );
-	const char *radarEvOld = getenv("CSE_RA3_RADAR_EVENT_PARITY_OLD");
-	if (!(radarEvOld && radarEvOld[0] == '1'))
+	// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+	static const Bool radarEventsOld = getenv("CSE_RA3_RADAR_EVENT_PARITY_OLD") != nullptr
+		&& getenv("CSE_RA3_RADAR_EVENT_PARITY_OLD")[0] == '1';
+	if (!radarEventsOld)
 		ra3DrawEvents( ul, scaledWidth, scaledHeight );
 	else
 		drawEvents( ul.x, ul.y, scaledWidth, scaledHeight );

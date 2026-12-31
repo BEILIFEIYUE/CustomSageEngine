@@ -880,8 +880,9 @@ void RA3View::applyFieldOfView()
 		return;
 
 	const Real aspect = static_cast<Real>(getWidth()) / static_cast<Real>(getHeight());
-	const char *fovOld = getenv("CSE_RA3_CAMERA_FOV_OLD");
-	if (!isUsingDecoupled112Camera() && ((fovOld != nullptr && fovOld[0] == '1') || Sage::tiberiumGame()))
+	// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+	static const bool fovOld = getenv("CSE_RA3_CAMERA_FOV_OLD") != nullptr && getenv("CSE_RA3_CAMERA_FOV_OLD")[0] == '1';
+	if (!isUsingDecoupled112Camera() && (fovOld || Sage::tiberiumGame()))
 	{
 		m_3DCamera->Set_View_Plane(2.0f * std::atan(0.3687f * aspect), -1);
 		return;
