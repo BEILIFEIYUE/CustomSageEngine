@@ -329,3 +329,46 @@ particles 0.2-0.3）、rest 1.0-1.1、ui_scripts 0.03。
 阴影步（[ra3ds]）2.3 ms：part 1.2 + pose 0.8-0.9 + submit 0.23 + terrain 0.14 + ghost 0.07。
 后续若再挖：water 1.1 ms（未查过）、阴影 pose 的 post/anim 细项、rest 1 ms。收益都在
 0.5 ms 量级以下，属边际优化。
+## 十、水面反射剔除（2026-12-31，未推送）
+
+目标：9.4 剩余项里最大的一个——`cpu_water` 1.1 ms（从未查过）。先量后改：临时 rdtsc 分段
+（waves / reflTerrain / reflModels / reflParticles / underCopy / areas，crush 不适用——场景
+38 帧即 quit，改用纯遭遇战跑 timeout），测得 **reflModels 占水面时间 78%**：512x512 反射目标
+把所有相机可见的 drawable 整个镜像重画（阴影步的教训相反：这里没有"相机可见才画"的把关缺失，
+缺的是"镜像是否落在可见水面上"的把关），而水的 shader 只在可见水面的像素上采样反射图。
+
+### 10.1 方案与实现
+
+`RA3WaterRender::reflectionHitsVisibleWater(center, radius)`（RA3WaterRender.h/.cpp）：
+`draw()` 在开始画反射目标前记录探头状态（相机 eye、主 viewProj、反射平面高度 reflHeight）；
+测试时把物体包围球镜像到水面（中心与 4 个水平极端点 + 镜像球最低点共 5 点），从相机 eye 到
+各镜像点连线，与水面平面的交点必须同时满足：落在某水面区域的 mask（`Area::inside`，8 单位
+方格，本身保守）内，且在主相机视锥内（viewProj 点测试，xy 留 1.1 倍裕量、z 留 0.1）。任一点
+通过即画，全部失败则整个 drawable 跳过反射绘制（不透明与混合两个 pass 都过同一测试）。
+相机在水下/无反射本帧时一律放行；`CSE_RA3_REFLECTION_CULL=0` 关闭。
+`RA3ModelDraw::renderReflection` 在循环里用 `Runtime` 的模型包围球（radius x1.25+10 裕量，
+与 modelInView 的裕量一致）做探头。快照的 `drawPieces` 本就有镜像视锥剔除，未动。
+
+### 10.2 实测（feasel1 遭遇战 1280x720 窗口）
+
+rdtsc 相对占比：reflModels 238879 -> 55634-58546（-76%），其余段不变；水面总时间约 -60%。
+perfReport（600 帧）：`cpu_water 1.09-1.16 -> 0.41 ms`（-63%，与分段预测一致）；gpu_water
+1.11 不变（GPU 侧的反射目标绘制本来就便宜，省的是 CPU 的镜像重画）。
+
+### 10.3 验证与备注
+
+- smoketest ALL CHECKS PASSED；ra3luatest 66/0；`VK8_DUMP_FRAMES=200` 抓帧目视正常；
+  开关剔除的沿岸基地（三面环水，必过测试）crop 对比一致——它的反射没有被误删。
+- 跨 run 像素对比不可靠（浪的相位随墙钟时间变化，同设置两次 run 的水面差异与剔除效应同量级），
+  目视 + 计时是本轮的依据。
+- 过程事故（自查自纠）：删临时打点时把 RA3WaterRender.cpp 截断到 `} // namespace`（两轮
+  python 行过滤叠加：第一轮删掉了作为第二轮 skip 终点的 `#define` 行，第二轮 skip 到 EOF）。
+  从 HEAD 版本重建尾部并重放剔除改动（无打点版），重建后构建 0 错、基准与抓帧复测通过。
+  教训：批量删行后必须立即 `git diff` 检查行数与结构，不能只看"关键字没了"。
+
+### 10.4 剩余
+
+- `ui_scripts` 在 600 帧整局跑里又出现 2.15 ms（9.2 勘误时对局只有 0.03）：此局 fps 97 未锁，
+  疑似退局后的 shell APT 界面（另一条路径），待下次单独测量确认，不影响本轮结论。
+- 水面其余段（waves 5.4%、terrain 反射 5.7%、underwater+copy 6.1%、areas 4.9%）都在
+  0.05-0.07 ms 级，不值得再挖。
