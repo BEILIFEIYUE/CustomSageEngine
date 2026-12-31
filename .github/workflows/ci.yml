@@ -4,9 +4,9 @@ name: CI
 # produced binary is a 64-bit image. The Vulkan smoke test needs a GPU, which
 # hosted runners do not have, so it is not run here.
 #
-# Triggers: pushes to main and manual dispatch only. Pull requests do not run
-# CI (to save runner minutes); use a manual dispatch on the PR branch when a
-# PR needs a build check.
+# Triggers: pushes to main / CustomSageEngine-dev and manual dispatch only.
+# Pull requests do not run CI (to save runner minutes); use a manual dispatch
+# on the PR branch when a PR needs a build check.
 #
 # Binaries are not uploaded by default: the account's artifact storage quota
 # was hit (CI #48 failed in "Upload binaries" after a good build), and storage
@@ -19,7 +19,7 @@ permissions:
 
 on:
   push:
-    branches: [main]
+    branches: [main, CustomSageEngine-dev]
   workflow_dispatch:
     inputs:
       upload_binaries:
