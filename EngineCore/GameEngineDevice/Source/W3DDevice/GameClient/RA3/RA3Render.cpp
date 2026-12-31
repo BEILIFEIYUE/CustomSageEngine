@@ -967,7 +967,10 @@ unsigned pick(const RA3FX::ShaderChoice &c, Registers &regs)
 }
 
 // --- GPU objects -------------------------------------------------------------------------
-std::map<const Sage::Asset *, VK8_Texture> g_textures;
+// (perf) hash maps: the draws look the textures up by asset twice a sampler a part (over two thousand
+// finds a frame); the pointers have no order to keep (the shutdown destroys them in any order), and
+// forgetMapAssets erases as it goes, which a hash map does too
+std::unordered_map<const Sage::Asset *, VK8_Texture> g_textures;
 std::map<std::string, VK8_Program> g_programs;
 std::map<std::string, const Sage::Asset *> g_fxTextures;	///< (R10.15) the textures of the WW3D.FX... bindings, found
 
@@ -1089,7 +1092,7 @@ VK8_Texture ddsTexture(const uint8_t *dds, uint32_t size, const char *what)
 	return tex;
 }
 
-std::map<const Sage::Asset *, std::pair<unsigned, unsigned>> g_textureSizes;	///< (R7.7) their sizes (the DDS files')
+std::unordered_map<const Sage::Asset *, std::pair<unsigned, unsigned>> g_textureSizes;	///< (R7.7) their sizes (the DDS files')
 
 VK8_Texture texture(const Sage::Asset *a)
 {
