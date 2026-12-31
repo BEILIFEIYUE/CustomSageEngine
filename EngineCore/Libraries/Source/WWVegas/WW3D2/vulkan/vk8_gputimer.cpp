@@ -5,21 +5,22 @@
 // Off until VK8_GpuTimerEnable(1).  Then each frame's command buffer writes a
 // timestamp where it begins (BeginFrame), one at each VK8_GpuMark the game makes
 // while the frame is open (a part begins or ends), and one before it ends
-// (PresentImpl).  Only one frame is on the GPU at a time (BeginFrame waits for
-// the previous one), so its timestamps are read when the next frame begins,
-// before they are reset for it.  A part's time is the time between its begin
-// and its end mark (the same part twice in a frame: added up); the frame's, the
-// time between the first and the last timestamp.  A timestamp is written when
-// the work recorded before it is done (all stages), so a part's time is how
-// long the GPU took to get through what was recorded in it.  A part that begins
+// (PresentImpl).  Each frame slot has a query pool and a set of marks of its own:
+// with frames in flight the CPU records a frame while the GPU still runs the last
+// one, and the pool of a slot is only read and reset when its previous frame
+// finished (BeginFrame waited for it).  A part's time is the time between its
+// begin and its end mark (the same part twice in a frame: added up); the frame's,
+// the time between the first and the last timestamp.  A timestamp is written when
+// the work recorded before it is done (all stages), so a part's time is how long
+// the GPU took to get through what was recorded in it.  A part that begins
 // before the frame is open (the frame opens at its first draw) begins with the
 // frame: its mark waits and is written right after the frame's first timestamp
 // (nothing was recorded in between); an end while no frame is open (after the
 // present) is not written.
 //
 // Not on a queue without timestamps (timestampValidBits 0): then nothing is
-// measured.  Also the CPU's wait when a frame opens: for the previous frame to
-// finish on the GPU and for a swapchain image (BeginFrame).
+// measured.  Also the CPU's wait when a frame opens: for a swapchain image and
+// for the slot's previous frame (BeginFrame).
 // ---------------------------------------------------------------------------
 #include <cstring>
 
@@ -37,26 +38,31 @@ struct Mark {
 };
 
 bool        s_enabled = false;
-bool        s_tried   = false;         // the pool was tried for (made or not)
-VkQueryPool s_pool    = VK_NULL_HANDLE;
+bool        s_tried   = false;         // the pools were tried for (made or not)
+VkQueryPool s_pool[kMaxSlots] = {};
 double      s_nsPerTick = 1.0;
 uint64_t    s_validMask = ~0ull;
 
-Mark     s_marks[kMaxMarks];
-uint32_t s_count  = 0;                 // timestamps of the frame being recorded
-bool     s_recorded = false;           // the last frame's are on the GPU (to be read)
-uint32_t s_recordedCount = 0;
-Mark     s_recordedMarks[kMaxMarks];
-unsigned s_drawsAtStart = 0;
-unsigned s_recordedDraws = 0;
 // parts begun while no frame was open: written when the next one opens
 const uint32_t kMaxWaiting = 16;
-int      s_waiting[kMaxWaiting];
-uint32_t s_waitingCount = 0;
 
-// the CPU's wait when the frame opened: the one being recorded, the one on the GPU
-double s_waitMs = 0.0;
-double s_recordedWaitMs = 0.0;
+// One frame slot's timestamps: what is being recorded into the slot, and the last
+// frame recorded there (on the GPU until the slot is waited for at the next use).
+struct SlotTimer {
+    Mark     marks[kMaxMarks];
+    uint32_t count = 0;
+    bool     recorded = false;
+    uint32_t recordedCount = 0;
+    Mark     recordedMarks[kMaxMarks];
+    unsigned drawsAtStart = 0;
+    unsigned recordedDraws = 0;
+    int      waiting[kMaxWaiting];
+    uint32_t waitingCount = 0;
+    double   waitMs = 0.0;
+    double   recordedWaitMs = 0.0;
+};
+SlotTimer s_slots[kMaxSlots];
+int s_lastEnded = -1;                   // slot whose frame ended last
 
 // the last frame read
 bool   s_fresh = false;
@@ -88,12 +94,14 @@ bool MakePool()
     ci.sType      = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
     ci.queryType  = VK_QUERY_TYPE_TIMESTAMP;
     ci.queryCount = kMaxMarks;
-    if (g_api.CreateQueryPool(g.device, &ci, nullptr, &s_pool) != VK_SUCCESS) {
-        s_pool = VK_NULL_HANDLE;
-        Trace("  GPU timer: no query pool");
-        return false;
+    for (unsigned s = 0; s < kMaxSlots; ++s) {
+        if (g_api.CreateQueryPool(g.device, &ci, nullptr, &s_pool[s]) != VK_SUCCESS) {
+            s_pool[s] = VK_NULL_HANDLE;
+            Trace("  GPU timer: no query pool");
+            return false;
+        }
     }
-    Trace("  GPU timer: %u timestamps a frame, %.2f ns a tick, %u bits", kMaxMarks, s_nsPerTick, bits);
+    Trace("  GPU timer: %u timestamps a frame in %u pools, %.2f ns a tick, %u bits", kMaxMarks, (unsigned)kMaxSlots, s_nsPerTick, bits);
     return true;
 }
 
@@ -103,28 +111,29 @@ double Ms(uint64_t from, uint64_t to)
     return (double)ticks * s_nsPerTick / 1.0e6;
 }
 
-// The last frame's timestamps (it is finished: BeginFrame waited for it).
-void ReadRecorded()
+// The slot's last frame's timestamps (it is finished: its frame was waited for).
+void ReadRecorded(unsigned slot)
 {
-    if (!s_recorded || s_recordedCount < 2) return;
-    s_recorded = false;
+    SlotTimer& t = s_slots[slot];
+    if (!t.recorded || t.recordedCount < 2 || s_pool[slot] == VK_NULL_HANDLE) return;
+    t.recorded = false;
     uint64_t stamps[kMaxMarks];
-    if (g_api.GetQueryPoolResults(g.device, s_pool, 0, s_recordedCount, sizeof(stamps), stamps, sizeof(uint64_t),
+    if (g_api.GetQueryPoolResults(g.device, s_pool[slot], 0, t.recordedCount, sizeof(stamps), stamps, sizeof(uint64_t),
                                   VK_QUERY_RESULT_64_BIT) != VK_SUCCESS)
         return;
     for (int p = 0; p < kMaxParts; ++p) s_partMs[p] = -1.0;
     // each end with the last begin of its part before it that is not ended yet
     uint32_t open[kMaxMarks];
     uint32_t opened = 0;
-    for (uint32_t i = 0; i < s_recordedCount; ++i) {
-        const Mark& m = s_recordedMarks[i];
+    for (uint32_t i = 0; i < t.recordedCount; ++i) {
+        const Mark& m = t.recordedMarks[i];
         if (m.part < 0 || m.part >= kMaxParts) continue;
         if (m.begin) {
             open[opened++] = i;
             continue;
         }
         for (uint32_t k = opened; k-- > 0;) {
-            if (s_recordedMarks[open[k]].part != m.part) continue;
+            if (t.recordedMarks[open[k]].part != m.part) continue;
             if (s_partMs[m.part] < 0.0) s_partMs[m.part] = 0.0;
             s_partMs[m.part] += Ms(stamps[open[k]], stamps[i]);
             for (uint32_t j = k; j + 1 < opened; ++j) open[j] = open[j + 1];
@@ -132,19 +141,20 @@ void ReadRecorded()
             break;
         }
     }
-    s_frameMs    = Ms(stamps[0], stamps[s_recordedCount - 1]);
-    s_frameDraws = s_recordedDraws;
-    s_frameWaitMs = s_recordedWaitMs;
-    s_fresh      = true;
+    s_frameMs     = Ms(stamps[0], stamps[t.recordedCount - 1]);
+    s_frameDraws  = t.recordedDraws;
+    s_frameWaitMs = t.recordedWaitMs;
+    s_fresh       = true;
+    s_lastEnded   = (int)slot;
 }
 
-void Write(VkCommandBuffer cmd, int part, bool begin)
+void Write(SlotTimer& t, VkQueryPool pool, VkCommandBuffer cmd, int part, bool begin)
 {
-    if (s_count >= kMaxMarks) return;
-    g_api.CmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, s_pool, s_count);
-    s_marks[s_count].part  = part;
-    s_marks[s_count].begin = begin;
-    ++s_count;
+    if (!pool || t.count >= kMaxMarks) return;
+    g_api.CmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, pool, t.count);
+    t.marks[t.count].part  = part;
+    t.marks[t.count].begin = begin;
+    ++t.count;
 }
 
 } // namespace
@@ -153,47 +163,54 @@ namespace vk8 {
 
 void GpuTimerWaited(double ms)
 {
-    s_waitMs = ms;
+    s_slots[g.frameSlot].waitMs = ms;
 }
 
 void GpuTimerFrameBegin(VkCommandBuffer cmd)
 {
-    s_count = 0;
+    SlotTimer& t = s_slots[g.frameSlot];
+    t.count = 0;
     if (!s_enabled) return;
     if (!s_tried && !MakePool()) return;
-    if (s_pool == VK_NULL_HANDLE) return;
-    ReadRecorded();
+    VkQueryPool pool = s_pool[g.frameSlot];
+    if (pool == VK_NULL_HANDLE) return;
+    ReadRecorded(g.frameSlot);
     // (outside the frame's rendering scope: BeginScenePass comes after)
-    g_api.CmdResetQueryPool(cmd, s_pool, 0, kMaxMarks);
-    s_drawsAtStart = g.drawCount;
-    Write(cmd, -1, true);
-    for (uint32_t i = 0; i < s_waitingCount; ++i) Write(cmd, s_waiting[i], true);
-    s_waitingCount = 0;
+    g_api.CmdResetQueryPool(cmd, pool, 0, kMaxMarks);
+    t.drawsAtStart = g.drawCount;
+    Write(t, pool, cmd, -1, true);
+    for (uint32_t i = 0; i < t.waitingCount; ++i) Write(t, pool, cmd, t.waiting[i], true);
+    t.waitingCount = 0;
 }
 
 void GpuTimerFrameEnd(VkCommandBuffer cmd)
 {
-    if (!s_enabled || s_pool == VK_NULL_HANDLE || s_count == 0) {
-        s_count = 0;
+    SlotTimer& t = s_slots[g.frameSlot];
+    VkQueryPool pool = s_pool[g.frameSlot];
+    if (!s_enabled || pool == VK_NULL_HANDLE || t.count == 0) {
+        t.count = 0;
         return;
     }
-    if (s_count >= kMaxMarks) --s_count;   // (the last one makes room for the frame's end)
-    Write(cmd, -1, false);
-    memcpy(s_recordedMarks, s_marks, sizeof(Mark) * s_count);
-    s_recordedCount = s_count;
-    s_recordedDraws = g.drawCount - s_drawsAtStart;
-    s_recordedWaitMs = s_waitMs;
-    s_recorded = true;
-    s_count = 0;
+    if (t.count >= kMaxMarks) --t.count;   // (the last one makes room for the frame's end)
+    Write(t, pool, cmd, -1, false);
+    memcpy(t.recordedMarks, t.marks, sizeof(Mark) * t.count);
+    t.recordedCount = t.count;
+    t.recordedDraws = g.drawCount - t.drawsAtStart;
+    t.recordedWaitMs = t.waitMs;
+    t.recorded = true;
+    t.count = 0;
 }
 
 void GpuTimerDestroy()
 {
-    if (s_pool != VK_NULL_HANDLE && g_api.DestroyQueryPool) g_api.DestroyQueryPool(g.device, s_pool, nullptr);
-    s_pool = VK_NULL_HANDLE;
+    for (unsigned s = 0; s < kMaxSlots; ++s) {
+        if (s_pool[s] != VK_NULL_HANDLE && g_api.DestroyQueryPool) g_api.DestroyQueryPool(g.device, s_pool[s], nullptr);
+        s_pool[s] = VK_NULL_HANDLE;
+        s_slots[s] = SlotTimer();
+    }
     s_tried = false;
-    s_recorded = false;
-    s_count = 0;
+    s_lastEnded = -1;
+    s_fresh = false;
 }
 
 } // namespace vk8
@@ -206,14 +223,16 @@ extern "C" void VK8_GpuTimerEnable(int on)
 extern "C" void VK8_GpuMark(int part, int begin)
 {
     if (!s_enabled) return;
-    if (!g.frameOpen || s_count == 0 || g.frameCmd == VK_NULL_HANDLE) {
+    SlotTimer& t = s_slots[g.frameOpen ? g.frameSlot : (g.ready ? g.nextSlot : 0)];
+    if (!g.frameOpen || t.count == 0 || g.frameCmd == VK_NULL_HANDLE) {
         // (a part that begins before the frame opens: with its start)
-        if (begin && s_waitingCount < kMaxWaiting) s_waiting[s_waitingCount++] = part;
+        if (begin && t.waitingCount < kMaxWaiting) t.waiting[t.waitingCount++] = part;
         return;
     }
-    if (s_pool == VK_NULL_HANDLE) return;
-    if (s_count + 1 >= kMaxMarks) return;   // (room for the frame's end)
-    Write(g.frameCmd, part, begin != 0);
+    VkQueryPool pool = s_pool[g.frameSlot];
+    if (pool == VK_NULL_HANDLE) return;
+    if (t.count + 1 >= kMaxMarks) return;   // (room for the frame's end)
+    Write(t, pool, g.frameCmd, part, begin != 0);
 }
 
 extern "C" int VK8_GpuTimerTake(double* partMs, int parts, double* frameMs, unsigned* draws, double* waitMs)

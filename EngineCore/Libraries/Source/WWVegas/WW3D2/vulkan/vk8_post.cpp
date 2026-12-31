@@ -663,12 +663,14 @@ void BindSceneView()
 
 void DestroyVelocityTarget()
 {
+    WaitAllFrames();    // (frames in flight may still read or write the old targets)
     DestroyTarget(p.velocityImage, p.velocityView, p.velocityMemory);
     p.velocityExtent = { 0, 0 };
 }
 
 void DestroyTaaTargets()
 {
+    WaitAllFrames();
     DestroyVelocityTarget();   // its set points at the TAA targets
     for (int i = 0; i < 2; ++i) DestroyTarget(p.history[i], p.historyView[i], p.historyMemory[i]);
     DestroyTarget(g.motionImage, g.motionView, p.motionMemory);
@@ -679,6 +681,7 @@ void DestroyTaaTargets()
 
 void DestroySmaaTargets()
 {
+    WaitAllFrames();
     DestroyTarget(p.smaaEdgeImage, p.smaaEdgeView, p.smaaEdgeMemory);
     DestroyTarget(p.smaaWeightImage, p.smaaWeightView, p.smaaWeightMemory);
     p.smaaExtent = { 0, 0 };
@@ -788,6 +791,7 @@ bool VelocityWanted()
 
 void DestroyHudless()
 {
+    WaitAllFrames();
     DestroyTarget(p.hudless, p.hudlessView, p.hudlessMemory);
     p.hudlessExtent = { 0, 0 };
     p.hudlessSerial = 0;
@@ -850,6 +854,7 @@ bool EnsureVelocityTarget(VkCommandBuffer cmd)
 
 void DestroyUpscaleOutput()
 {
+    WaitAllFrames();
     DestroyTarget(p.upscaleOutput, p.upscaleOutputView, p.upscaleOutputMemory);
     p.upscaleExtent  = { 0, 0 };
     p.upscaleHistory = false;
@@ -1173,6 +1178,7 @@ bool CreateSizedTarget(VkFormat format, VkImageUsageFlags usage, VkExtent2D exte
 
 void DestroyGradeTargets()
 {
+    WaitAllFrames();
     for (int i = 0; i < PostState::kBloomCount; ++i) {
         DestroyTarget(p.bloom[i], p.bloomView[i], p.bloomMemory[i]);
         p.bloomExtent[i] = { 0, 0 };

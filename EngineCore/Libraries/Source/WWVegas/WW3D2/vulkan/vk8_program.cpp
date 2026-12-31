@@ -47,8 +47,8 @@ uint64_t g_nextProgram = 1;
 std::vector<std::pair<Program*, uint64_t>> g_retiredPrograms;
 
 const uint32_t kSetsPerPool = 1024;
-std::vector<VkDescriptorPool> g_pools;     // reset every frame
-size_t g_poolInUse = 0;
+std::vector<VkDescriptorPool> g_pools[kMaxSlots];     // reset every frame, per frame slot
+size_t g_poolInUse[kMaxSlots] = {};
 
 // --- D3D numbering -> Vulkan (same rules as vk8_draw.cpp) ---------------------------------
 VkCompareOp CompareOp(unsigned d3dcmp)
@@ -328,17 +328,18 @@ bool AddPool()
         SetError("vkCreateDescriptorPool (programs) failed");
         return false;
     }
-    g_pools.push_back(pool);
+    g_pools[g.frameSlot].push_back(pool);
     return true;
 }
 
 VkDescriptorSet AllocateSet(VkDescriptorSetLayout layout)
 {
+    const unsigned slot = g.frameSlot;
     for (;;) {
-        if (g_poolInUse >= g_pools.size() && !AddPool()) return VK_NULL_HANDLE;
+        if (g_poolInUse[slot] >= g_pools[slot].size() && !AddPool()) return VK_NULL_HANDLE;
         VkDescriptorSetAllocateInfo dsai = {};
         dsai.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        dsai.descriptorPool     = g_pools[g_poolInUse];
+        dsai.descriptorPool     = g_pools[slot][g_poolInUse[slot]];
         dsai.descriptorSetCount = 1;
         dsai.pSetLayouts        = &layout;
         VkDescriptorSet set = VK_NULL_HANDLE;
@@ -348,7 +349,7 @@ VkDescriptorSet AllocateSet(VkDescriptorSetLayout layout)
             SetError("vkAllocateDescriptorSets (programs) -> %d", (int)res);
             return VK_NULL_HANDLE;
         }
-        ++g_poolInUse;
+        ++g_poolInUse[slot];
     }
 }
 
@@ -366,7 +367,7 @@ void CollectRetiredProgramsNow(bool all)
 {
     size_t keep = 0;
     for (auto& r : g_retiredPrograms) {
-        if (all || r.second <= g.frameSerial) DestroyProgramNow(r.first);
+        if (all || r.second <= g.completedSerial) DestroyProgramNow(r.first);
         else g_retiredPrograms[keep++] = r;
     }
     g_retiredPrograms.resize(keep);
@@ -452,8 +453,9 @@ void vk8::DestroyProgramPipelines()
 void vk8::ResetProgramDescriptors()
 {
     if (g.device == VK_NULL_HANDLE) return;
-    for (VkDescriptorPool pool : g_pools) g_api.ResetDescriptorPool(g.device, pool, 0);
-    g_poolInUse = 0;
+    const unsigned slot = g.frameSlot;
+    for (VkDescriptorPool pool : g_pools[slot]) g_api.ResetDescriptorPool(g.device, pool, 0);
+    g_poolInUse[slot] = 0;
     // the sets lived in those pools
     for (auto& kv : g_programs) {
         kv.second->lastSet = VK_NULL_HANDLE;
@@ -467,9 +469,11 @@ void vk8::DestroyPrograms()
     CollectRetiredPrograms(true);
     for (auto& kv : g_programs) DestroyProgramNow(kv.second);
     g_programs.clear();
-    for (VkDescriptorPool pool : g_pools) g_api.DestroyDescriptorPool(g.device, pool, nullptr);
-    g_pools.clear();
-    g_poolInUse = 0;
+    for (unsigned s = 0; s < kMaxSlots; ++s) {
+        for (VkDescriptorPool pool : g_pools[s]) g_api.DestroyDescriptorPool(g.device, pool, nullptr);
+        g_pools[s].clear();
+        g_poolInUse[s] = 0;
+    }
 }
 
 int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
@@ -540,15 +544,16 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
     const VkDeviceSize ioff = AlignUp(coff + cbytes, 16);
     const VkDeviceSize uoff = AlignUp(ioff + ibytes, g.uniformAlign);
     const VkDeviceSize end  = uoff + rbytes;
-    if (end > g.ringSize) {
+    if (end > g.ringCapacity) {
         SetError("upload ring full (shader program draw)");
         ++g.droppedDraws;
         return 0;
     }
-    if (vbytes) std::memcpy(g.ringPtr + voff, d->vertices, (size_t)vbytes);
-    for (unsigned i = 0; i < d->constantCount; ++i) std::memcpy(g.ringPtr + coff + 16 * i, d->constants[i].value, 16);
-    if (ibytes) std::memcpy(g.ringPtr + ioff, d->indices, (size_t)ibytes);
-    std::memcpy(g.ringPtr + uoff, d->registers, (size_t)rbytes);
+    const VkDeviceSize rbase = g.ringBase;      // this frame's part of the ring
+    if (vbytes) std::memcpy(g.ringPtr + rbase + voff, d->vertices, (size_t)vbytes);
+    for (unsigned i = 0; i < d->constantCount; ++i) std::memcpy(g.ringPtr + rbase + coff + 16 * i, d->constants[i].value, 16);
+    if (ibytes) std::memcpy(g.ringPtr + rbase + ioff, d->indices, (size_t)ibytes);
+    std::memcpy(g.ringPtr + rbase + uoff, d->registers, (size_t)rbytes);
     g.ringUsed = end;
     if (g.ringUsed > g.ringPeak) g.ringPeak = g.ringUsed;
 
@@ -621,7 +626,7 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
         g_api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         g.boundPipeline = pipeline;
     }
-    const uint32_t dynamicOffset = (uint32_t)uoff;
+    const uint32_t dynamicOffset = (uint32_t)(rbase + uoff);
     g_api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.layout, 0, 1, &set, 1, &dynamicOffset);
     g.boundSet = VK_NULL_HANDLE;
     g.boundStencilRef = g.boundStencilMask = g.boundStencilWrite = 0xFFFFFFFFu;
@@ -636,10 +641,10 @@ int vk8::DrawProgramImpl(const VK8_ProgramDraw* d)
     SetViewportAndScissor(cmd, vp, scissor);
 
     VkBuffer buffers[2] = { gvb ? gvb->buffer : g.ring, g.ring };
-    VkDeviceSize offsets[2] = { gvb ? (VkDeviceSize)d->vertexBufferOffset : voff, coff };
+    VkDeviceSize offsets[2] = { gvb ? (VkDeviceSize)d->vertexBufferOffset : rbase + voff, rbase + coff };
     BindVertexBuffers(cmd, d->constantCount ? 2u : 1u, buffers, offsets);
     if (indexed) {
-        BindIndexBuffer(cmd, gib ? gib->buffer : g.ring, gib ? (VkDeviceSize)d->indexBufferOffset : ioff,
+        BindIndexBuffer(cmd, gib ? gib->buffer : g.ring, gib ? (VkDeviceSize)d->indexBufferOffset : rbase + ioff,
                         d->indexSize == 4 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
         g_api.CmdDrawIndexed(cmd, d->indexCount, 1, 0, d->baseVertex, 0);
     } else {
@@ -661,7 +666,7 @@ void vk8::ProgramStats(unsigned* programs, unsigned* pipelines, unsigned* pools)
     for (const auto& kv : g_programs) p += (unsigned)kv.second->pipelines.size();
     if (programs) *programs = (unsigned)g_programs.size();
     if (pipelines) *pipelines = p;
-    if (pools) *pools = (unsigned)g_pools.size();
+    if (pools) { unsigned n = 0; for (unsigned s = 0; s < kMaxSlots; ++s) n += (unsigned)g_pools[s].size(); *pools = n; }
 }
 
 extern "C" VK8_Program VK8_CreateProgram(const void* vs, size_t vsBytes, const void* fs, size_t fsBytes,

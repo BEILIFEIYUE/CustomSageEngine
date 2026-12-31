@@ -147,11 +147,16 @@ void DestroyTextureNow(Texture* t)
 
 // --- batched uploads ----------------------------------------------------------------
 // The upload command buffer stays open across uploads: each one records its copy (from its
-// own part of the staging buffer) into it, and vk8::FlushUploads submits the batch and waits
-// when the staging space is needed again or before anything reads what was uploaded.
+// own part of the staging buffer) into it.  vk8::FlushUploads submits the batch without
+// waiting (the GPU works on it in submission order ahead of the frame that will draw what
+// was uploaded); vk8::WaitUploads waits for it before its command buffer / staging memory
+// is reused, before the recorded resources are destroyed, or before the device goes away.
+bool WaitUploadsImpl();
+
 VkCommandBuffer BeginUpload()
 {
     if (g.uploadOpen) return g.uploadCmd;
+    if (!WaitUploadsImpl()) return VK_NULL_HANDLE;   // (the last batch's command buffer / staging is still on the GPU)
     g_api.ResetCommandBuffer(g.uploadCmd, 0);
     VkCommandBufferBeginInfo bi = {};
     bi.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -180,7 +185,15 @@ bool FlushUploadsImpl()
         SetError("vkQueueSubmit2 (texture upload) failed");
         return false;
     }
+    g.uploadInFlight = true;
     ++g.uploadFlushes;
+    return true;
+}
+
+bool WaitUploadsImpl()
+{
+    if (!g.uploadInFlight) return true;
+    g.uploadInFlight = false;
     return g_api.WaitForFences(g.device, 1, &g.uploadFence, VK_TRUE, 5000000000ull) == VK_SUCCESS;
 }
 
@@ -215,9 +228,13 @@ bool EnsureStaging(VkDeviceSize bytes)
 // larger than the whole buffer grows it.
 unsigned char* StagingFor(VkDeviceSize bytes, VkDeviceSize* offset)
 {
+    // Staging memory a submitted batch copies from stays busy until that batch finished.
+    if (!WaitUploadsImpl()) return nullptr;
     VkDeviceSize off = AlignUp(g.uploadStagingUsed, 16);
     if (off + bytes > g.stagingSize) {
-        if (!FlushUploadsImpl()) return nullptr;
+        // Submit what is recorded and wait for it: the staging buffer is only free once the
+        // batch copying from it finished.  (Also waits for a batch submitted earlier.)
+        if (!FlushUploadsImpl() || !WaitUploadsImpl()) return nullptr;
         off = 0;
         if (!EnsureStaging(bytes)) return nullptr;
     }
@@ -582,13 +599,13 @@ void vk8::CollectRetiredTextures(bool all)
 {
     size_t keep = 0;
     for (Texture* t : g.retired) {
-        if (all || t->retireSerial <= g.frameSerial) DestroyTextureNow(t);
+        if (all || t->retireSerial <= g.completedSerial) DestroyTextureNow(t);
         else g.retired[keep++] = t;
     }
     g.retired.resize(keep);
     keep = 0;
     for (GpuBuffer* b : g.retiredBuffers) {
-        if (all || b->retireSerial <= g.frameSerial) DestroyBufferNow(b);
+        if (all || b->retireSerial <= g.completedSerial) DestroyBufferNow(b);
         else g.retiredBuffers[keep++] = b;
     }
     g.retiredBuffers.resize(keep);
@@ -597,7 +614,7 @@ void vk8::CollectRetiredTextures(bool all)
 void vk8::DestroyTextureResources()
 {
     if (g.device == VK_NULL_HANDLE) return;
-    FlushUploadsImpl();      // (recorded uploads may still use images that are destroyed here)
+    if (FlushUploadsImpl()) WaitUploadsImpl();   // (recorded uploads may still use images that are destroyed here)
     CollectRetiredTextures(true);
     for (auto& kv : g.textures) DestroyTextureNow(kv.second);
     g.textures.clear();
@@ -622,6 +639,11 @@ void vk8::DestroyTextureResources()
 bool vk8::FlushUploads()
 {
     return FlushUploadsImpl();
+}
+
+bool vk8::WaitUploads()
+{
+    return WaitUploadsImpl();
 }
 
 Texture* vk8::TextureFromHandle(VK8_Texture handle)
@@ -712,7 +734,7 @@ extern "C" int VK8_GetMemoryStats(VK8_MemoryStats* out)
     out->pipelines = (unsigned)g.pipelines.size();
     unsigned programPools = 0;
     ProgramStats(&out->programs, &out->programPipelines, &programPools);
-    out->descriptorPools = (unsigned)g.descriptorPools.size() + programPools;
+    out->descriptorPools = (unsigned)g.descriptorPools[0].size() + (unsigned)g.descriptorPools[1].size() + programPools;
     return 1;
 }
 

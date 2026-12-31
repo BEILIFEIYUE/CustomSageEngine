@@ -19,6 +19,10 @@
 
 namespace vk8 {
 
+// Frames the CPU may record ahead of the GPU (see State::slotCount): 2 for the built-in
+// paths, fewer when the device is not ready or the frame does not get a slot.
+const unsigned kMaxSlots = 2;
+
 // Temporal AA motion target (pixels to the previous frame's position).
 const VkFormat kMotionFormat = VK_FORMAT_R16G16_SFLOAT;
 
@@ -279,10 +283,25 @@ struct State {
     VkSampleCountFlags sampleCounts = VK_SAMPLE_COUNT_1_BIT;   // usable for colour + depth/stencil
 
     VkCommandPool   commandPool = VK_NULL_HANDLE;
-    VkCommandBuffer commandBuffers[kMaxImages] = {};
+    VkCommandBuffer commandBuffers[kMaxSlots] = {};
     unsigned        allocatedCommandBuffers = 0;
 
-    VkSemaphore imageAvailable = VK_NULL_HANDLE;
+    // Frames in flight: the CPU records a frame while the GPU still executes the last one.
+    // A frame uses one slot: its command buffer, an acquire semaphore and a part of the upload
+    // ring.  The frame targets themselves are shared; the GPU orders one frame's work after
+    // the previous one with a barrier at the start of its command buffer (a pipeline barrier
+    // covers the commands submitted before it on the same queue, whatever submission they
+    // are in).  slotCount is 2, or 1 when an upscaler / frame generation keeps temporal state
+    // of its own (FSR, DLSS, frame generation) and wants one frame at a time.
+    unsigned        slotCount = 1;
+    unsigned        frameSlot = 0;          // slot of the frame being recorded
+    unsigned        nextSlot = 0;           // slot the next frame will use
+    uint64_t        slotSerial[kMaxSlots] = {};   // serial of the last frame submitted in each slot
+    uint64_t        completedSerial = 0;    // highest frame serial known to have finished on the GPU
+
+    // One acquire semaphore per slot: the semaphore must not be reused by the next acquire
+    // before the submit waiting on it finished.
+    VkSemaphore acquireSem[kMaxSlots] = {};
     // Timeline semaphore counting submitted frames: frame N signals value N
     // (== frameSerial after its submit), so 'frame N finished' is a wait for N.
     VkSemaphore frameTimeline = VK_NULL_HANDLE;
@@ -354,8 +373,8 @@ struct State {
     VkPipelineLayout      pipelineLayout = VK_NULL_HANDLE;
     std::unordered_map<PipelineKey, VkPipeline, PipelineKeyHash, PipelineKeyEqual> pipelines;
 
-    std::vector<VkDescriptorPool> descriptorPools;   // reset every frame
-    size_t                        descriptorPoolInUse = 0;
+    std::vector<VkDescriptorPool> descriptorPools[kMaxSlots];   // reset every frame, per slot
+    size_t                        descriptorPoolInUse[kMaxSlots] = {};
     // The textures/samplers of the last allocated set, to reuse it while they
     // do not change (only the uniform offset differs per draw).
     VkImageView lastViews[VK8_MAX_STAGES] = {};
@@ -367,6 +386,8 @@ struct State {
     unsigned char* ringPtr = nullptr;
     VkDeviceAddress ringAddress = 0;           // shaders read blend matrices through it
     VkDeviceSize   ringSize = 0;
+    VkDeviceSize   ringBase = 0;               // this frame's part of the ring (per slot)
+    VkDeviceSize   ringCapacity = 0;           // size of that part
     VkDeviceSize   ringUsed = 0;
     VkDeviceSize   ringPeak = 0;
 
@@ -396,6 +417,7 @@ struct State {
     VkCommandPool   uploadPool = VK_NULL_HANDLE;
     VkCommandBuffer uploadCmd = VK_NULL_HANDLE;
     VkFence         uploadFence = VK_NULL_HANDLE;
+    bool            uploadInFlight = false;     // the submitted batch is still on the GPU
     VkBuffer        staging = VK_NULL_HANDLE;
     VkDeviceMemory  stagingMemory = VK_NULL_HANDLE;
     unsigned char*  stagingPtr = nullptr;
@@ -531,6 +553,7 @@ VkDeviceSize AlignUp(VkDeviceSize v, VkDeviceSize a);
 bool BeginFrame();                          // vk8_core.cpp
 void LeaveRenderTarget();                   // back to the scene / the window (VK8_SetRenderTarget(0, 0))
 bool WaitFrame(uint64_t serial, uint64_t timeoutNs); // vk8_core.cpp: frame <serial> finished on the GPU
+void WaitAllFrames();                       // vk8_core.cpp: every submitted frame finished (before targets are redone)
 
 // The attachment formats of the frame, for VkGraphicsPipelineCreateInfo::pNext
 // (dynamic rendering: pipelines name formats instead of a render pass).
@@ -698,7 +721,8 @@ void DestroyTarget(VkImage& image, VkImageView& view, VkDeviceMemory& memory);
 bool InitTextureResources();                // vk8_texture.cpp
 void DestroyTextureResources();
 void CollectRetiredTextures(bool all);
-bool FlushUploads();                        // vk8_texture.cpp: submit the uploads recorded so far and wait
+bool FlushUploads();                        // vk8_texture.cpp: submit the uploads recorded so far (no wait)
+bool WaitUploads();                         // vk8_texture.cpp: the submitted upload batch finished
 VkSampler GetSampler(const VK8_TextureStage& stage);
 Texture*  TextureFromHandle(VK8_Texture handle);
 // The depth buffer a colour target uses when none is given: made on first use, of its size.

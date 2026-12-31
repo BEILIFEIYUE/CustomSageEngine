@@ -77,7 +77,7 @@
 
 ## 四、还没动的项（按实测收益）
 
-1. **清单 1：2 帧在飞**。收益 ≈ 去掉 `gpu_wait` 3–5 ms/帧（最低 16.7 ms 的 60 Hz 下能从 45 帧
+1. **清单 1：2 帧在飞（当晚已落地，见 §五）**。收益 ≈ 去掉 `gpu_wait` 3–5 ms/帧（最低 16.7 ms 的 60 Hz 下能从 45 帧
    推到 60 帧）。工作量与风险：`sceneImage/depthImage/motion/msaa/msaaDepth`、TAA 历史两张、
    SMAA 两张、outline、velocity、upscale 输出、bloom 6 张 + gradeSource、post 的固定描述符集、
    每帧一个上传环切片（64 MB×2 或分片）、每槽一份固定功能/程序描述符池、命令缓冲、退休列表、
@@ -93,3 +93,49 @@
    GPU 目前 4–5 ms、非瓶颈，收益接近 0，且 5 在本机 MSAA 默认关闭（`VK8_ALLOW_MSAA`）。
 5. 清单 7（DrawUniforms 1840 B 每 draw 重建）：`DrawImpl` 总共 0.72 µs/次，其中固定功能只占
    1/10 的调用量，优化空间 < 0.1 ms/帧；不值得动。
+
+## 五、补记：2 帧在飞（清单 1，同一天晚些时候）
+
+### 5.1 做法（GPU 侧仍逐帧串行，CPU 不再等 GPU）
+
+不复制任何场景/后处理目标，只把「CPU 录帧要独占的东西」分成两份（slot，`State::slotCount` 默认 2，
+`VK8_FRAMES_IN_FLIGHT=1|2` 可强制；upscaler 不是 TAAU、开帧生成或 Streamline 参与时自动退回 1）：
+
+- 每个 slot：命令缓冲（`commandBuffers[slot]`）、acquire 信号量（`acquireSem[slot]`）、上传环的一半
+  （64 MB 分两半，`ringBase`/`ringCapacity`）、固定功能与程序路径各自的描述符池
+  （`descriptorPools[slot]`、`g_pools[slot]`）；`beginFrame` 用的 slot 是 `nextSlot`，提交时记
+  `slotSerial[slot] = serial` 并轮转。
+- `BeginFrame` 只等**本 slot 上一帧**（serial S−2）完成，不再等上一帧（S−1）：`WaitFrame` 记
+  `completedSerial`；纹理/缓冲/程序回收改为 `retireSerial <= completedSerial`（`CollectRetired*`）。
+- `PresentImpl` 的等待信号量换成 `acquireSem[slot]`，时间线信号量（每帧一个值）不变。
+- GPU 帧间顺序：每帧命令缓冲开头一条 `ALL_COMMANDS / MEMORY_READ|WRITE` 的全量内存屏障，把本帧
+  所有命令排在「同一队列里它之前提交的所有命令」（即上一帧，不管在哪个 submit）之后。Vulkan 的
+  pipeline barrier 第一作用域覆盖同队列里 submit 序在它之前的所有命令，因此共享的目标/历史/环
+  数据不再需要每张图单独审 barrier；GPU 工作仍是逐帧串行（实测只占 3–5 ms，不是瓶颈），
+  CPU 则不再等 GPU。
+- 上传：`FlushUploads` 改为**只提交不等待**（`WaitUploads` 在复用暂存/命令缓冲、销毁前才等），
+  否则录帧中途的推送上传会把「等上一帧」又带回来（实测日志里的 `fixed-function` 单次耗时
+  从 2–3 µs 回落到 0.78 µs，说明原先那部分就是等待被记在了 draw 入口里）。
+- GPU 计时器（`-perfReport`）每个 slot 一套查询池与标记，读的是该 slot 上一帧。
+- 目标重建（MSAA、TAA/SMAA/outline/velocity/upscale/hudless/bloom/grade）在真正销毁/重建前
+  `WaitAllFrames()`（`WaitFrame(g.frameSerial)`），因为别的 slot 可能还在用旧图。
+
+### 5.2 实测（1280x720，`map_mp_2_feasel1`，330 逻辑帧，`-perfReport 120`）
+
+| 项 | 改前（1 帧在飞） | 改后（2 帧在飞） |
+|---|---|---|
+| client_fps | 45–50 | **61–64**（`summary` 62.5） |
+| client_avg | 20–21 ms | **15.1–15.6 ms** |
+| gpu_wait（BeginFrame 等的） | 2.9–5.1 ms | **0.02–0.05 ms** |
+| gpu_frame | 4.4–6.8 ms | 2.8–4.7 ms |
+| VK8_FRAMES_IN_FLIGHT=1 对照 | — | 49.9 fps，client_avg 19.1 ms，gpu_wait 2.6–3.6 ms（与改前一致） |
+| 启动到第 5 帧 | 7.3 s | 7.3 s（不变） |
+
+### 5.3 验证
+
+- `build-all.sh` 通过；`smoketest.sh` 两种模式（默认 2 / `VK8_FRAMES_IN_FLIGHT=1`）均
+  **ALL CHECKS PASSED**（诊断里 `frames in flight : 2`）。
+- `-headless -ra3luatest` 66/0；headless 遭遇战 60 帧正常。
+- 窗口 1280x720：`-aa none/fxaa/smaa/taa` 各抓第 150 帧目视正常；TAA 跑 480 逻辑帧（63 fps）
+  抓第 450 帧正常；`VK8_AA_CYCLE=30` 跑 300 帧（运行中反复重建/销毁各 AA 目标）无崩溃。
+- 抓帧（`VK8_DUMP_FRAMES` 的同步读回）在 2 帧在飞下工作正常。

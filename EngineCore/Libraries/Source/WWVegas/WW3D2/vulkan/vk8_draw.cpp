@@ -361,17 +361,18 @@ bool AddDescriptorPool()
         SetError("vkCreateDescriptorPool failed");
         return false;
     }
-    g.descriptorPools.push_back(pool);
+    g.descriptorPools[g.frameSlot].push_back(pool);
     return true;
 }
 
 VkDescriptorSet AllocateSet()
 {
+    const unsigned slot = g.frameSlot;
     for (;;) {
-        if (g.descriptorPoolInUse >= g.descriptorPools.size() && !AddDescriptorPool()) return VK_NULL_HANDLE;
+        if (g.descriptorPoolInUse[slot] >= g.descriptorPools[slot].size() && !AddDescriptorPool()) return VK_NULL_HANDLE;
         VkDescriptorSetAllocateInfo dsai = {};
         dsai.sType              = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-        dsai.descriptorPool     = g.descriptorPools[g.descriptorPoolInUse];
+        dsai.descriptorPool     = g.descriptorPools[slot][g.descriptorPoolInUse[slot]];
         dsai.descriptorSetCount = 1;
         dsai.pSetLayouts        = &g.setLayout;
         VkDescriptorSet set = VK_NULL_HANDLE;
@@ -381,7 +382,7 @@ VkDescriptorSet AllocateSet()
             SetError("vkAllocateDescriptorSets -> %d", (int)r);
             return VK_NULL_HANDLE;
         }
-        ++g.descriptorPoolInUse;   // this pool is full for the frame; try the next
+        ++g.descriptorPoolInUse[slot];   // this pool is full for the frame; try the next
     }
 }
 
@@ -607,6 +608,8 @@ bool vk8::InitDrawResources()
     g.ringAddress = g_api.GetBufferDeviceAddress(g.device, &bai);
     g.ringPtr  = static_cast<unsigned char*>(mapped);
     g.ringSize = kRingSize;
+    g.ringBase = 0;
+    g.ringCapacity = kRingSize;
     g.ringUsed = 0;
 
     if (!AddDescriptorPool()) return false;
@@ -676,8 +679,9 @@ void vk8::BindIndexBuffer(VkCommandBuffer cmd, VkBuffer buffer, VkDeviceSize off
 
 void vk8::ResetFrameDescriptors()
 {
-    for (VkDescriptorPool pool : g.descriptorPools) g_api.ResetDescriptorPool(g.device, pool, 0);
-    g.descriptorPoolInUse = 0;
+    const unsigned slot = g.frameSlot;
+    for (VkDescriptorPool pool : g.descriptorPools[slot]) g_api.ResetDescriptorPool(g.device, pool, 0);
+    g.descriptorPoolInUse[slot] = 0;
     g.boundSet = VK_NULL_HANDLE;
     ResetProgramDescriptors();
     std::fill(g.lastViews, g.lastViews + VK8_MAX_STAGES, (VkImageView)VK_NULL_HANDLE);
@@ -690,9 +694,11 @@ void vk8::DestroyDrawResources()
     DestroyPipelines();
     DestroyPrograms();
     DestroyPostResources();
-    for (VkDescriptorPool pool : g.descriptorPools) g_api.DestroyDescriptorPool(g.device, pool, nullptr);
-    g.descriptorPools.clear();
-    g.descriptorPoolInUse = 0;
+    for (unsigned s = 0; s < kMaxSlots; ++s) {
+        for (VkDescriptorPool pool : g.descriptorPools[s]) g_api.DestroyDescriptorPool(g.device, pool, nullptr);
+        g.descriptorPools[s].clear();
+        g.descriptorPoolInUse[s] = 0;
+    }
     g.boundSet = VK_NULL_HANDLE;
     if (g.pipelineLayout != VK_NULL_HANDLE) { g_api.DestroyPipelineLayout(g.device, g.pipelineLayout, nullptr); g.pipelineLayout = VK_NULL_HANDLE; }
     if (g.setLayout != VK_NULL_HANDLE) { g_api.DestroyDescriptorSetLayout(g.device, g.setLayout, nullptr); g.setLayout = VK_NULL_HANDLE; }
@@ -849,21 +855,22 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     const VkDeviceSize pmbytes = motion == VK8_MOTION_BLEND ? mbytes : 0;
     const VkDeviceSize uoff   = AlignUp(pmoff + pmbytes, g.uniformAlign);
     const VkDeviceSize end    = uoff + sizeof(DrawUniforms);
-    if (end > g.ringSize) {
+    if (end > g.ringCapacity) {
         if (g.droppedDraws == 0 || (g.droppedDraws & 1023u) == 0) {
             SetError("upload ring full (%llu of %llu bytes used this frame)",
-                     (unsigned long long)g.ringUsed, (unsigned long long)g.ringSize);
+                     (unsigned long long)g.ringUsed, (unsigned long long)g.ringCapacity);
         }
         ++g.droppedDraws;
         return 0;
     }
-    if (vbytes) std::memcpy(g.ringPtr + voff, c->vertices, (size_t)vbytes);
-    if (ibytes) std::memcpy(g.ringPtr + ioff, c->indices, (size_t)ibytes);
-    DrawUniforms* uniforms = reinterpret_cast<DrawUniforms*>(g.ringPtr + uoff);
+    const VkDeviceSize rbase = g.ringBase;      // this frame's part of the ring
+    if (vbytes) std::memcpy(g.ringPtr + rbase + voff, c->vertices, (size_t)vbytes);
+    if (ibytes) std::memcpy(g.ringPtr + rbase + ioff, c->indices, (size_t)ibytes);
+    DrawUniforms* uniforms = reinterpret_cast<DrawUniforms*>(g.ringPtr + rbase + uoff);
     FillUniforms(*c, vx, vy, vw, vh, minZ, maxZ, textured, uniforms);
     if (blendCount) {
-        std::memcpy(g.ringPtr + moff, c->blendMatrices, (size_t)mbytes);
-        const uint64_t address = g.ringAddress + moff;
+        std::memcpy(g.ringPtr + rbase + moff, c->blendMatrices, (size_t)mbytes);
+        const uint64_t address = g.ringAddress + rbase + moff;
         uniforms->skin[0] = (uint32_t)address;
         uniforms->skin[1] = (uint32_t)(address >> 32);
         uniforms->skin[2] = blendCount;
@@ -872,8 +879,8 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
         std::memcpy(uniforms->motionWvp, c->motionWvp, sizeof(uniforms->motionWvp));
         uniforms->motion[0] = VK8_MOTION_TRANSFORM;
     } else if (motion == VK8_MOTION_BLEND) {
-        std::memcpy(g.ringPtr + pmoff, c->prevBlendMatrices, (size_t)pmbytes);
-        const uint64_t address = g.ringAddress + pmoff;
+        std::memcpy(g.ringPtr + rbase + pmoff, c->prevBlendMatrices, (size_t)pmbytes);
+        const uint64_t address = g.ringAddress + rbase + pmoff;
         uniforms->motion[0] = VK8_MOTION_BLEND;
         uniforms->motion[1] = (uint32_t)address;
         uniforms->motion[2] = (uint32_t)(address >> 32);
@@ -890,7 +897,7 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
         g_api.CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         g.boundPipeline = pipeline;
     }
-    const uint32_t dynamicOffset = (uint32_t)uoff;
+    const uint32_t dynamicOffset = (uint32_t)(rbase + uoff);
     g_api.CmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g.pipelineLayout, 0, 1, &set, 1, &dynamicOffset);
     g.boundSet = set;
 
@@ -920,10 +927,10 @@ int vk8::DrawImpl(const VK8_DrawCall* c)
     g_api.CmdSetDepthBias(cmd, -(float)r.zBias * 0.000005f * biasUnits, 0.0f, 0.0f);
 
     const VkBuffer     vb       = gvb ? gvb->buffer : g.ring;
-    const VkDeviceSize vbOffset = gvb ? (VkDeviceSize)c->vertexBufferOffset : voff;
+    const VkDeviceSize vbOffset = gvb ? (VkDeviceSize)c->vertexBufferOffset : rbase + voff;
     BindVertexBuffers(cmd, 1, &vb, &vbOffset);
     if (indexed) {
-        BindIndexBuffer(cmd, gib ? gib->buffer : g.ring, gib ? (VkDeviceSize)c->indexBufferOffset : ioff,
+        BindIndexBuffer(cmd, gib ? gib->buffer : g.ring, gib ? (VkDeviceSize)c->indexBufferOffset : rbase + ioff,
                         c->indexSize == 4 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
         g_api.CmdDrawIndexed(cmd, c->indexCount, 1, 0, c->baseVertex, 0);
     } else {

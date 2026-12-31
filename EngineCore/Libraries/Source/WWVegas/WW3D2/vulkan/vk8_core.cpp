@@ -1057,6 +1057,7 @@ void EnsureMsaaTargets(void)
 {
     const unsigned want = WantedSamples();
     if (want == g.msaaSamples && (want == 1 || g.msaaColorImage != VK_NULL_HANDLE)) return;
+    WaitAllFrames();    // (the previous frames may still draw into the old MSAA images)
     DestroyMsaaTargets();
     if (want == 1) return;
     const VkImageAspectFlags depthAspect = VK_IMAGE_ASPECT_DEPTH_BIT |
@@ -1083,9 +1084,11 @@ void DestroySwapchainResources(void)
     // Pipelines are built for the swapchain's colour/depth formats.
     DestroyPipelines();
 
-    if (g.imageAvailable != VK_NULL_HANDLE) {
-        g_api.DestroySemaphore(g.device, g.imageAvailable, nullptr);
-        g.imageAvailable = VK_NULL_HANDLE;
+    for (unsigned s = 0; s < kMaxSlots; ++s) {
+        if (g.acquireSem[s] != VK_NULL_HANDLE) {
+            g_api.DestroySemaphore(g.device, g.acquireSem[s], nullptr);
+            g.acquireSem[s] = VK_NULL_HANDLE;
+        }
     }
     for (unsigned i = 0; i < g.imageCount && i < State::kMaxImages; ++i) {
         if (g.renderFinished[i] != VK_NULL_HANDLE) {
@@ -1410,9 +1413,9 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
     }
 
     // --- command buffers --------------------------------------------------
-    // The pool owns one primary buffer per swapchain image.  If a recreate
-    // changed the image count we rebuild the pool so the new count is covered.
-    if (g.commandPool == VK_NULL_HANDLE || g.allocatedCommandBuffers < g.imageCount) {
+    // The pool owns one primary buffer per frame slot (a frame uses its slot's buffer,
+    // not the swapchain image's, since two frames may be recorded ahead of their images).
+    if (g.commandPool == VK_NULL_HANDLE || g.allocatedCommandBuffers < kMaxSlots) {
         if (g.commandPool != VK_NULL_HANDLE) {
             g_api.DestroyCommandPool(g.device, g.commandPool, nullptr);
             g.commandPool = VK_NULL_HANDLE;
@@ -1433,22 +1436,22 @@ bool CreateSwapchain(VkSwapchainKHR oldSwapchain)
         aci.sType              = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
         aci.commandPool        = g.commandPool;
         aci.level              = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        aci.commandBufferCount = g.imageCount;
+        aci.commandBufferCount = kMaxSlots;
         if (g_api.AllocateCommandBuffers(g.device, &aci, g.commandBuffers) != VK_SUCCESS) {
             SetError("vkAllocateCommandBuffers failed");
             return false;
         }
-        g.allocatedCommandBuffers = g.imageCount;
-        Trace("  frame command buffers %p %p %p", (void*)g.commandBuffers[0],
-              g.imageCount > 1 ? (void*)g.commandBuffers[1] : nullptr, g.imageCount > 2 ? (void*)g.commandBuffers[2] : nullptr);
+        g.allocatedCommandBuffers = kMaxSlots;
+        Trace("  frame command buffers %p %p", (void*)g.commandBuffers[0], (void*)g.commandBuffers[1]);
     }
 
     // --- synchronisation --------------------------------------------------
-    if (g.imageAvailable == VK_NULL_HANDLE) {
+    for (unsigned s = 0; s < kMaxSlots; ++s) {
+        if (g.acquireSem[s] != VK_NULL_HANDLE) continue;
         VkSemaphoreCreateInfo si = {};
         si.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
-        if (g_api.CreateSemaphore(g.device, &si, nullptr, &g.imageAvailable) != VK_SUCCESS) {
-            SetError("vkCreateSemaphore(imageAvailable) failed");
+        if (g_api.CreateSemaphore(g.device, &si, nullptr, &g.acquireSem[s]) != VK_SUCCESS) {
+            SetError("vkCreateSemaphore(acquire %u) failed", s);
             return false;
         }
     }
@@ -1472,6 +1475,11 @@ bool RecreateSwapchain(void)
     if (g.device == VK_NULL_HANDLE) return false;
 
     g_api.DeviceWaitIdle(g.device);
+    g.completedSerial = g.frameSerial;
+    for (unsigned s = 0; s < kMaxSlots; ++s) g.slotSerial[s] = 0;
+    g.nextSlot = 0;
+    g.frameSlot = 0;
+    g.slotCount = 1;
 
     VkSwapchainKHR old = g.swapchain;
     g.swapchain = VK_NULL_HANDLE;
@@ -1642,7 +1650,7 @@ VkPipelineRenderingCreateInfo vk8::RenderingFormats(void)
 // Waits until every submitted frame up to 'serial' has finished on the GPU.
 bool vk8::WaitFrame(uint64_t serial, uint64_t timeoutNs)
 {
-    if (serial == 0) return true;
+    if (serial == 0 || g.frameTimeline == VK_NULL_HANDLE) return true;   // (nothing submitted / gone)
     VkSemaphoreWaitInfo wi = {};
     wi.sType          = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO;
     wi.semaphoreCount = 1;
@@ -1653,7 +1661,32 @@ bool vk8::WaitFrame(uint64_t serial, uint64_t timeoutNs)
         SetError("vkWaitSemaphores(frame %llu) -> %d (device lost?)", (unsigned long long)serial, (int)vr);
         return false;
     }
+    if (serial > g.completedSerial) g.completedSerial = serial;
     return true;
+}
+
+// Every submitted frame finished on the GPU (the newest one implies the earlier ones).
+void vk8::WaitAllFrames()
+{
+    if (g.frameSerial) WaitFrame(g.frameSerial, 2000000000ull);
+}
+
+// How many frames the CPU may record ahead of the GPU: two for the built-in paths; one when
+// an upscaler or frame generation keeps temporal state of its own (FSR, DLSS, their frame
+// generation) or Streamline takes part, which want one frame at a time.  VK8_FRAMES_IN_FLIGHT
+// overrides (1 or 2), for tests and to compare.
+static unsigned WantedFramesInFlight()
+{
+    static int forced = -1;
+    if (forced < 0) {
+        char b[8] = {};
+        forced = GetEnvironmentVariableA("VK8_FRAMES_IN_FLIGHT", b, sizeof(b)) > 0 ? std::atoi(b) : 0;
+        if (forced != 1 && forced != 2) forced = 0;
+    }
+    if (forced) return (unsigned)forced;
+    if (g.streamline || g.frameGen != VK8_FRAMEGEN_OFF) return 1;
+    if (VK8_GetUpscaler() != VK8_UPSCALER_TAAU) return 1;
+    return 2;
 }
 
 // ---------------------------------------------------------------------------
@@ -1730,18 +1763,38 @@ bool vk8::BeginFrame(void)
         RecreateSwapchain();
     }
 
+    if (g.uploadOpen) FlushUploads();   // batched uploads go before the frame
+    if (!WaitUploads()) { ++g.acquireFails; return false; }
+
+    // Frames in flight: 2 normally (see State::slotCount and WantedFramesInFlight).
+    const unsigned wantSlots = WantedFramesInFlight();
+    if (wantSlots != g.slotCount) {
+        // Switched (an upscaler or frame generation came or went): let what was submitted
+        // finish, then start the slots afresh.
+        if (g.frameSerial && !WaitFrame(g.frameSerial, 1000000000ull)) { ++g.acquireFails; return false; }
+        g.slotCount = wantSlots;
+        g.nextSlot = 0;
+        for (unsigned s = 0; s < kMaxSlots; ++s) g.slotSerial[s] = 0;
+        Trace("  frames in flight: %u", wantSlots);
+    }
+    const unsigned slot = g.nextSlot;
+    g.frameSlot = slot;
+
     // (R7.8 (4) -perfReport: how long the CPU waits here for the GPU and for a swapchain image)
-    if (g.uploadOpen && !FlushUploads()) { ++g.acquireFails; return false; }   // batched uploads go before the frame
     LARGE_INTEGER waitStart;
     QueryPerformanceCounter(&waitStart);
-    if (!WaitFrame(g.frameSerial, 1000000000ull /* 1s in ns */)) {
+    // This slot's previous frame must be finished on the GPU: its command buffer, descriptor
+    // pools and part of the upload ring are about to be used again.  (The frame just before
+    // it may still be executing: the GPU orders one frame after the other by the barrier at
+    // the start of each frame's command buffer.)
+    if (g.slotSerial[slot] && !WaitFrame(g.slotSerial[slot], 1000000000ull /* 1s in ns */)) {
         ++g.acquireFails;
         return false;
     }
     VkResult vr;
 
     uint32_t imageIndex = 0;
-    vr = g_api.AcquireNextImageKHR(g.device, g.swapchain, 1000000000ull, g.imageAvailable, VK_NULL_HANDLE, &imageIndex);
+    vr = g_api.AcquireNextImageKHR(g.device, g.swapchain, 1000000000ull, g.acquireSem[slot], VK_NULL_HANDLE, &imageIndex);
     {
         LARGE_INTEGER waitEnd, freq;
         QueryPerformanceCounter(&waitEnd);
@@ -1764,15 +1817,15 @@ bool vk8::BeginFrame(void)
         return false;
     }
 
-    // The previous frame is finished: its descriptor sets, ring space and any
-    // textures released while it was in flight can be recycled.
+    // The slot's previous frame is finished: its descriptor sets, ring space and any
+    // textures / programs released while frames in flight could still use them are recycled.
     ResetFrameDescriptors();
     CollectRetiredTextures(false);
     CollectRetiredPrograms(false);
     EnsureMsaaTargets();
     const bool msaa = g.msaaSamples > 1;
 
-    VkCommandBuffer cmd = g.commandBuffers[imageIndex];
+    VkCommandBuffer cmd = g.commandBuffers[slot];
     g_api.ResetCommandBuffer(cmd, 0);
 
     VkCommandBufferBeginInfo bi = {};
@@ -1781,6 +1834,24 @@ bool vk8::BeginFrame(void)
     if (g_api.BeginCommandBuffer(cmd, &bi) != VK_SUCCESS) {
         SetError("vkBeginCommandBuffer failed");
         return false;
+    }
+    // The frame targets (scene, depth, history, post images), the upload ring and the
+    // descriptor pools are shared with the frames still executing on the GPU.  One barrier
+    // orders everything recorded for this frame after all commands submitted before it on
+    // the queue (the previous frame, whatever submission it is in).  The GPU is not the
+    // bottleneck, so serialising the GPU work costs nothing; the CPU no longer waits.
+    {
+        VkMemoryBarrier2 mb = {};
+        mb.sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        mb.srcStageMask  = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        mb.srcAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+        mb.dstStageMask  = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+        mb.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+        VkDependencyInfo di = {};
+        di.sType              = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        di.memoryBarrierCount = 1;
+        di.pMemoryBarriers    = &mb;
+        g_api.CmdPipelineBarrier2(cmd, &di);
     }
     PostBeginFrame(cmd);   // temporal AA: history targets, this frame's jitter
     GpuTimerFrameBegin(cmd);   // (-perfReport: the GPU's times)
@@ -1837,6 +1908,8 @@ bool vk8::BeginFrame(void)
     g.frameImage    = imageIndex;
     g.frameCmd      = cmd;
     InvalidateDrawState();
+    g.ringBase      = slot * (g.ringSize / g.slotCount);
+    g.ringCapacity  = g.ringSize / g.slotCount;
     g.ringUsed      = 0;
     return true;
 }
@@ -2745,6 +2818,11 @@ static int InitImpl(void* hwnd, unsigned width, unsigned height, VK8_FormatHint 
     tsi.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
     tsi.pNext = &tci;
     g.frameSerial = 0;
+    g.completedSerial = 0;
+    g.slotCount = 1;
+    g.frameSlot = 0;
+    g.nextSlot = 0;
+    for (unsigned i = 0; i < kMaxSlots; ++i) g.slotSerial[i] = 0;
     if (g_api.CreateSemaphore(g.device, &tsi, nullptr, &g.frameTimeline) != VK_SUCCESS) {
         SetError("vkCreateSemaphore(frame timeline) failed");
         Trace("FAIL: %s", g_error);
@@ -2939,7 +3017,7 @@ static int PresentImpl(void)
     const uint64_t serial = g.frameSerial + 1;
     VkSemaphoreSubmitInfo wait = {};
     wait.sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
-    wait.semaphore = g.imageAvailable;
+    wait.semaphore = g.acquireSem[g.frameSlot];
     wait.stageMask = VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSemaphoreSubmitInfo signals[2] = {};
     signals[0].sType     = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
@@ -2967,6 +3045,8 @@ static int PresentImpl(void)
         return 0;
     }
     g.frameSerial = serial;
+    g.slotSerial[g.frameSlot] = serial;
+    g.nextSlot = (g.frameSlot + 1) % g.slotCount;
     if (g.streamline) SlSubmitted();
     else LatencySubmitted();
 
@@ -3065,8 +3145,11 @@ extern "C" void VK8_Shutdown(void)
 {
     // Submit whatever was recorded so the acquire semaphore and the command
     // buffer are not left pending when they are destroyed.
-    if (g.ready && g.uploadOpen) FlushUploads();
-    if (g.ready && g.frameOpen) VK8_Present();
+    if (g.ready) {
+        if (g.uploadOpen) FlushUploads();
+        WaitUploads();
+        if (g.frameOpen) VK8_Present();
+    }
     g.frameOpen = false;
 
     // Every call is null-guarded: the entry points are resolved in one batch
@@ -3074,6 +3157,11 @@ extern "C" void VK8_Shutdown(void)
     // leave a handle valid while its destroy function is still unresolved.
     if (g.device != VK_NULL_HANDLE) {
         if (g_api.DeviceWaitIdle) g_api.DeviceWaitIdle(g.device);
+        g.completedSerial = g.frameSerial;
+        g.slotCount = 1;
+        g.frameSlot = 0;
+        g.nextSlot = 0;
+        for (unsigned i = 0; i < kMaxSlots; ++i) g.slotSerial[i] = 0;
 
         DestroyDrawResources();
         DestroyTextureResources();
@@ -3152,6 +3240,7 @@ extern "C" const char* VK8_Diagnostics(void)
         "  gpu               : %s (vendor 0x%04x device 0x%04x type %u)\n"
         "  api/driver        : %u.%u.%u / 0x%08x\n"
         "  swapchain         : %ux%u fmt=%u images=%u\n"
+        "  frames in flight  : %u\n"
         "  limits            : maxTex2D=%u maxVtxAttr=%u maxUA=%u maxSamples=%u\n"
         "  limits layout     : %s\n"
         "  frames presented  : %u  (acquire failures %u, recreates %u)\n"
@@ -3164,7 +3253,7 @@ extern "C" const char* VK8_Diagnostics(void)
         d.vendorID, d.deviceID, d.deviceType,
         (d.apiVersion >> 22) & 0x7Fu, (d.apiVersion >> 12) & 0x3FFu, d.apiVersion & 0xFFFu,
         d.driverVersion,
-        g.extent.width, g.extent.height, (unsigned)g.swapchainFormat, g.imageCount,
+        g.extent.width, g.extent.height, (unsigned)g.swapchainFormat, g.imageCount, g.slotCount,
         d.maxImageDimension2D, d.maxVertexInputAttributes, d.maxColorAttachments, d.maxSampleCount,
         d.valid ? (d.limitsValid ? "verified" : "MISMATCH (using safe defaults)") : "n/a",
         g.presentCount, g.acquireFails, g.recreateCount,
