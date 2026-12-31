@@ -7598,7 +7598,8 @@ void RA3ModelDraw::renderRadiusCursor(CameraClass *camera)
 			viewOf(camera, lineView);
 			SageAssetManager *mgr = SageAssetManager::active();
 			// (5D8DE0: the ConnectionLineManager asset's shader) its LineTexture; CSE_RA3_CONNLINE_TEXTURE_OLD=1: FX_TechStream
-			const char *lineTexOld = getenv("CSE_RA3_CONNLINE_TEXTURE_OLD");
+			// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+			static const char *lineTexOld = getenv("CSE_RA3_CONNLINE_TEXTURE_OLD");
 			const std::string &lineTexture = RA3TacticalUIData::connectionLineManager().lineTexture;
 			const Sage::Asset *streamAsset = mgr && !lineTexture.empty() && !(lineTexOld && lineTexOld[0] == '1') ?
 				mgr->find("Texture", lineTexture.c_str()) : nullptr;
@@ -8162,7 +8163,8 @@ static Bool ra3PickColBoxOn()
 {
 	if (TheGlobalData == nullptr || !TheGlobalData->m_ra3Only || !RA3Pathfinder::ra3Rules4Game())
 		return FALSE;
-	const char *v = getenv("CSE_RA3_PICK_COLBOX_OLD");
+	// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+	static const char *v = getenv("CSE_RA3_PICK_COLBOX_OLD");
 	return !(v != nullptr && v[0] == '1');
 }
 

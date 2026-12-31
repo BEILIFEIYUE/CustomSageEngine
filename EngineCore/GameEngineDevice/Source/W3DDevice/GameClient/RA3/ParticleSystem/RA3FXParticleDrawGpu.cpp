@@ -227,7 +227,9 @@ void RA3FXParticleDrawGpu::renderGpuQuadBatch(const RA3FXParticleSystem *const *
 		g[11 * 4 + 0] = (float)t.rotationType;
 		fx.set("Particle.GeometryUpdate", g, 48);
 		static std::set<const RA3FXParticleSystemTemplate *> shown;
-		if (getenv("CSE_RA3_PARTICLES") && shown.insert(&t).second)
+		// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+		static const char *logOn = getenv("CSE_RA3_PARTICLES");
+		if (logOn && shown.insert(&t).second)
 		{
 			std::string v;
 			char b[32];

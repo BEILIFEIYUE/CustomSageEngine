@@ -455,7 +455,8 @@ void readTracer(const RA3ModelDrawModuleData *d, TracerLook &look)
 
 bool tracerTargetLossOn()
 {
-	const char *v = getenv("CSE_RA3_TRACER_TARGET_LOSS_OLD");
+	// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+	static const char *v = getenv("CSE_RA3_TRACER_TARGET_LOSS_OLD");
 	return TheGlobalData && TheGlobalData->m_ra3Only && RA3Pathfinder::ra3Rules4Game() && !(v != nullptr && v[0] == '1');
 }
 

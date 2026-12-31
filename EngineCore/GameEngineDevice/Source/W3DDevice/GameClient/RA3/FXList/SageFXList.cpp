@@ -231,7 +231,8 @@ void SageFXList::playAtXform(const RA3Render::Xform &where, int depth, const flo
 		if (const Player *obs = rts::getObservedOrLocalPlayer())
 		{
 			const Int pIdx = obs->getPlayerIndex();
-			const char *hitLifeOldEnv = getenv("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
+			// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+			static const char *hitLifeOldEnv = getenv("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 			const bool hitLifeNew = !(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1');
 			if (primary && !(hitLifeNew && (primary->isEffectivelyDead() || primary->isDestroyed() ||
 			    primary->isKindOf(KINDOF_PROJECTILE) || primary->friend_getPartitionData() == nullptr ||
@@ -589,7 +590,8 @@ void SageFXListStore::renderClientVisuals(const RA3Render::View &view, double cl
 				Drawable *d = TheGameClient ? TheGameClient->findDrawableByID(am.drawableId) : nullptr;
 				if (!d)
 				{
-					const char *hitLifeOldEnv = getenv("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
+					// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+					static const char *hitLifeOldEnv = getenv("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 					if (hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1')
 						continue;
 					am.drawableId = INVALID_DRAWABLE_ID;

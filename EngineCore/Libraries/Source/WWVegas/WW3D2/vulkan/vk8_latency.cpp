@@ -211,7 +211,9 @@ void ReportReflexDirect()
         if (r.presentID <= L.lastReported) { ++s.old; continue; }
         s.Add(r.presentID, r.simStartTimeUs, r.presentStartTimeUs, r.gpuRenderStartTimeUs, r.gpuRenderEndTimeUs);
     }
-    if (std::getenv("VK8_LATENCY_DEBUG") && info.timingCount > 0) {
+    // (perf) getenv is slow on Windows: read once; env vars are start-up settings
+    static const char *debugOn = std::getenv("VK8_LATENCY_DEBUG");
+    if (debugOn && info.timingCount > 0) {
         const VkLatencyTimingsFrameReportNV& r = reports[info.timingCount - 1];
         Trace("  latency debug: %u reports, frame %llu: input %llu sim %llu-%llu submit %llu-%llu present %llu-%llu driver %llu-%llu queue %llu-%llu gpu %llu-%llu",
               info.timingCount, (unsigned long long)r.presentID, (unsigned long long)r.inputSampleTimeUs,

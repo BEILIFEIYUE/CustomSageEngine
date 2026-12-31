@@ -417,7 +417,8 @@ bool RA3FXParticleSystemManager::updateSystem(RA3FXParticleSystem &s, float dtFr
 	                    (moved[0] * moved[0] + moved[1] * moved[1] + moved[2] * moved[2] < 300.0f * 300.0f);
 	const float before = s.age - dtFrames;
 
-	const char *hitLifeOldEnv = getenv("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
+	// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+	static const char *hitLifeOldEnv = getenv("CSE_RA3_HIT_PARTICLE_LIFE_OLD");
 	const bool hitLifeNew = !(hitLifeOldEnv != nullptr && hitLifeOldEnv[0] == '1');
 	const bool allowInitialBurstOnStop = hitLifeNew && s.stopped && s.bursts == 0 && s.nextBurst <= s.age;
 
@@ -1351,7 +1352,9 @@ void RA3FXParticleSystemManager::drawDisplacement(const RA3Render::Mat &toTarget
 	}
 
 	static double lastLogged = -10.0;
-	if (getenv("CSE_RA3_PARTICLES") && m_clock - lastLogged >= 2.0 &&
+	// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+	static const char *logOn = getenv("CSE_RA3_PARTICLES");
+	if (logOn && m_clock - lastLogged >= 2.0 &&
 	    (!m_wavefronts.empty() || !order.empty() || liveWavePoints()))
 	{
 		lastLogged = m_clock;

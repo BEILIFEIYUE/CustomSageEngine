@@ -113,7 +113,9 @@ void RA3FXParticleDrawSwarm::drawBatch(const RA3FXParticleSystem *const *systems
 	              indices.data(), (unsigned)indices.size(), 4);
 
 	static std::set<const RA3FXParticleSystemTemplate *> logged;
-	if (getenv("CSE_RA3_PARTICLES") && logged.insert(&t).second)
+	// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+	static const char *logOn = getenv("CSE_RA3_PARTICLES");
+	if (logOn && logged.insert(&t).second)
 	{
 		const RA3FXParticle &p = systems[0]->particles.empty() ? RA3FXParticle() : systems[0]->particles[0];
 		fprintf(stderr, "[ra3particles] %s: swarm of %u particles, attract %.3f, speeds %.1f..%.1f, stretch %.1f; the first at %.0f %.0f %.0f "

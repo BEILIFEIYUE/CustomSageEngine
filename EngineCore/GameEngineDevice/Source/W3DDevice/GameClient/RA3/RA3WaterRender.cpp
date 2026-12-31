@@ -650,7 +650,9 @@ void waveRegion(const RA3Render::View &view, const Area &a, float out[4])
 	// world as the camera moves (no swimming of the waves at them)
 	const float texel = gridCells() ? side / gridCells() : side / DISPLACEMENT_SIZE;
 	static unsigned logged = 0;
-	if (getenv("CSE_RA3_PARTICLES") && (logged++ % 120) == 0)
+	// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+	static const char *logOn = getenv("CSE_RA3_PARTICLES");
+	if (logOn && (logged++ % 120) == 0)
 	{
 		fprintf(stderr, "[ra3water] view on the water %.0f %.0f .. %.0f %.0f (eye %.0f %.0f %.0f): waves' region %.0f wide\n", lo[0], lo[1],
 		        hi[0], hi[1], view.eye[0], view.eye[1], view.eye[2], side);

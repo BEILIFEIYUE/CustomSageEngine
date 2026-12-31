@@ -168,7 +168,9 @@ void RA3FXParticleDrawTrail::renderRibbonBatch(const RA3FXParticleSystem *const 
 			}
 
 			static std::set<const RA3FXParticleSystemTemplate *> logged;
-			if (getenv("CSE_RA3_PARTICLES") && logged.insert(&t).second)
+			// (perf) getenv is slow on Windows: read once; env vars are start-up settings
+			static const char *logOn = getenv("CSE_RA3_PARTICLES");
+			if (logOn && logged.insert(&t).second)
 			{
 				float length = 0.0f;
 				for (int k = 0; k + 1 < n; ++k)
