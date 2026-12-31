@@ -63,23 +63,16 @@ void BIGFileSystem::init() {
 	loadArchiveFilesFromDirectory("", "*.big");
 
 #if RTS_ZEROHOUR
-	Bool zeroHour = FALSE;
+	// CustomSageEngine reads Red Alert 3 data only (SageAssetManager + RA3Base). Zero Hour's
+	// INIZH.big is no longer a supported game mode: refuse instead of running the retired path.
 	for (ArchiveFileMap::const_iterator it = m_archiveFileMap.begin(); it != m_archiveFileMap.end(); ++it)
 		if (it->first.endsWithNoCase("INIZH.big"))
-			zeroHour = TRUE;
-	if (!zeroHour)
-	{
-		EngineExtension::enableStandaloneMode();
-		return;
-	}
-
-    // load original Generals assets
-    AsciiString installPath;
-    GetStringFromGeneralsRegistry("", "InstallPath", installPath );
-    //@todo this will need to be ramped up to a crash for release
-    DEBUG_ASSERTCRASH(!installPath.isEmpty(), ("Be 1337! Go install Generals!"));
-    if (!installPath.isEmpty())
-      loadArchiveFilesFromDirectory(installPath, "*.big");
+		{
+			fprintf(stderr, "[sage] this build supports Red Alert 3 data only; Zero Hour's INIZH.big is not a game mode any more\n");
+			fprintf(stderr, "[sage] start with -setCwd <repo>\\GeneralsMD\\RA3Base -ra3game <Red Alert 3 folder>\n");
+			exit(EXIT_FAILURE);
+		}
+	EngineExtension::enableStandaloneMode();
 #endif
 }
 
