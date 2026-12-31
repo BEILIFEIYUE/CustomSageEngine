@@ -34,9 +34,8 @@ CustomSageEngine keeps only the RA3 direction of the CustomSageEngine work:
   emulation), Lua, Recast/RVO2, GameSpy, Vulkan headers, ATL/MFC toolchain, etc.
 
 Other notable choices carried over from CustomSageEngine: DirectX 8/9 replaced by a
-Vulkan backend; C++ memory pools (`GgcMemory.cpp`); xmake instead of CMake; all
-in-line x86 assembly replaced with portable C++; the archived Rust memory
-allocator in `rust/` is not built.
+Vulkan backend; C++ memory pools (`GgcMemory.cpp` behind `Common/cse_memory.h`); xmake
+instead of CMake; all in-line x86 assembly replaced with portable C++.
 
 **Current status:** Red Alert 3 runs as a 64-bit Vulkan build: menus, skirmish,
 the 27-mission campaign, tutorials and saves work, with sound (Miles API

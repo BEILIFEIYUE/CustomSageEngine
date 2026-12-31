@@ -78,16 +78,14 @@ rule("cse.gitinfo")
 rule_end()
 
 -- ---------------------------------------------------------------------------
--- Memory pools. C++ implementation of the cse_* interface. The old Rust
--- sources are kept in rust/memory/archive and are not built.
+-- Memory pools. C++ implementation of the cse_* interface (Common/cse_memory.h).
 -- ---------------------------------------------------------------------------
 target("cse_memory")
     set_kind("static")
     set_basename("cse_memory")
     set_targetdir(path.join(CSE_OUT, "Core"))
     add_files(path.join(CSE_ROOT, "Core/GameEngine/Source/Common/System/GgcMemory.cpp"))
-    add_includedirs(path.join(CSE_ROOT, "Core/GameEngine/Include"))
-    add_includedirs(path.join(CSE_ROOT, "rust/memory/include"), {public = true})
+    add_includedirs(path.join(CSE_ROOT, "Core/GameEngine/Include"), {public = true})
 target_end()
 
 target("cse_memory_test")
@@ -95,7 +93,6 @@ target("cse_memory_test")
     set_basename("cse_memory_test")
     set_targetdir(path.join(CSE_OUT, "Core"))
     add_files(path.join(CSE_ROOT, "Core/GameEngine/Source/Common/System/GgcMemoryTest.cpp"))
-    add_includedirs(path.join(CSE_ROOT, "rust/memory/include"))
     add_deps("cse_memory")
 target_end()
 

@@ -19,7 +19,7 @@
 // Lifecycle, global operator new/delete, and reports on top of the C++ pools
 // in GgcMemory.cpp. It replaces the old GameMemory.cpp and GameMemoryInit.cpp:
 //   - the two singletons and the memory manager lifecycle functions,
-//   - the global operator new / delete (routed to the Rust DMA, memory zeroed),
+//   - the global operator new / delete (routed to the DMA, memory zeroed),
 //   - STLSpecialAlloc and the WW3D pool hooks used by W3DMPO_CODE,
 //   - the usage and debug reports.
 // The pool table, the MemoryPools.ini override, the pools and the DMA live in GgcMemory.cpp.

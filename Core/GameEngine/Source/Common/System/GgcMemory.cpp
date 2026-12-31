@@ -16,7 +16,7 @@
 **	along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// C++ memory pools behind cse_memory.h.
+// C++ memory pools behind Common/cse_memory.h.
 //
 // Each named row in GgcPoolTable.inl becomes its own pool the first time that
 // name is allocated: one free list, one lock. The seven DMA size classes are
@@ -38,7 +38,7 @@
 #include <cstring>
 #include <climits>
 
-#include "cse_memory.h"
+#include "Common/cse_memory.h"
 
 static const size_t kBlobAlign = 16;
 static const size_t kMaxBlobBytes = (size_t)1 << 30; // 1 GiB cap per pool blob: avoids 64 GiB swap commit on INT_MAX INI counts

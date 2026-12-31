@@ -71,7 +71,7 @@
 
 #include "Common/Debug.h"
 #include "Common/Errors.h"
-#include "cse_memory.h"
+#include "Common/cse_memory.h"
 
 // MACROS //////////////////////////////////////////////////////////////////
 
@@ -226,7 +226,7 @@ class DynamicMemoryAllocator;
 // TYPE DEFINES ///////////////////////////////////////////////////////////////
 
 /*
-	TheSuperHackers @refactor 2026-10-17 The memory pool subsystem lives behind cse_memory.h.
+	TheSuperHackers @refactor 2026-10-17 The memory pool subsystem lives behind Common/cse_memory.h.
 	As of the C++ pool, the implementation is GgcMemory.cpp (one lock and one free list
 	per pool). The classes below are thin, data-free views over those pools, so the
 	engine keeps its old API:
