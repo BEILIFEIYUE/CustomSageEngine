@@ -27,12 +27,8 @@ namespace CC3CameraEngine
 {
 Bool shouldUseDecoupledCamera()
 {
-	if (!TheGlobalData || !TheGlobalData->m_ra3Only || !Sage::tiberiumGame())
-		return FALSE;
-	if (!Sage::cc3Sage2())
-		return FALSE;
-	const char *old = GGC_LOGIC_ENV("GGC_CC3_CAMERA_ENGINE_OLD");
-	return !(old != nullptr && old[0] == '1');
+	// the CC3/KW decoupled camera went with the tiberium games; never used now
+	return FALSE;
 }
 }
 

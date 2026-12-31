@@ -716,44 +716,6 @@ void ensureLoaded()
 		}
 	}
 
-	// 16b/17b. CC3 1.9 / KW 1.02 InGameUISettings FloatingText & Message (0x007F1CEC, InGameUISettingsCommon.xml)
-	if (Sage::cc3AutoDepositOn() && (!g_ui.floating.valid || !g_ui.message.valid))
-	{
-		if (const Sage::Asset *a = firstOfType(db, "InGameUISettings"))
-		{
-			const Sage::XmlView v = Sage::XmlView::of(a, *layout);
-			if (v.valid())
-			{
-				if (!g_ui.floating.valid)
-				{
-					const Sage::XmlView ft = v.child("FloatingText");
-					if (ft.valid())
-					{
-						++typesLoaded;
-						g_ui.floating.valid = true;
-						g_ui.floating.timeOutSec = ft.real("TimeOut", 1.0f);
-						g_ui.floating.moveUpSpeed = ft.real("MoveUpSpeed", 30.0f);
-						g_ui.floating.moveVanishRate = ft.real("MoveVanishRate", 3.0f);
-						g_ui.floating.font = readFontDesc(ft.child("Font"), "RussellSquare", 18, true);
-					}
-				}
-				if (!g_ui.message.valid)
-				{
-					const Sage::XmlView msg = v.child("Message");
-					if (msg.valid())
-					{
-						++typesLoaded;
-						g_ui.message.valid = true;
-						g_ui.message.delaySec = msg.real("Delay", 5.0f);
-						readColor3(msg.child("Color1"), g_ui.message.color1);
-						readColor3(msg.child("Color2"), g_ui.message.color2);
-						g_ui.message.font = readFontDesc(msg.child("Font"), "RussellSquare", 12, false);
-					}
-				}
-			}
-		}
-	}
-
 	// 18. UISubtitleDisplay (1)
 	if (const Sage::Asset *a = firstOfType(db, "UISubtitleDisplay"))
 	{

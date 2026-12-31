@@ -397,14 +397,7 @@ Game gameOfSkuDef(const std::string &skuDefPath)
 		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
 	if (file.compare(0, 7, "ra3ep1_") == 0)
 		return Game::Uprising;
-	if (file.compare(0, 8, "cnc3ep1_") == 0)
-		return Game::KanesWrath;
-	if (file.compare(0, 5, "cnc3_") == 0)
-		return Game::TiberiumWars;
-	if (file.compare(0, 5, "cnc4_") == 0)
-		return Game::TiberianTwilight;
-	// (a renamed one: its executable's settings, "set-exe Data\ra3ep1_1.0.game", "RetailExe\1.9\cnc3game.dat",
-	// "RetailExe\1.2\cnc3ep1.dat", "Data\CNC4.game")
+	// (a renamed one: its executable's settings, "set-exe Data\ra3ep1_1.0.game")
 	for (const auto &c : readCommands(skuDefPath))
 		if (c.first == "set-exe")
 		{
@@ -413,12 +406,6 @@ Game gameOfSkuDef(const std::string &skuDefPath)
 				ch = static_cast<char>(tolower(static_cast<unsigned char>(ch)));
 			if (exe.find("ra3ep1") != std::string::npos)
 				return Game::Uprising;
-			if (exe.find("cnc3ep1") != std::string::npos)
-				return Game::KanesWrath;
-			if (exe.find("cnc3game") != std::string::npos)
-				return Game::TiberiumWars;
-			if (exe.find("cnc4") != std::string::npos)
-				return Game::TiberianTwilight;
 		}
 	return Game::RedAlert3;
 }

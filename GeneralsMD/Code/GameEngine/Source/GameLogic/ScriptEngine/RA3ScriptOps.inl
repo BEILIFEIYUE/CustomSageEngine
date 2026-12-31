@@ -5933,8 +5933,6 @@ Bool runCheckedAction(const RA3ScriptAction *a)
 	}
 	if (Sage::kwCampaignMissionsOn())
 	{
-		if (Sage::kwMetaGameAIScriptOn() && KWMetaGame::TheKWMetaGameLogic().executeScriptAction(a->getRA3Name().str(), a))
-			return TRUE;
 		const auto kwIt = kwCheckedActions().find(a->getRA3Name().str());
 		if (kwIt != kwCheckedActions().end())
 		{

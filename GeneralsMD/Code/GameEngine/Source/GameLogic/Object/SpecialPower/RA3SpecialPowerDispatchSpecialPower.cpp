@@ -154,28 +154,9 @@ Bool RA3SpecialPowerDispatchSpecialPower::ra3CanUse( const Coord3D *at ) const
 {
 	if (!RA3SpecialPowerModule::ra3CanUse( at ))
 		return FALSE;
-	if (!Sage::cc3UnitAbilityGateOn())
-		return TRUE;
-	const RA3SpecialPowerDispatchSpecialPowerModuleData *d = getRA3SpecialPowerDispatchSpecialPowerModuleData();
-	if (d->m_powers.empty())
-		return TRUE;
-	const Bool reqAll = d->m_requireAllPowersToFunction != FALSE;
-	for (const RA3SpecialPowerTemplate *p : d->m_powers)
-	{
-		const RA3SpecialPowerModule *m = p != nullptr ? RA3ObjectExtension::specialPowerModule( getObject(), p ) : nullptr;
-		if (m != nullptr && m != this)
-		{
-			const Int tt = p->getRA3TargetType();
-			const Coord3D *childAt = (tt == RA3_SPTARGET_LOCATION || tt == RA3_SPTARGET_LOCATION_AND_ANGLE || tt == RA3_SPTARGET_OBJECT_OR_LOCATION)
-				? at : nullptr;
-			const Bool childCan = (m->ra3CanUse( childAt ) != FALSE) &&
-			                      (m->ra3UpdateAllows( childAt, INVALID_ANGLE ) != FALSE) &&
-			                      (p->ra3UserAllows( getObject() ) != FALSE);
-			if (childCan != reqAll)
-				return childCan;
-		}
-	}
-	return reqAll;
+	// KW 1.02 0x00655E12 aggregated child powers (RequireAllPowersToFunction) behind the tiberium
+	// unit-ability gate; Red Alert 3 never used it, and the gate went with the tiberium games.
+	return TRUE;
 }
 
 //-------------------------------------------------------------------------------------------------

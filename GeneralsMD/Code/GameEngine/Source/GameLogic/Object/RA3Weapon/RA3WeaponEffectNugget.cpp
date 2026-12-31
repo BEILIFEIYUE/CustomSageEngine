@@ -26,7 +26,6 @@
 #include "GameLogic/Module/RA3PropBody.h"
 #include "GameLogic/Damage.h"
 #include "GameLogic/RA3ObjectStatuses.h"
-#include "GameLogic/Module/KWMetaGameModules.h"
 #include "GameLogic/RA3Weapon/RA3WeaponEffectNugget.h"
 #include "GameLogic/Module/RA3EncloseUpdate.h"
 #include "GameLogic/RA3Object/RA3GameObjectTemplate.h"
@@ -180,11 +179,6 @@ static RA3WeaponEffectNugget *newNugget(UnsignedInt typeId)
 		case 0xEF267A3Eu: return new RA3LeechHealthDamageNugget;
 		case 0x4127F7E0u: return new RA3GrapplingHookNugget;
 		case 0xEFBB5226u: return new RA3DOTNugget;
-		case 0xFF7B0869u: return new CC3SpendStolenTiberiumNugget;
-		case 0x24575E0Bu: return new CC3ContainedObjectAttackNugget;
-		case 0xF64222BEu: return new CC3ScatterProjectileNugget;
-		case 0x3A4D3175u: return new CC3InformationWarfareNugget;
-		case 0x04055958u: return Sage::kwMetaGameWorldOn() ? new KWMetaGameOperationNugget : new RA3WeaponEffectNugget;
 		default: return new RA3WeaponEffectNugget;
 	}
 }

@@ -371,141 +371,6 @@ bool otherGame()
 	return Sage::currentGame() != Sage::Game::RedAlert3 && Sage::currentGame() != Sage::Game::Uprising;
 }
 
-bool cc3TiberiumRenderOn()
-{
-	const char *v = getenv("GGC_CC3_TIBERIUM_RENDER_OLD");
-	return Sage::tiberiumGame() && !(v != nullptr && v[0] == '1');
-}
-
-// CC3 1.9 IDA 0x00795067 + 0x00787516 + Decal.fx technique TiberiumRoot (TiberiumVS + TiberiumPS):
-// Ground cracks (MaskSampler, Clamp, binding 2, alpha * 2) + polar-scrolling energy glow (GlowSampler, Wrap, binding 1).
-static const uint32_t s_cc3TiberiumRootVS[366] = {
-	0x07230203, 0x00010000, 0x000e0000, 0x00000038, 0x00000000, 0x00020011, 0x00000001, 0x0003000e,
-	0x00000000, 0x00000001, 0x000b000f, 0x00000000, 0x00000001, 0x69616d5f, 0x0000006e, 0x00000002,
-	0x00000003, 0x00000004, 0x00000005, 0x00000006, 0x00000007, 0x00030003, 0x00000005, 0x00000258,
-	0x00060005, 0x00000008, 0x65707974, 0x65525f2e, 0x74736967, 0x00737265, 0x00040006, 0x00000008,
-	0x00000000, 0x0000635f, 0x00050005, 0x00000009, 0x6765525f, 0x65747369, 0x00007372, 0x00070005,
-	0x00000002, 0x762e6e69, 0x502e7261, 0x5449534f, 0x304e4f49, 0x00000000, 0x00070005, 0x00000003,
-	0x762e6e69, 0x542e7261, 0x4f435845, 0x3044524f, 0x00000000, 0x00060005, 0x00000004, 0x762e6e69,
-	0x432e7261, 0x524f4c4f, 0x00000030, 0x00060005, 0x00000006, 0x2e74756f, 0x2e726176, 0x4f4c4f43,
-	0x00003052, 0x00070005, 0x00000007, 0x2e74756f, 0x2e726176, 0x43584554, 0x44524f4f, 0x00000030,
-	0x00040005, 0x00000001, 0x69616d5f, 0x0000006e, 0x00040047, 0x00000005, 0x0000000b, 0x00000000,
-	0x00040047, 0x00000002, 0x0000001e, 0x00000000, 0x00040047, 0x00000003, 0x0000001e, 0x0000000a,
-	0x00040047, 0x00000004, 0x0000001e, 0x00000006, 0x00040047, 0x00000006, 0x0000001e, 0x00000010,
-	0x00040047, 0x00000007, 0x0000001e, 0x00000000, 0x00040047, 0x00000009, 0x00000022, 0x00000000,
-	0x00040047, 0x00000009, 0x00000021, 0x00000000, 0x00040047, 0x0000000a, 0x00000006, 0x00000010,
-	0x00050048, 0x00000008, 0x00000000, 0x00000023, 0x00000000, 0x00030047, 0x00000008, 0x00000002,
-	0x00040015, 0x0000000b, 0x00000020, 0x00000001, 0x0004002b, 0x0000000b, 0x0000000c, 0x00000000,
-	0x00030016, 0x0000000d, 0x00000020, 0x00040017, 0x0000000e, 0x0000000d, 0x00000003, 0x00040015,
-	0x0000000f, 0x00000020, 0x00000000, 0x00040017, 0x00000010, 0x0000000d, 0x00000002, 0x00040017,
-	0x00000011, 0x0000000d, 0x00000004, 0x00040018, 0x00000012, 0x00000011, 0x00000004, 0x0004002b,
-	0x0000000b, 0x00000013, 0x00000100, 0x0004002b, 0x0000000b, 0x00000014, 0x00000101, 0x0004002b,
-	0x0000000b, 0x00000015, 0x00000102, 0x0004002b, 0x0000000b, 0x00000016, 0x00000103, 0x0004002b,
-	0x0000000d, 0x00000017, 0x3f800000, 0x0004002b, 0x0000000f, 0x00000018, 0x00000109, 0x0004001c,
-	0x0000000a, 0x00000011, 0x00000018, 0x0003001e, 0x00000008, 0x0000000a, 0x00040020, 0x00000019,
-	0x00000002, 0x00000008, 0x00040020, 0x0000001a, 0x00000001, 0x0000000e, 0x00040020, 0x0000001b,
-	0x00000001, 0x00000010, 0x00040020, 0x0000001c, 0x00000001, 0x00000011, 0x00040020, 0x0000001d,
-	0x00000003, 0x00000011, 0x00040020, 0x0000001e, 0x00000003, 0x00000010, 0x00020013, 0x0000001f,
-	0x00030021, 0x00000020, 0x0000001f, 0x00040020, 0x00000021, 0x00000002, 0x00000011, 0x0004003b,
-	0x00000019, 0x00000009, 0x00000002, 0x0004003b, 0x0000001a, 0x00000002, 0x00000001, 0x0004003b,
-	0x0000001b, 0x00000003, 0x00000001, 0x0004003b, 0x0000001c, 0x00000004, 0x00000001, 0x0004003b,
-	0x0000001d, 0x00000005, 0x00000003, 0x0004003b, 0x0000001d, 0x00000006, 0x00000003, 0x0004003b,
-	0x0000001e, 0x00000007, 0x00000003, 0x00050036, 0x0000001f, 0x00000001, 0x00000000, 0x00000020,
-	0x000200f8, 0x00000022, 0x0004003d, 0x0000000e, 0x00000023, 0x00000002, 0x0004003d, 0x00000010,
-	0x00000024, 0x00000003, 0x0004003d, 0x00000011, 0x00000025, 0x00000004, 0x00060041, 0x00000021,
-	0x00000026, 0x00000009, 0x0000000c, 0x00000013, 0x0004003d, 0x00000011, 0x00000027, 0x00000026,
-	0x00060041, 0x00000021, 0x00000028, 0x00000009, 0x0000000c, 0x00000014, 0x0004003d, 0x00000011,
-	0x00000029, 0x00000028, 0x00060041, 0x00000021, 0x0000002a, 0x00000009, 0x0000000c, 0x00000015,
-	0x0004003d, 0x00000011, 0x0000002b, 0x0000002a, 0x00060041, 0x00000021, 0x0000002c, 0x00000009,
-	0x0000000c, 0x00000016, 0x0004003d, 0x00000011, 0x0000002d, 0x0000002c, 0x00070050, 0x00000012,
-	0x0000002e, 0x00000027, 0x00000029, 0x0000002b, 0x0000002d, 0x00040054, 0x00000012, 0x0000002f,
-	0x0000002e, 0x00050051, 0x0000000d, 0x00000030, 0x00000023, 0x00000000, 0x00050051, 0x0000000d,
-	0x00000031, 0x00000023, 0x00000001, 0x00050051, 0x0000000d, 0x00000032, 0x00000023, 0x00000002,
-	0x00070050, 0x00000011, 0x00000033, 0x00000030, 0x00000031, 0x00000032, 0x00000017, 0x00050091,
-	0x00000011, 0x00000034, 0x0000002f, 0x00000033, 0x00050051, 0x0000000d, 0x00000035, 0x00000034,
-	0x00000001, 0x0004007f, 0x0000000d, 0x00000036, 0x00000035, 0x00060052, 0x00000011, 0x00000037,
-	0x00000036, 0x00000034, 0x00000001, 0x0003003e, 0x00000005, 0x00000037, 0x0003003e, 0x00000006,
-	0x00000025, 0x0003003e, 0x00000007, 0x00000024, 0x000100fd, 0x00010038,
-};
-static const RA3FX::VertexInput s_cc3TiberiumRootIn[] = {{"POSITION0", 0}, {"TEXCOORD0", 10}, {"COLOR0", 6}};
-static const uint32_t s_cc3TiberiumRootPS[349] = {
-	0x07230203, 0x00010000, 0x000e0000, 0x0000003d, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
-	0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
-	0x0008000f, 0x00000004, 0x00000002, 0x69616d5f, 0x0000006e, 0x00000003, 0x00000004, 0x00000005,
-	0x00030010, 0x00000002, 0x00000007, 0x00040047, 0x00000003, 0x0000001e, 0x00000010, 0x00040047,
-	0x00000004, 0x0000001e, 0x00000000, 0x00040047, 0x00000005, 0x0000001e, 0x00000000, 0x00040047,
-	0x00000007, 0x00000022, 0x00000000, 0x00040047, 0x00000007, 0x00000021, 0x00000000, 0x00040047,
-	0x00000009, 0x00000022, 0x00000000, 0x00040047, 0x00000009, 0x00000021, 0x00000001, 0x00040047,
-	0x0000000a, 0x00000022, 0x00000000, 0x00040047, 0x0000000a, 0x00000021, 0x00000002, 0x00040047,
-	0x0000000c, 0x00000006, 0x00000010, 0x00050048, 0x00000006, 0x00000000, 0x00000023, 0x00000000,
-	0x00030047, 0x00000006, 0x00000002, 0x00040015, 0x0000000d, 0x00000020, 0x00000001, 0x00040015,
-	0x0000000e, 0x00000020, 0x00000000, 0x00030016, 0x0000000f, 0x00000020, 0x00040017, 0x00000010,
-	0x0000000f, 0x00000002, 0x00040017, 0x00000011, 0x0000000f, 0x00000004, 0x00020013, 0x00000012,
-	0x00030021, 0x00000013, 0x00000012, 0x0004002b, 0x0000000d, 0x00000014, 0x00000000, 0x0004002b,
-	0x0000000d, 0x00000015, 0x00000107, 0x0004002b, 0x0000000e, 0x00000016, 0x00000109, 0x0004002b,
-	0x0000000f, 0x00000017, 0x00000000, 0x0004002b, 0x0000000f, 0x00000018, 0x3f000000, 0x0004002b,
-	0x0000000f, 0x00000019, 0x3f800000, 0x0004002b, 0x0000000f, 0x0000001a, 0x40000000, 0x0004002b,
-	0x0000000f, 0x0000001b, 0x3e22f98c, 0x0004002b, 0x0000000f, 0x0000001c, 0x3cf5c28f, 0x0005002c,
-	0x00000010, 0x0000001d, 0x00000018, 0x00000018, 0x0007002c, 0x00000011, 0x0000001e, 0x00000017,
-	0x00000017, 0x00000017, 0x00000017, 0x0007002c, 0x00000011, 0x0000001f, 0x00000019, 0x00000019,
-	0x00000019, 0x0000001a, 0x0004001c, 0x0000000c, 0x00000011, 0x00000016, 0x0003001e, 0x00000006,
-	0x0000000c, 0x00090019, 0x00000008, 0x0000000f, 0x00000001, 0x00000002, 0x00000000, 0x00000000,
-	0x00000001, 0x00000000, 0x0003001b, 0x0000000b, 0x00000008, 0x00040020, 0x00000020, 0x00000002,
-	0x00000006, 0x00040020, 0x00000021, 0x00000002, 0x0000000f, 0x00040020, 0x00000022, 0x00000001,
-	0x00000011, 0x00040020, 0x00000023, 0x00000001, 0x00000010, 0x00040020, 0x00000024, 0x00000003,
-	0x00000011, 0x00040020, 0x00000025, 0x00000000, 0x0000000b, 0x0004003b, 0x00000020, 0x00000007,
-	0x00000002, 0x0004003b, 0x00000022, 0x00000003, 0x00000001, 0x0004003b, 0x00000023, 0x00000004,
-	0x00000001, 0x0004003b, 0x00000024, 0x00000005, 0x00000003, 0x0004003b, 0x00000025, 0x00000009,
-	0x00000000, 0x0004003b, 0x00000025, 0x0000000a, 0x00000000, 0x00050036, 0x00000012, 0x00000002,
-	0x00000000, 0x00000013, 0x000200f8, 0x00000026, 0x0004003d, 0x00000011, 0x00000027, 0x00000003,
-	0x0004003d, 0x00000010, 0x00000028, 0x00000004, 0x00050083, 0x00000010, 0x00000029, 0x00000028,
-	0x0000001d, 0x00050051, 0x0000000f, 0x0000002a, 0x00000029, 0x00000000, 0x00050051, 0x0000000f,
-	0x0000002b, 0x00000029, 0x00000001, 0x0007000c, 0x0000000f, 0x0000002c, 0x00000001, 0x00000019,
-	0x0000002a, 0x0000002b, 0x00050085, 0x0000000f, 0x0000002d, 0x0000002c, 0x0000001b, 0x00050094,
-	0x0000000f, 0x0000002e, 0x00000029, 0x00000029, 0x0006000c, 0x0000000f, 0x0000002f, 0x00000001,
-	0x0000001f, 0x0000002e, 0x00070041, 0x00000021, 0x00000030, 0x00000007, 0x00000014, 0x00000015,
-	0x00000014, 0x0004003d, 0x0000000f, 0x00000031, 0x00000030, 0x00050085, 0x0000000f, 0x00000032,
-	0x00000031, 0x0000001c, 0x00050083, 0x0000000f, 0x00000033, 0x0000002f, 0x00000032, 0x00050050,
-	0x00000010, 0x00000034, 0x0000002d, 0x00000033, 0x0004003d, 0x0000000b, 0x00000035, 0x0000000a,
-	0x00060057, 0x00000011, 0x00000036, 0x00000035, 0x00000028, 0x00000000, 0x00050085, 0x00000011,
-	0x00000037, 0x00000027, 0x00000036, 0x00050085, 0x00000011, 0x00000038, 0x00000037, 0x0000001f,
-	0x0004003d, 0x0000000b, 0x00000039, 0x00000009, 0x00060057, 0x00000011, 0x0000003a, 0x00000039,
-	0x00000034, 0x00000000, 0x0009004f, 0x00000011, 0x0000003b, 0x0000003a, 0x0000001e, 0x00000000,
-	0x00000001, 0x00000002, 0x00000004, 0x00050081, 0x00000011, 0x0000003c, 0x00000038, 0x0000003b,
-	0x0003003e, 0x00000005, 0x0000003c, 0x000100fd, 0x00010038,
-};
-static const RA3FX::Shader s_cc3TiberiumRootShaders[] = {
-	{0, s_cc3TiberiumRootVS, 366, 3, s_cc3TiberiumRootIn, "vs_TiberiumRoot_0"},
-	{1, s_cc3TiberiumRootPS, 349, 0, nullptr, "ps_TiberiumRoot_1"},
-};
-static const float s_cc3TiberiumRootDefaults[1060] = {};
-static const RA3FX::Param s_cc3TiberiumRootParams[] = {
-	{"WorldViewProjection", nullptr, "WorldViewProjection", "float4x4", 256, 4, 0},
-	{"World", nullptr, "World", "float4x3", 260, 3, 0},
-	{"Time", nullptr, "Time", "float", 263, 1, 0},
-};
-static const RA3FX::Sampler s_cc3TiberiumRootSamplers[] = {
-	{"GlowSampler", "GlowSampler", "Decal.BaseTexture", 0, 1, 2, 2, 2, 1, 1, 1, 1},
-	{"MaskSampler", "MaskSampler", "Decal.MaskTexture", 0, 2, 2, 2, 2, 1, 3, 3, 1},
-};
-static const unsigned s_cc3TiberiumRootVSIdx[] = {0};
-static const unsigned s_cc3TiberiumRootPSIdx[] = {1};
-static const RA3FX::State s_cc3TiberiumRootStates[] = {
-	{"ZEnable", "true"}, {"ZFunc", "LessEqual"}, {"ZWriteEnable", "false"}, {"CullMode", "None"},
-	{"AlphaBlendEnable", "true"}, {"SrcBlend", "SrcAlpha"}, {"DestBlend", "InvSrcAlpha"},
-	{"AlphaTestEnable", "false"}, {"DepthBias", "-0.0001"},
-};
-static const RA3FX::Pass s_cc3TiberiumRootPasses[] = {
-	{"P0", {1, s_cc3TiberiumRootVSIdx, {0, nullptr, nullptr, 0, nullptr}}, {1, s_cc3TiberiumRootPSIdx, {0, nullptr, nullptr, 0, nullptr}}, 9, s_cc3TiberiumRootStates},
-};
-static const RA3FX::Technique s_cc3TiberiumRootTechniques[] = {
-	{"TiberiumRoot", 1, s_cc3TiberiumRootPasses},
-};
-static const RA3FX::Effect s_cc3TiberiumRootEffect = {
-	"CC3TiberiumRoot", 265, 264, s_cc3TiberiumRootDefaults, 3, s_cc3TiberiumRootParams,
-	2, s_cc3TiberiumRootSamplers, 1, s_cc3TiberiumRootTechniques, 2, s_cc3TiberiumRootShaders,
-};
-
 /// an effect by name; a mesh's (`mesh`): the current game's (0.6, RA3EffectData.h), the engine's own drawing (terrain,
 /// water, particles, beams: EffectDraw): Red Alert 3's, whose parameters it sets, in every game
 const RA3FX::Effect *findEffect(const std::string &shaderName, bool mesh = false)
@@ -515,52 +380,24 @@ const RA3FX::Effect *findEffect(const std::string &shaderName, bool mesh = false
 		n.resize(n.size() - 3);
 	const RA3FX::Effect *const *table = RA3FX::effects;
 	unsigned count = RA3FX::effectCount;
-	bool redAlert3 = true;
-	if (mesh)
-		switch (Sage::currentGame())
-		{
-		case Sage::Game::TiberiumWars: table = RA3FX::effectsCC3; count = RA3FX::effectCountCC3; redAlert3 = false; break;
-		case Sage::Game::KanesWrath: table = RA3FX::effectsKW; count = RA3FX::effectCountKW; redAlert3 = false; break;
-		case Sage::Game::TiberianTwilight: table = RA3FX::effectsCC4; count = RA3FX::effectCountCC4; redAlert3 = false; break;
-		default: break;
-		}
+	(void)mesh;
 	// (Uprising) its new and modified effects first when Uprising is the active game
-	if (redAlert3 && Sage::currentGame() == Sage::Game::Uprising)
+	if (Sage::currentGame() == Sage::Game::Uprising)
 		for (unsigned i = 0; i < RA3FX::effectCountUprising; ++i)
 			if (_stricmp(RA3FX::effectsUprising[i]->name, n.c_str()) == 0)
 				return RA3FX::effectsUprising[i];
 	// (V3) Red Alert 3's later ones first (RA3EffectDataMore.cpp)
-	if (redAlert3)
-		for (unsigned i = 0; i < RA3FX::effectCountMore; ++i)
-			if (_stricmp(RA3FX::effectsMore[i]->name, n.c_str()) == 0)
-				return RA3FX::effectsMore[i];
+	for (unsigned i = 0; i < RA3FX::effectCountMore; ++i)
+		if (_stricmp(RA3FX::effectsMore[i]->name, n.c_str()) == 0)
+			return RA3FX::effectsMore[i];
 	for (unsigned i = 0; i < count; ++i)
 		if (_stricmp(table[i]->name, n.c_str()) == 0)
 			return table[i];
 	// (Dual RA3 + RAU) fallback to Uprising's effects for shaders Red Alert 3 does not have (FXShield, Stream, FXBeamHit...)
-	if (redAlert3 && Sage::currentGame() != Sage::Game::Uprising)
+	if (Sage::currentGame() != Sage::Game::Uprising)
 		for (unsigned i = 0; i < RA3FX::effectCountUprising; ++i)
 			if (_stricmp(RA3FX::effectsUprising[i]->name, n.c_str()) == 0)
 				return RA3FX::effectsUprising[i];
-	if (!mesh && cc3TiberiumRenderOn() && _stricmp(n.c_str(), "CC3TiberiumRoot") == 0)
-		return &s_cc3TiberiumRootEffect;
-	// (GGC_CC3_WATER_RENDER_OLD) fallback to the active game's effect table for game-specific EffectDraw shaders (e.g. WaterShader)
-	static const bool cc3WaterOld = getenv("GGC_CC3_WATER_RENDER_OLD") && getenv("GGC_CC3_WATER_RENDER_OLD")[0] == '1';
-	if (!cc3WaterOld && !mesh && otherGame())
-	{
-		const RA3FX::Effect *const *gameTable = nullptr;
-		unsigned gameCount = 0;
-		switch (Sage::currentGame())
-		{
-		case Sage::Game::TiberiumWars: gameTable = RA3FX::effectsCC3; gameCount = RA3FX::effectCountCC3; break;
-		case Sage::Game::KanesWrath: gameTable = RA3FX::effectsKW; gameCount = RA3FX::effectCountKW; break;
-		case Sage::Game::TiberianTwilight: gameTable = RA3FX::effectsCC4; gameCount = RA3FX::effectCountCC4; break;
-		default: break;
-		}
-		for (unsigned i = 0; i < gameCount; ++i)
-			if (_stricmp(gameTable[i]->name, n.c_str()) == 0)
-				return gameTable[i];
-	}
 	return nullptr;
 }
 
@@ -1836,23 +1673,11 @@ void applyPointLights(Registers &regs, const RA3FX::Effect &e, const float cente
 	static const bool off = getenv("GGC_RA3_POINTLIGHTS") && getenv("GGC_RA3_POINTLIGHTS")[0] == '0';
 	const RA3FX::Param *array = findParam(e, nullptr, "Sas.PointLight[*]", nullptr);
 	const RA3FX::Param *count = findParam(e, nullptr, "Sas.NumPointLights", nullptr);
-	const bool allowFixedPointLights = cc3TiberiumRenderOn();
-	if (!array || (!count && !allowFixedPointLights))
+	if (!array || !count)
 		return;
 	++g_lightableDraws;
 	unsigned most = array->array ? array->array : 1;
 	most = std::min(most, array->regs / 3);
-	if (allowFixedPointLights && !count)
-	{
-		const float zero4[4] = {0, 0, 0, 0};
-		for (unsigned k = 0; k < most; ++k)
-		{
-			if (float *c = regs.at(array->reg + 3 * k))
-				memcpy(c, zero4, 12);
-			if (float *r = regs.at(array->reg + 3 * k + 2))
-				memcpy(r, zero4, 8);
-		}
-	}
 	unsigned n = 0;
 	if (!off && most && !g_pointLights.empty())
 	{
@@ -2228,23 +2053,8 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	const Sage::Game game = Sage::currentGame();
 	const bool tiberium = game != Sage::Game::RedAlert3 && game != Sage::Game::Uprising;
 	const bool uprising = game == Sage::Game::Uprising;
-	const bool cc3TibRender = cc3TiberiumRenderOn();
 	if (const RA3FX::Param *wvp = (tiberium || uprising) ? findParam(e, nullptr, nullptr, "WorldViewProjection") : nullptr)
 		regs.setMatrix(wvp, world * view.viewProj, 4);
-	if (cc3TibRender)
-	{
-		if (const RA3FX::Param *wit = findParam(e, nullptr, nullptr, "WorldInverseTranspose"))
-		{
-			Mat worldInv, worldIT = Mat::identity();
-			if (invert(world, worldInv))
-			{
-				for (int r = 0; r < 4; ++r)
-					for (int c = 0; c < 4; ++c)
-						worldIT.m[r][c] = worldInv.m[c][r];
-			}
-			regs.setMatrix(wit, worldIT, (int)wit->regs);
-		}
-	}
 	if (view.hasCameraMatrices)
 	{
 		if (const RA3FX::Param *vm = findParam(e, nullptr, nullptr, "View"))
@@ -2261,7 +2071,7 @@ void drawPart(const Part &part, const RA3FX::Technique &technique, const std::ve
 	if (const RA3FX::Param *vi = (tiberium || uprising) ? findParam(e, nullptr, nullptr, "ViewInverse") : nullptr)
 	{
 		Mat camera = Mat::identity();
-		if (!((uprising || cc3TibRender) && view.hasCameraMatrices && invert(view.viewMat, camera)))
+		if (!(uprising && view.hasCameraMatrices && invert(view.viewMat, camera)))
 			for (int k = 0; k < 3; ++k)
 				camera.m[3][k] = view.eye[k];
 		regs.setMatrix(vi, camera, 3);

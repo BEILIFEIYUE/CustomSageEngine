@@ -163,10 +163,8 @@ void update()
 		g_ended = TRUE;
 		return;
 	}
-	const Int prevFrame = g_stream->frameIndex();
 	g_stream->frameNext();
-	if ((count <= 0 && g_stream->frameIndex() == 0) ||
-	    (RA3Profile::tiberiumCampaignUiActive() && g_stream->frameIndex() == prevFrame))
+	if (count <= 0 && g_stream->frameIndex() == 0)
 	{
 		g_endSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_startTime).count();
 		g_ended = TRUE;

@@ -59,36 +59,17 @@ Bool ra3AutoDepositParityOn()
 	return !(v != nullptr && v[0] == '1');
 }
 
-Bool cc3AutoDepositStepsOn()
-{
-	return TheGlobalData && TheGlobalData->m_ra3Only && Sage::cc3AutoDepositOn();
-}
-
 UnsignedInt ra3AutoDepositIntervalFrames(const RA3AutoDepositUpdateModuleData *d)
 {
-	return ((ra3AutoDepositParityOn() || cc3AutoDepositStepsOn()) && d->m_hasDepositFrameR4) ? d->m_depositFrameR4 : d->m_depositFrame;
-}
-
-Bool cc3OwnerHasFilterMatch(const Player *owner, const RA3ObjectFilter &filter)
-{
-	if (owner == nullptr || TheGameLogic == nullptr)
-		return FALSE;
-	for (const Object *o = TheGameLogic->getFirstObject(); o != nullptr; o = o->getNextObject())
-	{
-		if (!o->isEffectivelyDead() && o->getControllingPlayer() == owner && filter.matchesForPlayer(o, owner))
-			return TRUE;
-	}
-	return FALSE;
+	return (ra3AutoDepositParityOn() && d->m_hasDepositFrameR4) ? d->m_depositFrameR4 : d->m_depositFrame;
 }
 } // namespace
 
 //-------------------------------------------------------------------------------------------------
-/// Red Alert 3's own steps (798390, 7982D0) and CC3 1.9 / KW 1.02's (0x00634EFE, 0x005F1471);
-/// GGC_RA3_DEPOSIT_STEPS_OLD=1 / GGC_CC3_AUTODEPOSIT_OLD=1: RA3AutoDepositUpdateOld.inl
+/// Red Alert 3's own steps (798390, 7982D0);
+/// GGC_RA3_DEPOSIT_STEPS_OLD=1: RA3AutoDepositUpdateOld.inl
 static Bool ownStepsOn()
 {
-	if (cc3AutoDepositStepsOn())
-		return TRUE;
 	const char *old = GGC_LOGIC_ENV("GGC_RA3_DEPOSIT_STEPS_OLD");
 	return Sage::isRedAlert3Family() && ra3AutoDepositParityOn() && !(old != nullptr && old[0] == '1');
 }
@@ -174,35 +155,6 @@ UpdateSleepTime RA3AutoDepositUpdate::update()
 		return UPDATE_SLEEP_NONE;
 
 	Player *owner = us->getControllingPlayer();
-	if (cc3AutoDepositStepsOn())
-	{
-		// KW 1.02 0x00634EFE: fold PRODUCTION attribute modifiers (category 13) + UpgradeBonusScalar (with optional ObjectFilter)
-		Real mult = 1.0f;
-		if (const SageAttributeModifierPool *pool = SageAttributeModifierPool::of(us))
-			pool->fold(SageAttributeModifierPool::PRODUCTION, mult);
-		if (d->m_cc3Upgrade.isNotEmpty() && owner != nullptr)
-		{
-			const RA3UpgradeTemplate *upg = TheRA3UpgradeCenter ? TheRA3UpgradeCenter->findUpgrade(d->m_cc3Upgrade.str()) : nullptr;
-			if (upg != nullptr && RA3Player::of(owner)->hasRA3UpgradeComplete(upg) &&
-			    (!d->m_hasCC3ObjectFilter || cc3OwnerHasFilterMatch(owner, d->m_cc3ObjectFilter)))
-			{
-				mult *= d->m_cc3UpgradeBonusScalar;
-			}
-		}
-		const Int depositAmount = (Int)((double)d->m_depositAmount * (double)mult);
-		Int got = depositAmount;
-		if (d->m_isActualMoney && owner != nullptr &&
-		    (owner->isPlayableSide() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DEPOSIT_SIDE_OLD"))))
-		{
-			got = depositTo(owner, depositAmount, 4);
-		}
-		RA3ExperienceTracker *tracker = d->m_giveNoXP ? nullptr : RA3ObjectExtension::experienceTracker(us);
-		if (tracker != nullptr && tracker->isAcceptingExperiencePoints())
-			tracker->addExperiencePoints((Int)((Real)d->m_depositAmount * mult), TRUE);
-		if (d->m_depositAmount > 0 && got > 0)
-			RA3InGameUI::addCashFloatingText(us, got, owner);
-		return UPDATE_SLEEP_NONE;
-	}
 	// (7880A0 -> 83BCF0, E1) a side nobody plays, the civilians', gets no money; the rest of it goes on. GGC_RA3_DEPOSIT_SIDE_OLD=1: it does, as before
 	if (d->m_isActualMoney && (owner->isPlayableSide() || !RA3ObjectExtension::isNew(GGC_LOGIC_ENV("GGC_RA3_DEPOSIT_SIDE_OLD"))))
 		depositTo(owner, d->m_depositAmount, 4);

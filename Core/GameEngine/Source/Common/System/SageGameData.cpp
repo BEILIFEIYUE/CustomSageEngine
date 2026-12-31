@@ -139,63 +139,10 @@ void appendIniMouseCursors(const std::string &mouseIniText, GameDataIni &out);
 void writeGameDataIni(AssetDatabase &db, const AssetFinder &find, GameDataIni &out, const std::string *playerTemplateIni,
                       const std::string *gameDataIni, const std::string *mouseIni)
 {
-	// --- factions: Tiberian Twilight's from its PlayerTemplate assets, Command & Conquer 3's and Kane's Wrath's from their INI
-	// file. Red Alert 3's and Uprising's are not made here (RA3PlayerTemplate::makeEngineFactions)
-	const bool cc4 = currentGame() == Game::TiberianTwilight;
+	// --- factions: Red Alert 3's and Uprising's are not made here (RA3PlayerTemplate::makeEngineFactions); only a
+	// tiberium-style PlayerTemplate INI (a data\ini\playertemplate.ini file) would be read below, and no supported
+	// game ships one any more
 	unsigned startMoney = 0;
-	if (!playerTemplateIni && cc4)
-	{
-		struct Faction
-		{
-			const char *ra3;
-			const char *engine;
-			const char *side;
-		};
-		static const Faction cc4Factions[] = {
-			{"GDI", "FactionGDI", "GDI"},
-			{"NOD", "FactionNOD", "NOD"},
-			{"Alien", "FactionAlien", "Alien"},
-			{"Civilian", "FactionCivilian", "Civilian"},
-			{"Observer", "FactionObserver", "Observer"},
-		};
-		for (const Faction &f : cc4Factions)
-		{
-			const Asset *pa = db.find("PlayerTemplate", f.ra3);
-			const TokenObject pt = view(pa);
-			if (!pt.isStructure())
-			{
-				out.notes.push_back(std::string("PlayerTemplate:") + f.ra3 + " not found");
-				continue;
-			}
-			const uint32_t type = pt.getU32("Type");
-			std::string s = std::string("PlayerTemplate ") + f.engine + "\n";
-			s += std::string("  Side = ") + f.side + "\n";
-			s += std::string("  PlayableSide = ") + (type == PT_PLAYABLE || type == PT_OBSERVER ? "Yes" : "No") + "\n";
-			if (type == PT_OBSERVER)
-				s += "  IsObserver = Yes\n";
-			const std::string name = pt.getString("DisplayNameToken");
-			if (!name.empty() && type != PT_NONPLAYABLE)
-				s += "  DisplayName = " + name + "\n";
-			s += "  PreferredColor = " + rgb(pt, "PreferredColor") + "\n";
-			const std::vector<TokenObject> money = pt.list("StartingMoney");
-			if (!money.empty() && type == PT_PLAYABLE && !startMoney)
-				startMoney = money.front().getU32("Amount");
-			if (type == PT_PLAYABLE && find)
-			{
-				const std::string crawler = std::string(f.ra3) + "CrawlerAVehicle";
-				if (const Asset *go = find("GameObject", instanceHash(crawler.c_str())))
-				{
-					s += "  StartingBuilding = " + objectName(go->instanceName()) + "\n";
-					out.startingBuildings.push_back(go->instanceName());
-					out.notes.push_back(std::string(f.engine) + ": starts with " + go->instanceName() + " (the offense crawler)");
-				}
-				else
-					out.notes.push_back(std::string(f.engine) + ": no " + crawler);
-			}
-			s += "End\n\n";
-			out.playerTemplates += s;
-		}
-	}
 
 	// --- Command & Conquer 3 and Kane's Wrath keep their factions in an INI file (data\ini\playertemplate.ini, the
 	// engine's own format): the fields the engine has, its starting building when that is loaded (FactionRandom is the

@@ -517,7 +517,7 @@ Bool RA3InGameUI::placeMessages( Int &x, Int &y ) const
 Bool RA3InGameUI::screenTextOn()
 {
 	static const Bool s_old = getenv("GGC_RA3_SCREEN_TEXT_OLD") != nullptr && getenv("GGC_RA3_SCREEN_TEXT_OLD")[0] == '1';
-	return !s_old && RA3TacticalUIData::tacticalUIDataOn() && (!Sage::tiberiumGame() || Sage::cc3AutoDepositOn());
+	return !s_old && RA3TacticalUIData::tacticalUIDataOn();
 }
 
 static const Real CLIENT_FRAMES = 30.0f;		// (CAF9D4)

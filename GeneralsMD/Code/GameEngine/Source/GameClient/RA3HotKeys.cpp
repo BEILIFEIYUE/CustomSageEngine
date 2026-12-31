@@ -239,13 +239,6 @@ std::string playerFile()
 	if (!TheGlobalData)
 		return std::string();
 	const char *fname = "RA3HotKeys.ini";
-	if (TheSageAssetManager)
-	{
-		if (TheSageAssetManager->game() == Sage::Game::KanesWrath)
-			fname = "KWHotKeys.ini";
-		else if (TheSageAssetManager->game() == Sage::Game::TiberiumWars)
-			fname = "CC3HotKeys.ini";
-	}
 	return std::string(TheGlobalData->getPath_UserData().str()) + fname;
 }
 

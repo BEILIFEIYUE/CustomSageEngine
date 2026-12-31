@@ -15,9 +15,6 @@ local launch = game.launch()
 if launch.scenario or launch.headless then
   return
 end
-if launch.sageGame == "cc3" or launch.sageGame == "kw" then
-  return require("cnc3.main")
-end
 
 local shell = require("shell.shell")
 local endgame = require("hud.endgame")

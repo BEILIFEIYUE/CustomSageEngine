@@ -654,18 +654,8 @@ bool playDirectTrack(const char *event, bool forceRestart)
 		stopDirectTrack();
 		return true;
 	}
-	const bool validateCc3 = RA3Profile::tiberiumCampaignUiActive();
 	if (!forceRestart && g_directTrack.event == event && g_directTrack.playing)
-	{
-		if (!validateCc3 || !TheAudio || TheAudio->isCurrentlyPlaying(g_directTrack.handle))
-			return true;
-	}
-	if (validateCc3 && TheAudio)
-	{
-		AudioEventRTS probe{AsciiString(event)};
-		if (!TheAudio->isValidAudioEvent(&probe))
-			return false;
-	}
+		return true;
 	stopDirectTrack();
 	g_directTrack.event = event;
 	g_directTrack.startMs = timeGetTime();

@@ -42,47 +42,6 @@ extern "C" {
 
 namespace
 {
-bool cc3VideoSeekActive()
-{
-	const Sage::Game g = (TheSageAssetManager != nullptr) ? TheSageAssetManager->game() : Sage::currentGame();
-	if (g == Sage::Game::TiberiumWars)
-	{
-		const char *old = getenv("GGC_CC3_CAMPAIGN_UI_OLD");
-		return !(old != nullptr && old[0] == '1');
-	}
-	if (g == Sage::Game::KanesWrath)
-	{
-		const char *old = getenv("GGC_CC3_KW_CAMPAIGN_UI_OLD");
-		return !(old != nullptr && old[0] == '1');
-	}
-	return false;
-}
-
-int64_t seekFilePacket(void *opaque, int64_t offset, int whence)
-{
-	File *file = static_cast<File *>(opaque);
-	if (file == nullptr)
-		return AVERROR(EINVAL);
-	if (whence == AVSEEK_SIZE)
-		return static_cast<int64_t>(file->size());
-	const int baseWhence = whence & ~AVSEEK_FORCE;
-	Int res = -1;
-	switch (baseWhence)
-	{
-		case SEEK_SET:
-			res = file->seek(static_cast<Int>(offset), File::START);
-			break;
-		case SEEK_CUR:
-			res = file->seek(static_cast<Int>(offset), File::CURRENT);
-			break;
-		case SEEK_END:
-			res = file->seek(file->size() + static_cast<Int>(offset), File::START);
-			break;
-		default:
-			return AVERROR(EINVAL);
-	}
-	return res >= 0 ? static_cast<int64_t>(res) : AVERROR(EIO);
-}
 } // namespace
 
 
@@ -129,8 +88,7 @@ Bool FFmpegFile::open(File *file)
 		return false;
 	}
 
-	m_avioCtx = avio_alloc_context(buffer, avio_ctx_buffer_size, 0, file, &readPacket, nullptr,
-	                               cc3VideoSeekActive() ? &seekFilePacket : nullptr);
+	m_avioCtx = avio_alloc_context(buffer, avio_ctx_buffer_size, 0, file, &readPacket, nullptr, nullptr);
 	if (m_avioCtx == nullptr) {
 		DEBUG_LOG(("Failed to alloc AVIOContext"));
 		close();
@@ -142,8 +100,6 @@ Bool FFmpegFile::open(File *file)
 
 	int result = avformat_open_input(&m_fmtCtx, nullptr, nullptr, nullptr);
 	if (result < 0) {
-		if (cc3VideoSeekActive() && openEaSchlAudio(file))
-			return true;
 		char error_buffer[1024];
 		av_strerror(result, error_buffer, sizeof(error_buffer));
 		DEBUG_LOG(("Failed 'avformat_open_input': %s", error_buffer));
@@ -420,7 +376,7 @@ Bool FFmpegFile::decodePacket()
 	DEBUG_ASSERTCRASH(m_packet != nullptr, ("null packet pointer"));
 
 	int result = av_read_frame(m_fmtCtx, m_packet);
-	if (result == AVERROR_EOF || (cc3VideoSeekActive() && result < 0))
+	if (result == AVERROR_EOF)
 		return false;
 
 	const int stream_idx = m_packet->stream_index;

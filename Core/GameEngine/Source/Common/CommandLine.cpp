@@ -1259,17 +1259,6 @@ Int parseRAUGame(char *args[], Int num)
 	return 1;
 }
 
-/// (CC4 package 1) -cc4game <folder>: Tiberian Twilight's objects (CC4_<name>) beside Red Alert 3's (-ra3game)
-Int parseCC4Game(char *args[], Int num)
-{
-	if (num > 1)
-	{
-		TheWritableGlobalData->m_cc4GameDir = args[1];
-		return 2;
-	}
-	return 1;
-}
-
 Int parseRA3AptDir(char *args[], Int num)
 {
 	if (num > 1)
@@ -1726,7 +1715,6 @@ static CommandLineParam paramsForEngineInit[] =
 	{ "-mod", parseMod },
 	{ "-ra3game", parseRA3Game },
 	{ "-raugame", parseRAUGame },
-	{ "-cc4game", parseCC4Game },
 	{ "-ra3aptdir", parseRA3AptDir },
 	{ "-cncgame", parseRA3Game },
 	{ "-ra3mod", parseRA3Mod },

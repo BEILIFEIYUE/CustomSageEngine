@@ -834,8 +834,6 @@ public:
 			if (wrapWidth > 0)
 			{
 				t.string->setWordWrap(wrapWidth);
-				if (align == 2 && RA3Profile::tiberiumCampaignUiActive())
-					t.string->setWordWrapCentered(TRUE);
 			}
 			t.string->setAlignLineStart(align == 0 ? TRUE : FALSE);
 			t.string->setText(text);
@@ -981,7 +979,7 @@ public:
 		// OpenCNC (E225 12-11, UI-1 phase B: a centred message box's Chinese text went off the window) a text broken into lines here:
 		// its widest line's width (its lines centred in it), not all its letters' in one line (was: const, getWidth only)
 		float textWidth = static_cast<float>(s->getWidth());
-		if (it->second.broken || (wrapWidth > 0 && RA3Profile::tiberiumCampaignUiActive()))
+		if (it->second.broken)
 		{
 			Int brokenW = 0, brokenH = 0;
 			s->getSize(&brokenW, &brokenH);
@@ -1225,8 +1223,6 @@ const bool s_overlay = (RA3UIData::overlayDrawer = &drawOverlay, true);
 
 /// (R7.7) the game's fonts (Misc.big: data\fonts\*.ttf, RefPack-compressed) for this process only, so that the
 /// interface's text fields get them by name: Red Alert Extended, Lucida Sans (and Demibold, Unicode), Courier New.
-/// (0.2.6) Command & Conquer 3's and Kane's Wrath's: Russell Square (russellsquare.ttf, at the top of Misc.big);
-/// Tiberian Twilight's: every data\fonts\*.ttf.
 void registerFonts()
 {
 	static bool done = false;
@@ -1234,23 +1230,6 @@ void registerFonts()
 		return;
 	done = true;
 	std::vector<std::string> fonts;
-	const Sage::Game game = Sage::currentGame();
-	if (game == Sage::Game::TiberiumWars || game == Sage::Game::KanesWrath)
-	{
-		fonts.push_back("russellsquare.ttf");
-		FilenameList list;
-		TheFileSystem->getFileListInDirectory("data\\fonts\\", "*.ttf", list, FALSE);
-		for (FilenameList::const_iterator it = list.begin(); it != list.end(); ++it)
-			fonts.push_back(it->str());
-	}
-	else if (game == Sage::Game::TiberianTwilight)
-	{
-		FilenameList list;
-		TheFileSystem->getFileListInDirectory("data\\fonts\\", "*.ttf", list, FALSE);
-		for (FilenameList::const_iterator it = list.begin(); it != list.end(); ++it)
-			fonts.push_back(it->str());
-	}
-	else
 	{
 		fonts = {"data\\fonts\\red alert extended.ttf", "data\\fonts\\lsans.ttf", "data\\fonts\\lsansd.ttf",
 		         "data\\fonts\\l_10646.ttf", "data\\fonts\\cour.ttf", "data\\fonts\\courbd.ttf"};

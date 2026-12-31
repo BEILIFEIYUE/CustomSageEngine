@@ -762,9 +762,7 @@ Bool CC3World::usesTerrainGammaLightsForEffect(const void *effect) const
 	for (unsigned i = 0; i < RA3FX::effectCountCC3; ++i)
 		if (RA3FX::effectsCC3[i] == e)
 			return TRUE;
-	for (unsigned i = 0; i < RA3FX::effectCountKW; ++i)
-		if (RA3FX::effectsKW[i] == e)
-			return TRUE;
+	// Kane's Wrath's effect table went with the KW removal; its shaders were KW-only data.
 	return FALSE;
 }
 

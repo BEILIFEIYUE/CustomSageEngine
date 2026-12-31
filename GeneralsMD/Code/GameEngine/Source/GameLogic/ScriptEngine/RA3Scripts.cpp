@@ -27,7 +27,6 @@
 #include "Common/RA3Team.h"
 
 #include "GameLogic/RA3ScriptData.h"
-#include "GameLogic/KWMetaGameLogic.h"
 #include "GameLogic/RA3Scripts.h"
 #include "RA3ScriptsMore.h"
 
@@ -792,8 +791,6 @@ void countTimersDown()
 {
 	for (auto &kv : state().counters)
 	{
-		if (Sage::kwMetaGameAIScriptOn() && KWMetaGame::TheKWMetaGameLogic().isStrategicTurnTimerKey(kv.first))
-			continue;
 		if (kv.second.running && kv.second.value >= 0)
 			--kv.second.value;
 	}
@@ -2160,8 +2157,6 @@ void evaluateAndRunScriptList(RA3Script *head)
 	for (RA3Script *s = head; s; s = s->getNext())
 	{
 		if (s->isSubroutine() || (events && s->getEvent() != -1))
-			continue;
-		if (Sage::kwMetaGameAIScriptOn() && !KWMetaGame::TheKWMetaGameLogic().shouldEvaluateScriptNow(s->m_kwShellScript != FALSE, s->m_kwShellPhase))
 			continue;
 		if (!firstEvalOn() && s->m_nextEvalFrame == 0 && s->getDelayEvalSeconds() > 0 && s->isActive() && scriptMatchesDifficulty(s))
 			s->m_nextEvalFrame = TheGameLogic->getFrame() + static_cast<UnsignedInt>(s->getDelayEvalSeconds() * LOGICFRAMES_PER_SECOND);

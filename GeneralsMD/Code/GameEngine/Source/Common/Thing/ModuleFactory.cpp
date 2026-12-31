@@ -399,7 +399,6 @@
 #include "GameLogic/Module/CC3SalvagerInfo.h"
 #include "GameLogic/Module/CC3TiberiumFieldModBehavior.h"
 #include "GameLogic/Module/CC3FloodUpdate.h"
-#include "GameLogic/Module/KWMetaGameModules.h"
 #include "GameLogic/Module/RA3MinefieldBehavior.h"
 #include "GameLogic/Module/CC3MinefieldBehavior.h"
 #include "GameLogic/Module/RA3DistributedMoney.h"
@@ -1289,16 +1288,6 @@ void ModuleFactory::init()
 	addModule( CC3SalvagerInfo );
 	addModule( CC3TiberiumFieldModBehavior );
 	addModule( CC3FloodUpdate );
-	addModule( KWMetaBaseBody );
-	addModule( KWMetaCityBody );
-	addModule( KWMetaSFBody );
-	addModule( KWMetaTiberiumBody );
-	addModule( KWMetaICMUMOBody );
-	addModule( KWMetaGameLifetimeUpdate );
-	addModule( KWMetaGameStratButtonInfo );
-	addModule( KWMetaUpgradeAuraBehavior );
-	addModule( KWMetaSpecialAbilityUpdate );
-	addModule( KWMetaGameAIUpdate );
 
 }
 

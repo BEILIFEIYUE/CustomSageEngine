@@ -400,7 +400,7 @@ Bool SageAssetManager::load(const AsciiString &gameDir, const AsciiString &modSk
 		m_db.loadStream("data\\audio.manifest");
 		m_db.loadStream("data\\locale.manifest");   // the interface images of the language
 	}
-	if (ok && (sku.game == Sage::Game::RedAlert3 || sku.game == Sage::Game::TiberiumWars || sku.game == Sage::Game::KanesWrath) && !dualSecondary)
+	if (ok && sku.game == Sage::Game::RedAlert3 && !dualSecondary)
 		loadAdditionalMaps();
 	m_db.resolveReferences();
 	m_gameStreams = m_db.streamCount();

@@ -1656,8 +1656,8 @@ bool isPureRauActive()
 
 bool isPureCc3Active()
 {
-	return (TheSageAssetManager && TheSageAssetManager->game() == Sage::Game::TiberiumWars) ||
-	       Sage::currentGame() == Sage::Game::TiberiumWars;
+	// the C&C 3 layer is gone; no profile ever comes from it
+	return false;
 }
 
 bool cc3CampaignUiOld()
@@ -1668,8 +1668,8 @@ bool cc3CampaignUiOld()
 
 bool isPureKwActive()
 {
-	return (TheSageAssetManager && TheSageAssetManager->game() == Sage::Game::KanesWrath) ||
-	       Sage::currentGame() == Sage::Game::KanesWrath;
+	// Kane's Wrath is gone; no profile ever comes from it
+	return false;
 }
 
 bool kwCampaignUiOld()
@@ -1999,12 +1999,14 @@ std::string findMissionId(const std::string &side, int missionIdx)
 
 bool cc3CampaignUiActive()
 {
-	return (isPureCc3Active() && !cc3CampaignUiOld()) || Sage::kwCampaignMissionsOn();
+	// the C&C 3 campaign UI went with the tiberium games
+	return false;
 }
 
 bool kwCampaignUiActive()
 {
-	return isPureKwActive() && !kwCampaignUiOld();
+	// Kane's Wrath went with the tiberium games
+	return false;
 }
 
 bool tiberiumCampaignUiActive()
@@ -2763,8 +2765,6 @@ bool resetSideCampaignProgress(const char *faction, bool testFile)
 		}
 		prefs.setInt(campIniKey(tag, "mission"), 1);
 	}
-	if (Sage::tiberiumCampaignMissionsOn() && !testFile)
-		RA3CampaignData5::clearCampaignFlags();
 	return prefs.write() != FALSE;
 }
 

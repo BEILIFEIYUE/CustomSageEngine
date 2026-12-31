@@ -1015,7 +1015,7 @@ Bool RA3SpecialPowerModule::order( Object *user, const RA3SpecialPowerTemplate *
 Bool RA3SpecialPowerModule::ra3UpdateAllows( const Coord3D *at, Real angle ) const
 {
 	const RA3SpecialPowerTemplate *sp = getSpecialPowerTemplate();
-	if( !( ra3Is112( GGC_LOGIC_ENV( "GGC_RA3_SP_ASK_UPDATE_OLD" ) ) || Sage::cc3UnitAbilityGateOn() ) || sp == nullptr )
+	if( !ra3Is112( GGC_LOGIC_ENV( "GGC_RA3_SP_ASK_UPDATE_OLD" ) ) || sp == nullptr )
 		return TRUE;
 	// (ours alone: the computer and the tests give one that is to be turned no turn; its update picks it)
 	if( at != nullptr && angle == INVALID_ANGLE && sp->getRA3TargetType() == RA3_SPTARGET_LOCATION_AND_ANGLE )
@@ -1123,12 +1123,12 @@ Bool RA3SpecialPowerModule::ra3TargetValid( const Object *user, const RA3Special
 	{
 		if( cmdOn && TheRA3SpecialPowerStore && !TheRA3SpecialPowerStore->canUseSpecialPower( const_cast<Object *>( user ), sp ) )
 			return "its player may not use it now (canUseSpecialPower: its protocol, ForbiddenPlayerTech, the objects it needs; SPT-8)";
-		if( ra3FireOn() || ( Sage::tiberiumGame() && CC3SpawnHordeMemberSpecialPower::kwSpawnHordeMemberOn() ) )
+		if( ra3FireOn() )
 			if( const RA3SpecialPowerModule *module = RA3ObjectExtension::specialPowerModule( user, sp ) )
 			{
 				if( !module->ra3CanUse( loc ) )
 					return "it may not be used now (7204C0: disabled, the money, what it needs)";
-				if( ( ra3FireOn() || Sage::cc3UnitAbilityGateOn() ) && !module->ra3UpdateAllows( loc, angle ) )
+				if( ra3FireOn() && !module->ra3UpdateAllows( loc, angle ) )
 					return "its ability cannot be used there (7204C0: the update's +24)";
 			}
 		if( stateOn && RA3WeaponStatuses::isOn( user, "CARRYING_FLAG" ) )

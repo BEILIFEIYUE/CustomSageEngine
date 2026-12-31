@@ -192,7 +192,7 @@ SageOldCells::~SageOldCells()
 //-------------------------------------------------------------------------------------------------
 /*static*/ Bool SageOldCells::wanted()
 {
-	return !Sage::isRedAlert3Family() || Sage::dualGame() == Sage::Game::TiberianTwilight || !ra3Rules4Game() || LogicSwitch::anyOld()
+	return !Sage::isRedAlert3Family() || !ra3Rules4Game() || LogicSwitch::anyOld()
 		|| !ra3PathGridWanted() || !SageAIDataSettings::get().isLoaded() || OpenCNCRules::pathPart( OpenCNCRules::PATH_NAVMESH );
 }
 

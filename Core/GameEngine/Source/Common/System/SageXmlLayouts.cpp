@@ -18,17 +18,14 @@
 
 
 // SageXmlLayouts.cpp -- OpenCNC: the compiled layouts of each game's "Xml"-group asset types, for Sage::XmlView:
-// all the asset types of Command & Conquer 3 and Kane's Wrath, all but the Tokenized ones (GameObject, WeaponTemplate,
-// ArmorTemplate) of Red Alert 3, Uprising and Tiberian Twilight. The tables are generated from each game's SDK schemas
-// by tools/sage/gen_xml_layout.py (SageXmlLayout_RA3.inl, _UPRISING, _CC3, _KW, _CC4): only the format, no data of the game.
+// all but the Tokenized ones (GameObject, WeaponTemplate, ArmorTemplate) of Red Alert 3 and Uprising. The tables are
+// generated from each game's SDK schemas by tools/sage/gen_xml_layout.py (SageXmlLayout_RA3.inl, _UPRISING): only
+// the format, no data of the game.
 
 #include "Common/SageXmlView.h"
 
 #include "SageXmlLayout_RA3.inl"
 #include "SageXmlLayout_UPRISING.inl"
-#include "SageXmlLayout_CC3.inl"
-#include "SageXmlLayout_KW.inl"
-#include "SageXmlLayout_CC4.inl"
 
 namespace Sage
 {
@@ -41,12 +38,6 @@ const XmlLayout *structLayout(Game game)
 		return &SageXmlLayout_RA3::s_layout;
 	case Game::Uprising:
 		return &SageXmlLayout_UPRISING::s_layout;
-	case Game::TiberiumWars:
-		return &SageXmlLayout_CC3::s_layout;
-	case Game::KanesWrath:
-		return &SageXmlLayout_KW::s_layout;
-	case Game::TiberianTwilight:
-		return &SageXmlLayout_CC4::s_layout;
 	default:
 		return nullptr;
 	}

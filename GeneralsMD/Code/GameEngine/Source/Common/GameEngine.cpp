@@ -550,10 +550,6 @@ void GameEngine::init()
 			const AsciiString primaryDir = TheGlobalData->m_ra3GameDir.isNotEmpty()
 				? TheGlobalData->m_ra3GameDir
 				: TheGlobalData->m_rauGameDir;
-			// Switch 3 (-ra3game + -cc4game): Tiberian Twilight in TheRauAssetManager instead (one second game at a time)
-			const Bool dualCC4 = !dualRau && TheGlobalData->m_ra3GameDir.isNotEmpty() && TheGlobalData->m_cc4GameDir.isNotEmpty();
-			if (TheGlobalData->m_cc4GameDir.isNotEmpty() && !dualCC4)
-				fprintf(stderr, "[ra3] -cc4game is not loaded: it needs -ra3game and no -raugame\n");
 			Sage::setDualGame(dualRau ? Sage::Game::Uprising : Sage::Game::RedAlert3);
 			if (TheGlobalData->m_ra3Language.isEmpty() && primaryDir.isNotEmpty())
 			{
@@ -581,20 +577,6 @@ void GameEngine::init()
 				TheRauAssetManager = new SageAssetManager;
 				if (!TheRauAssetManager->load(TheGlobalData->m_rauGameDir, AsciiString::TheEmptyString, rauLang, TRUE))
 				{
-					delete TheRauAssetManager;
-					TheRauAssetManager = nullptr;
-					Sage::setDualGame(Sage::Game::RedAlert3);
-				}
-			}
-			if (dualCC4)
-			{
-				// (the newest .skudef in whatever language it has: CNC4_<language>.SkuDef; a folder with another game is refused)
-				Sage::setDualGame(Sage::Game::TiberianTwilight);
-				TheRauAssetManager = new SageAssetManager;
-				const Bool loaded = TheRauAssetManager->load(TheGlobalData->m_cc4GameDir, AsciiString::TheEmptyString, AsciiString::TheEmptyString, TRUE);
-				if (!loaded || TheRauAssetManager->game() != Sage::Game::TiberianTwilight || TheSageAssetManager->game() != Sage::Game::RedAlert3)
-				{
-					fprintf(stderr, "[ra3] -cc4game is not loaded: it needs a Tiberian Twilight folder beside Red Alert 3's\n");
 					delete TheRauAssetManager;
 					TheRauAssetManager = nullptr;
 					Sage::setDualGame(Sage::Game::RedAlert3);

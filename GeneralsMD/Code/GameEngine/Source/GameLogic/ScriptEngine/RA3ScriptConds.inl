@@ -1829,8 +1829,6 @@ Bool checkedCondition(const RA3ScriptCondition *c, Bool &answer)
 	}
 	if (Sage::kwCampaignMissionsOn())
 	{
-		if (Sage::kwMetaGameAIScriptOn() && KWMetaGame::TheKWMetaGameLogic().evaluateScriptCondition(c->getRA3Name().str(), c, answer))
-			return TRUE;
 		const auto kwIt = kwCheckedConditions().find(c->getRA3Name().str());
 		if (kwIt != kwCheckedConditions().end())
 		{

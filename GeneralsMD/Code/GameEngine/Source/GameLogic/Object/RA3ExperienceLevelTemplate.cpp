@@ -136,7 +136,7 @@ Bool RA3ExperienceLevelTemplate::initFromAsset(const Sage::Asset &asset, SageAss
 
 	const bool isDualSecondary = (TheRauAssetManager != nullptr && mgr == TheRauAssetManager);
 	const bool sage2Paths = Sage::sage2PathsOn();
-	const std::string legacyPrefix = isDualSecondary ? (Sage::isDualCC4Mode() ? "CC4_" : "RAU:RA3_") : "RA3_";
+	const std::string legacyPrefix = isDualSecondary ? "RAU:RA3_" : "RA3_";
 	const std::string upgPrefix = sage2Paths ? Sage::definitionPrefix() : legacyPrefix;
 	const std::string oclPrefix = sage2Paths ? (std::string(Sage::nameTag()) + "OCL_") : legacyPrefix;
 	const std::string modPrefix = isDualSecondary ? std::string(Sage::dualTag()) + ":" : std::string();
