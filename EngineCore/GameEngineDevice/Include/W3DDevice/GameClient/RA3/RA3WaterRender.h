@@ -48,6 +48,12 @@ namespace RA3WaterRender
 bool draw(CameraClass *camera);
 /// forgets the areas and the textures (a new map, shutdown)
 void reset();
+/// (perf) whether an object's mirror at the water plane lands on water the camera sees: the rays from
+/// the camera's eye through the mirrored bounds' centre and its extremes must meet a water area's mask
+/// at a point on the screen. Only meaningful between draw()'s reflection setup and the frame's end;
+/// true when it cannot be told (no reflection this frame, the camera under the water), so as to draw.
+/// CSE_RA3_REFLECTION_CULL=0: never culls.
+bool reflectionHitsVisibleWater(const float center[3], float radius);
 /// (soft particles) this frame's scene depth as view-space depth (DepthMap.scrapeh: WW3D.DepthTexture), made before the
 /// water by draw() when there is water, else made now from the depth buffer; 0 when it cannot be had
 unsigned long long sceneDepth(CameraClass *camera);

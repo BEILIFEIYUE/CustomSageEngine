@@ -112,6 +112,15 @@ struct State
 	unsigned depthWidth = 0, depthHeight = 0;
 	unsigned depthFrame = ~0u;           // (soft particles) the frame (WW3D's count) depthLinear was made in
 	bool deferredLogged = false;
+	// (perf) the reflection culling's setup (reflectionHitsVisibleWater): the main camera's eye and
+	// clip matrix, and the plane the objects mirror at, set while the reflection target is drawn
+	struct ReflProbe
+	{
+		bool valid = false;
+		float eye[3] = {0, 0, 0};
+		float height = 0;
+		RA3Render::Mat viewProj = RA3Render::Mat::identity();
+	} reflProbe;
 };
 State g;
 
@@ -844,7 +853,6 @@ bool underwaterDeferred(CameraClass *camera, const RA3Render::View &view, unsign
 }
 
 } // namespace
-
 bool draw(CameraClass *camera)
 {
 	if (!camera || !RA3Render::ready())
@@ -896,10 +904,17 @@ bool draw(CameraClass *camera)
 	}
 	RA3Render::View mirrored;
 	RA3Render::Mat mirroredView, mirroredProj;
+	g.reflProbe.valid = false;
 	if (wantReflection && g.reflectionDrawable &&
 	    reflectionView(camera, reflHeight, REFLECTION_SIZE, view, mirrored, &mirroredView, &mirroredProj) &&
 	    RA3Render::beginTarget(g.reflection, 0xFF000000u))
 	{
+		// (perf) the reflection culling's setup: where the camera is, what it sees, and the plane to mirror at
+		g.reflProbe.valid = true;
+		for (int k = 0; k < 3; ++k)
+			g.reflProbe.eye[k] = view.eye[k];
+		g.reflProbe.height = reflHeight;
+		g.reflProbe.viewProj = view.viewProj;
 		RA3TerrainRender::drawReflection(mirrored, hasOceanArea ? 200.0f : reflHeight);
 		// (V4) and the units and buildings (WaterReflection.scrapeh), not only the terrain
 		RA3ModelDraw::renderReflection(&mirrored);
@@ -1147,6 +1162,58 @@ bool draw(CameraClass *camera)
 	}
 	return true;
 }
+
+bool reflectionHitsVisibleWater(const float center[3], float radius)
+{
+	static const bool off = getenv("CSE_RA3_REFLECTION_CULL") && getenv("CSE_RA3_REFLECTION_CULL")[0] == '0';
+	if (off || !g.reflProbe.valid)
+		return true;
+	const float (&v)[4][4] = g.reflProbe.viewProj.m;
+	const float h = g.reflProbe.height, eyeZ = g.reflProbe.eye[2];
+	if (eyeZ <= h + 1.0f)
+		return true;    // the camera at or under the water: everything may show
+	// the mirror of the bounds at the plane: its centre and the extremes the reflection's cone may pass
+	// through (the mirrored sphere's lowest point, and the four horizontal ones)
+	const float mirrorZ = 2 * h - center[2];
+	const float points[5][3] = {
+		{center[0], center[1], mirrorZ},
+		{center[0] + radius, center[1], mirrorZ},
+		{center[0] - radius, center[1], mirrorZ},
+		{center[0], center[1] + radius, mirrorZ},
+		{center[0], center[1] - radius, 2 * h - center[2] - radius},
+	};
+	for (const float *p : points)
+	{
+		// the ray from the camera's eye through the mirrored point: where it meets the water plane
+		const float dz = p[2] - eyeZ;
+		if (dz >= 0)
+			continue;    // the mirrored point is not under the eye's side of the plane
+		const float t = (h - eyeZ) / dz;
+		if (t <= 0 || t >= 1)
+			continue;
+		const float x = g.reflProbe.eye[0] + t * (p[0] - g.reflProbe.eye[0]);
+		const float y = g.reflProbe.eye[1] + t * (p[1] - g.reflProbe.eye[1]);
+		bool water = false;
+		for (const Area &a : g.areas)
+			if (a.inside(x, y))
+			{
+				water = true;
+				break;
+			}
+		if (!water)
+			continue;
+		// and the water point must be on the screen (the same clip matrix the scene draws with;
+		// a little margin: the point test is narrower than the bounds it stands for)
+		float clip[4];
+		for (int r = 0; r < 4; ++r)
+			clip[r] = v[r][0] * x + v[r][1] * y + v[r][2] * h + v[r][3];
+		if (clip[3] > 0 && fabsf(clip[0]) <= clip[3] * 1.1f && fabsf(clip[1]) <= clip[3] * 1.1f &&
+		    clip[2] >= -clip[3] * 0.1f && clip[2] <= clip[3] * 1.1f)
+			return true;
+	}
+	return false;
+}
+
 
 void reset()
 {

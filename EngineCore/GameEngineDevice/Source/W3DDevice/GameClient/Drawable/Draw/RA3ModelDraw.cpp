@@ -92,6 +92,7 @@
 #include "W3DDevice/GameClient/RA3/RA3Render.h"
 #include "W3DDevice/GameClient/RA3/RA3Terrain.h"
 #include "W3DDevice/GameClient/RA3/RA3TerrainRender.h"
+#include "W3DDevice/GameClient/RA3/RA3WaterRender.h"
 #include "WW3D2/camera.h"
 #include "WW3D2/ww3d.h"
 #include "WWMath/matrix4.h"
@@ -7895,6 +7896,19 @@ void RA3ModelDraw::renderReflection(const void *view)
 			const Drawable *draw = d->getDrawable();
 			if (!draw || draw->isDrawableEffectivelyHidden() || draw->getTemplate()->isKindOf(KINDOF_SHRUBBERY))
 				continue;
+			// (perf) what the mirror shows only shows on water the camera sees: skip what never does
+			// (RA3WaterRender::draw set the plane and the camera up just before this)
+			if (const Runtime *r = static_cast<const Runtime *>(d->m_runtime); r && r->model)
+			{
+				Vector3 c;
+				Matrix3D::Transform_Vector(d->m_transform,
+				                           Vector3(r->model->center[0], r->model->center[1], r->model->center[2]), &c);
+				const float scale = std::max(d->m_transform.Get_X_Vector().Length(),
+				                             std::max(d->m_transform.Get_Y_Vector().Length(), d->m_transform.Get_Z_Vector().Length()));
+				const float probe[3] = {c.X, c.Y, c.Z};
+				if (!RA3WaterRender::reflectionHitsVisibleWater(probe, r->model->radius * scale * 1.25f + 10.0f))
+					continue;
+			}
 			d->render(view, pass);
 		}
 		RA3GhostSnapshot::renderShown(view, pass);
